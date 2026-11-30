@@ -74,11 +74,11 @@ class Resume < ApplicationRecord
   end
 
   def has_meaningful_draft_content?
-    return true if work_experiences.exists?
-    return true if educations.exists?
-    return true if skills.exists?
-    return true if certifications.exists?
-    return true if languages.exists?
+    return true if work_experiences.any?
+    return true if educations.any?
+    return true if skills.any?
+    return true if certifications.any?
+    return true if languages.any?
     return true if professional_summary_english.present?
     return true if professional_summary.present?
 

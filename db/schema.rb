@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_000200) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_000100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -26,8 +26,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000200) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.jsonb "metadata", default: {}
+    t.index ["created_at"], name: "index_ai_translations_on_created_at"
     t.index ["metadata"], name: "index_ai_translations_on_metadata", using: :gin
     t.index ["resume_id"], name: "index_ai_translations_on_resume_id"
+    t.index ["updated_at"], name: "index_ai_translations_unfinished_on_updated_at", where: "((status)::text = ANY ((ARRAY['pending'::character varying, 'processing'::character varying])::text[]))"
     t.index ["user_id"], name: "index_ai_translations_on_user_id"
   end
 
@@ -140,6 +142,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000200) do
     t.datetime "updated_at", null: false
     t.string "apply_email"
     t.index ["city", "closed_at"], name: "index_apply_postings_on_city_and_closed_at"
+    t.index ["closed_at"], name: "index_apply_postings_closed_on_closed_at", where: "(closed_at IS NOT NULL)"
     t.index ["employer_id", "external_id"], name: "index_apply_postings_on_employer_id_and_external_id", unique: true
     t.index ["employer_id"], name: "index_apply_postings_on_employer_id"
     t.index ["posted_at"], name: "index_apply_postings_on_posted_at"
@@ -202,6 +205,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000200) do
     t.jsonb "fields", default: [], null: false
     t.index ["coach_chat_id", "created_at"], name: "index_coach_messages_on_coach_chat_id_and_created_at"
     t.index ["coach_chat_id"], name: "index_coach_messages_on_coach_chat_id"
+    t.index ["created_at"], name: "index_coach_messages_user_on_created_at", where: "((role)::text = 'user'::text)"
   end
 
   create_table "coupon_redemptions", force: :cascade do |t|
@@ -296,8 +300,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000200) do
     t.datetime "updated_at", null: false
     t.boolean "is_draft", default: false, null: false
     t.json "draft_data", default: {}
+    t.index ["created_at"], name: "index_cv_generations_on_created_at"
     t.index ["is_draft"], name: "index_cv_generations_on_is_draft"
     t.index ["resume_id"], name: "index_cv_generations_on_resume_id"
+    t.index ["updated_at"], name: "index_cv_generations_processing_on_updated_at", where: "((status)::text = 'processing'::text)"
     t.index ["user_id", "is_draft"], name: "index_cv_generations_on_user_id_and_is_draft"
     t.index ["user_id"], name: "index_cv_generations_on_user_id"
   end
@@ -314,6 +320,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000200) do
     t.string "job_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index ["created_at"], name: "index_cv_imports_on_created_at"
     t.index ["detected_language"], name: "index_cv_imports_on_detected_language"
     t.index ["job_id"], name: "index_cv_imports_on_job_id"
     t.index ["resume_id"], name: "index_cv_imports_on_resume_id"
@@ -354,6 +361,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000200) do
     t.string "job_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index ["created_at"], name: "index_linkedin_imports_on_created_at"
     t.index ["job_id"], name: "index_linkedin_imports_on_job_id"
     t.index ["resume_id"], name: "index_linkedin_imports_on_resume_id"
     t.index ["status"], name: "index_linkedin_imports_on_status"
@@ -368,6 +376,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000200) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "failed_attempts", default: 0, null: false
+    t.index ["created_at"], name: "index_otp_verifications_on_created_at"
     t.index ["email"], name: "index_otp_verifications_on_email"
     t.index ["expires_at"], name: "index_otp_verifications_on_expires_at"
     t.index ["otp_code"], name: "index_otp_verifications_on_otp_code"

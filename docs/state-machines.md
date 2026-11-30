@@ -52,6 +52,8 @@ States: closed → open (5 provider failures — throttling, 5xx, timeouts, lost
 `ai_tools/app/jobs/stale_work_sweeper_job.rb`, every 10 minutes (`config/schedule.yml`).
 Calls `fail_stale!(older_than: 30.minutes.ago)` on CvGeneration, CvAnalysis, AiTranslation, CvImport,
 LinkedinImport, JobApplications::Application. Each skips rows that finished meanwhile and refunds credits where one was charged.
+CvGeneration and AiTranslation have partial `updated_at` indexes whose `WHERE` matches their stale
+query (`status = 'processing'`, `status IN UNFINISHED_STATUSES`); change both together.
 `CvGeneration::MAX_PROCESSING_TIME` = `STALE_AFTER + 10.minutes` (40 min) is the longest a row can stay
 unfinished; pollers use it.
 

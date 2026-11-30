@@ -7,7 +7,7 @@ class ProfilesController < ApplicationController
 
   def show
     @user = current_user
-    @resumes = current_user.resumes.not_drafts.recent.includes(:work_experiences, :skills)
+    @resumes = current_user.resumes.not_drafts.recent
     @drafts = current_user.resumes.drafts.recent
     @cv_generations = current_user.cv_generations.recent
     @ai_translations = current_user.ai_translations.recent.limit(10)

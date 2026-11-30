@@ -14,11 +14,12 @@ class ResumesController < ApplicationController
   def index
     ResumeDraftDeduplicator.call(current_user)
 
-    # Eager load associations to prevent N+1 queries and use counter cache
+    # Preload what each card reads (counts, and the LinkedIn import a
+    # completed resume links to) so the page runs no query per resume.
     @resumes = current_user.resumes.not_drafts.recent
-                           .includes(:work_experiences, :skills)
+                           .includes(:work_experiences, :educations, :skills, :linkedin_import)
     @drafts = current_user.resumes.drafts.recent
-                          .includes(:work_experiences, :skills)
+                          .includes(:work_experiences, :educations, :skills)
     @cv_generations = current_user.cv_generations.where(status: "completed").recent
 
     respond_to do |format|
@@ -110,7 +111,7 @@ class ResumesController < ApplicationController
   def new
     ResumeDraftDeduplicator.call(current_user)
 
-    existing_starter = current_user.resumes.drafts.order(updated_at: :desc).find(&:empty_starter_draft?)
+    existing_starter = find_empty_starter_draft
     if existing_starter
       flash.keep
       redirect_to edit_resume_path(existing_starter, step: existing_starter.current_draft_step)
@@ -412,8 +413,16 @@ class ResumesController < ApplicationController
     false
   end
 
+  # Preloads what Resume#has_meaningful_draft_content? reads, so checking
+  # each draft runs no queries of its own.
+  def find_empty_starter_draft
+    current_user.resumes.drafts.order(updated_at: :desc)
+                .includes(:work_experiences, :educations, :skills, :certifications, :languages)
+                .find(&:empty_starter_draft?)
+  end
+
   def find_or_create_draft_resume
-    existing_starter = current_user.resumes.drafts.order(updated_at: :desc).find(&:empty_starter_draft?)
+    existing_starter = find_empty_starter_draft
     resume = existing_starter || current_user.resumes.build(is_draft: true)
 
     resume.assign_attributes(draft_resume_attributes)
