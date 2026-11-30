@@ -20,7 +20,7 @@ class ResumesController < ApplicationController
                            .includes(:work_experiences, :educations, :skills, :linkedin_import)
     @drafts = current_user.resumes.drafts.recent
                           .includes(:work_experiences, :educations, :skills)
-    @cv_generations = current_user.cv_generations.where(status: "completed").recent
+    @cv_generations = current_user.cv_generations.where(status: "completed").recent.without_pdf_data
 
     respond_to do |format|
       format.html

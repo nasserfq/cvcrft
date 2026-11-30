@@ -34,7 +34,7 @@ class CvGenerationsController < ApplicationController
         render json: { error: "No completed CV with PDF found" }, status: 404
       end
     else
-      @cv_generations = current_user.cv_generations.ai_generated.recent
+      @cv_generations = current_user.cv_generations.ai_generated.recent.without_pdf_data
 
       # Filter by resume_id if provided
       if params[:resume_id].present?

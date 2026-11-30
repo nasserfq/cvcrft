@@ -28,6 +28,14 @@ class CvGeneration < ApplicationRecord
   # no longer created) hold no AI output or PDF; lists, limits and
   # regenerators leave them out.
   scope :ai_generated, -> { where("cv_generations.ai_model IS DISTINCT FROM ?", "cv_builder") }
+  # For list pages: loads metadata without the base64 PDF (every other key
+  # stays; the column is json, so it goes through jsonb to drop the key). Readonly, because saving such a record would write metadata back
+  # without pdf_data. Count with count(:all): a plain count on this select
+  # is invalid SQL.
+  scope :without_pdf_data, -> {
+    columns = (column_names - [ "metadata" ]).map { |name| arel_table[name] }
+    select(*columns, Arel.sql("(cv_generations.metadata::jsonb - 'pdf_data')::json AS metadata")).readonly
+  }
 
   # The longest a generation can stay processing: StaleWorkSweeperJob fails
   # it STALE_AFTER after its last update and runs every 10 minutes
