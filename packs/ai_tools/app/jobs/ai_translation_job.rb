@@ -37,7 +37,7 @@ class AiTranslationJob
     if options["translation_id"].present?
       translations.find_by(id: options["translation_id"])
     elsif options["job_id"].present?
-      translations.where("metadata->>'job_id' = ?", options["job_id"].to_s).order(created_at: :desc).first
+      translations.where("metadata @> ?", { job_id: options["job_id"].to_s }.to_json).order(created_at: :desc).first
     end
   end
 

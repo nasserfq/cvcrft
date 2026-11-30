@@ -7,9 +7,9 @@ class ProfilesController < ApplicationController
 
   def show
     @user = current_user
-    @resumes = current_user.resumes.not_drafts.recent.includes(:work_experiences, :skills)
+    @resumes = current_user.resumes.not_drafts.recent
     @drafts = current_user.resumes.drafts.recent
-    @cv_generations = current_user.cv_generations.recent
+    @cv_generations = current_user.cv_generations.recent.without_pdf_data
     @ai_translations = current_user.ai_translations.recent.limit(10)
 
     limits = current_user.usage_limits
@@ -18,7 +18,7 @@ class ProfilesController < ApplicationController
       unlimited: limits.unlimited?,
       total_resumes: @resumes.count,
       total_drafts: @drafts.count,
-      total_cv_generations: @cv_generations.count,
+      total_cv_generations: @cv_generations.count(:all),
       total_translations: current_user.ai_translations.count,
       remaining_summary_translations: limits.remaining_summary_translations,
       summary_translations_max: limits.max_summary_translations,

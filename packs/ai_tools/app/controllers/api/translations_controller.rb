@@ -122,7 +122,7 @@ class Api::TranslationsController < ApplicationController
 
       # Find the translation by job_id stored in metadata
       translation = AiTranslation.where(user_id: current_user.id)
-                               .where("metadata->>'job_id' = ?", job_id)
+                               .where("metadata @> ?", { job_id: job_id.to_s }.to_json)
                                .order(created_at: :desc)
                                .first
 

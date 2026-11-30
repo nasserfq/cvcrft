@@ -393,4 +393,40 @@ class CvGenerationTest < ActiveSupport::TestCase
     assert_includes CvGeneration.ai_generated, ai
     assert_not_includes CvGeneration.ai_generated, builder
   end
+
+  test "without_pdf_data drops the PDF but keeps the other metadata and columns" do
+    generation = cv_generations(:completed_generation)
+    generation.update_columns(metadata: generation.metadata.merge(
+      "pdf_data" => Base64.strict_encode64("%PDF-1.4 fake"), "pdf_generated" => true,
+      "pdf_size" => 13, "pdf_filename" => "cv.pdf"
+    ))
+
+    listed = CvGeneration.recent.without_pdf_data.find { |g| g.id == generation.id }
+
+    assert_not listed.metadata.key?("pdf_data")
+    assert_equal true, listed.metadata["pdf_generated"]
+    assert_equal "cv.pdf", listed.metadata["pdf_filename"]
+    assert_equal "job_description", listed.metadata["source"]
+    assert_equal generation.job_description, listed.job_description
+    assert_equal generation.generated_content, listed.generated_content
+    assert_equal CvGeneration.where(id: generation.id).count, CvGeneration.where(id: generation.id).without_pdf_data.count(:all)
+  end
+
+  test "without_pdf_data records are readonly so a save cannot wipe the PDF" do
+    generation = cv_generations(:completed_generation)
+    generation.update_columns(metadata: { "pdf_data" => "abc", "pdf_generated" => true })
+
+    listed = CvGeneration.where(id: generation.id).without_pdf_data.first
+
+    assert listed.readonly?
+    assert_raises(ActiveRecord::ReadOnlyRecord) { listed.update!(tokens_used: 1) }
+    assert_equal "abc", generation.reload.metadata["pdf_data"]
+  end
+
+  test "find still loads the full metadata with the PDF" do
+    generation = cv_generations(:completed_generation)
+    generation.update_columns(metadata: { "pdf_data" => "abc", "pdf_generated" => true })
+
+    assert_equal "abc", CvGeneration.find(generation.id).metadata["pdf_data"]
+  end
 end
