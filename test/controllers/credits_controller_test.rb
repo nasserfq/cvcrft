@@ -31,6 +31,8 @@ class CreditsControllerTest < ActionDispatch::IntegrationTest
     get credits_url
     assert_response :success
     assert_select "[data-testid=credit-balance]", Billing::SIGNUP_BONUS.to_s
+    # Counts up from 0 in the browser; the server text stays the real balance.
+    assert_select "[data-testid=credit-balance][data-sr-count=?]", Billing::SIGNUP_BONUS.to_s
   end
 
   test "purchase redirects to the Moyasar checkout page" do

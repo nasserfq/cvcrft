@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="<%= current_locale %>" dir="<%= text_direction %>" class="dark scroll-smooth">
+<html lang="<%= current_locale %>" dir="<%= text_direction %>" class="scroll-smooth">
 <head>
+  <%= render "shared/theme_boot" %>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title><%= @page_title %></title>
   <meta name="description" content="<%= @meta_description %>">
-  <meta name="theme-color" content="#07120D">
   <%= render 'shared/seo_links' %>
   <link rel="icon" href="/icon.png?v=7" type="image/png">
   
@@ -84,12 +84,20 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   
+  <style>
+    body { font-feature-settings: "ss01", "ss02"; -webkit-font-smoothing: antialiased; }
+    /* Plain CSS: @apply does not run in an inline style block. */
+    .prose h2 { font-size: 1.25rem; line-height: 1.75rem; font-weight: 700; margin: 2rem 0 1rem; }
+    .prose h3 { font-size: 1.125rem; line-height: 1.75rem; font-weight: 600; margin: 1.5rem 0 0.75rem; }
+    .prose p { margin-bottom: 1rem; line-height: 1.625; color: var(--sr-ink-2); }
+    .prose ul { list-style: disc inside; margin-bottom: 1rem; }
+    .prose li { color: var(--sr-ink-2); }
+    .prose li + li { margin-top: 0.5rem; }
+    .prose strong { color: var(--sr-ink); }
+    .prose li::marker { color: var(--sr-main-text); }
+  </style>
 </head>
-<body class="sr-app antialiased bg-gray-50 dark:bg-darkBase text-gray-900 dark:text-white font-sans min-h-dvh">
-  <div class="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-    <div class="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-primary/20 blur-[100px]"></div>
-    <div class="absolute top-1/3 -right-20 w-80 h-80 rounded-full bg-action/20 blur-[100px]"></div>
-  </div>
+<body class="sr-app antialiased bg-darkBase text-mist font-sans min-h-dvh">
 
   <%= render 'layouts/header' %>
 <%= render 'shared/ambient', fixed: true %>
@@ -98,14 +106,14 @@
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
       <!-- Breadcrumb -->
       <nav class="mb-8" aria-label="Breadcrumb">
-        <ol class="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 flex-wrap">
+        <ol class="flex items-center gap-2 text-sm text-ink-subtle flex-wrap">
           <li><a href="/" class="hover:text-primary"><%= I18n.locale == :ar ? 'الرئيسية' : 'Home' %></a></li>
           <li><%= seera_icon "solar:alt-arrow-left-linear", width: 16 %></li>
           <li><a href="/cv-templates" class="hover:text-primary"><%= I18n.locale == :ar ? 'قوالب السيرة الذاتية' : 'CV Templates' %></a></li>
           <li><%= seera_icon "solar:alt-arrow-left-linear", width: 16 %></li>
           <li><a href="/jobs/<%= @city['slug'] %>" class="hover:text-primary"><%= I18n.locale == :ar ? @city['name_ar'] : @city['name_en'] %></a></li>
           <li><%= seera_icon "solar:alt-arrow-left-linear", width: 16 %></li>
-          <li class="text-gray-900 dark:text-white font-medium"><%= I18n.locale == :ar ? @job['title_ar'] : @job['title_en'] %></li>
+          <li class="text-mist font-medium"><%= I18n.locale == :ar ? @job['title_ar'] : @job['title_en'] %></li>
         </ol>
       </nav>
 
@@ -135,7 +143,7 @@
           </div>
         </div>
         
-        <p class="text-lg text-gray-600 dark:text-gray-400">
+        <p class="text-lg text-ink-muted">
           <%= I18n.locale == :ar ? 
             "قالب سيرة ذاتية احترافي لوظائف #{@job['title_ar']} في #{@city['name_ar']}. مُحسّن لسوق العمل في #{@city['country_ar']} وأنظمة ATS." :
             "Professional CV template for #{@job['title_en']} jobs in #{@city['name_en']}. Optimized for the #{@city['country_en']} job market and ATS systems." %>
@@ -150,7 +158,7 @@
             "نصائح للتوظيف في #{@city['name_ar']}" : 
             "Job Tips for #{@city['name_en']}" %>
         </h2>
-        <ul class="space-y-3 text-gray-600 dark:text-gray-400">
+        <ul class="space-y-3 text-ink-muted">
           <% if I18n.locale == :ar %>
             <li class="flex items-start gap-2">
               <%= seera_icon "solar:check-circle-bold", width: 18, class: "text-action mt-1" %>
@@ -182,7 +190,7 @@
       </section>
 
       <!-- Skills -->
-      <section class="mb-12 p-6 bg-white dark:bg-white/5 rounded-2xl border border-gray-200 dark:border-white/10">
+      <section class="mb-12 p-6 glass">
         <h2 class="text-xl font-bold mb-4 flex items-center gap-2">
           <%= seera_icon "solar:star-bold", width: 24, class: "text-primary" %>
           <%= I18n.locale == :ar ? 'المهارات المطلوبة' : 'Required Skills' %>
@@ -195,7 +203,7 @@
       </section>
 
       <!-- Content -->
-      <article class="prose dark:prose-invert max-w-none mb-12">
+      <article class="prose max-w-none mb-12">
         <h2><%= I18n.locale == :ar ? 
           "كيف تكتب سيرة ذاتية لـ #{@job['title_ar']} في #{@city['name_ar']}؟" : 
           "How to Write a #{@job['title_en']} CV for #{@city['name_en']}?" %></h2>
@@ -228,18 +236,18 @@
       </article>
 
       <!-- CTA -->
-      <div class="p-8 bg-gradient-to-br from-primary/10 to-action/10 rounded-3xl border border-primary/20 text-center mb-12">
+      <div class="sr-cta sr-box p-8 mb-12">
         <h2 class="text-2xl font-bold mb-4">
           <%= I18n.locale == :ar ? 
             "أنشئ سيرتك الذاتية لـ #{@city['name_ar']} الآن" : 
             "Create Your #{@city['name_en']} CV Now" %>
         </h2>
-        <p class="text-gray-600 dark:text-gray-400 mb-6 max-w-xl mx-auto">
+        <p class="text-ink-muted mb-6 max-w-xl mx-auto">
           <%= I18n.locale == :ar ? 
             "استخدم أداة سيرة المدعومة بالذكاء الاصطناعي لإنشاء سيرة ذاتية مُحسّنة لسوق #{@city['name_ar']}." :
             "Use our AI-powered tool to create a CV optimized for the #{@city['name_en']} market." %>
         </p>
-        <a href="<%= build_cv_path %>" class="inline-flex items-center gap-2 px-8 py-4 bg-primary hover:bg-primaryHover text-white font-medium rounded-full transition-colors shadow-lg shadow-primary/25 text-lg">
+        <a href="<%= build_cv_path %>" class="sr-btn sr-dark gap-2 px-8 font-medium text-lg">
           <%= seera_icon "solar:magic-stick-3-bold", width: 24 %>
           <%= I18n.locale == :ar ? 'ابدأ الآن مجاناً' : 'Start Free Now' %>
         </a>
@@ -257,12 +265,12 @@
           <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             <% @other_cities.each do |city| %>
               <a href="/cv-templates/<%= city['slug'] %>/<%= @job['slug'] %>" 
-                 class="group p-4 bg-white dark:bg-white/5 rounded-xl border border-gray-200 dark:border-white/10 hover:border-primary/50 transition-all text-center">
+                 class="group p-4 glass rounded-xl sr-lift hover:border-primary/50 text-center">
                 <%= seera_icon "solar:map-point-bold", width: 24, class: "text-action mb-2" %>
                 <p class="font-medium group-hover:text-primary transition-colors">
                   <%= I18n.locale == :ar ? city['name_ar'] : city['name_en'] %>
                 </p>
-                <p class="text-xs text-gray-500"><%= I18n.locale == :ar ? city['country_ar'] : city['country_en'] %></p>
+                <p class="text-xs text-ink-subtle"><%= I18n.locale == :ar ? city['country_ar'] : city['country_en'] %></p>
               </a>
             <% end %>
           </div>
@@ -281,15 +289,15 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <% @related_jobs.each do |job| %>
               <a href="/cv-templates/<%= @city['slug'] %>/<%= job['slug'] %>" 
-                 class="group p-5 bg-white dark:bg-white/5 rounded-2xl border border-gray-200 dark:border-white/10 hover:border-primary/50 hover:shadow-lg transition-all">
+                 class="group p-5 glass sr-lift hover:border-primary/50">
                 <div class="flex items-start justify-between">
                   <div>
                     <h3 class="font-semibold group-hover:text-primary transition-colors">
                       <%= I18n.locale == :ar ? job['title_ar'] : job['title_en'] %>
                     </h3>
-                    <p class="text-sm text-gray-500 mt-1"><%= job['skills'].first(3).join(' • ') %></p>
+                    <p class="text-sm text-ink-subtle mt-1"><%= job['skills'].first(3).join(' • ') %></p>
                   </div>
-                  <%= seera_icon "solar:arrow-left-bold", width: 18, class: "text-gray-400 group-hover:text-primary group-hover:-translate-x-1 transition-all" %>
+                  <%= seera_icon "solar:arrow-left-bold", width: 18, class: "text-ink-subtle group-hover:text-primary group-hover:-translate-x-1 transition-all" %>
                 </div>
               </a>
             <% end %>
@@ -300,11 +308,6 @@
   </main>
 
   <%= render 'layouts/footer' %>
-
-  <script>
-    const html = document.documentElement;
-    html.classList.add('dark'); // the Seera design is dark only
-  </script>
 <%= render 'shared/site_scripts' %>
 </body>
 </html>

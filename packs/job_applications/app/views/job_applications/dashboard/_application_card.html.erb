@@ -1,18 +1,18 @@
 <% posting = application.posting %>
-<% primary = "sr-btn sr-primary inline-flex items-center justify-center gap-2 min-h-[48px] px-6 rounded-2xl font-semibold text-[15px] border-0 cursor-pointer" %>
-<% primary_shadow = "box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 18px 40px -18px rgba(0,140,78,0.6)" %>
-<% secondary = "glass-soft sr-btn inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-2xl text-[15px] cursor-pointer" %>
-<% muted = "color: rgba(238,243,238,0.7)" %>
+<% primary = "sr-btn sr-primary sr-sm justify-center gap-2 font-semibold cursor-pointer" %>
+<% secondary = "sr-btn sr-outline sr-sm justify-center gap-2 cursor-pointer" %>
+<% muted = "color: rgb(var(--sr-ink-rgb) / 0.7)" %>
 <% status = application.status %>
 <%# The tab already names the status, so the chip shows only what it adds. %>
-<% chip_text, chip_color =
-     if status == "failed_fallback" then [ t("seera_apply.errors.#{application.error_code || 'send_error'}"), "#f2a7a0" ]
-     elsif status == "queued" && application.hold then [ t("seera_apply.hold.#{application.hold}"), "#d6b877" ]
-     elsif %w[preparing queued sending].include?(status) then [ t("seera_apply.status.#{status}"), "#eef3ee" ]
+<%# chip_tone is the .sr-st colour: err, warn (on hold) or neu (in progress). %>
+<% chip_text, chip_tone =
+     if status == "failed_fallback" then [ t("seera_apply.errors.#{application.error_code || 'send_error'}"), "err" ]
+     elsif status == "queued" && application.hold then [ t("seera_apply.hold.#{application.hold}"), "warn" ]
+     elsif %w[preparing queued sending].include?(status) then [ t("seera_apply.status.#{status}"), "neu" ]
      end %>
 
-<li id="<%= dom_id(application) %>" class="glass sr-up rounded-[28px] p-6 sm:p-7 flex flex-col gap-5"
-    style="animation-delay: <%= [ 0.05 * index, 0.6 ].min.round(2) %>s" data-status="<%= status %>">
+<li id="<%= dom_id(application) %>" class="glass sr-rv p-5 sm:p-6 flex flex-col gap-4"
+    style="--sr-rd: <%= [ 0.06 * index, 0.36 ].min.round(2) %>s" data-status="<%= status %>">
   <div class="flex items-start justify-between gap-4">
     <div class="flex flex-col gap-2 min-w-0">
       <h3 class="m-0 text-[18px] sm:text-[20px] font-semibold leading-snug break-words"><%= posting.title %></h3>
@@ -22,9 +22,9 @@
       </p>
     </div>
     <% if application.hold == "no_credits" && status == "queued" && Billing.enabled_for?(current_user) %>
-      <%= link_to chip_text, credits_path, class: "glass-soft sr-btn shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold", style: "color: #{chip_color}", data: { testid: "status" } %>
+      <%= link_to chip_text, credits_path, class: "sr-st #{chip_tone} shrink-0 min-h-[44px] underline underline-offset-4", data: { testid: "status" } %>
     <% elsif chip_text %>
-      <span class="glass-soft shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold" style="color: <%= chip_color %>" data-testid="status"><%= chip_text %></span>
+      <span class="sr-st <%= chip_tone %> shrink-0 mt-1" data-testid="status"><%= chip_text %></span>
     <% end %>
   </div>
 
@@ -40,7 +40,7 @@
   <% case status %>
   <% when "needs_approval" %>
     <div class="flex flex-wrap gap-2">
-      <%= button_to approve_my_jobs_application_path(application), method: :patch, form: { data: { turbo: false } }, class: primary, style: primary_shadow do %>
+      <%= button_to approve_my_jobs_application_path(application), method: :patch, form: { data: { turbo: false } }, class: primary do %>
         <%= seera_icon("solar:check-circle-bold", width: 18) %>
         <span><%= t('seera_apply.apply.approve') %></span>
       <% end %>
@@ -74,7 +74,7 @@
       <% end %>
     <% end %>
     <div class="flex flex-wrap gap-2">
-      <button type="submit" form="<%= form_id %>" class="<%= primary %>" style="<%= primary_shadow %>"><%= t('seera_apply.apply.send') %></button>
+      <button type="submit" form="<%= form_id %>" class="<%= primary %>"><%= t('seera_apply.apply.send') %></button>
       <%= button_to t('seera_apply.apply.skip'), skip_my_jobs_application_path(application), method: :patch, form: { data: { turbo: false } }, class: secondary %>
       <%= cv_link %>
     </div>
@@ -93,7 +93,7 @@
     </div>
   <% when "failed_fallback" %>
     <div class="flex flex-wrap gap-2">
-      <%= link_to posting.apply_url.presence || posting.url, class: primary, style: primary_shadow, target: "_blank", rel: "noopener noreferrer", data: { testid: "open-job" } do %>
+      <%= link_to posting.apply_url.presence || posting.url, class: primary, target: "_blank", rel: "noopener noreferrer", data: { testid: "open-job" } do %>
         <%= seera_icon("solar:link-bold", width: 18) %>
         <span><%= t('seera_apply.apply.open_job') %></span>
       <% end %>

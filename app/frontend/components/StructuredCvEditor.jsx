@@ -23,7 +23,7 @@ const EditableField = ({ value, onChange, placeholder, className = "", multiline
   const textAlign = center ? "center" : "left";
   const widthClass = inline ? "" : "w-full";
   const paddingClass = inline ? "px-0" : "px-1";
-  const baseClassName = `bg-transparent border-none transition-colors rounded-lg hover:bg-white/[0.04] focus:bg-white/[0.06] max-sm:!text-base ${paddingClass} ${widthClass} ${bold ? "font-bold" : ""} ${className}`;
+  const baseClassName = `bg-transparent border-none transition-colors rounded-lg hover:bg-fill/[0.04] focus:bg-fill/[0.06] max-sm:!text-base ${paddingClass} ${widthClass} ${bold ? "font-bold" : ""} ${className}`;
 
   if (multiline) {
     return (
@@ -97,12 +97,12 @@ const EditableBullet = ({ value, onChange, onRemove, onAddAfter }) => {
         dir="ltr"
         rows={1}
         placeholder="Add responsibility..."
-        className="flex-1 bg-transparent border-none transition-colors rounded-lg px-1 resize-none overflow-hidden hover:bg-white/[0.04] focus:bg-white/[0.06] max-sm:!text-base"
+        className="flex-1 bg-transparent border-none transition-colors rounded-lg px-1 resize-none overflow-hidden hover:bg-fill/[0.04] focus:bg-fill/[0.06] max-sm:!text-base"
         style={{ textAlign: "left", minHeight: "1.5rem" }}
       />
       <button
         onClick={onRemove}
-        className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-red-300 hover:text-red-200 hover:bg-red-500/10 transition-opacity"
+        className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-err hover:bg-err/10 transition-opacity"
         title="Remove"
       >
         ×
@@ -114,8 +114,8 @@ const EditableBullet = ({ value, onChange, onRemove, onAddAfter }) => {
 // Section header component
 const SectionHeader = ({ title }) => (
   <div className="mb-3">
-    <h2 className="text-lg font-semibold text-gold tracking-wide">{title}</h2>
-    <hr className="border-0 h-px bg-gradient-to-r from-gold/50 via-white/10 to-transparent" />
+    <h2 className="text-lg font-semibold text-primary-soft tracking-wide">{title}</h2>
+    <hr className="border-0 h-px bg-gradient-to-r from-main-2/50 via-line to-transparent" />
   </div>
 );
 
@@ -373,7 +373,7 @@ const StructuredCvEditor = ({ importId, initialData, updateUrl, saveToResumeUrl,
   return (
     <div className="max-w-4xl mx-auto">
       {/* Toolbar */}
-      <div className="glass sticky top-3 z-10 rounded-[24px] py-3 px-4 mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div className="glass sticky top-[88px] z-10 rounded-[24px] py-3 px-4 mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4">
           <span className="text-sm text-mist/55">
             {saving ? (
@@ -394,7 +394,7 @@ const StructuredCvEditor = ({ importId, initialData, updateUrl, saveToResumeUrl,
         <button
           onClick={handleSaveToResume}
           disabled={savingToResume}
-          className="sr-btn sr-primary min-h-[48px] px-6 rounded-2xl font-semibold text-[15px] shadow-glow disabled:opacity-50 flex items-center gap-2"
+          className="sr-btn sr-primary min-h-[48px] px-6 font-semibold text-[15px] disabled:opacity-50 gap-2"
         >
           {savingToResume ? (
             <>
@@ -517,7 +517,7 @@ const StructuredCvEditor = ({ importId, initialData, updateUrl, saveToResumeUrl,
                   )}
                   <button
                     onClick={() => removeEducation(index)}
-                    className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-red-300 hover:text-red-200 hover:bg-red-500/10 transition-opacity text-lg leading-none ms-2"
+                    className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-err hover:bg-err/10 transition-opacity text-lg leading-none ms-2"
                     title="Remove education"
                   >
                     ×
@@ -578,7 +578,7 @@ const StructuredCvEditor = ({ importId, initialData, updateUrl, saveToResumeUrl,
                   />
                   <button
                     onClick={() => removeWorkExperience(expIndex)}
-                    className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-red-300 hover:text-red-200 hover:bg-red-500/10 transition-opacity text-lg leading-none ms-2"
+                    className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-err hover:bg-err/10 transition-opacity text-lg leading-none ms-2"
                     title="Remove experience"
                   >
                     ×
@@ -641,7 +641,7 @@ const StructuredCvEditor = ({ importId, initialData, updateUrl, saveToResumeUrl,
                     onChange={(e) => updateSkillGroup(index, "skill_names", e.target.value.split(",").map(s => s.trim()).filter(Boolean))}
                     placeholder="Skill 1, Skill 2, Skill 3"
                     dir="ltr"
-                    className="w-full bg-transparent border-none rounded-lg resize-none hover:bg-white/[0.04] focus:bg-white/[0.06] max-sm:!text-base"
+                    className="w-full bg-transparent border-none rounded-lg resize-none hover:bg-fill/[0.04] focus:bg-fill/[0.06] max-sm:!text-base"
                     style={{ padding: '0', margin: '0' }}
                     rows={2}
                   />
@@ -649,7 +649,7 @@ const StructuredCvEditor = ({ importId, initialData, updateUrl, saveToResumeUrl,
               </div>
               <button
                 onClick={() => removeSkillGroup(index)}
-                className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-red-300 hover:text-red-200 hover:bg-red-500/10 transition-opacity text-lg leading-none ms-2"
+                className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-err hover:bg-err/10 transition-opacity text-lg leading-none ms-2"
                 title="Remove skill group"
               >
                 ×
@@ -698,7 +698,7 @@ const StructuredCvEditor = ({ importId, initialData, updateUrl, saveToResumeUrl,
                   />
                   <button
                     onClick={() => removeCertification(index)}
-                    className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-red-300 hover:text-red-200 hover:bg-red-500/10 transition-opacity text-lg leading-none"
+                    className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-err hover:bg-err/10 transition-opacity text-lg leading-none"
                     title="Remove certification"
                   >
                     ×
@@ -739,7 +739,7 @@ const StructuredCvEditor = ({ importId, initialData, updateUrl, saveToResumeUrl,
                   />
                   <button
                     onClick={() => removeLanguage(index)}
-                    className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-red-300 hover:text-red-200 hover:bg-red-500/10 transition-opacity text-lg leading-none"
+                    className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-err hover:bg-err/10 transition-opacity text-lg leading-none"
                     title="Remove language"
                   >
                     ×

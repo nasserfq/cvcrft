@@ -59,7 +59,7 @@ const MobileDatePicker = ({
         type="button"
         onClick={() => !disabled && setIsOpen(true)}
         disabled={disabled}
-        className="w-full rounded-xl border border-white/10 bg-white/[0.06] px-3 py-3 text-mist transition-colors duration-300 hover:bg-white/[0.08] text-start disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full rounded-2xl border border-line-2 bg-surface px-3 py-3 text-mist transition-colors duration-300 hover:border-primary/50 text-start disabled:opacity-50 disabled:cursor-not-allowed"
         style={{
           fontSize: "16px",
           minHeight: "48px",
@@ -100,12 +100,12 @@ const MobileDatePicker = ({
             }}
           >
             <div role="dialog" aria-modal="true" className="glass sr-up rounded-[28px] w-full max-w-sm max-h-[85dvh] overflow-hidden text-mist" style={{ animationDuration: ".5s" }}>
-              <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-3 border-b border-white/10">
+              <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-3 border-b border-line">
                 <h3 className="m-0 flex items-center gap-2.5 text-lg font-semibold"><span className="sr-dot w-2 h-2 rounded-full bg-primary"></span>{t("dates.select_title")}</h3>
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
-                  className="glass-soft shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl text-mist/80 hover:text-mist transition-colors"
+                  className="glass-soft shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-full text-mist/80 transition-colors"
                   aria-label={t("actions.close")}
                 >
                   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -123,7 +123,7 @@ const MobileDatePicker = ({
                     {t("dates.year_label")}
                   </label>
                   <div
-                    className="max-h-48 sm:max-h-72 overflow-y-auto border border-white/10 bg-white/[0.03] rounded-2xl p-2"
+                    className="max-h-48 sm:max-h-72 overflow-y-auto border border-line bg-fill/[0.03] rounded-2xl p-2"
                     style={{ WebkitOverflowScrolling: "touch" }}
                   >
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
@@ -134,8 +134,8 @@ const MobileDatePicker = ({
                           onClick={() => setSelectedYear(year)}
                           className={`py-3 sm:py-3 px-2 rounded-xl text-base sm:text-sm font-medium transition-all active:scale-95 ${
                             selectedYear === year
-                              ? "sr-primary shadow-glow"
-                              : "bg-white/[0.06] text-mist/80 hover:bg-white/10 hover:text-mist"
+                              ? "bg-[var(--sr-main)] text-white"
+                              : "bg-fill/[0.06] text-mist/80 hover:bg-fill/10 hover:text-mist"
                           }`}
                           style={{ minHeight: "44px" }}
                         >
@@ -158,8 +158,8 @@ const MobileDatePicker = ({
                         onClick={() => setSelectedMonth(month.value)}
                         className={`py-3 px-2 rounded-xl text-base sm:text-sm font-medium transition-all active:scale-95 ${
                           selectedMonth === month.value
-                            ? "sr-primary shadow-glow"
-                            : "bg-white/[0.06] text-mist/80 hover:bg-white/10 hover:text-mist"
+                            ? "bg-[var(--sr-main)] text-white"
+                            : "bg-fill/[0.06] text-mist/80 hover:bg-fill/10 hover:text-mist"
                         }`}
                         style={{ minHeight: "44px" }}
                       >
@@ -170,18 +170,18 @@ const MobileDatePicker = ({
                 </div>
               </div>
 
-              <div className="flex gap-3 p-4 sm:p-6 border-t border-white/10" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
+              <div className="flex gap-3 p-4 sm:p-6 border-t border-line" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
                 <button
                   type="button"
                   onClick={handleClear}
-                  className="sr-btn glass-soft flex-1 min-h-[48px] py-3 px-4 text-mist rounded-2xl font-medium touch-manipulation"
+                  className="sr-btn sr-outline flex-1 px-4 font-medium touch-manipulation"
                 >
                   {t("actions.cancel")}
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirm}
-                  className="sr-btn sr-primary flex-1 min-h-[48px] py-3 px-4 rounded-2xl font-semibold touch-manipulation shadow-glow"
+                  className="sr-btn sr-primary flex-1 px-4 touch-manipulation"
                 >
                   {t("actions.confirm")}
                 </button>

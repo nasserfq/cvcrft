@@ -105,7 +105,7 @@ export default function LocationCombobox({ value, onChange, onPick, options, cla
           id={listId}
           ref={listRef}
           role="listbox"
-          className="absolute z-30 mt-2 w-full max-h-64 overflow-auto overscroll-contain rounded-2xl border border-white/10 bg-[#0f2219]/95 backdrop-blur-xl p-1.5"
+          className="absolute z-30 mt-2 w-full max-h-64 overflow-auto overscroll-contain rounded-2xl border border-line-2 bg-surface shadow-glass p-1.5"
         >
           {results.map((option, i) => {
             const primary = isArabic ? option.ar : option.value;
@@ -124,7 +124,7 @@ export default function LocationCombobox({ value, onChange, onPick, options, cla
                 }}
                 onMouseEnter={() => setActive(i)}
                 className={`flex min-h-[44px] items-center justify-between gap-3 rounded-xl px-3 py-2.5 cursor-pointer transition-colors ${
-                  i === active ? "bg-primary/20 text-mist" : "text-mist/85"
+                  i === active ? "bg-primary/10 text-mist" : "text-mist/85"
                 }`}
               >
                 <span>

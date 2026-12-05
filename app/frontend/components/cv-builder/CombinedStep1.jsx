@@ -6,7 +6,7 @@ import { getCities, getCountries } from "./locationData";
 
 // Error display component
 const FieldError = ({ error }) => error ? (
-  <p className="mt-1 text-sm text-red-300 flex items-center gap-1" data-error>
+  <p className="mt-1 text-sm text-err flex items-center gap-1" data-error>
     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
     </svg>
@@ -17,7 +17,7 @@ const FieldError = ({ error }) => error ? (
 // Input with error styling
 const getInputClassName = (hasError) => 
   hasError 
-    ? `${inputClassName.replace('border-white/10', 'border-red-400')} ${fieldErrorClassName}`
+    ? `${inputClassName} border-err ${fieldErrorClassName}`
     : inputClassName;
 
 // Icons
@@ -28,7 +28,7 @@ const UserIcon = () => (
 );
 
 const Spinner = () => (
-  <svg className="animate-spin h-5 w-5 text-white" fill="none" viewBox="0 0 24 24">
+  <svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
   </svg>
@@ -61,7 +61,7 @@ const CombinedStep1 = ({
     <div className="space-y-8">
       {/* Section Header */}
       <div className="text-center mb-6">
-        <div className="glass-soft inline-flex items-center justify-center w-16 h-16 rounded-[22px] text-gold mb-4">
+        <div className="glass-soft inline-flex items-center justify-center w-16 h-16 rounded-[22px] text-primary mb-4">
           <UserIcon />
         </div>
         <h2 className="text-[22px] sm:text-2xl font-semibold text-mist">{t('step1.title')}</h2>
@@ -76,7 +76,7 @@ const CombinedStep1 = ({
         </h3>
         <div className="grid gap-4">
           <div>
-            <label className="block text-sm font-medium text-mist/90 mb-2">{t('personal.full_name')} <span className="text-red-300">*</span></label>
+            <label className="block text-sm font-medium text-mist/90 mb-2">{t('personal.full_name')} <span className="text-err">*</span></label>
             <input
               type="text"
               value={formData.complete_name}
@@ -88,7 +88,7 @@ const CombinedStep1 = ({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-mist/90 mb-2">{t('personal.email')} <span className="text-red-300">*</span></label>
+              <label className="block text-sm font-medium text-mist/90 mb-2">{t('personal.email')} <span className="text-err">*</span></label>
               <input
                 type="email"
                 value={formData.email}
@@ -99,7 +99,7 @@ const CombinedStep1 = ({
               <FieldError error={validationErrors.email} />
             </div>
             <div>
-              <label className="block text-sm font-medium text-mist/90 mb-2">{t('personal.phone')} <span className="text-red-300">*</span></label>
+              <label className="block text-sm font-medium text-mist/90 mb-2">{t('personal.phone')} <span className="text-err">*</span></label>
               <input
                 type="tel"
                 value={formData.phone_number}
@@ -112,7 +112,7 @@ const CombinedStep1 = ({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-mist/90 mb-2">{t('personal.city')} <span className="text-red-300">*</span></label>
+              <label className="block text-sm font-medium text-mist/90 mb-2">{t('personal.city')} <span className="text-err">*</span></label>
               <LocationCombobox
                 value={formData.city}
                 onChange={(v) => handleInputChange("city", v)}
@@ -126,7 +126,7 @@ const CombinedStep1 = ({
               <FieldError error={validationErrors.city} />
             </div>
             <div>
-              <label className="block text-sm font-medium text-mist/90 mb-2">{t('personal.country')} <span className="text-red-300">*</span></label>
+              <label className="block text-sm font-medium text-mist/90 mb-2">{t('personal.country')} <span className="text-err">*</span></label>
               <LocationCombobox
                 value={formData.country}
                 onChange={(v) => handleInputChange("country", v)}
@@ -148,12 +148,12 @@ const CombinedStep1 = ({
         </h3>
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-mist/90 mb-2">{t('step1.summary_arabic')} <span className="text-red-300">*</span></label>
+            <label className="block text-sm font-medium text-mist/90 mb-2">{t('step1.summary_arabic')} <span className="text-err">*</span></label>
             <textarea
               value={formData.professional_summary}
               onChange={(e) => handleInputChange("professional_summary", e.target.value)}
               rows={4}
-              className={`w-full rounded-xl border ${validationErrors.professional_summary ? 'border-red-400 ring-2 ring-red-400/60' : 'border-white/10'} bg-white/[0.06] px-4 py-3 text-base text-mist placeholder:text-mist/40 transition-colors duration-300 resize-none`}
+              className={`w-full rounded-2xl border px-4 py-3 text-base resize-none ${validationErrors.professional_summary ? `border-err ${fieldErrorClassName}` : ''}`}
               placeholder={t('personal.summary_placeholder')}
             />
             <FieldError error={validationErrors.professional_summary} />
@@ -168,7 +168,7 @@ const CombinedStep1 = ({
               type="button"
               onClick={translateProfessionalSummary}
               disabled={isTranslating || !formData.professional_summary.trim() || (!unlimitedUsage && remainingSummaryTranslations <= 0)}
-              className="inline-flex items-center gap-2 sr-btn min-h-[48px] rounded-2xl bg-action text-darkBase px-6 py-3 text-[15px] font-semibold hover:bg-actionHover disabled:opacity-50 disabled:cursor-not-allowed shadow-glow-gold"
+              className="sr-btn sr-primary gap-2 px-6 text-[15px] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isTranslating ? (
                 <>
@@ -187,8 +187,8 @@ const CombinedStep1 = ({
           </div>
 
           {translationError && (
-            <div role="alert" className="p-3 border border-red-400/30 rounded-xl bg-red-500/10">
-              <p className="text-sm text-red-300 text-center">{translationError}</p>
+            <div role="alert" className="p-3 border border-err/30 rounded-xl bg-err/10">
+              <p className="text-sm text-err text-center">{translationError}</p>
             </div>
           )}
 

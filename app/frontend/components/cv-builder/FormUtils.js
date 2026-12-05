@@ -1,28 +1,28 @@
 // Shared form utilities and constants
-// Seera glass: dark-only fields, buttons and tiles shared by the builder steps.
+// Fields, buttons and tiles shared by the builder steps, light and dark.
 // Fields stay at 16px so iOS does not zoom on focus, and every control is at
-// least 44px tall. The site-wide gold :focus-visible outline is the focus ring.
-export const fieldClassName = "min-h-[48px] rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 text-base text-mist placeholder:text-mist/40 transition-colors duration-300 hover:bg-white/[0.08]";
+// least 44px tall. Colours, placeholder and the green focus ring come from the
+// site-wide field rule, so no colour utilities here.
+export const fieldClassName = "min-h-[48px] rounded-2xl border px-4 py-3 text-base";
 
 export const inputClassName = `w-full ${fieldClassName}`;
 
-// Appended to a field with a validation error. The global field rules pin the
-// border colour, so the error shows as a red ring.
-export const fieldErrorClassName = "ring-2 ring-red-400/60";
+// Appended to a field with a validation error, shown as a red ring.
+export const fieldErrorClassName = "ring-2 ring-err/60";
 
-export const buttonPrimaryClassName = "sr-btn sr-primary inline-flex items-center justify-center gap-2 min-h-[48px] rounded-2xl px-6 text-[15px] font-semibold shadow-glow touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed";
+export const buttonPrimaryClassName = "sr-btn sr-primary gap-2 px-6 text-[15px] touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed";
 
-export const buttonSecondaryClassName = "sr-btn glass-soft inline-flex items-center justify-center gap-2 min-h-[48px] rounded-2xl px-6 text-[15px] font-medium text-mist touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed";
+export const buttonSecondaryClassName = "sr-btn sr-outline gap-2 px-6 text-[15px] font-medium touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed";
 
-export const buttonDangerClassName = "sr-btn inline-flex items-center justify-center gap-2 min-h-[44px] rounded-2xl border border-red-400/30 bg-red-500/10 px-4 text-sm font-medium text-red-300 hover:bg-red-500/20 touch-manipulation";
+export const buttonDangerClassName = "sr-btn sr-danger gap-2 min-h-[44px] px-4 text-sm font-medium touch-manipulation";
 
-export const sectionHeaderClassName = "glass-soft inline-flex items-center justify-center w-16 h-16 rounded-[22px] text-gold mb-4";
+export const sectionHeaderClassName = "glass-soft inline-flex items-center justify-center w-16 h-16 rounded-[22px] text-primary mb-4";
 
 // A section panel inside the form card.
 export const panelClassName = "glass-soft rounded-[24px] p-4 sm:p-6";
 
 // Muted body copy, as on the landing.
-export const mutedTextStyle = { color: "rgba(238,243,238,0.7)" };
+export const mutedTextStyle = { color: "rgb(var(--sr-ink-rgb) / 0.7)" };
 
 // Form validation helpers
 export const isFieldEmpty = (value) => !value || value.trim() === '';

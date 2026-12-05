@@ -8,20 +8,15 @@
 <%# Long page: the layout lets the ambient scroll with it, so its orbs run the full page height. %>
 <% content_for :ambient_scrolls, true %>
 <%# The multi-step form grows long: the wrapper rises without sr-fadeUp's blur so it paints fast on phones. %>
-<div dir="<%= text_direction %>" class="sr-page relative overflow-clip leading-relaxed" style="color: #eef3ee; animation-name: sr-riseUp">
+<div dir="<%= text_direction %>" class="sr-page relative overflow-clip leading-relaxed text-mist" style="animation-name: sr-riseUp">
   <div class="relative mx-auto max-w-[1040px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-10">
-    <!-- Hero Header -->
-    <header class="flex flex-col items-center text-center gap-6">
-      <span class="glass-soft sr-up inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="animation-delay: 0s; color: rgba(238,243,238,0.9)">
-        <span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>
-        <%= t('home.resume_builder') %>
-      </span>
+    <header class="flex flex-col items-center text-center gap-5">
+      <span class="sr-badge sr-fade" style="--sr-fd: 0s"><span class="sr-dot w-2 h-2 rounded-full bg-primary ms-1.5"></span><%= t('home.resume_builder') %></span>
       <h1 class="m-0 font-semibold" style="font-size: clamp(32px, 4.6vw, 56px); line-height: 1.15; letter-spacing: -0.02em">
         <% words = t('resume.new_title').split %>
-        <% delay = 0.1 %>
-        <% words.each_with_index do |word, i| %><span class="sr-w" style="<%= 'color: #d6b877; ' if i == words.size - 1 && words.size > 1 %>animation-delay: <%= delay.round(2) %>s"><%= word %></span> <% delay += 0.08 %><% end %>
+        <% words.each_with_index do |word, i| %><span class="sr-w<%= ' text-primary' if i == words.size - 1 && words.size > 1 %>" style="--i: <%= i %>"><%= word %> </span><% end %>
       </h1>
-      <p class="sr-up m-0 text-[17px] sm:text-[19px] font-light max-w-[60ch]" style="animation-delay: .5s; color: rgba(238,243,238,0.7)"><%= t('resume.new_description') %></p>
+      <p class="sr-fade m-0 text-[17px] sm:text-[19px] font-light max-w-[60ch] text-mist/70" style="--sr-fd: .5s"><%= t('resume.new_description') %></p>
       <div class="w-full max-w-2xl text-start"><%= render 'shared/flash_alert' %></div>
     </header>
 

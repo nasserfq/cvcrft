@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import SidePanel from "./SidePanel";
 
 // Static page-1 WebP previews live in public/ats_previews (bin/rails ats_previews:generate).
 // Cards load the small thumbnail (1x/2x); the full image loads only in the lightbox.
@@ -26,105 +26,61 @@ const MagnifierIcon = ({ className }) => (
   </svg>
 );
 
-const AtsTemplateLightbox = ({ template, onClose, onUse, t }) => {
+// The full-size preview slides in as a side panel (a bottom sheet on phones).
+const AtsTemplatePreview = ({ template, open, onClose, onUse, t }) => {
   const closeRef = useRef(null);
-  const panelRef = useRef(null);
-  const onCloseRef = useRef(onClose);
   const [imageFailed, setImageFailed] = useState(false);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    const trigger = document.activeElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    closeRef.current?.focus();
-
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== "Tab" || !panelRef.current) return;
-      const focusable = panelRef.current.querySelectorAll("button:not([disabled])");
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-      if (trigger && typeof trigger.focus === "function") trigger.focus();
-    };
-  }, []);
-
+  useEffect(() => setImageFailed(false), [template?.key]);
+  if (!template) return null;
   const titleId = `ats-preview-title-${template.key}`;
 
-  // Portal to <body> so a transformed or backdrop-filtered ancestor cannot trap the fixed overlay.
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-6"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+  return (
+    <SidePanel
+      open={open}
+      onClose={onClose}
+      labelledBy={titleId}
+      initialFocusRef={closeRef}
+      className="w-[min(560px,100%)]! gap-4 text-mist"
     >
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="glass rounded-[28px] p-3 sm:p-5 w-full max-w-xl max-h-full flex flex-col text-mist"
-      >
-        <div className="mb-3 min-w-0">
-          <h2 id={titleId} className="text-base sm:text-lg font-semibold leading-snug text-mist">
-            {template.name}
-          </h2>
-          {template.description && (
-            <p className="text-xs sm:text-sm text-white/60 mt-0.5 line-clamp-2">{template.description}</p>
-          )}
-        </div>
-        <div className="flex-1 min-h-0 overflow-auto overscroll-contain rounded-xl border border-white/10 bg-white/5 flex items-center justify-center">
-          {imageFailed ? (
-            <p className="p-6 text-sm text-white/70 text-center">{template.description || template.name}</p>
-          ) : (
-            <img
-              src={atsFullSrc(template)}
-              alt={template.name}
-              decoding="async"
-              className="block max-h-[calc(100dvh-11rem)] sm:max-h-[85dvh] w-auto max-w-full bg-white keep-light"
-              onError={() => setImageFailed(true)}
-            />
-          )}
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 mt-3">
-          <button
-            ref={closeRef}
-            type="button"
-            onClick={onClose}
-            className="glass-soft sr-btn min-h-[44px] px-4 rounded-xl text-sm font-medium text-white hover:bg-white/10 touch-manipulation"
-          >
-            {t("templates.close")}
-          </button>
-          <button
-            type="button"
-            onClick={onUse}
-            className="sr-btn sr-primary min-h-[44px] px-4 rounded-xl text-sm font-semibold touch-manipulation"
-          >
-            {t("templates.use_template")}
-          </button>
-        </div>
+      <div className="min-w-0">
+        <h2 id={titleId} className="text-lg sm:text-xl font-semibold leading-snug text-mist">
+          {template.name}
+        </h2>
+        {template.description && (
+          <p className="text-sm text-mist/60 mt-1 line-clamp-2">{template.description}</p>
+        )}
       </div>
-    </div>,
-    document.body
+      <div className="flex-1 min-h-0 overflow-auto overscroll-contain rounded-2xl border border-line bg-bg-2 flex items-start justify-center">
+        {imageFailed ? (
+          <p className="p-6 text-sm text-mist/70 text-center">{template.description || template.name}</p>
+        ) : (
+          <img
+            src={atsFullSrc(template)}
+            alt={template.name}
+            decoding="async"
+            className="block w-full h-auto bg-white keep-light"
+            onError={() => setImageFailed(true)}
+          />
+        )}
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button
+          ref={closeRef}
+          type="button"
+          onClick={onClose}
+          className="sr-btn sr-outline sr-sm min-h-[44px] touch-manipulation"
+        >
+          {t("templates.close")}
+        </button>
+        <button
+          type="button"
+          onClick={onUse}
+          className="sr-btn sr-primary sr-sm min-h-[44px] touch-manipulation"
+        >
+          {t("templates.use_template")}
+        </button>
+      </div>
+    </SidePanel>
   );
 };
 
@@ -142,12 +98,17 @@ const ReviewStep = ({
 }) => {
   const { t } = useTranslation();
   const [previewTemplate, setPreviewTemplate] = useState(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [failedPreviews, setFailedPreviews] = useState({});
   const markPreviewFailed = useCallback(
     (key) => setFailedPreviews((prev) => (prev[key] ? prev : { ...prev, [key]: true })),
     []
   );
-  const closePreview = useCallback(() => setPreviewTemplate(null), []);
+  const closePreview = useCallback(() => setPreviewOpen(false), []);
+  const openPreview = useCallback((template) => {
+    setPreviewTemplate(template);
+    setPreviewOpen(true);
+  }, []);
 
   return (
     <div className="space-y-4 sm:space-y-6 -mx-1 sm:mx-0">
@@ -180,12 +141,12 @@ const ReviewStep = ({
                   onClick={() => onTemplateChange(template.key)}
                   className={`flex flex-col w-full h-full text-start p-2 sm:p-2.5 rounded-xl border transition-all touch-manipulation min-h-[44px] ${
                     isSelected
-                      ? "border-primary bg-primary/20 ring-2 ring-primary/25"
-                      : "border-white/10 bg-white/[0.04] hover:bg-white/[0.07] hover:border-primary/40 active:scale-[0.99]"
+                      ? "border-primary bg-primary/10 ring-2 ring-primary/25"
+                      : "border-line bg-fill/[0.04] hover:bg-fill/[0.07] hover:border-primary/40 active:scale-[0.99]"
                   }`}
                 >
                   {hasImage && (
-                    <span className="block w-full aspect-[1/1.294] rounded-lg overflow-hidden border border-white/10 bg-white keep-light mb-2">
+                    <span className="block w-full aspect-[1/1.294] rounded-lg overflow-hidden border border-line bg-white keep-light mb-2">
                       <img
                         src={atsThumbSrc(template)}
                         srcSet={`${atsThumbSrc(template)} 1x, ${atsThumb2xSrc(template)} 2x`}
@@ -199,7 +160,7 @@ const ReviewStep = ({
                       />
                     </span>
                   )}
-                  <span className="block text-sm font-medium text-white leading-snug px-0.5">
+                  <span className="block text-sm font-medium text-mist leading-snug px-0.5">
                     {template.name}
                   </span>
                   <span className="block text-xs text-mist/55 mt-1 line-clamp-2 leading-relaxed px-0.5">
@@ -209,12 +170,12 @@ const ReviewStep = ({
                 {hasImage && (
                   <button
                     type="button"
-                    onClick={() => setPreviewTemplate(template)}
+                    onClick={() => openPreview(template)}
                     aria-label={`${t("templates.preview_template")}: ${template.name}`}
                     title={t("templates.preview_template")}
                     className="absolute top-2 end-2 h-11 w-11 inline-flex items-center justify-center rounded-full touch-manipulation group focus-visible:outline-none"
                   >
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-[#07120D]/70 backdrop-blur-md text-white transition-transform group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-primary">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-line-2 bg-black/55 backdrop-blur-md text-white transition-transform group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-primary">
                       <MagnifierIcon className="h-4 w-4" />
                     </span>
                   </button>
@@ -227,7 +188,7 @@ const ReviewStep = ({
 
       <div className="glass-soft w-full max-w-4xl mx-auto rounded-[24px] overflow-hidden">
         {resumeId && pdfPreviewUrl && (
-          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-white/5">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-line bg-fill/5">
             <span className="text-xs sm:text-sm font-medium text-mist/80 truncate">
               {t("preview.title")}
             </span>
@@ -246,7 +207,7 @@ const ReviewStep = ({
           <div className="p-4 text-sm text-mist/55 text-center">{t("preview.loading")}</div>
         )}
         {pdfPreviewError && (
-          <div className="p-4 text-sm text-red-300 text-center break-words px-3">{pdfPreviewError}</div>
+          <div className="p-4 text-sm text-err text-center break-words px-3">{pdfPreviewError}</div>
         )}
         {!resumeId && !pdfPreviewError && (
           <div className="p-4 text-sm text-mist/55 text-center px-3">
@@ -255,9 +216,9 @@ const ReviewStep = ({
         )}
 
         {resumeId && pdfPreviewUrl && (
-          <div className="relative w-full overflow-hidden bg-black/20">
+          <div className="relative w-full overflow-hidden bg-bg-2">
             {isPdfPreviewLoading && (
-              <div className="absolute inset-0 z-10 flex items-center justify-center bg-darkBase/70 backdrop-blur-sm">
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-bg/70 backdrop-blur-sm">
                 <span className="text-sm text-mist/55">{t("preview.loading")}</span>
               </div>
             )}
@@ -280,17 +241,16 @@ const ReviewStep = ({
 
       <div className="pt-2">{renderSaveDraftButton(4)}</div>
 
-      {previewTemplate && (
-        <AtsTemplateLightbox
-          template={previewTemplate}
-          t={t}
-          onClose={closePreview}
-          onUse={() => {
-            onTemplateChange(previewTemplate.key);
-            setPreviewTemplate(null);
-          }}
-        />
-      )}
+      <AtsTemplatePreview
+        template={previewTemplate}
+        open={previewOpen}
+        t={t}
+        onClose={closePreview}
+        onUse={() => {
+          onTemplateChange(previewTemplate.key);
+          setPreviewOpen(false);
+        }}
+      />
     </div>
   );
 };

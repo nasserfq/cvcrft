@@ -2,13 +2,13 @@
 <% dir = en ? "ltr" : "rtl" %>
 <% content_for :title, en ? "Analyzing your CV" : "جاري تحليل سيرتك الذاتية" %>
 
-<div dir="<%= dir %>" lang="<%= en ? 'en' : 'ar' %>" class="sr-page relative overflow-clip leading-relaxed" style="color: #eef3ee">
+<div dir="<%= dir %>" lang="<%= en ? 'en' : 'ar' %>" class="sr-page relative overflow-clip leading-relaxed" style="color: var(--sr-ink)">
   <%# Lower glows: the layout's ambient layer is fixed to one viewport, so orbs further down the page live here, as on the landing. %>
   <div aria-hidden="true" class="absolute inset-0 pointer-events-none overflow-hidden">
-    <div class="sr-orb3" style="position: absolute; top: 900px; right: 4%; width: 620px; height: 620px; border-radius: 50%; background: radial-gradient(circle, rgba(0,108,53,0.35), rgba(0,108,53,0) 65%); filter: blur(50px)"></div>
-    <div class="sr-orb2" style="position: absolute; top: 1600px; left: -160px; width: 680px; height: 680px; border-radius: 50%; background: radial-gradient(circle, rgba(214,184,119,0.38), rgba(214,184,119,0) 65%); filter: blur(60px)"></div>
-    <div class="sr-orb1" style="position: absolute; top: 2400px; right: 12%; width: 720px; height: 720px; border-radius: 50%; background: radial-gradient(circle, rgba(0,150,85,0.4), rgba(0,150,85,0) 65%); filter: blur(60px)"></div>
-    <div class="sr-orb2" style="position: absolute; top: 3200px; left: 6%; width: 640px; height: 640px; border-radius: 50%; background: radial-gradient(circle, rgba(200,169,106,0.36), rgba(200,169,106,0) 65%); filter: blur(60px)"></div>
+    <div class="sr-orb3" style="position: absolute; top: 900px; right: 4%; width: 620px; height: 620px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow), transparent 65%); filter: blur(50px)"></div>
+    <div class="sr-orb2" style="position: absolute; top: 1600px; left: -160px; width: 680px; height: 680px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow-2), transparent 65%); filter: blur(60px)"></div>
+    <div class="sr-orb1" style="position: absolute; top: 2400px; right: 12%; width: 720px; height: 720px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow), transparent 65%); filter: blur(60px)"></div>
+    <div class="sr-orb2" style="position: absolute; top: 3200px; left: 6%; width: 640px; height: 640px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow-2), transparent 65%); filter: blur(60px)"></div>
   </div>
   <div class="relative mx-auto max-w-[820px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
     <%= render "shared/ai_progress",

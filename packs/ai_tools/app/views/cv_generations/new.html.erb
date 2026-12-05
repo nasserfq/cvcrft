@@ -34,34 +34,35 @@
     }
   </style>
 <% end %>
-<% muted = "color: rgba(238,243,238,0.7)" %>
+<% muted = "color: rgb(var(--sr-ink-rgb) / 0.7)" %>
 
-<div dir="<%= text_direction %>" class="sr-page relative overflow-clip leading-relaxed" style="color: #eef3ee; animation-name: sr-riseUp">
+<div dir="<%= text_direction %>" class="sr-page relative overflow-clip leading-relaxed" style="color: var(--sr-ink); animation-name: sr-riseUp">
   <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
     <%= render 'shared/flash_alert' %>
 
     <!-- Header -->
     <header class="flex flex-col items-center text-center gap-5">
-      <span class="glass-soft sr-up inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="animation-delay: 0s; color: rgba(238,243,238,0.9)">
+      <span class="glass-soft sr-up inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="animation-delay: 0s; color: rgb(var(--sr-ink-rgb) / 0.9)">
         <span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>
         <%= t('cv_generation.badge') %>
       </span>
       <h1 class="m-0 font-semibold" style="font-size: clamp(34px, 4.6vw, 56px); line-height: 1.15; letter-spacing: -0.02em">
         <% words = t('cv_generation.title').split %>
         <% delay = 0.1 %>
-        <% words.each_with_index do |word, i| %><span class="sr-w" style="<%= 'color: #d6b877; ' if i == words.size - 1 && words.size > 1 %>animation-delay: <%= delay.round(2) %>s"><%= word %></span> <% delay += 0.08 %><% end %>
+        <% words.each_with_index do |word, i| %><span class="sr-w" style="<%= 'color: var(--sr-main-text); ' if i == words.size - 1 && words.size > 1 %>animation-delay: <%= delay.round(2) %>s"><%= word %></span> <% delay += 0.08 %><% end %>
       </h1>
       <p class="sr-up m-0 font-light text-[17px] max-w-[56ch]" style="animation-delay: .35s; <%= muted %>"><%= t('cv_generation.description') %></p>
     </header>
 
-        <div id="cv-generation-results">
+        <% prefill_job_title = params[:job_title].is_a?(String) ? params[:job_title].squish.first(200).presence : nil %>
+        <%= tag.div id: "cv-generation-results", data: { prefill_job_title: prefill_job_title } do %>
           <div id="cv-generation-bootstrapping" class="glass sr-up rounded-[32px] py-14 px-6 flex flex-col items-center gap-4 text-center" style="animation-delay: .45s" role="status">
-            <span class="glass-soft sr-float w-14 h-14 rounded-2xl flex items-center justify-center" style="color: #d6b877">
+            <span class="glass-soft sr-float w-14 h-14 rounded-2xl flex items-center justify-center" style="color: var(--sr-main-text)">
               <svg class="sr-spin" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 019 9"></path><circle cx="12" cy="12" r="9" stroke-opacity="0.2"></circle></svg>
             </span>
-            <p class="m-0 text-[15px]" style="color: rgba(238,243,238,0.7)"><%= t('cv_generation.loading_data') %></p>
+            <p class="m-0 text-[15px]" style="color: rgb(var(--sr-ink-rgb) / 0.7)"><%= t('cv_generation.loading_data') %></p>
           </div>
-        </div>
+        <% end %>
         <%# Live percentage for the generation wait; React moves it into place while generating. %>
         <% cvgen_en = I18n.locale.to_s == "en" %>
         <div id="cvgen-progress-home" hidden>
@@ -169,14 +170,14 @@
 
           const toast = document.createElement('div');
           toast.setAttribute('role', opts.type === 'info' ? 'status' : 'alert');
-          toast.className = 'glass pointer-events-auto w-full max-w-md rounded-2xl px-4 py-3 text-sm text-white shadow-2xl flex items-start gap-3 border ' +
-            (opts.type === 'info' ? 'border-white/15' : 'border-red-400/40');
+          toast.className = 'glass pointer-events-auto w-full max-w-md rounded-2xl px-4 py-3 text-sm text-mist shadow-2xl flex items-start gap-3 border ' +
+            (opts.type === 'info' ? 'border-line-2' : 'border-err/40');
           toast.style.transition = 'opacity .2s ease, transform .2s ease';
           toast.style.opacity = '0';
           toast.style.transform = 'translateY(8px)';
 
           const dot = document.createElement('span');
-          dot.className = 'mt-1.5 h-2 w-2 shrink-0 rounded-full ' + (opts.type === 'info' ? 'bg-primary' : 'bg-red-400');
+          dot.className = 'mt-1.5 h-2 w-2 shrink-0 rounded-full ' + (opts.type === 'info' ? 'bg-primary' : 'bg-err');
           dot.setAttribute('aria-hidden', 'true');
 
           const body = document.createElement('div');
@@ -196,7 +197,7 @@
 
           const close = document.createElement('button');
           close.type = 'button';
-          close.className = 'sr-hit shrink-0 -m-1 h-8 w-8 inline-flex items-center justify-center rounded-full text-white/70 hover:text-white hover:bg-white/10';
+          close.className = 'sr-hit shrink-0 -m-1 h-8 w-8 inline-flex items-center justify-center rounded-full text-mist/70 hover:text-mist hover:bg-fill/10';
           close.setAttribute('aria-label', (window.CV_TRANSLATIONS && window.CV_TRANSLATIONS.toast_close) || 'Dismiss');
           close.textContent = '\u00D7';
 
@@ -299,9 +300,9 @@
           render() {
             if (this.state.hasError) {
               return (
-                <div role="alert" className="glass-soft rounded-2xl p-4" style={{ borderColor: 'rgba(248,113,113,0.4)' }}>
-                  <h2 className="m-0 text-red-200 font-medium">{t.error_occurred}</h2>
-                  <p className="m-0 text-red-300/80 text-sm mt-2">{this.state.error?.message || t.unknown_error}</p>
+                <div role="alert" className="glass-soft rounded-2xl p-4" style={{ borderColor: 'color-mix(in srgb, var(--sr-err) 35%, transparent)' }}>
+                  <h2 className="m-0 text-err font-medium">{t.error_occurred}</h2>
+                  <p className="m-0 text-err/80 text-sm mt-2">{this.state.error?.message || t.unknown_error}</p>
                 </div>
               );
             }
@@ -315,9 +316,9 @@
           } catch (error) {
             console.error('🔴 Render Error:', error);
             return (
-              <div role="alert" className="glass-soft rounded-2xl p-4" style={{ borderColor: 'rgba(248,113,113,0.4)' }}>
-                <h2 className="m-0 text-red-200 font-medium">{t.render_error}</h2>
-                <p className="m-0 text-red-300/80 text-sm mt-2">{error.message}</p>
+              <div role="alert" className="glass-soft rounded-2xl p-4" style={{ borderColor: 'color-mix(in srgb, var(--sr-err) 35%, transparent)' }}>
+                <h2 className="m-0 text-err font-medium">{t.render_error}</h2>
+                <p className="m-0 text-err/80 text-sm mt-2">{error.message}</p>
               </div>
             );
           }
@@ -362,7 +363,7 @@
         // Numbered section heading for the three steps of the form.
         const StepTitle = ({ number, label }) => (
           <div className="flex items-center gap-3">
-            <span className="glass-soft sr-mono flex-none w-9 h-9 rounded-xl inline-flex items-center justify-center text-sm font-semibold" style={{ color: '#d6b877' }}>{number}</span>
+            <span className="glass-soft sr-mono flex-none w-9 h-9 rounded-xl inline-flex items-center justify-center text-sm font-semibold" style={{ color: 'var(--sr-main-text)' }}>{number}</span>
             <h2 className="m-0 text-[18px] sm:text-[20px] font-semibold text-mist">{label}</h2>
           </div>
         );
@@ -370,7 +371,7 @@
         // Glass loading card with the landing's slow spinner.
         const GlassLoader = ({ label, hint }) => (
           <div className="glass rounded-[32px] py-14 px-6 flex flex-col items-center gap-4 text-center" role="status">
-            <span className="glass-soft sr-float w-14 h-14 rounded-2xl flex items-center justify-center" style={{ color: '#d6b877' }}>
+            <span className="glass-soft sr-float w-14 h-14 rounded-2xl flex items-center justify-center" style={{ color: 'var(--sr-main-text)' }}>
               <svg className="sr-spin" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
                 <path d="M12 3a9 9 0 019 9" />
                 <circle cx="12" cy="12" r="9" strokeOpacity="0.2" />
@@ -437,7 +438,7 @@
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={titleId}
-                className="glass rounded-2xl p-3 sm:p-4 w-full max-w-xl max-h-full flex flex-col text-white"
+                className="glass rounded-2xl p-3 sm:p-4 w-full max-w-xl max-h-full flex flex-col text-mist"
               >
                 <div className="flex items-start justify-between gap-3 mb-3">
                   <div className="min-w-0">
@@ -445,13 +446,13 @@
                       {template.name}
                     </h2>
                     {template.description && (
-                      <p className="text-xs sm:text-sm text-white/60 mt-0.5 line-clamp-2">{template.description}</p>
+                      <p className="text-xs sm:text-sm text-mist/60 mt-0.5 line-clamp-2">{template.description}</p>
                     )}
                   </div>
                 </div>
-                <div className="flex-1 min-h-0 overflow-auto overscroll-contain rounded-xl border border-white/10 bg-white/5 flex items-center justify-center">
+                <div className="flex-1 min-h-0 overflow-auto overscroll-contain rounded-xl border border-line bg-fill/5 flex items-center justify-center">
                   {imageFailed ? (
-                    <p className="p-6 text-sm text-white/70 text-center">{template.description || template.name}</p>
+                    <p className="p-6 text-sm text-mist/70 text-center">{template.description || template.name}</p>
                   ) : (
                     <img
                       src={atsFullSrc(template)}
@@ -467,14 +468,14 @@
                     ref={closeRef}
                     type="button"
                     onClick={onClose}
-                    className="glass-soft sr-btn min-h-[44px] px-4 rounded-xl text-sm font-medium text-white hover:bg-white/10 touch-manipulation"
+                    className="glass-soft sr-btn min-h-[44px] px-4 rounded-full text-sm font-medium text-mist hover:bg-fill/10 touch-manipulation"
                   >
                     {t.close}
                   </button>
                   <button
                     type="button"
                     onClick={onUse}
-                    className="sr-btn sr-primary min-h-[44px] px-4 rounded-xl text-sm font-semibold touch-manipulation"
+                    className="sr-btn sr-primary min-h-[44px] px-4 rounded-full text-sm font-semibold touch-manipulation"
                   >
                     {t.use_template}
                   </button>
@@ -489,7 +490,8 @@
           console.log('🔄 CvGeneratorApp component rendering...');
 
           // Form state
-          const [jobDescription, setJobDescription] = useState('');
+          // The landing's job title pill arrives as ?job_title= and pre-fills the job description.
+          const [jobDescription, setJobDescription] = useState(() => document.getElementById('cv-generation-results')?.dataset.prefillJobTitle || '');
           const [selectedResumeId, setSelectedResumeId] = useState('');
           const [selectedAtsTemplate, setSelectedAtsTemplate] = useState(
             window.CV_DEFAULT_ATS_TEMPLATE || 'harvard_classic'
@@ -906,20 +908,20 @@
           const pdfIsReady = (meta) => meta?.pdf_generated === true || meta?.pdf_generated === 'true' || meta?.pdf_generated === 1;
           const formDisabled = isGenerating || !selectedResumeId || !jobDescription.trim() || !selectedAtsTemplate || userCvCount >= maxCvGenerations;
           const chipBase = 'glass-soft inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium';
-          const smallBtn = 'sr-btn glass-soft flex-1 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 rounded-xl text-xs font-medium text-mist touch-manipulation';
-          const smallDangerBtn = smallBtn + ' hover:text-red-300';
+          const smallBtn = 'sr-btn glass-soft flex-1 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 rounded-full text-xs font-medium text-mist touch-manipulation';
+          const smallDangerBtn = smallBtn + ' hover:text-err';
 
           return (
             <div className="cv-generator-app flex flex-col gap-6">
               {error && (
-                <div role="alert" className="glass-soft sr-up rounded-2xl p-4 flex items-start gap-3" style={{ borderColor: 'rgba(248,113,113,0.4)' }}>
-                  <span className="mt-0.5 text-red-300"><Icon name="alert" className="w-5 h-5" /></span>
+                <div role="alert" className="glass-soft sr-up rounded-2xl p-4 flex items-start gap-3" style={{ borderColor: 'color-mix(in srgb, var(--sr-err) 35%, transparent)' }}>
+                  <span className="mt-0.5 text-err"><Icon name="alert" className="w-5 h-5" /></span>
                   <div className="min-w-0 flex-1">
-                    <p className="m-0 text-[15px] text-red-200">{error}</p>
+                    <p className="m-0 text-[15px] text-err">{error}</p>
                     {upgradeUrl && (
                       <a
                         href={upgradeUrl}
-                        className="sr-btn sr-primary mt-3 inline-flex min-h-[44px] items-center px-4 rounded-xl text-sm font-semibold touch-manipulation"
+                        className="sr-btn sr-primary mt-3 inline-flex min-h-[44px] items-center px-4 rounded-full text-sm font-semibold touch-manipulation"
                       >
                         {t.get_more_credits}
                       </a>
@@ -935,7 +937,7 @@
                   value={jobDescription}
                   onChange={(e) => setJobDescription(e.target.value)}
                   placeholder={t.job_description_placeholder}
-                  className="glass-soft w-full px-4 py-3.5 rounded-2xl text-[15px] leading-relaxed text-mist placeholder:text-mist/40 focus:outline-none focus:ring-2 focus:ring-primary/60 focus:border-primary/60 resize-none"
+                  className="sr-input leading-relaxed placeholder:text-mist/40 resize-none"
                   rows="5"
                 />
               </section>
@@ -961,11 +963,11 @@
                           className={`sr-lift flex flex-col w-full h-full text-start p-2 sm:p-2.5 rounded-[20px] border transition-all touch-manipulation min-h-[44px] ${
                             isSelected
                               ? 'border-primary bg-primary/15 ring-2 ring-primary/30'
-                              : 'glass-soft hover:border-white/25 active:scale-[0.99]'
+                              : 'glass-soft hover:border-line-2 active:scale-[0.99]'
                           }`}
                         >
                           {hasImage && (
-                            <span className="block w-full aspect-[1/1.294] rounded-[14px] overflow-hidden border border-white/10 bg-white keep-light mb-2 shadow-sm">
+                            <span className="block w-full aspect-[1/1.294] rounded-[14px] overflow-hidden border border-line bg-white keep-light mb-2 shadow-sm">
                               <img
                                 src={atsThumbSrc(template)}
                                 srcSet={atsThumbSrc(template) + ' 1x, ' + atsThumb2xSrc(template) + ' 2x'}
@@ -980,7 +982,7 @@
                             </span>
                           )}
                           <span className="flex items-center gap-1.5 text-sm font-medium text-mist leading-snug px-0.5">
-                            {isSelected && <span className="text-[#2fa36b]"><Icon name="check" className="w-4 h-4" /></span>}
+                            {isSelected && <span className="text-[var(--sr-ok)]"><Icon name="check" className="w-4 h-4" /></span>}
                             {template.name}
                           </span>
                           <span className="block text-xs text-mist/60 mt-1 line-clamp-2 px-0.5">
@@ -996,7 +998,7 @@
                             data-testid="ats-preview-button"
                             className="absolute top-2 end-2 h-11 w-11 inline-flex items-center justify-center rounded-full touch-manipulation group focus-visible:outline-none"
                           >
-                            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-[#07120D]/70 backdrop-blur-md text-white shadow-md transition-transform group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-primary">
+                            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-line-2 bg-bg/70 backdrop-blur-md text-mist shadow-md transition-transform group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-primary">
                               <MagnifierIcon className="h-4 w-4" />
                             </span>
                           </button>
@@ -1018,10 +1020,10 @@
                     const genSummary = gen && (gen.professional_summary_english || gen.professional_summary);
                     const builderSummary = resume.professional_summary_english || resume.professional_summary;
                     const statusTone = !gen ? null :
-                      gen.status === 'completed' ? { color: '#2fa36b', label: t.pdf_available } :
-                      gen.status === 'processing' ? { color: '#d6b877', label: t.processing } :
-                      gen.status === 'failed' ? { color: '#fca5a5', label: t.generation_failed } :
-                      { color: 'rgba(238,243,238,0.6)', label: t.not_specified };
+                      gen.status === 'completed' ? { color: 'var(--sr-ok)', label: t.pdf_available } :
+                      gen.status === 'processing' ? { color: 'var(--sr-warn)', label: t.processing } :
+                      gen.status === 'failed' ? { color: 'var(--sr-err)', label: t.generation_failed } :
+                      { color: 'rgb(var(--sr-ink-rgb) / 0.6)', label: t.not_specified };
                     return (
                       <div
                         key={resumeId}
@@ -1031,7 +1033,7 @@
                         className={`sr-lift rounded-[24px] p-4 sm:p-5 cursor-pointer flex flex-col gap-3 border transition-all ${
                           isSelected
                             ? 'border-primary bg-primary/10 ring-2 ring-primary/30'
-                            : 'glass-soft hover:border-white/25'
+                            : 'glass-soft hover:border-line-2'
                         }`}
                         onClick={() => setSelectedResumeId(resumeId.toString())}
                         onKeyDown={(e) => {
@@ -1046,12 +1048,12 @@
                           <div className="flex items-center justify-between gap-2">
                             <h3 className="m-0 text-[16px] font-semibold text-mist truncate">{resume.complete_name}</h3>
                             {resume.is_cv_builder && (
-                              <span className={chipBase} style={{ background: 'rgba(47,163,107,0.12)', borderColor: 'rgba(47,163,107,0.35)', color: '#2fa36b' }}>
+                              <span className={chipBase} style={{ background: 'color-mix(in srgb, var(--sr-ok) 12%, transparent)', borderColor: 'color-mix(in srgb, var(--sr-ok) 35%, transparent)', color: 'var(--sr-ok)' }}>
                                 CV Builder
                               </span>
                             )}
                             {resume.is_ai_generated && (
-                              <span className={chipBase} style={{ background: 'rgba(214,184,119,0.12)', borderColor: 'rgba(214,184,119,0.4)', color: '#d6b877' }}>
+                              <span className={chipBase} style={{ background: 'rgb(var(--sr-fill-rgb) / 0.08)', borderColor: 'var(--sr-line-2)', color: 'var(--sr-main-text)' }}>
                                 <Icon name="spark" className="w-3 h-3" />
                                 {t.ai_generated}
                               </span>
@@ -1092,16 +1094,16 @@
                               )}
                             </div>
                             {genSummary && (
-                              <p className="m-0 text-xs leading-relaxed" style={{ color: '#d6b877' }}>
+                              <p className="m-0 text-xs leading-relaxed" style={{ color: 'var(--sr-main-text)' }}>
                                 <span className="font-semibold">{t.professional_summary}</span>
                                 <span> {genSummary.substring(0, 120)}{genSummary.length > 120 ? '...' : ''}</span>
                               </p>
                             )}
                           </div>
                         ) : resume.is_cv_builder ? (
-                          <div className="glass-soft rounded-[16px] p-3 flex flex-col gap-1.5" style={{ background: 'rgba(47,163,107,0.08)', borderColor: 'rgba(47,163,107,0.25)' }}>
+                          <div className="glass-soft rounded-[16px] p-3 flex flex-col gap-1.5" style={{ background: 'color-mix(in srgb, var(--sr-ok) 8%, transparent)', borderColor: 'color-mix(in srgb, var(--sr-ok) 30%, transparent)' }}>
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: '#2fa36b' }}>
+                              <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--sr-ok)' }}>
                                 <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'currentColor' }}></span>
                                 {t.cv_builder_resume}
                               </span>
@@ -1112,7 +1114,7 @@
                             </div>
                             {builderSummary && (
                               <p className="m-0 text-xs leading-relaxed text-mist/75">
-                                <span className="font-semibold" style={{ color: '#2fa36b' }}>{t.professional_summary}</span>
+                                <span className="font-semibold" style={{ color: 'var(--sr-ok)' }}>{t.professional_summary}</span>
                                 <span> {builderSummary.substring(0, 120)}{builderSummary.length > 120 ? '...' : ''}</span>
                               </p>
                             )}
@@ -1204,7 +1206,7 @@
 
                         {/* Selection indicator */}
                         {isSelected && (
-                          <div className="flex items-center justify-center gap-2 text-sm font-medium" style={{ color: '#2fa36b' }}>
+                          <div className="flex items-center justify-center gap-2 text-sm font-medium" style={{ color: 'var(--sr-ok)' }}>
                             <Icon name="check" className="w-4 h-4" />
                             <span>{t.selected}</span>
                           </div>
@@ -1221,8 +1223,7 @@
                   type="button"
                   onClick={handleSubmit}
                   disabled={formDisabled}
-                  className="sr-btn sr-primary w-full inline-flex items-center justify-center gap-2.5 min-h-[56px] px-6 rounded-2xl font-semibold text-[16px] border-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed touch-manipulation"
-                  style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.5), 0 18px 40px -18px rgba(0,140,78,0.6)' }}
+                  className="sr-btn sr-primary w-full inline-flex items-center justify-center gap-2.5 min-h-[56px] px-6 rounded-full font-semibold text-[16px] border-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed touch-manipulation"
                 >
                   <Icon name="spark" className="w-5 h-5" />
                   {isGenerating ? t.generating :
@@ -1237,25 +1238,25 @@
                   {isGenerating && <GenerationProgress />}
 
                   {error && (
-                    <div className="glass-soft rounded-2xl p-4 flex items-start gap-3" style={{ borderColor: 'rgba(248,113,113,0.4)' }}>
-                      <span className="mt-0.5 text-red-300"><Icon name="alert" className="w-5 h-5" /></span>
-                      <p className="m-0 text-[15px] text-red-200">{error}</p>
+                    <div className="glass-soft rounded-2xl p-4 flex items-start gap-3" style={{ borderColor: 'color-mix(in srgb, var(--sr-err) 35%, transparent)' }}>
+                      <span className="mt-0.5 text-err"><Icon name="alert" className="w-5 h-5" /></span>
+                      <p className="m-0 text-[15px] text-err">{error}</p>
                     </div>
                   )}
 
                   {cvData && !isGenerating && (
                     <section className="glass sr-up relative overflow-hidden rounded-[32px] p-6 sm:p-8 flex flex-col gap-5">
-                      <div aria-hidden="true" className="absolute rounded-full pointer-events-none" style={{ top: '-140px', insetInlineEnd: '-80px', width: '380px', height: '380px', background: 'radial-gradient(circle, rgba(0,150,85,0.32), rgba(0,150,85,0) 65%)', filter: 'blur(30px)' }}></div>
+                      <div aria-hidden="true" className="absolute rounded-full pointer-events-none" style={{ top: '-140px', insetInlineEnd: '-80px', width: '380px', height: '380px', background: 'radial-gradient(circle, var(--sr-glow), transparent 65%)', filter: 'blur(30px)' }}></div>
                       <div className="relative flex items-center justify-between gap-3 flex-wrap">
                         <h3 className="m-0 text-[22px] font-semibold text-mist">{t.cv_created_success}</h3>
-                        <span className={chipBase} style={{ background: 'rgba(47,163,107,0.12)', borderColor: 'rgba(47,163,107,0.35)', color: '#2fa36b' }}>
+                        <span className={chipBase} style={{ background: 'color-mix(in srgb, var(--sr-ok) 12%, transparent)', borderColor: 'color-mix(in srgb, var(--sr-ok) 35%, transparent)', color: 'var(--sr-ok)' }}>
                           <Icon name="doc" className="w-3.5 h-3.5" />
                           {t.pdf_ready}
                         </span>
                       </div>
 
                       <div className="relative flex flex-col gap-2">
-                        <h4 className="m-0 text-sm font-medium" style={{ color: '#d6b877' }}>{t.new_professional_summary}</h4>
+                        <h4 className="m-0 text-sm font-medium" style={{ color: 'var(--sr-main-text)' }}>{t.new_professional_summary}</h4>
                         <div className="glass-soft rounded-[20px] p-4">
                           <p className="m-0 text-[15px] text-mist/85 leading-relaxed whitespace-pre-wrap">{cvData.generated_content}</p>
                         </div>
@@ -1266,8 +1267,7 @@
                           <button
                             type="button"
                             onClick={() => setShowPdfModal(true)}
-                            className="sr-btn sr-primary flex-1 inline-flex items-center justify-center gap-2.5 min-h-[52px] px-5 rounded-2xl font-semibold text-[15px] border-0 cursor-pointer"
-                            style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.5), 0 18px 40px -18px rgba(0,140,78,0.6)' }}
+                            className="sr-btn sr-primary flex-1 inline-flex items-center justify-center gap-2.5 min-h-[52px] px-5 rounded-full font-semibold text-[15px] border-0 cursor-pointer"
                           >
                             <Icon name="eye" className="w-4 h-4" />
                             {t.preview_pdf}
@@ -1275,15 +1275,15 @@
                           <button
                             type="button"
                             onClick={downloadPdf}
-                            className="sr-btn glass-soft flex-1 inline-flex items-center justify-center gap-2.5 min-h-[52px] px-5 rounded-2xl text-[15px] text-mist cursor-pointer"
+                            className="sr-btn glass-soft flex-1 inline-flex items-center justify-center gap-2.5 min-h-[52px] px-5 rounded-full text-[15px] text-mist cursor-pointer"
                           >
                             <Icon name="download" className="w-4 h-4" />
                             {t.download_pdf}
                           </button>
                         </div>
                       ) : (
-                        <div className="relative glass-soft rounded-[20px] p-4 flex flex-col gap-1" style={{ borderColor: 'rgba(214,184,119,0.4)' }}>
-                          <div className="flex items-center gap-2" style={{ color: '#d6b877' }}>
+                        <div className="relative glass-soft rounded-[20px] p-4 flex flex-col gap-1" style={{ borderColor: 'color-mix(in srgb, var(--sr-warn) 35%, transparent)' }}>
+                          <div className="flex items-center gap-2" style={{ color: 'var(--sr-warn)' }}>
                             <Icon name="alert" className="w-5 h-5" />
                             <span className="font-medium">{t.pdf_not_available}</span>
                           </div>
@@ -1302,21 +1302,21 @@
 
               {/* Generated CV PDF, full screen */}
               {showPdfModal && cvData && ReactDOM.createPortal(
-                <div className="fixed inset-0 z-50 flex flex-col bg-[#07120D]/95 backdrop-blur-xl text-mist pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]" role="dialog" aria-modal="true" aria-label={t.cv_preview}>
-                  <div className="flex items-center justify-between gap-3 p-4 border-b border-white/10">
+                <div className="fixed inset-0 z-50 flex flex-col bg-bg/95 backdrop-blur-xl text-mist pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]" role="dialog" aria-modal="true" aria-label={t.cv_preview}>
+                  <div className="flex items-center justify-between gap-3 p-4 border-b border-line">
                     <h3 className="m-0 text-lg font-semibold">{t.cv_preview}</h3>
                     <button
                       type="button"
                       onClick={() => setShowPdfModal(false)}
                       aria-label={t.close}
-                      className="sr-btn glass-soft h-11 w-11 inline-flex items-center justify-center rounded-full text-mist/80 hover:text-white"
+                      className="sr-btn glass-soft h-11 w-11 inline-flex items-center justify-center rounded-full text-mist/80 hover:text-mist"
                     >
                       <Icon name="close" className="w-5 h-5" />
                     </button>
                   </div>
 
                   <div className="flex-1 overflow-hidden p-2 sm:p-4">
-                    <div className="h-full rounded-[20px] overflow-hidden border border-white/10 bg-white keep-light">
+                    <div className="h-full rounded-[20px] overflow-hidden border border-line bg-white keep-light">
                       <iframe
                         src={cvData.metadata?.pdf_path ? `/${cvData.metadata.pdf_path}` : `/cv_generations/${cvData.id}/download_pdf`}
                         title={t.cv_preview}
@@ -1324,12 +1324,12 @@
                       />
                     </div>
                   </div>
-                  <div className="p-4 border-t border-white/10">
+                  <div className="p-4 border-t border-line">
                     <div className="flex gap-3 max-w-xl mx-auto">
                       <button
                         type="button"
                         onClick={downloadPdf}
-                        className="sr-btn sr-primary flex-1 inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-2xl font-semibold border-0 cursor-pointer"
+                        className="sr-btn sr-primary flex-1 inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-full font-semibold border-0 cursor-pointer"
                       >
                         <Icon name="download" className="w-4 h-4" />
                         {t.download_pdf}
@@ -1337,7 +1337,7 @@
                       <button
                         type="button"
                         onClick={() => setShowPdfModal(false)}
-                        className="sr-btn glass-soft min-h-[48px] px-6 rounded-2xl font-medium text-mist cursor-pointer"
+                        className="sr-btn glass-soft min-h-[48px] px-6 rounded-full font-medium text-mist cursor-pointer"
                       >
                         {t.close}
                       </button>
@@ -1366,13 +1366,13 @@
                   onClick={(event) => { if (event.target === event.currentTarget) setShowPreviewModal(false); }}
                 >
                   <div role="dialog" aria-modal="true" aria-label={previewTitle || t.cv_preview} className="glass rounded-[28px] w-full max-w-4xl max-h-[92dvh] flex flex-col text-mist overflow-hidden">
-                    <div className="flex items-center justify-between gap-3 p-4 border-b border-white/10">
+                    <div className="flex items-center justify-between gap-3 p-4 border-b border-line">
                       <h2 className="m-0 text-lg font-semibold truncate">{previewTitle || t.cv_preview}</h2>
                       <button
                         type="button"
                         onClick={() => setShowPreviewModal(false)}
                         aria-label={t.close}
-                        className="sr-btn sr-hit glass-soft h-10 w-10 flex-none inline-flex items-center justify-center rounded-full text-mist/80 hover:text-white"
+                        className="sr-btn sr-hit glass-soft h-10 w-10 flex-none inline-flex items-center justify-center rounded-full text-mist/80 hover:text-mist"
                       >
                         <Icon name="close" className="w-5 h-5" />
                       </button>
@@ -1381,7 +1381,7 @@
                       <div id="pdf-loading" className="absolute inset-0 flex items-center justify-center z-10">
                         <GlassLoader label={t.loading_pdf} />
                       </div>
-                      <div className="rounded-[18px] overflow-hidden border border-white/10 bg-white keep-light">
+                      <div className="rounded-[18px] overflow-hidden border border-line bg-white keep-light">
                         <iframe
                           className="pdf-preview-frame"
                           src={previewPdfUrl}
@@ -1391,10 +1391,10 @@
                         ></iframe>
                       </div>
                     </div>
-                    <div className="flex justify-end gap-2 p-4 border-t border-white/10">
+                    <div className="flex justify-end gap-2 p-4 border-t border-line">
                       <button
                         type="button"
-                        className="sr-btn sr-primary inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl text-sm font-semibold border-0 cursor-pointer"
+                        className="sr-btn sr-primary inline-flex items-center gap-2 min-h-[44px] px-4 rounded-full text-sm font-semibold border-0 cursor-pointer"
                         onClick={() => window.open(previewPdfUrl, '_blank', 'noopener')}
                       >
                         <Icon name="external" className="w-4 h-4" />
@@ -1402,7 +1402,7 @@
                       </button>
                       <button
                         type="button"
-                        className="sr-btn glass-soft min-h-[44px] px-4 rounded-xl text-sm font-medium text-mist cursor-pointer"
+                        className="sr-btn glass-soft min-h-[44px] px-4 rounded-full text-sm font-medium text-mist cursor-pointer"
                         onClick={() => setShowPreviewModal(false)}
                       >
                         {t.close}
@@ -1446,7 +1446,7 @@
             console.error('🔴 Error starting React app:', error);
             const container = document.getElementById('cv-generation-results');
             if (container) {
-              container.innerHTML = '<div role="alert" class="glass-soft rounded-2xl p-4 text-red-200" style="border-color: rgba(248,113,113,0.4)"><p class="m-0 font-medium">' + window.cvEscapeHtml(t.render_error || 'Render error') + '</p><p class="m-0 mt-2 text-sm text-red-300/80">' + window.cvEscapeHtml(error.message) + '</p></div>';
+              container.innerHTML = '<div role="alert" class="glass-soft rounded-2xl p-4 text-err" style="border-color: color-mix(in srgb, var(--sr-err) 35%, transparent)"><p class="m-0 font-medium">' + window.cvEscapeHtml(t.render_error || 'Render error') + '</p><p class="m-0 mt-2 text-sm text-err/80">' + window.cvEscapeHtml(error.message) + '</p></div>';
             }
           }
         };
@@ -1454,7 +1454,7 @@
         window.addEventListener('error', function(event) {
           const container = document.getElementById('cv-generation-results');
           if (!container || container.dataset.mounted === 'true') return;
-          container.innerHTML = '<div role="alert" class="glass-soft rounded-2xl p-4 text-red-200" style="border-color: rgba(248,113,113,0.4)"><p class="m-0 font-medium">' + window.cvEscapeHtml(t.render_error || 'Render error') + '</p><p class="m-0 mt-2 text-sm text-red-300/80">' + window.cvEscapeHtml(event.error?.message || event.message || 'Unknown error') + '</p></div>';
+          container.innerHTML = '<div role="alert" class="glass-soft rounded-2xl p-4 text-err" style="border-color: color-mix(in srgb, var(--sr-err) 35%, transparent)"><p class="m-0 font-medium">' + window.cvEscapeHtml(t.render_error || 'Render error') + '</p><p class="m-0 mt-2 text-sm text-err/80">' + window.cvEscapeHtml(event.error?.message || event.message || 'Unknown error') + '</p></div>';
         });
 
         // Initialize the app when the document is ready

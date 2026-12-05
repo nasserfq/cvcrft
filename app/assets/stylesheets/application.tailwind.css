@@ -372,30 +372,34 @@ svg .spark {
 .sr-page a { color: inherit; text-decoration: none; }
 .sr-mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-feature-settings: "tnum"; }
 
-/* Static card surface. No blur on cards: cheaper, and matches the design. */
-.glass {
-  background: var(--sr-surface);
-  border: 1px solid var(--sr-line);
-  box-shadow: var(--sr-shadow);
+/* Card and well surfaces live in @layer components, unlike the other
+   components: these two are mostly used as plain backgrounds, and state
+   utilities on the same element (hover:border-*, has-[:checked]:bg-*,
+   aria-*:bg-*) must win over them. */
+@layer components {
+  /* Static card surface. No blur on cards: cheaper, and matches the design. */
+  .glass {
+    background: var(--sr-surface);
+    border: 1px solid var(--sr-line);
+    box-shadow: var(--sr-shadow);
+    border-radius: var(--sr-r);
+  }
+  /* Wells, secondary rows and quiet buttons. */
+  .glass-soft {
+    background: var(--sr-bg-2);
+    border: 1px solid var(--sr-line);
+  }
+  :is(a, button).glass-soft {
+    transition: transform 0.5s var(--sr-ease-out), background-color 0.5s var(--sr-ease-out), border-color 0.5s var(--sr-ease-out), color 0.5s var(--sr-ease-out);
+  }
 }
-/* Wells, secondary rows and quiet buttons. */
-.glass-soft {
-  background: var(--sr-bg-2);
-  border: 1px solid var(--sr-line);
-}
-:is(a, button).glass-soft {
-  transition: transform 0.5s var(--sr-ease-out), background-color 0.5s var(--sr-ease-out), border-color 0.5s var(--sr-ease-out), color 0.5s var(--sr-ease-out);
-}
+/* Default hover for quiet buttons. Unlayered so it beats a plain text-*
+   colour; skipped when the element brings its own hover: utilities. */
 @media (hover: hover) and (pointer: fine) {
-  :is(a, button).glass-soft:not(:disabled):hover {
+  :is(a, button).glass-soft:not(:disabled):not([class*="hover:"]):hover {
     border-color: var(--sr-main);
     background-color: rgb(11 127 72 / 0.07);
     color: var(--sr-main-text);
-  }
-}
-@layer components {
-  .glass {
-    border-radius: var(--sr-r);
   }
 }
 

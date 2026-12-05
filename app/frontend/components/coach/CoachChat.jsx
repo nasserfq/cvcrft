@@ -3,11 +3,12 @@ import { useTranslation } from "react-i18next";
 import { createConsumer } from "@rails/actioncable";
 import DraftPreview from "./DraftPreview";
 import ProposalCard from "./ProposalCard";
+import { DRAFT_PANEL_ID } from "./DraftPreview";
 import LocationCombobox from "../cv-builder/LocationCombobox";
 import MobileDatePicker from "../cv-builder/MobileDatePicker";
 import { getCities, getCountries } from "../cv-builder/locationData";
 
-const muted = { color: "rgba(238,243,238,0.7)" };
+const muted = { color: "rgb(var(--sr-ink-rgb) / 0.7)" };
 
 // With no chunk or `done` for this long the stream is treated as dropped.
 const STREAM_TIMEOUT_MS = 60000;
@@ -155,13 +156,27 @@ export default function CoachChat({ chatId, messageUrl, acceptUrl, rejectUrl, in
     setError(ok ? null : { text: t("coach.error"), kind: "other", retry: null });
   };
 
-  // Stacked on mobile, chat beside the preview on desktop.
+  // Chat beside the sticky draft on desktop; on phones the draft opens as a side panel (DraftPreview).
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start">
-      <section className="glass sr-up rounded-[32px] p-4 sm:p-6 flex flex-col gap-4" style={{ minHeight: "70dvh" }}>
-        <header className="flex items-center gap-2.5 px-2">
-          <span className="sr-dot w-2 h-2 rounded-full bg-primary"></span>
-          <h1 className="m-0 text-[20px] font-semibold">{t("coach.title")}</h1>
+    <div className="grid gap-5 min-[900px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start">
+      <section className="glass sr-up p-4 sm:p-6 flex flex-col gap-4" style={{ minHeight: "70dvh" }}>
+        <header className="flex items-center justify-between gap-3 px-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="sr-dot w-2 h-2 rounded-full bg-primary"></span>
+            <h1 className="m-0 text-[20px] font-semibold">{t("coach.title")}</h1>
+          </div>
+          <button
+            type="button"
+            data-sr-panel={DRAFT_PANEL_ID}
+            aria-controls={DRAFT_PANEL_ID}
+            className="sr-btn sr-outline sr-sm gap-2 min-[900px]:hidden cursor-pointer"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+              <path d="M15 4v16"></path>
+            </svg>
+            {t("coach.preview.title")}
+          </button>
         </header>
 
         <ol ref={listRef} className="list-none m-0 p-1 flex-1 flex flex-col gap-3 overflow-y-auto" style={{ maxHeight: "60dvh" }}>
@@ -195,12 +210,16 @@ export default function CoachChat({ chatId, messageUrl, acceptUrl, rejectUrl, in
         )}
 
         {error && (
-          <div className="glass-soft sr-up m-0 rounded-2xl px-5 py-3 text-[15px] flex flex-wrap items-center justify-between gap-3" style={{ color: "#d6b877" }} role="alert">
+          <div
+            className="glass-soft sr-up m-0 rounded-2xl px-5 py-3 text-[15px] flex flex-wrap items-center justify-between gap-3"
+            style={{ color: "var(--sr-warn)", borderColor: "color-mix(in srgb, var(--sr-warn) 35%, transparent)" }}
+            role="alert"
+          >
             <span className="min-w-0">{error.text}</span>
             {error.upgrade && (
               <a
                 href={error.upgrade.url}
-                className="sr-btn sr-primary flex-none min-h-[44px] px-4 rounded-2xl font-semibold text-[14px] inline-flex items-center"
+                className="sr-btn sr-primary sr-sm flex-none font-semibold"
               >
                 {error.upgrade.label}
               </a>
@@ -210,7 +229,7 @@ export default function CoachChat({ chatId, messageUrl, acceptUrl, rejectUrl, in
                 type="button"
                 onClick={error.retry}
                 disabled={busy}
-                className="sr-btn sr-primary flex-none min-h-[44px] px-4 rounded-2xl font-semibold text-[14px] border-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="sr-btn sr-primary sr-sm flex-none font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {t("coach.retry")}
               </button>
@@ -218,7 +237,7 @@ export default function CoachChat({ chatId, messageUrl, acceptUrl, rejectUrl, in
           </div>
         )}
 
-        <form onSubmit={send} className="glass-soft rounded-[24px] p-2 flex items-end gap-2">
+        <form onSubmit={send} className="cc-composer p-2 flex items-end gap-2">
           <textarea
             value={input}
             onChange={(event) => setInput(event.target.value)}
@@ -231,12 +250,11 @@ export default function CoachChat({ chatId, messageUrl, acceptUrl, rejectUrl, in
             maxLength={20000}
             dir="auto"
             className="flex-1 min-w-0 resize-none bg-transparent border-0 outline-none px-3 py-2 text-[16px] disabled:opacity-60"
-            style={{ color: "#eef3ee" }}
           />
           <button
             type="submit"
             disabled={busy || !input.trim()}
-            className="sr-btn sr-primary flex-none min-h-[48px] px-5 rounded-2xl font-semibold text-[15px] border-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="sr-btn sr-primary flex-none font-semibold text-[15px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {t("coach.send")}
           </button>
@@ -247,7 +265,7 @@ export default function CoachChat({ chatId, messageUrl, acceptUrl, rejectUrl, in
   );
 }
 
-const boxClass = "glass-soft w-full rounded-xl px-3 py-2 text-[16px] border-0 outline-none";
+const boxClass = "sr-input w-full text-[16px]";
 
 // Input boxes under a coach question; the answers go out as one "Label: value" message.
 // Older messages stored plain label strings.
@@ -314,7 +332,6 @@ function Fields({ fields, onSubmit }) {
         maxLength={200}
         dir="auto"
         className={boxClass}
-        style={{ color: "#eef3ee" }}
       />
     );
   };
@@ -330,7 +347,7 @@ function Fields({ fields, onSubmit }) {
       <button
         type="submit"
         disabled={!filled}
-        className="sr-btn sr-primary self-start min-h-[44px] px-5 rounded-2xl font-semibold text-[15px] border-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        className="sr-btn sr-primary sr-sm self-start font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {t("coach.send")}
       </button>
@@ -338,14 +355,19 @@ function Fields({ fields, onSubmit }) {
   );
 }
 
+// The coach's turn sits in a quiet well; the user's own turn is the green gradient.
+const BUBBLE_STYLE = {
+  mine: { background: "linear-gradient(120deg, var(--sr-main), var(--sr-main-2))", color: "#fff", borderEndEndRadius: 6 },
+  coach: { background: "var(--sr-bg-2)", border: "1px solid var(--sr-line)", borderEndStartRadius: 6 },
+};
+
 function Bubble({ role, children }) {
   const mine = role === "user";
   return (
     <li
       dir="auto"
-      className={`sr-up max-w-[85%] rounded-[22px] px-4 py-3 text-[15px] whitespace-pre-wrap break-words ${
-        mine ? "self-end sr-primary" : "self-start glass-soft"
-      }`}
+      className={`cc-msg max-w-[85%] rounded-[20px] px-4 py-3 text-[15px] whitespace-pre-wrap break-words ${mine ? "self-end" : "self-start"}`}
+      style={mine ? BUBBLE_STYLE.mine : BUBBLE_STYLE.coach}
     >
       {children}
     </li>

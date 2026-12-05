@@ -72,4 +72,16 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
       assert_select "div[aria-hidden=true] svg.sr-spin"
     end
   end
+
+  test "legal and SEO pages boot the shared theme instead of forcing dark" do
+    [ privacy_url(locale: "ar"), privacy_url(locale: "en"), terms_url, "/cv-templates", "/cv-templates/software-engineer", "/cv-templates/riyadh/software-engineer?locale=en", "/jobs", "/jobs/riyadh" ].each do |url|
+      get url
+
+      assert_response :success
+      assert_select "html.dark", count: 0
+      assert_select "head > script:first-child", text: /seera-theme/
+      assert_select "meta[name=theme-color][media]", count: 2
+      assert_not_includes response.body, "classList.add('dark')"
+    end
+  end
 end

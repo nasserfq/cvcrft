@@ -154,9 +154,10 @@ const PdfPreviewButton = ({ cvId }) => {
  return (
   <button
    onClick={handlePreview}
-   className="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2 px-4 rounded-lg transition duration-200 flex items-center"
+   type="button"
+   className="sr-btn sr-outline sr-sm gap-2"
   >
-   <span className="mr-2">👁️</span>
+   <span aria-hidden="true">👁️</span>
    {t('preview.button')}
   </button>
  );

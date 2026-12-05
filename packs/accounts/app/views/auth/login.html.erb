@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="<%= I18n.locale %>" dir="<%= text_direction %>" class="dark scroll-smooth">
+<html lang="<%= I18n.locale %>" dir="<%= text_direction %>" class="scroll-smooth">
 <head>
+    <%= render "shared/theme_boot" %>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><%= t('auth.page_title') %> — <%= t('site.name') %></title>
     <meta name="description" content="<%= t('auth.page_description') %>" />
-    <meta name="theme-color" content="#07120D" />
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" href="/icon.png?v=7" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=7" />
@@ -23,131 +23,140 @@
     <style>
         /* The six-digit code: spaced mono digits, centred in either direction. */
         #otp_code { letter-spacing: 0.5em; text-indent: 0.5em; }
-        #privacy_consent { accent-color: #0b7f48; }
-        .sr-field:focus { outline: none; border-color: rgba(214,184,119,0.6); box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 0 0 3px rgba(214,184,119,0.18); }
-        .sr-field { transition: border-color .35s cubic-bezier(.16,1,.3,1), box-shadow .35s cubic-bezier(.16,1,.3,1); }
+        /* Email and code steps share one grid cell and cross-slide (the script below swaps them). */
+        .lg-steps { display: grid; }
+        .lg-steps > * { grid-area: 1 / 1; transition: opacity .6s var(--sr-ease), transform .6s var(--sr-ease), visibility 0s; }
+        .lg-steps > .lg-off { opacity: 0; transform: translateX(-24px); visibility: hidden; pointer-events: none; transition: opacity .6s var(--sr-ease), transform .6s var(--sr-ease), visibility 0s linear .6s; }
+        .lg-steps > .lg-off.lg-next { transform: translateX(24px); }
+        [dir="rtl"] .lg-steps > .lg-off { transform: translateX(24px); }
+        [dir="rtl"] .lg-steps > .lg-off.lg-next { transform: translateX(-24px); }
+        .lg-in { animation: lg-in .7s var(--sr-ease-out) both .2s; }
+        [dir="rtl"] .lg-in { animation-name: lg-in-rtl; }
+        @keyframes lg-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+        @keyframes lg-in-rtl { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+        .lg-or { display: flex; align-items: center; gap: 12px; color: var(--sr-ink-3); font-size: 14px; }
+        .lg-or::before, .lg-or::after { content: ""; flex: 1; height: 1px; background: var(--sr-line); }
+        .lg-link { color: var(--sr-main-text); }
+        @media (prefers-reduced-motion: reduce) {
+            .lg-steps > *, .lg-steps > .lg-off { transition: none; transform: none; }
+            .lg-in { animation: none; }
+        }
     </style>
 </head>
 <body class="bg-darkBase text-mist overflow-x-hidden">
     <% otp_step = params[:otp_sent] == 'true' %>
-    <% primary_class = "btn-loading sr-btn sr-primary w-full flex items-center justify-center gap-2.5 min-h-[56px] px-6 rounded-2xl font-semibold text-[16px] border-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed" %>
-    <% primary_style = "box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 18px 40px -18px rgba(0,140,78,0.6)" %>
+    <% primary_class = "btn-loading sr-btn sr-primary w-full justify-center gap-2.5 font-semibold text-[16px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed" %>
     <% spinner = '<svg class="btn-spinner hidden animate-spin w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>'.html_safe %>
-    <% field_class = "sr-field glass-soft w-full min-h-[56px] rounded-2xl px-4 py-3.5 text-base" %>
+    <% field_class = "sr-input w-full text-base" %>
+    <% ok_box = "border-color: color-mix(in srgb, var(--sr-ok) 35%, transparent); background: color-mix(in srgb, var(--sr-ok) 8%, transparent)" %>
+    <% err_box = "border-color: color-mix(in srgb, var(--sr-err) 40%, transparent); background: color-mix(in srgb, var(--sr-err) 8%, transparent)" %>
 
-    <div class="sr-page relative overflow-clip min-h-dvh leading-relaxed" style="background: #07120d; color: #eef3ee; line-height: 1.6">
+    <div class="sr-page relative overflow-clip min-h-dvh leading-relaxed">
 
       <%= render 'shared/ambient' %>
 
-      <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pt-4 sm:pt-6 pb-10">
+      <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pb-10">
 
         <%= render 'shared/site_header' %>
 
-        <main id="main" class="flex justify-center pt-14 pb-20 md:pt-20 md:pb-[100px]">
-          <div class="w-full max-w-[480px] flex flex-col gap-7">
-            <!-- Header -->
-            <header class="flex flex-col items-center text-center gap-5">
-              <span class="glass-soft sr-up inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="animation-delay: 0s; color: rgba(238,243,238,0.9)">
-                <span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>
-                <%= t('auth.secure_login') %>
-              </span>
-              <h1 class="m-0 font-semibold" style="font-size: clamp(34px, 5vw, 52px); line-height: 1.15; letter-spacing: -0.02em">
-                <% delay = 0.1 %>
-                <% t('auth.welcome').split.each do |word| %><span class="sr-w" style="animation-delay: <%= delay.round(2) %>s"><%= word %></span> <% delay += 0.08 %><% end %>
-                <span class="sr-w" style="color: #d6b877; animation-delay: <%= delay.round(2) %>s"><%= t('site.name') %></span>
-              </h1>
-              <p class="sr-up m-0 text-[17px] font-light max-w-[42ch]" style="animation-delay: .45s; color: rgba(238,243,238,0.7)">
-                <%= t('auth.otp_instruction') %>
-              </p>
-            </header>
+        <main id="main" class="flex justify-center pt-6 pb-20 md:pt-10 md:pb-[100px]">
+          <div class="w-full max-w-[460px] flex flex-col gap-5">
+            <!-- One card holds the heading and both steps -->
+            <div class="glass sr-fade relative overflow-hidden p-6 sm:p-8" style="--sr-fd: .1s">
+              <header class="flex flex-col items-center text-center gap-3 mb-6">
+                <span class="sr-brand-mark" style="width: 56px; height: 56px; border-radius: 18px" aria-hidden="true">
+                  <%= render 'shared/logo_mark', size: 30 %>
+                </span>
+                <span class="sr-badge"><span class="sr-dot w-2 h-2 rounded-full bg-primary"></span><%= t('auth.secure_login') %></span>
+                <h1 class="m-0 font-semibold text-[28px] sm:text-[30px]" style="line-height: 1.2; letter-spacing: -0.02em">
+                  <% words = t('auth.welcome').split %>
+                  <% words.each_with_index do |word, i| %><span class="sr-w" style="--i: <%= i %>"><%= word %> </span><% end %>
+                  <span class="sr-w" style="--i: <%= words.size %>; color: var(--sr-main-text)"><%= t('site.name') %></span>
+                </h1>
+                <p class="m-0 text-[15px] max-w-[42ch]" style="color: var(--sr-ink-3)">
+                  <%= t('auth.otp_instruction') %>
+                </p>
+              </header>
 
-            <!-- Flash Messages -->
-            <% if flash[:notice] && !otp_step %>
-              <div role="status" class="glass-soft sr-up flex items-center gap-3 rounded-2xl px-4 py-3.5" style="animation-delay: .5s; border-color: rgba(47,163,107,0.4); background: rgba(47,163,107,0.1)">
-                <%= seera_icon "solar:check-circle-linear", width: 20, style: "color: #2fa36b" %>
-                <p class="m-0 text-[15px]"><%= flash[:notice] %></p>
-              </div>
-            <% end %>
-            <% if flash[:alert] %>
-              <div role="alert" class="glass-soft sr-up flex items-center gap-3 rounded-2xl px-4 py-3.5" style="animation-delay: .5s; border-color: rgba(248,113,113,0.4); background: rgba(248,113,113,0.1)">
-                <%= seera_icon "solar:danger-circle-linear", width: 20, style: "color: #fca5a5" %>
-                <p class="m-0 text-[15px]"><%= flash[:alert] %></p>
-              </div>
-            <% end %>
+              <!-- Flash Messages -->
+              <% if flash[:notice] && !otp_step %>
+                <div role="status" class="glass-soft flex items-center gap-3 rounded-2xl px-4 py-3.5 mb-5" style="<%= ok_box %>">
+                  <%= seera_icon "solar:check-circle-linear", width: 20, style: "color: var(--sr-ok)" %>
+                  <p class="m-0 text-[15px]"><%= flash[:notice] %></p>
+                </div>
+              <% end %>
+              <% if flash[:alert] %>
+                <div role="alert" class="glass-soft flex items-center gap-3 rounded-2xl px-4 py-3.5 mb-5" style="<%= err_box %>">
+                  <%= seera_icon "solar:danger-circle-linear", width: 20, style: "color: var(--sr-err)" %>
+                  <p class="m-0 text-[15px]"><%= flash[:alert] %></p>
+                </div>
+              <% end %>
 
-            <!-- One glass card holds both steps -->
-            <div class="glass sr-up relative overflow-hidden rounded-[32px]" style="animation-delay: .55s">
-              <%= render 'shared/sadu_band' %>
-              <div class="p-6 sm:p-8">
+              <%# The PDPL consent box covers both the email code and social sign-in. It sits under
+                  all the buttons, at the end of the email form. %>
+              <% social = SocialAuth.providers.any? %>
+              <% consent_block = capture do %>
+                  <div class="flex items-start gap-1">
+                    <%# 44px tap target around the 20px box. %>
+                    <label for="privacy_consent" class="flex-none flex items-center justify-center w-11 h-11 -ms-3 -mt-2.5 cursor-pointer">
+                      <input
+                        id="privacy_consent"
+                        name="privacy_consent"
+                        type="checkbox"
+                        value="1"
+                        required
+                        form="email-form"
+                        class="w-5 h-5 rounded cursor-pointer"
+                      />
+                    </label>
+                    <label for="privacy_consent" class="text-sm leading-6 cursor-pointer" style="color: var(--sr-ink-2)">
+                      <%= t('pdpl_consent.checkbox_html',
+                            privacy_link: link_to(t('pdpl_consent.privacy_link'), privacy_path, target: "_blank", rel: "noopener", class: "lg-link underline underline-offset-4"),
+                            terms_link: link_to(t('pdpl_consent.terms_link'), terms_path, target: "_blank", rel: "noopener", class: "lg-link underline underline-offset-4")) %>
+                    </label>
+                  </div>
+              <% end %>
+
+              <div class="lg-steps">
                 <!-- Email step: kept in the page on the OTP step (hidden) so "Change email" needs no reload -->
-                <%# On the OTP step it starts hidden; "Change email" reveals it with the landing's rise. %>
-                <%# The PDPL consent box covers both the email code and social sign-in. It sits under
-                    all the buttons, at the end of the email form. %>
-                <% social = SocialAuth.providers.any? %>
-                <% consent_block = capture do %>
-                    <div class="flex items-start gap-1">
-                      <%# 44px tap target around the 20px box. %>
-                      <label for="privacy_consent" class="flex-none flex items-center justify-center w-11 h-11 -ms-3 -mt-2.5 cursor-pointer">
-                        <input
-                          id="privacy_consent"
-                          name="privacy_consent"
-                          type="checkbox"
-                          value="1"
-                          required
-                          form="email-form"
-                          class="w-5 h-5 rounded cursor-pointer"
-                        />
-                      </label>
-                      <label for="privacy_consent" class="text-sm leading-6 cursor-pointer" style="color: rgba(238,243,238,0.72)">
-                        <%= t('pdpl_consent.checkbox_html',
-                              privacy_link: link_to(t('pdpl_consent.privacy_link'), privacy_path, target: "_blank", rel: "noopener", class: "underline underline-offset-4", style: "color: #d6b877"),
-                              terms_link: link_to(t('pdpl_consent.terms_link'), terms_path, target: "_blank", rel: "noopener", class: "underline underline-offset-4", style: "color: #d6b877")) %>
-                      </label>
-                    </div>
-                <% end %>
-                <div id="email-step" class="<%= 'hidden sr-up' if otp_step %>" style="animation-duration: .8s">
-                  <div class="flex flex-col gap-6">
+                <div id="email-step" class="<%= 'hidden lg-off' if otp_step %>">
+                  <div class="flex flex-col gap-5">
                     <% if social %>
                       <!-- Social sign-in: POST forms (OmniAuth); the script below adds the consent -->
-                      <div class="flex flex-col gap-3">
+                      <div class="flex flex-col gap-2.5">
                         <% SocialAuth::PROVIDERS.each_key do |provider| %>
                           <% next unless SocialAuth.enabled?(provider) %>
                           <%= button_to omniauth_authorize_path(:user, provider), method: :post,
                                 form: { class: "w-full", "data-social-form": "", "data-turbo": "false" },
                                 params: { return_to: params[:return_to], privacy_consent: "0" },
-                                class: "sr-btn glass-soft w-full min-h-[48px] rounded-xl px-4 flex items-center justify-center gap-3 text-[15px] font-medium cursor-pointer",
-                                style: "color: #eef3ee" do %>
+                                class: "sr-btn sr-outline w-full justify-center gap-3 text-[15px] font-medium cursor-pointer" do %>
                             <%= render "auth/social_logo", provider: provider %>
                             <span><%= t("social_auth.continue_with.#{SocialAuth.short_name(provider)}") %></span>
                           <% end %>
                         <% end %>
                       </div>
 
-                      <div class="flex items-center gap-3" role="separator">
-                        <span class="flex-1 h-px" style="background: rgba(238,243,238,0.12)"></span>
-                        <span class="text-sm" style="color: rgba(238,243,238,0.55)"><%= t("social_auth.or_email") %></span>
-                        <span class="flex-1 h-px" style="background: rgba(238,243,238,0.12)"></span>
-                      </div>
+                      <div class="lg-or" role="separator"><%= t("social_auth.or_email") %></div>
                     <% end %>
 
-                    <form id="email-form" class="flex flex-col gap-6" action="/auth/send_otp" method="post">
+                    <form id="email-form" class="flex flex-col gap-5" action="/auth/send_otp" method="post">
                       <%= hidden_field_tag :authenticity_token, form_authenticity_token %>
                       <%= hidden_field_tag :return_to, params[:return_to] %>
-                      <div class="flex flex-col gap-2">
-                        <label for="email" class="text-[15px] font-medium" style="color: rgba(238,243,238,0.85)"><%= t('auth.email') %></label>
+                      <div class="flex flex-col gap-1.5">
+                        <label for="email" class="text-sm font-semibold"><%= t('auth.email') %></label>
                         <input
                           id="email"
                           name="email"
                           type="email"
                           autocomplete="email"
                           required
+                          dir="ltr"
                           value="<%= params[:email] %>"
                           class="<%= field_class %>"
-                          style="color: #eef3ee"
                           placeholder="<%= t('auth.email_placeholder') %>"
                         />
                       </div>
-                      <button type="submit" class="<%= primary_class %>" style="<%= primary_style %>">
+                      <button type="submit" class="<%= primary_class %>">
                         <%= seera_icon "solar:letter-linear", width: 20, class: "btn-icon" %>
                         <%= spinner %>
                         <span class="btn-text"><%= t('auth.send_code') %></span>
@@ -159,26 +168,26 @@
 
                 <!-- OTP step -->
                 <% if otp_step %>
-                  <div id="otp-step" class="flex flex-col gap-6">
-                    <form class="flex flex-col gap-6" action="/auth/verify_otp" method="post">
+                  <div id="otp-step" class="lg-in flex flex-col gap-5">
+                    <form class="flex flex-col gap-5" action="/auth/verify_otp" method="post">
                       <%= hidden_field_tag :authenticity_token, form_authenticity_token %>
                       <%= hidden_field_tag :email, params[:email], id: nil %>
                       <%= hidden_field_tag :return_to, params[:return_to], id: nil %>
                       <%= hidden_field_tag :privacy_consent, "1", id: nil %>
 
                       <!-- Code sent -->
-                      <div role="status" class="glass-soft flex items-center gap-3.5 rounded-[20px] p-4" style="border-color: rgba(47,163,107,0.35); background: rgba(47,163,107,0.08)">
-                        <span class="glass sr-float flex-none w-11 h-11 rounded-[14px] flex items-center justify-center" style="color: #2fa36b">
+                      <div role="status" class="glass-soft flex items-center gap-3.5 rounded-[20px] p-4" style="<%= ok_box %>">
+                        <span class="sr-float flex-none w-11 h-11 rounded-[14px] flex items-center justify-center" style="color: var(--sr-ok); background: var(--sr-surface); border: 1px solid var(--sr-line)">
                           <%= seera_icon "solar:letter-linear", width: 22 %>
                         </span>
                         <div class="min-w-0">
                           <p class="m-0 text-[15px] font-semibold"><%= t('auth.code_sent') %></p>
-                          <p class="m-0 text-sm break-all" style="color: rgba(238,243,238,0.6)"><%= t('auth.code_sent_to', email: params[:email]) %></p>
+                          <p class="m-0 text-sm break-all" style="color: var(--sr-ink-2)"><%= t('auth.code_sent_to', email: params[:email]) %></p>
                         </div>
                       </div>
 
-                      <div class="flex flex-col gap-2">
-                        <label for="otp_code" class="text-[15px] font-medium" style="color: rgba(238,243,238,0.85)"><%= t('auth.verification_code') %></label>
+                      <div class="flex flex-col gap-1.5">
+                        <label for="otp_code" class="text-sm font-semibold"><%= t('auth.verification_code') %></label>
                         <input
                           id="otp_code"
                           name="otp_code"
@@ -189,13 +198,12 @@
                           maxlength="6"
                           required
                           dir="ltr"
-                          class="sr-field sr-mono glass-soft w-full min-h-[64px] rounded-2xl px-4 py-3.5 text-center text-2xl font-semibold"
-                          style="color: #eef3ee"
+                          class="sr-input sr-mono w-full min-h-[60px] text-center text-2xl font-semibold"
                           placeholder="000000"
                         />
                       </div>
 
-                      <button type="submit" class="<%= primary_class %>" style="<%= primary_style %>">
+                      <button type="submit" class="<%= primary_class %>">
                         <%= seera_icon "solar:login-2-linear", width: 20, class: "btn-icon" %>
                         <%= spinner %>
                         <span class="btn-text"><%= t('auth.login_title') %></span>
@@ -204,6 +212,14 @@
 
                     <!-- Resend / change email. Resend re-POSTs send_otp like the email form; the controller's rate limits still apply. -->
                     <div class="flex flex-wrap items-center justify-between gap-3">
+                      <button
+                        id="change-email"
+                        type="button"
+                        class="sr-btn sr-ghost sr-sm gap-2 cursor-pointer"
+                      >
+                        <%= seera_icon "solar:pen-linear", width: 18 %>
+                        <span><%= t('ux_next.login.change_email') %></span>
+                      </button>
                       <form id="resend-otp-form" action="/auth/send_otp" method="post">
                         <%= hidden_field_tag :authenticity_token, form_authenticity_token, id: nil %>
                         <%= hidden_field_tag :email, params[:email], id: nil %>
@@ -214,22 +230,12 @@
                           type="submit"
                           data-label="<%= t('ux_next.login.resend_code') %>"
                           data-countdown-label="<%= t('ux_next.login.resend_in', seconds: '%{seconds}') %>"
-                          class="sr-btn glass-soft inline-flex items-center gap-2 min-h-[44px] rounded-xl px-4 text-sm font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                          style="color: #d6b877"
+                          class="sr-btn sr-outline sr-sm gap-2 font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <%= seera_icon "solar:refresh-linear", width: 18 %>
                           <span class="resend-text" aria-live="polite"><%= t('ux_next.login.resend_code') %></span>
                         </button>
                       </form>
-                      <button
-                        id="change-email"
-                        type="button"
-                        class="sr-btn glass-soft inline-flex items-center gap-2 min-h-[44px] rounded-xl px-4 text-sm cursor-pointer"
-                        style="color: rgba(238,243,238,0.75)"
-                      >
-                        <%= seera_icon "solar:pen-linear", width: 18 %>
-                        <span><%= t('ux_next.login.change_email') %></span>
-                      </button>
                     </div>
                   </div>
                 <% end %>
@@ -237,11 +243,11 @@
             </div>
 
             <!-- Terms -->
-            <p class="sr-up m-0 text-center text-[13px] leading-6" style="animation-delay: .7s; color: rgba(238,243,238,0.55)">
+            <p class="sr-fade m-0 text-center text-[13px] leading-6" style="--sr-fd: .3s; color: var(--sr-ink-3)">
               <%= t('auth.terms_agreement') %>
-              <a href="<%= terms_path %>" class="underline underline-offset-4" style="color: #d6b877"><%= t('auth.terms_of_service') %></a>
+              <a href="<%= terms_path %>" class="lg-link underline underline-offset-4"><%= t('auth.terms_of_service') %></a>
               <%= t('auth.and') %>
-              <a href="<%= privacy_path %>" class="underline underline-offset-4" style="color: #d6b877"><%= t('auth.privacy_policy') %></a>
+              <a href="<%= privacy_path %>" class="lg-link underline underline-offset-4"><%= t('auth.privacy_policy') %></a>
             </p>
           </div>
         </main>
@@ -322,11 +328,24 @@
 
             const change = document.getElementById('change-email');
             if (change) {
+                // Cross-slide: the code step leaves forward, the email step comes back in its place.
                 change.addEventListener('click', () => {
-                    document.getElementById('otp-step')?.classList.add('hidden');
-                    document.getElementById('email-step')?.classList.remove('hidden');
+                    const otp = document.getElementById('otp-step');
+                    const emailStep = document.getElementById('email-step');
+                    if (emailStep) {
+                        emailStep.classList.add('lg-off');
+                        emailStep.classList.remove('hidden');
+                        void emailStep.offsetWidth;
+                        emailStep.classList.remove('lg-off');
+                    }
+                    if (otp) {
+                        otp.classList.remove('lg-in');
+                        otp.classList.add('lg-off', 'lg-next');
+                        otp.setAttribute('inert', '');
+                        setTimeout(() => otp.classList.add('hidden'), 600);
+                    }
                     const email = document.getElementById('email');
-                    if (email) { email.focus(); email.select(); }
+                    if (email) { email.focus({ preventScroll: true }); email.select(); }
                 });
             }
         })();

@@ -74,7 +74,7 @@ function renderApp() {
   console.error("Error rendering React component:", error);
   container.innerHTML = `
    <div class="text-center py-8">
-    <p class="text-red-300">Error loading form. Please refresh the page.</p>
+    <p class="text-err">Error loading form. Please refresh the page.</p>
     <p class="text-sm text-mist/60">${error.message}</p>
    </div>
   `;
