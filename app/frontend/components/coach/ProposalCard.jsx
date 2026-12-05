@@ -1,8 +1,14 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-const muted = { color: "rgba(238,243,238,0.7)" };
-const accent = { color: "#d6b877" };
+const label = "text-[11px] font-semibold uppercase tracking-wide";
+// Before: struck through in a quiet well. After: the green "ok" tint.
+const before = { background: "var(--sr-bg-2)", color: "var(--sr-ink-3)" };
+const struck = { textDecoration: "line-through", textDecorationColor: "color-mix(in srgb, var(--sr-err) 50%, transparent)" };
+const after = {
+  background: "color-mix(in srgb, var(--sr-ok) 8%, transparent)",
+  border: "1px solid color-mix(in srgb, var(--sr-ok) 22%, transparent)",
+};
 
 // Responsibilities are a list; the summary is one string.
 function Value({ value }) {
@@ -41,14 +47,17 @@ export default function ProposalCard({ proposal, acceptUrl, rejectUrl, onSettled
   };
 
   return (
-    <li className="glass-soft sr-up rounded-[22px] p-4 flex flex-col gap-3 text-[14px]">
-      <div dir="auto" className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <span className="text-[12px] font-semibold uppercase tracking-wide" style={muted}>{t("coach.proposal.before")}</span>
-          <div style={muted}><Value value={proposal.before} /></div>
+    <li
+      className="sr-up rounded-[20px] p-4 flex flex-col gap-3 text-[14px]"
+      style={{ background: "var(--sr-surface)", border: "1px solid rgb(11 127 72 / 0.3)" }}
+    >
+      <div dir="auto" className="grid gap-2.5 sm:grid-cols-2">
+        <div className="flex flex-col gap-1 rounded-[14px] p-3" style={before}>
+          <span className={label}>{t("coach.proposal.before")}</span>
+          <div style={struck}><Value value={proposal.before} /></div>
         </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-[12px] font-semibold uppercase tracking-wide" style={accent}>{t("coach.proposal.after")}</span>
+        <div className="flex flex-col gap-1 rounded-[14px] p-3" style={after}>
+          <span className={label} style={{ color: "var(--sr-main-text)" }}>{t("coach.proposal.after")}</span>
           <Value value={proposal.after} />
         </div>
       </div>
@@ -57,8 +66,7 @@ export default function ProposalCard({ proposal, acceptUrl, rejectUrl, onSettled
           type="button"
           disabled={busy}
           onClick={() => settle(rejectUrl)}
-          className="glass-soft min-h-[44px] px-5 rounded-2xl font-semibold text-[14px] border-0 cursor-pointer disabled:opacity-50"
-          style={{ color: "#eef3ee" }}
+          className="sr-btn sr-outline sr-sm font-semibold cursor-pointer disabled:opacity-50"
         >
           {t("coach.proposal.reject")}
         </button>
@@ -66,7 +74,7 @@ export default function ProposalCard({ proposal, acceptUrl, rejectUrl, onSettled
           type="button"
           disabled={busy}
           onClick={() => settle(acceptUrl)}
-          className="sr-btn sr-primary min-h-[44px] px-5 rounded-2xl font-semibold text-[14px] border-0 cursor-pointer disabled:opacity-50"
+          className="sr-btn sr-primary sr-sm font-semibold cursor-pointer disabled:opacity-50"
         >
           {t("coach.proposal.accept")}
         </button>

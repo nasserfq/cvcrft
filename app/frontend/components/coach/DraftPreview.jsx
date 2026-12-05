@@ -1,14 +1,55 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 
-const muted = { color: "rgba(238,243,238,0.7)" };
-const accent = { color: "#d6b877" };
+const muted = { color: "rgb(var(--sr-ink-rgb) / 0.7)" };
+const accent = { color: "var(--sr-main-text)" };
+
+// The phone panel's id; CoachChat's "Your CV so far" button opens it (shared/_site_scripts, [data-sr-panel]).
+export const DRAFT_PANEL_ID = "coach-draft";
 
 const dates = (entry, t) =>
   [entry.start_date, entry.is_current ? t("coach.preview.present") : entry.end_date].filter(Boolean).join(" – ");
 
 // Read-only view of the chat's draft; the coach fills it through save_section.
+// Desktop: a sticky card that slides in beside the chat. Phones: the same content in a side panel.
 export default function DraftPreview({ draft }) {
+  const { t } = useTranslation();
+  const body = <DraftBody draft={draft} />;
+
+  return (
+    <>
+      <aside className="cc-draft glass hidden min-[900px]:flex p-5 sm:p-6 flex-col gap-5">
+        <header className="flex items-center gap-2.5">
+          <span className="sr-dot w-2 h-2 rounded-full bg-primary"></span>
+          <h2 className="m-0 text-[18px] font-semibold">{t("coach.preview.title")}</h2>
+        </header>
+        {body}
+      </aside>
+      <div className="contents min-[900px]:hidden">
+        <aside
+          id={DRAFT_PANEL_ID}
+          className="sr-side gap-5"
+          role="dialog"
+          aria-modal="true"
+          aria-hidden="true"
+          aria-labelledby={`${DRAFT_PANEL_ID}-title`}
+        >
+          <header className="flex items-center justify-between gap-3">
+            <h2 id={`${DRAFT_PANEL_ID}-title`} className="m-0 text-[18px] font-semibold">{t("coach.preview.title")}</h2>
+            <button type="button" data-sr-panel-close className="sr-icon-btn cursor-pointer" aria-label={t("common.close")}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18"></path>
+              </svg>
+            </button>
+          </header>
+          {body}
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function DraftBody({ draft }) {
   const { t } = useTranslation();
   const list = (key) => (Array.isArray(draft[key]) ? draft[key] : []);
   const contact = ["email", "phone_number", "city", "country"].map((key) => draft[key]).filter(Boolean);
@@ -17,12 +58,7 @@ export default function DraftPreview({ draft }) {
     ["work_experience", "education", "skills", "certifications", "languages"].every((key) => list(key).length === 0);
 
   return (
-    <aside className="glass sr-up rounded-[32px] p-5 sm:p-6 flex flex-col gap-5 lg:sticky lg:top-6" style={{ animationDelay: ".1s" }}>
-      <header className="flex items-center gap-2.5">
-        <span className="sr-dot w-2 h-2 rounded-full bg-primary"></span>
-        <h2 className="m-0 text-[18px] font-semibold">{t("coach.preview.title")}</h2>
-      </header>
-
+    <div>
       {empty ? (
         <p className="glass-soft m-0 rounded-2xl px-5 py-4 text-[15px]" style={muted}>{t("coach.preview.empty")}</p>
       ) : (
@@ -94,7 +130,7 @@ export default function DraftPreview({ draft }) {
           </Section>
         </div>
       )}
-    </aside>
+    </div>
   );
 }
 

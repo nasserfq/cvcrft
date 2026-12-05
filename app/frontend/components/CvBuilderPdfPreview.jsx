@@ -49,9 +49,10 @@ const CvBuilderPdfPreview = ({ resume }) => {
  return (
   <button
    onClick={handlePreview}
-   className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg inline-flex items-center transition-colors duration-150"
+   type="button"
+   className="sr-btn sr-outline sr-sm gap-2"
   >
-   <span className="mr-2">👁️</span>
+   <span aria-hidden="true">👁️</span>
    فتح في نافذة جديدة
   </button>
  );

@@ -62,6 +62,33 @@ class HomeControllerTest < ActionDispatch::IntegrationTest
     assert_not_includes types, "FAQPage"
   end
 
+  test "landing follows the theme boot, asks for a job title and draws the wheel" do
+    get root_url
+    assert_match(/localStorage\.getItem\('seera-theme'\)/, response.body)
+    assert_select "html.dark", 0
+    assert_select "head > script:first-child", text: /seera-theme/
+    assert_select "form[data-lp-ask][method=get][action=?]", login_path do
+      assert_select "input[name=return_to][value=?]", new_cv_generation_path
+      assert_select "input[name=job_title][dir=auto]"
+      assert_select "button[type=submit].sr-primary"
+    end
+    assert_select "[data-lp-wheel][aria-hidden=true] .lp-c", 6
+    assert_select "#how-it-works [data-lp-step] button[aria-expanded]", 3
+    assert_select "#templates .sr-strip [data-sr-follow][data-sr-panel=lp-tpl-panel]"
+    assert_select "#lp-tpl-panel.sr-side[role=dialog][aria-modal=true]"
+    assert_select "#faq .sr-faq details summary h3", 6
+    assert_select "#start .sr-cta a.sr-dark"
+    assert_no_match(/#07120d|#d6b877/i, response.body)
+  end
+
+  test "signed-in visitors ask straight to the job-based generator" do
+    sign_in users(:one)
+    get root_url
+    assert_select "form[data-lp-ask][action=?]", new_cv_generation_path do
+      assert_select "input[name=return_to]", 0
+    end
+  end
+
   test "structured data makes no rating claims" do
     get root_url
     assert_no_match(/aggregateRating/, response.body)

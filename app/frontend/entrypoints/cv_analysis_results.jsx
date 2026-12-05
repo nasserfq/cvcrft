@@ -41,6 +41,8 @@ function renderApp() {
         targetIndustry: targetIndustry
       })
     );
+    // Bind the ring, bars and counters (.sr-meter, .sr-bar, data-sr-count) once React has committed.
+    setTimeout(() => window.Seera?.scan?.(container), 0);
     console.log("CvAnalysisResults rendered successfully");
   } catch (error) {
     console.error("Error rendering CvAnalysisResults:", error);

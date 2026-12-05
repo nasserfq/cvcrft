@@ -1,105 +1,53 @@
-<div class="container mx-auto px-4 py-8">
-  <div class="max-w-6xl mx-auto">
-  <div class="flex justify-between items-center mb-8">
-  <h1 class="text-3xl font-bold text-gray-900">CV Generation Statistics</h1>
-  <%= link_to "Back to CV Generations", cv_generations_path, 
-      class: "bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg transition duration-200 js-hover-target", data: { hoverable: true } %>
+<% total = @stats[:total_generations].to_i %>
+<% success_rate = total > 0 ? (@stats[:completed].to_f / total * 100).round(1) : 0 %>
+<% average_tokens = total > 0 ? @stats[:total_tokens_used].to_i / total : 0 %>
+<% share = ->(n) { total > 0 ? (n.to_f / total * 100).round(1) : 0 } %>
+<% cards = [
+     { label: "Total Generations", value: total, bar: total > 0 ? 100 : 0 },
+     { label: "Completed", value: @stats[:completed].to_i, bar: share.call(@stats[:completed]) },
+     { label: "Failed", value: @stats[:failed].to_i, bar: share.call(@stats[:failed]) },
+     { label: "Processing", value: @stats[:processing].to_i, bar: share.call(@stats[:processing]) }
+   ] %>
+
+<div class="sr-page relative overflow-clip leading-relaxed" style="color: var(--sr-ink); animation-name: sr-riseUp">
+  <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
+    <header class="flex flex-wrap items-end justify-between gap-4">
+      <h1 class="m-0 font-semibold" style="font-size: clamp(30px, 4vw, 44px); line-height: 1.15; letter-spacing: -0.02em">CV Generation Statistics</h1>
+      <%= link_to "Back to CV Generations", cv_generations_path,
+          class: "sr-btn sr-outline js-hover-target", data: { hoverable: true } %>
+    </header>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <% cards.each_with_index do |card, i| %>
+        <section class="glass sr-stat sr-rv" style="--sr-rd: <%= (i * 0.06).round(2) %>s">
+          <span class="sr-stat-k"><%= card[:label] %></span>
+          <span class="sr-stat-v" dir="ltr" data-sr-count="<%= card[:value] %>"><%= card[:value] %></span>
+          <div class="sr-bar"><i style="--v: <%= card[:bar] %>%; --bd: <%= (i * 0.1).round(2) %>s"></i></div>
+        </section>
+      <% end %>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-      <!-- Total Generations -->
-      <div class="bg-white rounded-lg shadow-md p-6">
-        <div class="flex items-center">
-          <div class="p-3 rounded-full bg-emerald-100 text-emerald-600">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
-            </svg>
-          </div>
-          <div class="ml-4">
-            <p class="text-sm font-medium text-gray-600">Total Generations</p>
-            <p class="text-2xl font-semibold text-gray-900"><%= @stats[:total_generations] %></p>
-          </div>
-        </div>
+    <section class="glass sr-rv p-6 flex flex-wrap items-end justify-between gap-6">
+      <div class="flex flex-col gap-2">
+        <h2 class="m-0 text-[20px] font-semibold">Token Usage</h2>
+        <span class="text-sm text-ink-muted">Total Tokens Used</span>
+        <span class="sr-stat-v" dir="ltr" data-sr-count="<%= @stats[:total_tokens_used].to_i %>"><%= number_with_delimiter(@stats[:total_tokens_used]) %></span>
       </div>
+      <div class="flex flex-col gap-2 text-end">
+        <span class="text-sm text-ink-muted">Average per Generation</span>
+        <span class="sr-mono text-[20px] font-semibold text-action-ink" dir="ltr" data-sr-count="<%= average_tokens %>"><%= number_with_delimiter(average_tokens) %></span>
+      </div>
+    </section>
 
-      <!-- Completed -->
-      <div class="bg-white rounded-lg shadow-md p-6">
-        <div class="flex items-center">
-          <div class="p-3 rounded-full bg-green-100 text-green-600">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-            </svg>
-          </div>
-          <div class="ml-4">
-            <p class="text-sm font-medium text-gray-600">Completed</p>
-            <p class="text-2xl font-semibold text-gray-900"><%= @stats[:completed] %></p>
-          </div>
+    <section class="glass sr-rv p-6 flex flex-col gap-4">
+      <h2 class="m-0 text-[20px] font-semibold">Success Rate</h2>
+      <div class="flex items-center gap-6">
+        <div class="sr-bar flex-1"><i style="--v: <%= success_rate %>%"></i></div>
+        <div class="flex flex-col items-end gap-1">
+          <span class="sr-mono text-[24px] font-semibold text-action-ink" dir="ltr" data-sr-count="<%= success_rate %>"><%= success_rate %>%</span>
+          <span class="text-sm text-ink-muted">Success Rate</span>
         </div>
       </div>
-
-      <!-- Failed -->
-      <div class="bg-white rounded-lg shadow-md p-6">
-        <div class="flex items-center">
-          <div class="p-3 rounded-full bg-red-100 text-red-600">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-            </svg>
-          </div>
-          <div class="ml-4">
-            <p class="text-sm font-medium text-gray-600">Failed</p>
-            <p class="text-2xl font-semibold text-gray-900"><%= @stats[:failed] %></p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Processing -->
-      <div class="bg-white rounded-lg shadow-md p-6">
-        <div class="flex items-center">
-          <div class="p-3 rounded-full bg-yellow-100 text-yellow-600">
-            <svg class="w-6 h-6 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
-            </svg>
-          </div>
-          <div class="ml-4">
-            <p class="text-sm font-medium text-gray-600">Processing</p>
-            <p class="text-2xl font-semibold text-gray-900"><%= @stats[:processing] %></p>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Tokens Usage -->
-    <div class="bg-white rounded-lg shadow-md p-6 mb-8">
-      <h2 class="text-xl font-semibold text-gray-900 mb-4">Token Usage</h2>
-      <div class="flex items-center justify-between">
-        <div>
-          <p class="text-sm font-medium text-gray-600">Total Tokens Used</p>
-          <p class="text-3xl font-bold text-gray-900"><%= number_with_delimiter(@stats[:total_tokens_used]) %></p>
-        </div>
-        <div class="text-right">
-          <p class="text-sm text-gray-600">Average per Generation</p>
-          <p class="text-lg font-semibold text-gray-900">
-            <%= @stats[:total_generations] > 0 ? number_with_delimiter(@stats[:total_tokens_used] / @stats[:total_generations]) : 0 %>
-          </p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Success Rate -->
-    <div class="bg-white rounded-lg shadow-md p-6">
-      <h2 class="text-xl font-semibold text-gray-900 mb-4">Success Rate</h2>
-      <div class="flex items-center">
-        <div class="flex-1">
-          <div class="bg-gray-200 rounded-full h-4">
-            <% success_rate = @stats[:total_generations] > 0 ? (@stats[:completed].to_f / @stats[:total_generations] * 100).round(1) : 0 %>
-            <div class="bg-green-500 h-4 rounded-full" style="width: <%= success_rate %>%"></div>
-          </div>
-        </div>
-        <div class="ml-4">
-          <p class="text-2xl font-bold text-gray-900"><%= success_rate %>%</p>
-          <p class="text-sm text-gray-600">Success Rate</p>
-        </div>
-      </div>
-    </div>
+    </section>
   </div>
 </div>

@@ -30,6 +30,29 @@ class CvGenerationsControllerTest < ActionDispatch::IntegrationTest
     assert_select "[role=alert]", text: I18n.t("resume.need_resume_for_job", locale: :ar)
   end
 
+  test "new pre-fills the job description from the landing's job_title" do
+    get new_cv_generation_url(job_title: "Data Analyst")
+
+    assert_response :success
+    assert_select "#cv-generation-results[data-prefill-job-title=?]", "Data Analyst"
+    assert_includes response.body, "dataset.prefillJobTitle"
+  end
+
+  test "new escapes HTML in the job_title prefill" do
+    get new_cv_generation_url(job_title: "<script>alert(1)</script>")
+
+    assert_response :success
+    assert_select "#cv-generation-results[data-prefill-job-title=?]", "<script>alert(1)</script>"
+    assert_not_includes response.body, "<script>alert(1)</script>"
+  end
+
+  test "new renders no prefill without a job_title" do
+    get new_cv_generation_url
+
+    assert_response :success
+    assert_select "#cv-generation-results:not([data-prefill-job-title])"
+  end
+
   test "should redirect to login when not authenticated for index" do
     sign_out @user
     get cv_generations_url

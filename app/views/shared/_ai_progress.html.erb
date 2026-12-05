@@ -30,39 +30,39 @@
 <% recheck_label = local_assigns[:recheck_label] || (ar ? "التحقق مرة أخرى" : "Check again") %>
 <section id="<%= id %>" data-ai-progress dir="<%= dir %>"
          class="glass sr-up relative overflow-hidden rounded-[32px] text-center"
-         style="padding: clamp(28px, 5vw, 56px); color: #eef3ee"
+         style="padding: clamp(28px, 5vw, 56px); color: var(--sr-ink)"
          <%= "hidden" if local_assigns[:hidden] %>>
-  <div aria-hidden="true" class="absolute rounded-full pointer-events-none" style="top: -160px; <%= rtl ? 'left' : 'right' %>: -120px; width: 420px; height: 420px; background: radial-gradient(circle, rgba(0,150,85,0.35), rgba(0,150,85,0) 65%); filter: blur(30px)"></div>
+  <div aria-hidden="true" class="absolute rounded-full pointer-events-none" style="top: -160px; <%= rtl ? 'left' : 'right' %>: -120px; width: 420px; height: 420px; background: radial-gradient(circle, var(--sr-glow), transparent 65%); filter: blur(30px)"></div>
   <div aria-hidden="true" class="absolute top-0 inset-x-0 pointer-events-none" style="height: 10px; opacity: 0.8">
-    <svg width="100%" height="10"><defs><pattern id="<%= id %>-sadu" width="20" height="10" patternUnits="userSpaceOnUse"><path d="M0 0L5 10L10 0Z" fill="rgba(0,140,78,0.8)"></path><path d="M10 10L15 0L20 10Z" fill="rgba(214,184,119,0.7)"></path></pattern></defs><rect width="100%" height="10" fill="url(#<%= id %>-sadu)"></rect></svg>
+    <svg width="100%" height="10"><defs><pattern id="<%= id %>-sadu" width="20" height="10" patternUnits="userSpaceOnUse"><path d="M0 0L5 10L10 0Z" fill="rgba(0,140,78,0.8)"></path><path d="M10 10L15 0L20 10Z" style="fill: var(--sr-main-2)"></path></pattern></defs><rect width="100%" height="10" fill="url(#<%= id %>-sadu)"></rect></svg>
   </div>
 
   <div data-ai-progress-run class="relative flex flex-col items-center gap-6">
     <% if local_assigns[:badge].present? %>
-      <span class="glass-soft inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="color: rgba(238,243,238,0.9)">
+      <span class="glass-soft inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="color: rgb(var(--sr-ink-rgb) / 0.9)">
         <span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>
         <%= badge %>
       </span>
     <% end %>
 
     <div class="sr-mono font-semibold flex items-start justify-center" dir="ltr" style="font-size: clamp(72px, 14vw, 132px); line-height: 1; letter-spacing: -0.04em" aria-hidden="true">
-      <span data-ai-progress-value style="font-variant-numeric: tabular-nums">0</span><span style="color: #d6b877; font-size: 0.42em; margin-top: 0.18em; margin-left: 0.06em">%</span>
+      <span data-ai-progress-value style="font-variant-numeric: tabular-nums">0</span><span style="color: var(--sr-main-text); font-size: 0.42em; margin-top: 0.18em; margin-left: 0.06em">%</span>
     </div>
 
     <div class="flex flex-col gap-2 max-w-[48ch]">
       <h2 class="m-0 font-semibold" style="font-size: clamp(22px, 3vw, 30px); line-height: 1.25; letter-spacing: -0.02em"><%= title %></h2>
       <% if local_assigns[:subtitle].present? %>
-        <p class="m-0 text-[16px] font-light" style="color: rgba(238,243,238,0.7)"><%= subtitle %></p>
+        <p class="m-0 text-[16px] font-light" style="color: rgb(var(--sr-ink-rgb) / 0.7)"><%= subtitle %></p>
       <% end %>
     </div>
 
     <div data-ai-progress-track role="progressbar" aria-label="<%= title %>" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
          class="glass-soft w-full max-w-[560px] rounded-full overflow-hidden" style="height: 16px; padding: 3px">
-      <div data-ai-progress-bar class="sr-shim h-full rounded-full" style="width: 0%; background: linear-gradient(<%= rtl ? 'to left' : 'to right' %>, #0b7f48, #2fa36b 60%, #d6b877); box-shadow: 0 0 18px rgba(47,163,107,0.55), inset 0 1px 0 rgba(255,255,255,0.35)"></div>
+      <div data-ai-progress-bar class="sr-shim h-full rounded-full" style="width: 0%; background: linear-gradient(<%= rtl ? 'to left' : 'to right' %>, var(--sr-main), var(--sr-main-2)); box-shadow: 0 0 18px rgb(47 179 116 / 0.55), inset 0 1px 0 rgba(255,255,255,0.35)"></div>
     </div>
 
     <% if local_assigns[:filename].present? %>
-      <span class="glass-soft sr-mono inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs max-w-full" style="color: rgba(238,243,238,0.75)" dir="ltr">
+      <span class="glass-soft sr-mono inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs max-w-full" style="color: rgb(var(--sr-ink-rgb) / 0.75)" dir="ltr">
         <svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>
         <span class="truncate"><%= filename %></span>
       </span>
@@ -72,7 +72,7 @@
       <ol class="list-none m-0 p-0 grid gap-2 w-full max-w-[560px] text-start">
         <% steps.each do |step| %>
           <li data-ai-step data-at="<%= step[:at].to_i %>" data-state="pending" class="sr-step glass-soft rounded-2xl px-4 py-3 flex items-center gap-3 text-[15px]">
-            <span class="glass flex-none w-8 h-8 rounded-full flex items-center justify-center" style="color: #2fa36b">
+            <span class="glass flex-none w-8 h-8 rounded-full flex items-center justify-center" style="color: var(--sr-main-text)">
               <span class="sr-step-dot w-2.5 h-2.5 rounded-full"></span>
               <svg class="sr-step-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg>
             </span>
@@ -84,26 +84,25 @@
   </div>
 
   <div data-ai-progress-fail hidden role="alert" class="relative flex flex-col items-center gap-5">
-    <span class="glass-soft w-16 h-16 rounded-[20px] flex items-center justify-center" style="color: #e0715f">
+    <span class="glass-soft w-16 h-16 rounded-[20px] flex items-center justify-center" style="color: var(--sr-err)">
       <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v4M12 16h.01"></path></svg>
     </span>
     <h2 data-ai-progress-error-title data-default="<%= local_assigns[:error_title] %>" data-timeout="<%= timeout_title %>" class="m-0 font-semibold" style="font-size: clamp(22px, 3vw, 30px); line-height: 1.25"><%= local_assigns[:error_title] %></h2>
-    <p data-ai-progress-error data-timeout="<%= timeout_text %>" class="m-0 text-[16px] font-light max-w-[48ch]" style="color: rgba(238,243,238,0.72)"><%= local_assigns[:error_text] %></p>
+    <p data-ai-progress-error data-timeout="<%= timeout_text %>" class="m-0 text-[16px] font-light max-w-[48ch]" style="color: rgb(var(--sr-ink-rgb) / 0.72)"><%= local_assigns[:error_text] %></p>
     <% retry_inner = capture do %>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v5h5M20 20v-5h-5"></path><path d="M5.5 15a7.5 7.5 0 0 0 13 2M18.5 9a7.5 7.5 0 0 0-13-2"></path></svg>
       <span><%= local_assigns[:retry_label] %></span>
     <% end %>
-    <% retry_class = "sr-btn sr-primary inline-flex items-center gap-2.5 min-h-[52px] px-6 rounded-2xl font-semibold text-[15px] border-0 cursor-pointer" %>
-    <% retry_style = "box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 18px 40px -18px rgba(0,140,78,0.6); color: #ffffff" %>
+    <% retry_class = "sr-btn sr-primary gap-2.5 min-h-[52px] px-6 text-[15px] cursor-pointer" %>
     <div class="flex flex-wrap items-center justify-center gap-3">
-      <button type="button" data-ai-progress-recheck hidden class="<%= retry_class %>" style="<%= retry_style %>">
+      <button type="button" data-ai-progress-recheck hidden class="<%= retry_class %>">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v5h5M20 20v-5h-5"></path><path d="M5.5 15a7.5 7.5 0 0 0 13 2M18.5 9a7.5 7.5 0 0 0-13-2"></path></svg>
         <span><%= recheck_label %></span>
       </button>
       <% if local_assigns[:retry_href].present? %>
-        <a href="<%= retry_href %>" class="<%= retry_class %>" style="<%= retry_style %>"><%= retry_inner %></a>
+        <a href="<%= retry_href %>" class="<%= retry_class %>"><%= retry_inner %></a>
       <% else %>
-        <button type="button" data-ai-progress-retry class="<%= retry_class %>" style="<%= retry_style %>"><%= retry_inner %></button>
+        <button type="button" data-ai-progress-retry class="<%= retry_class %>"><%= retry_inner %></button>
       <% end %>
     </div>
   </div>

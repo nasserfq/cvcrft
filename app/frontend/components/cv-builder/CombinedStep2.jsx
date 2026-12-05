@@ -19,8 +19,8 @@ const getResponsibilitiesArray = (responsibilities) => {
 
 // Error display component
 const SectionError = ({ error }) => error ? (
-  <div className="mb-4 p-3 border border-red-400/30 rounded-xl bg-red-500/10" role="alert" data-error>
-    <p className="text-sm text-red-300 flex items-center gap-2">
+  <div className="mb-4 p-3 border border-err/30 rounded-xl bg-err/10" role="alert" data-error>
+    <p className="text-sm text-err flex items-center gap-2">
       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
       </svg>
@@ -31,13 +31,13 @@ const SectionError = ({ error }) => error ? (
 
 // Field-level error display
 const FieldError = ({ error }) => error ? (
-  <p className="mt-1 text-xs text-red-300" data-error>{error}</p>
+  <p className="mt-1 text-xs text-err" data-error>{error}</p>
 ) : null;
 
 // Input with error styling helper
 const getInputClass = (baseClass, hasError) => 
   hasError 
-    ? baseClass.replace('border-white/10', 'border-red-400') + ' ring-2 ring-red-400/60'
+    ? baseClass + ' border-err ring-2 ring-err/60'
     : baseClass;
 
 // Icon
@@ -88,7 +88,7 @@ const CombinedStep2 = ({
     <div className="space-y-8">
       {/* Section Header */}
       <div className="text-center mb-6">
-        <div className="glass-soft inline-flex items-center justify-center w-16 h-16 rounded-[22px] text-gold mb-4">
+        <div className="glass-soft inline-flex items-center justify-center w-16 h-16 rounded-[22px] text-primary mb-4">
           <BriefcaseIcon />
         </div>
         <h2 className="text-[22px] sm:text-2xl font-semibold text-mist">{t('step2.title')}</h2>
@@ -96,20 +96,20 @@ const CombinedStep2 = ({
       </div>
 
       {/* Education Section */}
-      <div className={`glass-soft rounded-[24px] p-4 sm:p-6 ${validationErrors.education ? 'ring-2 ring-red-400/50' : ''}`}>
+      <div className={`glass-soft rounded-[24px] p-4 sm:p-6 ${validationErrors.education ? 'ring-2 ring-err/50' : ''}`}>
         <h3 className="text-lg font-semibold text-mist mb-4 flex items-center gap-2.5">
           <span className="sr-mono w-7 h-7 shrink-0 rounded-full border border-primary/40 bg-primary/15 text-primary-soft flex items-center justify-center text-[13px] font-semibold">1</span>
           {t('education.title')}
-          <span className="text-xs text-red-300 font-normal">*</span>
+          <span className="text-xs text-err font-normal">*</span>
         </h3>
         <SectionError error={validationErrors.education} />
         <div className="space-y-4">
           {formData.education.map((edu, index) => (
-            <div key={index} className="rounded-[20px] border border-white/10 bg-white/[0.04] p-4 overflow-hidden">
+            <div key={index} className="rounded-[20px] border border-line bg-fill/[0.04] p-4 overflow-hidden">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-sm font-medium text-mist/80">{t('education.education_n', { n: index + 1 })}</span>
                 {formData.education.length > 1 && (
-                  <button type="button" onClick={() => removeEducation(index)} className="text-red-300 hover:text-red-200 text-sm min-h-[44px] px-3 rounded-xl hover:bg-red-500/10 active:bg-red-500/20 transition-all touch-manipulation">{t('actions.delete')}</button>
+                  <button type="button" onClick={() => removeEducation(index)} className="text-err text-sm min-h-[44px] px-3 rounded-xl hover:bg-err/10 active:bg-err/15 transition-all touch-manipulation">{t('actions.delete')}</button>
                 )}
               </div>
               <div className="grid gap-3">
@@ -118,7 +118,7 @@ const CombinedStep2 = ({
                     type="text"
                     value={edu.degree}
                     onChange={(e) => handleEducationChange(index, "degree", e.target.value)}
-                    className={getInputClass("w-full min-h-[48px] rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 text-base text-mist placeholder:text-mist/40 transition-colors duration-300", validationErrors[`education_degree_${index}`])}
+                    className={getInputClass("w-full min-h-[48px] rounded-2xl border px-4 py-3 text-base transition-colors duration-300", validationErrors[`education_degree_${index}`])}
                     placeholder={t('education.degree_placeholder')}
                   />
                   <FieldError error={validationErrors[`education_degree_${index}`]} />
@@ -128,7 +128,7 @@ const CombinedStep2 = ({
                     type="text"
                     value={edu.institution}
                     onChange={(e) => handleEducationChange(index, "institution", e.target.value)}
-                    className={getInputClass("w-full min-h-[48px] rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 text-base text-mist placeholder:text-mist/40 transition-colors duration-300", validationErrors[`education_institution_${index}`])}
+                    className={getInputClass("w-full min-h-[48px] rounded-2xl border px-4 py-3 text-base transition-colors duration-300", validationErrors[`education_institution_${index}`])}
                     placeholder={t('education.institution_placeholder')}
                   />
                   <FieldError error={validationErrors[`education_institution_${index}`]} />
@@ -138,7 +138,7 @@ const CombinedStep2 = ({
                   <MobileDatePicker value={edu.end_date} onChange={(value) => handleEducationChange(index, "end_date", value)} disabled={edu.is_current} placeholder={t('experience.end_date')} />
                 </div>
                 <label className="flex items-center gap-2.5 min-h-[44px] cursor-pointer">
-                  <input type="checkbox" checked={edu.is_current} onChange={(e) => handleEducationChange(index, "is_current", e.target.checked)} className="w-5 h-5 shrink-0 rounded accent-[#0b7f48]" />
+                  <input type="checkbox" checked={edu.is_current} onChange={(e) => handleEducationChange(index, "is_current", e.target.checked)} className="w-5 h-5 shrink-0 rounded accent-primary" />
                   <span className="text-sm text-mist/80">{t('education.current_study')}</span>
                 </label>
               </div>
@@ -151,20 +151,20 @@ const CombinedStep2 = ({
       </div>
 
       {/* Work Experience Section */}
-      <div className={`glass-soft rounded-[24px] p-4 sm:p-6 ${validationErrors.work_experience ? 'ring-2 ring-red-400/50' : ''}`}>
+      <div className={`glass-soft rounded-[24px] p-4 sm:p-6 ${validationErrors.work_experience ? 'ring-2 ring-err/50' : ''}`}>
         <h3 className="text-lg font-semibold text-mist mb-4 flex items-center gap-2.5">
           <span className="sr-mono w-7 h-7 shrink-0 rounded-full border border-primary/40 bg-primary/15 text-primary-soft flex items-center justify-center text-[13px] font-semibold">2</span>
           {t('experience.title')}
-          <span className="text-xs text-red-300 font-normal">*</span>
+          <span className="text-xs text-err font-normal">*</span>
         </h3>
         <SectionError error={validationErrors.work_experience} />
         <div className="space-y-4">
           {formData.work_experience.map((work, index) => (
-            <div key={index} className="rounded-[20px] border border-white/10 bg-white/[0.04] p-3 sm:p-4">
+            <div key={index} className="rounded-[20px] border border-line bg-fill/[0.04] p-3 sm:p-4">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-sm font-medium text-mist/80">{t('experience.experience_n', { n: index + 1 })}</span>
                 {formData.work_experience.length > 1 && (
-                  <button type="button" onClick={() => removeWorkExperience(index)} className="text-red-300 hover:text-red-200 text-sm min-h-[44px] px-3 rounded-xl hover:bg-red-500/10 active:bg-red-500/20 transition-all touch-manipulation">{t('actions.delete')}</button>
+                  <button type="button" onClick={() => removeWorkExperience(index)} className="text-err text-sm min-h-[44px] px-3 rounded-xl hover:bg-err/10 active:bg-err/15 transition-all touch-manipulation">{t('actions.delete')}</button>
                 )}
               </div>
               <div className="space-y-3">
@@ -173,7 +173,7 @@ const CombinedStep2 = ({
                     type="text"
                     value={work.job_title}
                     onChange={(e) => handleWorkExperienceChange(index, "job_title", e.target.value)}
-                    className={getInputClass("w-full min-h-[48px] rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 text-base text-mist placeholder:text-mist/40 transition-colors duration-300", validationErrors[`work_job_title_${index}`])}
+                    className={getInputClass("w-full min-h-[48px] rounded-2xl border px-4 py-3 text-base transition-colors duration-300", validationErrors[`work_job_title_${index}`])}
                     placeholder={t('experience.position_placeholder')}
                     style={{ fontSize: "16px" }}
                   />
@@ -184,7 +184,7 @@ const CombinedStep2 = ({
                     type="text"
                     value={work.company}
                     onChange={(e) => handleWorkExperienceChange(index, "company", e.target.value)}
-                    className={getInputClass("w-full min-h-[48px] rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 text-base text-mist placeholder:text-mist/40 transition-colors duration-300", validationErrors[`work_company_${index}`])}
+                    className={getInputClass("w-full min-h-[48px] rounded-2xl border px-4 py-3 text-base transition-colors duration-300", validationErrors[`work_company_${index}`])}
                     placeholder={t('experience.company_placeholder')}
                     style={{ fontSize: "16px" }}
                   />
@@ -201,7 +201,7 @@ const CombinedStep2 = ({
                   </div>
                 </div>
                 <label className="flex items-center gap-2.5 min-h-[44px] cursor-pointer">
-                  <input type="checkbox" checked={work.is_current} onChange={(e) => handleWorkExperienceChange(index, "is_current", e.target.checked)} className="w-5 h-5 shrink-0 rounded accent-[#0b7f48]" />
+                  <input type="checkbox" checked={work.is_current} onChange={(e) => handleWorkExperienceChange(index, "is_current", e.target.checked)} className="w-5 h-5 shrink-0 rounded accent-primary" />
                   <span className="text-sm text-mist/80">{t('experience.current_job')}</span>
                 </label>
                 <div className="pt-2">
@@ -214,12 +214,12 @@ const CombinedStep2 = ({
                           value={resp}
                           onChange={(e) => handleResponsibilityChange(index, respIndex, e.target.value)}
                           rows={2}
-                          className="flex-1 min-w-0 min-h-[48px] rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 text-base text-mist placeholder:text-mist/40 resize-none transition-colors duration-300"
+                          className="flex-1 min-w-0 min-h-[48px] rounded-2xl border px-4 py-3 text-base resize-none transition-colors duration-300"
                           placeholder={t('experience.responsibility_placeholder')}
                           style={{ fontSize: "16px" }}
                         />
                         {work.responsibilities.length > 1 && (
-                          <button type="button" onClick={() => removeResponsibility(index, respIndex)} className="shrink-0 w-11 h-11 mt-0.5 flex items-center justify-center text-red-300 hover:text-red-200 text-lg rounded-xl hover:bg-red-500/10 active:bg-red-500/20 transition-all touch-manipulation">×</button>
+                          <button type="button" onClick={() => removeResponsibility(index, respIndex)} className="shrink-0 w-11 h-11 mt-0.5 flex items-center justify-center text-err text-lg rounded-xl hover:bg-err/10 active:bg-err/15 transition-all touch-manipulation">×</button>
                         )}
                       </div>
                     ))}
@@ -227,12 +227,12 @@ const CombinedStep2 = ({
                   </div>
                   {/* Show original Arabic if translation was done */}
                   {work.responsibilities_arabic?.length > 0 && (
-                    <div className="mt-3 p-3 bg-gold/10 border border-gold/30 rounded-xl">
-                      <label className="block text-xs font-medium text-gold mb-1">{t('step2.original_arabic')}</label>
+                    <div className="mt-3 p-3 bg-primary/5 border border-primary/25 rounded-xl">
+                      <label className="block text-xs font-medium text-primary mb-1">{t('step2.original_arabic')}</label>
                       <ul className="space-y-0.5">
                         {work.responsibilities_arabic.filter(r => r?.trim()).map((respAr, respIdx) => (
-                          <li key={respIdx} className="text-xs text-gold flex items-start gap-1">
-                            <span className="text-gold mt-0.5">•</span>
+                          <li key={respIdx} className="text-xs text-primary flex items-start gap-1">
+                            <span className="text-primary mt-0.5">•</span>
                             <span>{respAr}</span>
                           </li>
                         ))}
@@ -258,7 +258,7 @@ const CombinedStep2 = ({
                 <button
                   type="button"
                   disabled={true}
-                  className="w-full min-h-[48px] py-3 px-4 rounded-2xl font-semibold text-[15px] transition-all flex items-center justify-center gap-2 bg-action/70 text-darkBase cursor-not-allowed"
+                  className="sr-btn sr-primary w-full gap-2 px-4 text-[15px] opacity-70 cursor-not-allowed"
                 >
                   <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
@@ -276,18 +276,14 @@ const CombinedStep2 = ({
                   type="button"
                   onClick={onTranslateJobDescriptions}
                   disabled={!hasResponsibilities || jobsLimitReached}
-                  className={`sr-btn w-full min-h-[48px] py-3 px-4 rounded-2xl font-semibold text-[15px] flex items-center justify-center gap-2 ${
-                    !hasResponsibilities || jobsLimitReached
-                      ? "bg-primary/40 text-white/70 cursor-not-allowed"
-                      : "sr-primary shadow-glow"
-                  }`}
+                  className="sr-btn sr-primary w-full gap-2 px-4 text-[15px] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   🔄 {unlimitedUsage
                     ? t('step2.retranslate_unlimited')
                     : t('step2.retranslate', { remaining: safeRemainingJobsTranslations })}
                 </button>
                 {jobsLimitReached && (
-                  <p className="text-xs text-gold mt-2 text-center">{t('step2.translations_exhausted')}</p>
+                  <p className="text-xs text-primary mt-2 text-center">{t('step2.translations_exhausted')}</p>
                 )}
               </>
             ) : (
@@ -299,11 +295,7 @@ const CombinedStep2 = ({
                   type="button"
                   onClick={onTranslateJobDescriptions}
                   disabled={!hasResponsibilities || jobsLimitReached}
-                  className={`sr-btn w-full min-h-[48px] py-3 px-4 rounded-2xl font-semibold text-[15px] flex items-center justify-center gap-2 ${
-                    !hasResponsibilities || jobsLimitReached
-                      ? "bg-action/50 text-darkBase cursor-not-allowed"
-                      : "bg-action text-darkBase hover:bg-actionHover shadow-glow-gold"
-                  }`}
+                  className="sr-btn sr-primary w-full gap-2 px-4 text-[15px] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   🌐 {unlimitedUsage
                     ? t('step2.translate_all_unlimited')
@@ -313,12 +305,12 @@ const CombinedStep2 = ({
                   <p className="text-xs text-mist/55 mt-2 text-center">{t('step2.add_responsibilities_first')}</p>
                 )}
                 {safeRemainingJobsTranslations <= 0 && (
-                  <p className="text-xs text-gold mt-2 text-center">{t('step2.translations_exhausted')}</p>
+                  <p className="text-xs text-primary mt-2 text-center">{t('step2.translations_exhausted')}</p>
                 )}
               </>
             )}
             {jobTranslationError && (
-              <p className="text-sm text-red-300 mt-2 text-center">{jobTranslationError}</p>
+              <p className="text-sm text-err mt-2 text-center">{jobTranslationError}</p>
             )}
           </div>
         </div>

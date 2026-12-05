@@ -1,6 +1,2 @@
-<%# Fixed glass header for app pages; the landing renders shared/site_header itself. %>
-<div class="fixed top-[calc(0.75rem+env(safe-area-inset-top))] sm:top-[calc(1rem+env(safe-area-inset-top))] inset-x-0 z-50 pl-[calc(0.75rem+env(safe-area-inset-left))] pr-[calc(0.75rem+env(safe-area-inset-right))] sm:pl-[calc(1.5rem+env(safe-area-inset-left))] sm:pr-[calc(1.5rem+env(safe-area-inset-right))] pointer-events-none">
-  <div class="mx-auto max-w-[1240px] pointer-events-auto">
-    <%= render 'shared/site_header', position: 'relative' %>
-  </div>
-</div>
+<%# The fixed Seera nav for app pages; main.sr-app already leaves room for it, so no spacer. The landing and standalone pages render shared/site_header themselves. %>
+<%= render 'shared/site_header', spacer: false %>

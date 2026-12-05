@@ -1,0 +1,6 @@
+<%# First child of every <head>: picks the theme (saved choice, else the OS) before the first paint and keeps .dark in sync for dark: utilities. No server values, so edge-cached pages stay correct. shared/_site_scripts (Seera.setTheme) changes it later. %>
+<script>(function(){var d=document.documentElement,t;try{t=localStorage.getItem('seera-theme')}catch(e){}
+if(t!=='light'&&t!=='dark'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}
+d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList.add('sr-js');})();</script>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#050a07" media="(prefers-color-scheme: dark)">

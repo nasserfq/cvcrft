@@ -67,6 +67,7 @@ class JobApplications::DashboardControllerTest < ActionDispatch::IntegrationTest
     assert_select "[data-testid=matches] li", 2
     assert_select "li##{ActionView::RecordIdentifier.dom_id(good)} a[href='#{good.posting.url}'][target=_blank][rel='noopener noreferrer']" do
       assert_select "[data-testid=score]", "9/10"
+      assert_select ".sr-bar i[style*=?]", "--v: 90%"
     end
     assert_select "li##{ActionView::RecordIdentifier.dom_id(also)} a[href='#{also.posting.url}']", /Noon.*Remote/m
     assert_select "details summary", I18n.t("seera_apply.edit", locale: :en)
@@ -129,6 +130,9 @@ class JobApplications::DashboardControllerTest < ActionDispatch::IntegrationTest
       assert_select "[data-testid=tab-#{tab}][href=?]", my_jobs_root_path(tab:), /#{I18n.t("seera_apply.apply.tabs.#{tab}", locale: :en)}\s*#{count}/
     end
     assert_select "[data-testid=tab-approval][aria-current=page]"
+    # The tabs and the state switch slide a highlight (shared/_site_scripts .sr-tabs) onto the current item.
+    assert_select "nav.sr-tabs[data-testid=apply-tabs] a[aria-current=page]", 1
+    assert_select "[data-testid=apply-switch] .sr-tabs button.is-on[data-testid=state-paused]"
     assert_select "[data-testid=applications] li", 1
     assert_select "li##{ActionView::RecordIdentifier.dom_id(approval)}" do
       assert_select "form[action='#{approve_my_jobs_application_path(approval)}']"

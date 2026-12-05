@@ -12,7 +12,7 @@ const PersonalInfoStep = ({ formData, handleInputChange, renderSaveDraftButton }
   return (
     <div className="space-y-6">
       <div className="text-center mb-6">
-        <div className="glass-soft inline-flex items-center justify-center w-16 h-16 rounded-[22px] text-gold mb-4">
+        <div className="glass-soft inline-flex items-center justify-center w-16 h-16 rounded-[22px] text-primary mb-4">
           <UserIcon />
         </div>
         <h2 className="text-[22px] sm:text-2xl font-semibold text-mist">المعلومات الشخصية</h2>

@@ -27,6 +27,22 @@ class ResumesControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "index counters render the real numbers for the count-up" do
+    Resume.create!(user: @user, complete_name: "Draft", email: "draft-#{SecureRandom.hex(4)}@example.com", is_draft: true, draft_data: { "current_step" => 2 })
+
+    get resumes_url
+
+    assert_response :success
+    completed = @user.resumes.not_drafts.count
+    drafts = @user.resumes.drafts.count
+    assert_select ".sr-stat .sr-stat-v[data-sr-count]", 4
+    assert_select ".sr-stat-v[data-sr-count=?]", drafts.to_s, text: drafts.to_s
+    assert_select ".sr-stat-v[data-sr-count=?]", completed.to_s, text: completed.to_s
+    assert_select "#resume-filters.sr-tabs[hidden] button[aria-pressed=true]", text: /#{I18n.t('resume.all', locale: :ar)}/
+    assert_select "#resume_#{@resume.id} .sr-st.ok"
+    assert_select "html.dark", count: 0
+  end
+
   test "should get new" do
     get new_resume_url
     assert_response :success

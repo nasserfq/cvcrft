@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<html lang="<%= current_locale %>" dir="<%= text_direction %>" class="dark scroll-smooth">
+<html lang="<%= current_locale %>" dir="<%= text_direction %>" class="scroll-smooth">
   <head>
+    <%= render 'shared/theme_boot' %>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <%= csrf_meta_tags unless edge_cacheable? %>
@@ -8,10 +9,9 @@
     <% cache_if landing_cached?, landing_cache_key(:head), expires_in: 10.minutes do %>
     <title><%= t('site.name') %> | <%= t('site.tagline') %></title>
     <meta name="description" content="<%= t('site.description') %>" />
-    <meta name="theme-color" content="#07120D" />
-    
+
     <%= render 'shared/seo_links' %>
-    
+
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="<%= seo_url %>" />
@@ -21,14 +21,14 @@
     <meta property="og:locale" content="<%= current_locale == 'ar' ? 'ar_SA' : 'en_US' %>" />
     <meta property="og:locale:alternate" content="<%= current_locale == 'ar' ? 'en_US' : 'ar_SA' %>" />
     <meta property="og:site_name" content="<%= t('site.name') %>" />
-    
+
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="<%= seo_url %>" />
     <meta name="twitter:title" content="<%= t('site.name') %> - <%= t('site.tagline') %>" />
     <meta name="twitter:description" content="<%= t('site.description') %>" />
     <meta name="twitter:image" content="https://cvcrft.com/og-image.png?v=7" />
-    
+
     <!-- Favicon -->
     <link rel="icon" href="/icon.png?v=7" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=7" />
@@ -82,24 +82,205 @@
     }
     </script>
     <style>
-      /* Landing page design skill: hero type, tagline reveal, FAQ. Scoped to this page. */
-      .lp-skip { position: absolute; inset-inline-start: 16px; top: -64px; z-index: 60; padding: 8px 12px; border-radius: 12px; background: #0b7f48; color: #fff; font-weight: 600; transition: top .7s cubic-bezier(0.32,0.72,0,1); }
-      .lp-skip:focus { top: 16px; outline: 2px solid #d6b877; outline-offset: 2px; }
-      .lp-balance { text-wrap: balance; }
-      .lp-pretty { text-wrap: pretty; }
-      .lp-tw { color: rgba(238,243,238,0.3); transition: color .7s cubic-bezier(0.32,0.72,0,1); }
-      .lp-tw.is-on { color: #eef3ee; }
-      .lp-tw.lp-gold.is-on { color: #d6b877; }
-      .lp-faq summary { list-style: none; cursor: pointer; }
-      .lp-faq summary::-webkit-details-marker { display: none; }
-      .lp-faq summary:focus-visible { outline: 2px solid #d6b877; outline-offset: 4px; border-radius: 16px; }
-      .lp-faq .lp-plus { transition: transform .7s cubic-bezier(0.32,0.72,0,1); }
-      .lp-faq details[open] .lp-plus { transform: rotate(45deg); }
-      @media (hover: hover) and (pointer: fine) { .lp-faq details:hover { background: rgba(255,255,255,0.06); } }
-      .lp-faq details { transition: background-color .7s cubic-bezier(0.32,0.72,0,1); }
-      @media (prefers-reduced-motion: reduce) { .lp-tw { color: #eef3ee; transition: none; } .lp-tw.lp-gold { color: #d6b877; } }
+      /* Landing only. Shared components (.sr-*) live in application.tailwind.css (§13). */
+      .lp-skip { position: absolute; inset-inline-start: 16px; top: -64px; z-index: 90; padding: 8px 12px; border-radius: 12px; background: var(--sr-main); color: #fff; font-weight: 600; transition: top .7s var(--sr-ease); }
+      .lp-skip:focus { top: 16px; outline: 2px solid var(--sr-main-2); outline-offset: 2px; }
+      .lp-page { position: relative; min-height: 100dvh; overflow-x: clip; line-height: 1.6; }
+      .lp-page :is(h1, h2, h3) { margin: 0; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
+      html[lang="ar"] .lp-page :is(h1, h2, h3) { letter-spacing: 0; }
+      .lp-page p { margin: 0; text-wrap: pretty; }
+      .lp-wrap { max-width: 1200px; margin-inline: auto; padding-inline: max(20px, 4vw); }
+      .lp-band { position: relative; padding: 96px 0; scroll-margin-top: 72px; }
+      .lp-muted { color: var(--sr-ink-2); }
+      .lp-page svg.lp-i { width: 20px; height: 20px; flex: none; }
+
+      /* Hero */
+      .lp-hero { position: relative; padding: calc(150px + env(safe-area-inset-top)) 0 40px; text-align: center; overflow: hidden; }
+      .lp-h1 { font-size: clamp(40px, 7vw, 76px); line-height: 1.04; margin: 24px auto 20px !important; max-width: 900px; }
+      html[lang="ar"] .lp-h1 { line-height: 1.25; font-size: clamp(36px, 6.4vw, 68px); }
+      .lp-h1 .lp-l2 { display: block; color: var(--sr-main-text); }
+      .lp-sub { max-width: 640px; margin: 0 auto 32px !important; font-size: 18px; line-height: 1.65; color: var(--sr-ink-2); }
+      .lp-ask { display: flex; align-items: center; gap: 8px; max-width: 600px; margin: 0 auto; padding: 6px; padding-inline-start: 20px; border-radius: 999px; background: var(--sr-surface); border: 1px solid var(--sr-line-2); box-shadow: 0 24px 50px -24px rgb(11 127 72 / .45), var(--sr-shadow); text-align: start; }
+      .lp-ask svg.lp-lead { width: 20px; height: 20px; color: var(--sr-main-text); flex: none; }
+      .lp-fld { position: relative; flex: 1; display: flex; align-items: center; min-width: 0; }
+      .lp-page .lp-ask input { flex: 1; min-width: 0; width: 100%; height: 48px; min-height: 0; padding: 0; border: 0; border-radius: 0; outline: 0; box-shadow: none; background: transparent; color: var(--sr-ink); font: 500 16px/1 inherit; font-family: inherit; }
+      .lp-page .lp-ask input:focus { box-shadow: none; border: 0; }
+      .lp-ask:focus-within { border-color: var(--sr-main); }
+      .lp-ghost { position: absolute; inset-inline-start: 0; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--sr-ink-3); white-space: nowrap; overflow: hidden; max-width: 100%; font-weight: 500; }
+      .lp-fld input:focus + .lp-ghost, .lp-fld input:not(:placeholder-shown) + .lp-ghost { opacity: 0; }
+      .lp-caret::after { content: ""; display: inline-block; width: 2px; height: 1.1em; background: var(--sr-main); vertical-align: -3px; margin-inline-start: 2px; animation: lp-blink 1s steps(1) infinite; }
+      @keyframes lp-blink { 50% { opacity: 0; } }
+      .lp-cta { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+      .lp-cta svg { width: 18px; height: 18px; }
+      .lp-proof { margin-top: 20px !important; font-size: 14px; color: var(--sr-ink-3); }
+      .lp-frame { margin: 56px auto 0; max-width: 1040px; }
+      .lp-shot { display: grid; grid-template-columns: 280px 1fr; gap: 16px; padding: 20px; }
+      .lp-shot-a { padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+      .lp-ring { width: 168px; height: 168px; }
+      .lp-num { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+      .lp-num b { font: 600 44px/1 "JetBrains Mono", ui-monospace, monospace; color: var(--sr-main-text); }
+      .lp-num small { color: var(--sr-ink-3); font-size: 13px; }
+      .lp-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: color-mix(in srgb, var(--sr-ok) 12%, transparent); color: var(--sr-ok); }
+      .lp-pill svg { width: 14px; height: 14px; }
+      .lp-bars { display: flex; flex-direction: column; gap: 14px; padding: 24px; }
+      .lp-row { display: grid; gap: 6px; }
+      .lp-row-l { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+      .lp-kw { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 24px 24px; }
+      @media (max-width: 760px) { .lp-shot { grid-template-columns: 1fr; padding: 10px; gap: 10px; } .lp-shot-a { padding: 16px; } .lp-bars { padding: 16px; } .lp-kw { padding: 0 16px 16px; } .lp-frame { margin-top: 40px; } }
+      @media (max-width: 560px) {
+        .lp-hero { padding-top: calc(120px + env(safe-area-inset-top)); }
+        .lp-sub { font-size: 16px; }
+        .lp-ask { flex-wrap: wrap; border-radius: 28px; padding: 6px; padding-inline-start: 16px; }
+        .lp-fld { flex: 1 1 60%; }
+        .lp-ask .sr-primary { flex: 1 1 100%; }
+        .lp-cta > * { flex: 1 1 100%; }
+      }
+
+      /* Features bento */
+      .lp-bento { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
+      .lp-feat { padding: 28px; display: flex; flex-direction: column; gap: 12px; min-height: 300px; }
+      .lp-feat:nth-child(1) { grid-column: span 4; } .lp-feat:nth-child(2) { grid-column: span 2; } .lp-feat:nth-child(3), .lp-feat:nth-child(4) { grid-column: span 3; }
+      .lp-feat h3 { font-size: 22px; } .lp-feat p { color: var(--sr-ink-2); }
+      .lp-ficon { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--sr-main), var(--sr-main-2)); }
+      .lp-ficon svg { width: 22px; height: 22px; }
+      .lp-mini { margin-top: auto; border-radius: 16px; background: var(--sr-surface); border: 1px solid var(--sr-line); padding: 14px; font-size: 14px; display: grid; gap: 8px; }
+      .lp-ln { height: 8px; border-radius: 99px; background: var(--sr-line); }
+      .lp-ln.lp-g { background: linear-gradient(90deg, var(--sr-main), var(--sr-tint)); }
+      [dir="rtl"] .lp-ln.lp-g { background: linear-gradient(270deg, var(--sr-main), var(--sr-tint)); }
+      .lp-mini-row { display: flex; align-items: center; gap: 8px; }
+      .lp-mini-ar { direction: rtl; text-align: right; font-family: "Readex Pro", sans-serif; color: var(--sr-ink-2); }
+      .lp-mini-en { direction: ltr; text-align: left; }
+      .lp-down { color: var(--sr-main-text); justify-self: center; }
+      .lp-down svg { width: 18px; height: 18px; }
+      .lp-doc { width: 34px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 8px; color: var(--sr-main-text); background: var(--sr-bg-2); border: 1px solid var(--sr-line); }
+      .lp-doc svg { width: 20px; height: 20px; }
+      .lp-fwd { width: 18px; height: 18px; flex: none; color: var(--sr-main-text); }
+      [dir="rtl"] .lp-fwd { transform: scaleX(-1); }
+      @media (max-width: 900px) { .lp-bento { grid-template-columns: 1fr 1fr; } .lp-feat:nth-child(n) { grid-column: span 1; } .lp-feat:nth-child(1) { grid-column: span 2; } }
+      @media (max-width: 600px) { .lp-bento { grid-template-columns: 1fr; } .lp-feat:nth-child(n) { grid-column: auto; min-height: 0; } .lp-feat { padding: 22px; } }
+
+      /* Tagline: each word lights up as it crosses a line. */
+      .lp-tagline { padding: 120px 0 48px; text-align: center; }
+      .lp-tagline p { font-size: clamp(32px, 5.2vw, 60px); line-height: 1.15; font-weight: 600; letter-spacing: -.02em; max-width: 920px; margin: 0 auto; text-wrap: balance; }
+      html[lang="ar"] .lp-tagline p { line-height: 1.45; letter-spacing: 0; }
+      .lp-tw { color: var(--sr-ink); opacity: .22; transition: opacity .9s var(--sr-ease); }
+      .lp-tw.is-on { opacity: 1; }
+      @media (max-width: 640px) { .lp-tagline { padding: 72px 0; } }
+
+      /* How it works: pinned wheel. */
+      .lp-how { height: 260vh; position: relative; scroll-margin-top: 0; }
+      .lp-how-pin { position: sticky; top: 0; height: 100vh; height: 100dvh; display: flex; align-items: center; overflow: hidden; }
+      .lp-how-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; width: 100%; }
+      .lp-how h2 { font-size: clamp(30px, 4.4vw, 48px); line-height: 1.15; margin-bottom: 28px !important; }
+      html[lang="ar"] .lp-how h2 { line-height: 1.35; }
+      .lp-steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+      .lp-step { border-radius: 20px; border: 1px solid transparent; opacity: .45; transition: background-color .6s var(--sr-ease), border-color .6s var(--sr-ease), opacity .6s var(--sr-ease), box-shadow .6s var(--sr-ease); }
+      .lp-step h3 { font-size: 20px; }
+      .lp-step button { display: flex; gap: 12px; align-items: baseline; width: 100%; padding: 16px 20px 0; text-align: start; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; border-radius: 20px; }
+      .lp-step button .sr-mono { font-size: 14px; color: var(--sr-main-text); }
+      .lp-step-d { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; padding: 0 20px 16px; color: var(--sr-ink-2); transition: grid-template-rows .6s var(--sr-ease), opacity .6s, visibility 0s .6s; }
+      .lp-step-d > p { overflow: hidden; }
+      .lp-step.is-on { opacity: 1; background: var(--sr-surface); border-color: var(--sr-line); box-shadow: var(--sr-shadow); }
+      .lp-step.is-on .lp-step-d { grid-template-rows: 1fr; opacity: 1; visibility: visible; padding-top: 6px; transition: grid-template-rows .6s var(--sr-ease), opacity .6s, visibility 0s; }
+      .lp-wheel { position: relative; height: 440px; }
+      .lp-hub { position: absolute; left: 50%; top: 100%; width: 0; height: 0; }
+      .lp-arc { position: absolute; left: 50%; top: 100%; width: 640px; height: 640px; margin: -320px 0 0 -320px; border-radius: 50%; border: 1px dashed var(--sr-line-2); }
+      .lp-arc.lp-a2 { width: 860px; height: 860px; margin: -430px 0 0 -430px; border-style: solid; border-color: var(--sr-line); }
+      .lp-c { position: absolute; left: 0; top: 0; width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%; display: grid; place-items: center; text-align: center; background: var(--sr-surface); border: 1px solid var(--sr-line-2); color: var(--sr-ink-2); will-change: transform; transition: transform 1s var(--sr-ease), opacity 1s var(--sr-ease), filter .5s ease-out, background-color 1s var(--sr-ease), color 1s var(--sr-ease); }
+      .lp-c svg { width: 40px; height: 40px; }
+      .lp-c .lp-n { position: absolute; top: 20px; font: 600 13px/1 "JetBrains Mono", ui-monospace, monospace; opacity: .7; }
+      .lp-c.is-top { background: linear-gradient(135deg, var(--sr-main), var(--sr-main-2)); color: #fff; border-color: transparent; box-shadow: 0 30px 60px -24px rgb(11 127 72 / .7); }
+      .lp-c::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--sr-main-2); opacity: 0; }
+      .lp-c.is-arrive::after { animation: lp-pulse 1.2s var(--sr-ease-out); }
+      @keyframes lp-pulse { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(1.55); } }
+      .lp-wheel.is-moving .lp-c:not(.is-top) { filter: blur(3px); }
+      .lp-wheel.is-moving .lp-c.is-top { filter: blur(1.5px); }
+      @media (max-width: 900px) {
+        .lp-how { height: 240vh; }
+        .lp-how-grid { grid-template-columns: 1fr; gap: 0; }
+        .lp-how h2 { margin-bottom: 12px !important; font-size: 28px; text-align: center; }
+        .lp-wheel { height: 250px; order: -1; }
+        .lp-arc { width: 360px; height: 360px; margin: -180px 0 0 -180px; }
+        .lp-arc.lp-a2 { width: 500px; height: 500px; margin: -250px 0 0 -250px; }
+        .lp-c { width: 104px; height: 104px; margin: -52px 0 0 -52px; }
+        .lp-c svg { width: 30px; height: 30px; } .lp-c .lp-n { top: 14px; font-size: 11px; }
+        .lp-step button { padding: 12px 16px 0; } .lp-step-d { padding: 0 16px 12px; } .lp-step h3 { font-size: 17px; } .lp-step-d { font-size: 15px; }
+        .lp-how-pin { align-items: flex-start; padding-top: calc(84px + env(safe-area-inset-top)); }
+      }
+      /* No JS, no sticky or reduced motion: a plain section, every step open. */
+      html:not(.sr-js) .lp-how { height: auto; }
+      html:not(.sr-js) .lp-how-pin { position: relative; height: auto; padding: 96px 0; }
+      html:not(.sr-js) .lp-wheel { display: none; }
+      html:not(.sr-js) .lp-step { opacity: 1; }
+      html:not(.sr-js) .lp-step-d { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+      @supports not (position: sticky) {
+        .lp-how { height: auto; }
+        .lp-how-pin { position: relative; height: auto; padding: 96px 0; }
+      }
+
+      /* Templates strip */
+      .lp-tpl { width: 220px; flex: none; padding: 8px; border-radius: 22px; background: var(--sr-glass); border: 1px solid var(--sr-line); box-shadow: var(--sr-shadow); color: inherit; font: inherit; cursor: pointer; transition: transform .7s var(--sr-ease), box-shadow .7s var(--sr-ease); }
+      @media (hover: hover) and (pointer: fine) { .lp-tpl { cursor: none; } .lp-tpl:hover { transform: translateY(-6px); } }
+      .lp-tpl-ph { display: block; border-radius: 14px; overflow: hidden; background: #fff; aspect-ratio: 320 / 414; border: 1px solid var(--sr-line); }
+      .lp-tpl-ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+      .lp-tpl-nm { display: block; padding: 10px 6px 4px; font-size: 14px; font-weight: 500; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .lp-tpl-chip { text-align: center; margin-top: 8px !important; color: var(--sr-ink-3); font-size: 14px; }
+      .lp-side-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+      .lp-side-h h3 { margin: 0; font-size: 20px; font-weight: 600; }
+      .lp-side-img { display: block; width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--sr-line); background: #fff; }
+      .lp-side-go { width: 100%; margin-top: 16px; }
+
+      /* Pricing */
+      .lp-price { max-width: 880px; margin: 0 auto; padding: 8px 28px 24px; }
+      .lp-price table { width: 100%; border-collapse: collapse; }
+      .lp-price th, .lp-price td { padding: 14px 8px; border-bottom: 1px solid var(--sr-line); }
+      .lp-price thead th { text-align: end; vertical-align: bottom; padding-top: 24px; }
+      .lp-price .lp-p { display: block; font: 600 24px/1.2 "JetBrains Mono", ui-monospace, monospace; white-space: nowrap; }
+      .lp-price .lp-p.lp-gr { color: var(--sr-main-text); }
+      .lp-price .lp-s { display: block; font-size: 13px; font-weight: 400; color: var(--sr-ink-3); white-space: nowrap; }
+      .lp-price tbody th { text-align: start; font-weight: 400; color: var(--sr-ink-2); }
+      .lp-price td { text-align: end; font: 600 15px/1 "JetBrains Mono", ui-monospace, monospace; white-space: nowrap; }
+      .lp-price tfoot td { border: 0; padding-top: 20px; }
+      .lp-price tfoot .sr-btn { width: 100%; padding: 0 12px; }
+      .lp-price-foot { color: var(--sr-ink-3); font-size: 14px; text-align: center; margin-top: 16px !important; }
+      @media (max-width: 640px) {
+        .lp-price { padding: 4px 14px 18px; }
+        .lp-price .lp-p { font-size: 18px; } .lp-price td { font-size: 14px; }
+        .lp-price tr.lp-lbl th { padding-bottom: 0; border: 0; font-size: 14px; }
+        .lp-price tr.lp-val th { display: none; }
+        .lp-price tr.lp-val td { padding-top: 6px; }
+        .lp-price .lp-c0 { display: none; }
+        .lp-price thead th { padding-inline: 4px; }
+        .lp-price tfoot td { padding-inline: 3px; }
+        .lp-price tfoot .sr-btn { min-height: 44px; font-size: 14px; }
+      }
+      @media (min-width: 641px) { .lp-price tr.lp-lbl { display: none; } }
+
+      /* FAQ and final call to action */
+      .lp-faq { max-width: 820px; margin: 0 auto; }
+      .lp-faq-a a { color: var(--sr-main-text) !important; text-decoration: underline !important; text-underline-offset: 4px; }
+      .lp-start { padding: 0 0 24px; }
+      .lp-cta-box { max-width: 1040px; margin: 0 auto; padding: 72px 32px; }
+      .lp-cta-box h2 { font-size: clamp(30px, 4.6vw, 52px); line-height: 1.12; max-width: 640px; margin: 0 auto 14px !important; }
+      html[lang="ar"] .lp-cta-box h2 { line-height: 1.35; }
+      .lp-cta-box p { max-width: 520px; margin: 0 auto 28px !important; color: var(--sr-ink-2); font-size: 18px; }
+      .lp-cta-box small { display: block; margin-top: 14px; color: var(--sr-ink-3); font-size: 14px; }
+      .lp-foot { margin-top: 72px; }
+      .lp-foot .sr-foot { margin-top: 0; }
+      @media (max-width: 640px) { .lp-band { padding: 64px 0; } .lp-cta-box { padding: 48px 20px; border-radius: 28px; } .lp-cta-box p { font-size: 16px; } }
+
+      @media (prefers-reduced-motion: reduce) {
+        .lp-tw { opacity: 1; transition: none; }
+        .lp-caret::after { animation: none; display: none; }
+        .lp-how { height: auto; }
+        .lp-how-pin { position: relative; height: auto; padding: 96px 0; }
+        .lp-c, .lp-step, .lp-step-d, .lp-tpl { transition: none; }
+        .lp-c.is-arrive::after { animation: none; }
+        .lp-wheel.is-moving .lp-c { filter: none !important; }
+        .lp-tpl:hover { transform: none; }
+      }
     </style>
-    
+
     <%= stylesheet_link_tag "application", "data-turbo-track": "reload" %>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -107,145 +288,157 @@
     <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" /></noscript>
     <% end %>
   </head>
-  <body class="bg-darkBase text-mist overflow-x-hidden">
+  <body class="bg-darkBase text-mist">
     <%= render 'shared/consent_banner' %>
     <a href="#main" class="lp-skip"><%= t('home_landing.skip_to_content') %></a>
-    <% build_href = user_signed_in? ? new_resume_path : login_path(return_to: new_resume_path) %>
-    <% arrow = '<svg class="sr-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>'.html_safe %>
 
-    <div class="sr-page relative overflow-clip min-h-dvh leading-relaxed" style="background: #07120d; color: #eef3ee; line-height: 1.6">
+    <div class="sr-page lp-page">
+      <%= render 'shared/site_header', home: true, locale_link: edge_cacheable?, spacer: false %>
 
-      <%= render 'shared/ambient' %>
-
-      <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pt-4 sm:pt-6 pb-10">
-
-        <%= render 'shared/site_header', home: true, locale_link: edge_cacheable? %>
-
-        <% cache_if landing_cached?, landing_cache_key(:main), expires_in: 10.minutes do %>
-        <main id="main" tabindex="-1" class="outline-none">
+      <% cache_if landing_cached?, landing_cache_key(:main), expires_in: 10.minutes do %>
+      <%
+        build_href = user_signed_in? ? new_resume_path : login_path(return_to: new_resume_path)
+        svg = ->(d, cls = nil, w = 1.8) { %(<svg#{%( class="#{cls}") if cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="#{w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">#{d}</svg>).html_safe }
+        icons = {
+          spark: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+          brief: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+          globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+          import: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>',
+          chart: '<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>',
+          doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+          pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+          download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+          check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+          down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+          fwd: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+          x: '<path d="M6 6l12 12M18 6L6 18"/>'
+        }
+        arrow = '<svg class="sr-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>'.html_safe
+        line1 = t('home.hero_title_1').split
+        line2 = t('home.hero_title_2').split
+        scores = [ 92, 84, 88, 76, 71 ]
+        sections = t('home_landing.shot.sections')
+        # Real page-1 previews of every ATS layout, in public/ats_previews.
+        previews = CvGenerationHelper.ats_preview_versions
+        legacy, tpl_keys = I18n.t('cv_generation.ats', locale: :en).keys.map(&:to_s)
+          .select { |key| previews.key?("#{key}-thumb.webp") }.partition { |key| key == 'original_classic' }
+        templates = (tpl_keys + legacy).map do |key|
+          { key: key, name: t("cv_generation.ats.#{key}.name"),
+            thumb: CvGenerationHelper.ats_preview_url("#{key}-thumb.webp"),
+            thumb2x: CvGenerationHelper.ats_preview_url("#{key}-thumb@2x.webp"),
+            full: CvGenerationHelper.ats_preview_url("#{key}.webp") }
+        end
+      %>
+      <main id="main" tabindex="-1" class="outline-none">
 
         <!-- Hero -->
-        <section id="top" class="grid gap-14 items-center pt-16 pb-24 md:pt-24 md:pb-[120px]" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr))">
-          <div class="flex flex-col gap-7">
-            <span class="glass-soft sr-up self-start inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="animation-delay: 0s; color: rgba(238,243,238,0.9)">
-              <span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>
-              <%= t('home.hero_badge') %>
-            </span>
-            <h1 class="lp-balance m-0 font-semibold max-w-[680px]" style="font-size: clamp(40px, 5.4vw, 68px); line-height: 1.15; letter-spacing: -0.02em">
-              <% delay = 0.1 %>
-              <% line1 = t('home.hero_title_1').split %>
-              <% line1.each_with_index do |word, i| %><% shade = (255 - (255 - 155) * i / [line1.size - 1, 1].max) %><span class="sr-w" style="color: rgb(<%= shade %>,<%= shade %>,<%= shade %>); animation-delay: <%= delay.round(2) %>s"><%= word %></span> <% delay += 0.08 %><% end %>
-              <% delay += 0.04 %>
-              <% t('home.hero_title_2').split.each do |word| %><span class="sr-w" style="color: #d6b877; animation-delay: <%= delay.round(2) %>s"><%= word %></span> <% delay += 0.08 %><% end %>
-            </h1>
-            <p class="lp-pretty sr-up m-0 text-lg font-light max-w-[680px]" style="animation-delay: .7s; color: rgba(238,243,238,0.7)"><%= t('home.hero_description') %></p>
-            <div class="sr-up grid grid-cols-1 min-[420px]:grid-cols-2 gap-2.5 max-w-[520px]" style="animation-delay: .85s">
-              <a href="<%= build_href %>" class="sr-btn sr-primary flex items-center justify-between gap-2.5 min-h-[52px] px-5 rounded-2xl font-semibold text-[15px]" style="box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 18px 40px -18px rgba(0,140,78,0.6)">
-                <%= t('home.resume_builder') %>
-                <span class="sr-ico flex"><%= arrow %></span>
-              </a>
-              <a href="<%= user_signed_in? ? new_cv_generation_path : login_path(return_to: new_cv_generation_path) %>" class="sr-btn glass-soft flex items-center gap-2.5 min-h-[52px] px-[18px] rounded-2xl text-[15px]">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg><%= t('home.generate_by_job') %>
-              </a>
-              <a href="<%= user_signed_in? ? cv_analysis_path : login_path(return_to: cv_analysis_path) %>" class="sr-btn glass-soft flex items-center gap-2.5 min-h-[52px] px-[18px] rounded-2xl text-[15px]">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"></path></svg><%= t('home.analyze_resume') %>
-              </a>
-              <a href="<%= user_signed_in? ? linkedin_import_path : login_path(return_to: linkedin_import_path) %>" class="sr-btn glass-soft flex items-center gap-2.5 min-h-[52px] px-[18px] rounded-2xl text-[15px]">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"></path></svg><%= t('home.import_from_linkedin') %>
-              </a>
-            </div>
-            <div class="sr-up flex items-center gap-3.5" style="animation-delay: 1s">
-              <div class="flex">
-                <span class="glass sr-mono w-[38px] h-[38px] rounded-full flex items-center justify-center text-xs font-semibold" style="background: rgba(214,184,119,0.35)">SA</span>
-                <span class="glass sr-mono w-[38px] h-[38px] rounded-full flex items-center justify-center text-xs font-semibold -ms-2.5" style="background: rgba(0,108,53,0.5)">AE</span>
-                <span class="glass sr-mono w-[38px] h-[38px] rounded-full flex items-center justify-center text-xs font-semibold -ms-2.5" style="background: rgba(214,184,119,0.35)">KW</span>
-              </div>
-              <span class="text-sm" style="color: rgba(238,243,238,0.65)"><%= t('home.trusted_by', count: number_with_delimiter(users_count)) %></span>
-            </div>
-          </div>
+        <section id="top" class="lp-hero">
+          <div class="sr-glow" aria-hidden="true"><i class="sr-orb1"></i><i class="sr-orb2"></i><i class="sr-orb3"></i></div>
+          <div class="lp-wrap">
+            <span class="sr-badge sr-fade" style="--sr-fd: .05s"><b><%= svg.(icons[:spark]) %></b><%= t('home.hero_badge') %></span>
+            <h1 class="lp-h1"><span><% line1.each_with_index do |word, i| %><span class="sr-w" style="--i: <%= i %>"><%= word %> </span><% end %></span><span class="lp-l2"><% line2.each_with_index do |word, i| %><span class="sr-w" style="--i: <%= line1.size + i %>"><%= word %> </span><% end %></span></h1>
+            <p class="lp-sub sr-fade" style="--sr-fd: .9s"><%= t('home.hero_description') %></p>
 
-          <!-- Editor mockup -->
-          <div class="sr-float relative py-5" aria-hidden="true">
-            <div class="glass sr-up rounded-[28px] overflow-hidden" style="animation-delay: .4s; animation-duration: 1.4s">
-              <div class="flex items-center justify-between px-[18px] py-3.5" style="border-bottom: 1px solid rgba(255,255,255,0.08)" dir="ltr">
-                <div class="flex gap-[7px]">
-                  <span class="w-[11px] h-[11px] rounded-full" style="background: #e0715f"></span>
-                  <span class="w-[11px] h-[11px] rounded-full" style="background: #e8b25c"></span>
-                  <span class="w-[11px] h-[11px] rounded-full" style="background: #7fbf86"></span>
-                </div>
-                <span class="sr-mono text-xs" style="color: rgba(238,243,238,0.55)">seera_editor_v1.0.exe</span>
-                <span class="w-[45px]"></span>
-              </div>
-              <div class="grid gap-3 sm:gap-4 p-4 sm:p-[22px]" style="grid-template-columns: 1.3fr 1fr">
-                <div class="glass-soft rounded-[18px] p-3.5 sm:p-[18px] flex flex-col gap-3 min-w-0">
-                  <span class="text-[13px] font-semibold" style="color: rgba(238,243,238,0.85)"><%= t('home.job_analysis') %></span>
-                  <span class="sr-grow h-2 rounded-md" style="animation-delay: .9s; background: rgba(255,255,255,0.14); width: 92%"></span>
-                  <span class="sr-grow h-2 rounded-md" style="animation-delay: 1.02s; background: rgba(255,255,255,0.1); width: 78%"></span>
-                  <span class="sr-grow h-2 rounded-md" style="animation-delay: 1.14s; background: rgba(255,255,255,0.1); width: 85%"></span>
-                  <span class="sr-grow h-2 rounded-md" style="animation-delay: 1.26s; background: rgba(255,255,255,0.08); width: 60%"></span>
-                  <span class="sr-shim mt-2 inline-flex items-center gap-2 self-start px-3 py-[7px] rounded-[10px] text-xs" style="background: rgba(214,184,119,0.16); border: 1px solid rgba(214,184,119,0.4); color: #d6b877">
-                    <svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"></path></svg>
-                    <%= t('home.enhanced_by_ai') %>
-                  </span>
-                </div>
-                <div class="glass-soft rounded-[18px] p-3 sm:p-[18px] flex flex-col items-center justify-center gap-2 min-w-0">
-                  <span class="text-[13px]" style="color: rgba(238,243,238,0.6)"><%= t('home.score') %></span>
-                  <div class="relative w-[92px] h-[92px] sm:w-[120px] sm:h-[120px]">
-                    <svg width="100%" height="100%" viewBox="0 0 120 120" style="transform: rotate(-90deg)">
-                      <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="9"></circle>
-                      <circle class="sr-ring" cx="60" cy="60" r="50" fill="none" stroke="#2fa36b" stroke-width="9" stroke-linecap="round" stroke-dasharray="314" stroke-dashoffset="16"></circle>
-                    </svg>
-                    <span dir="ltr" class="sr-mono absolute inset-0 flex flex-col items-center justify-center font-semibold text-xl sm:text-[26px]" style="line-height: 1.1">95%<span class="text-[11px] font-normal" style="color: rgba(238,243,238,0.6)">ATS</span></span>
+            <form class="lp-ask sr-fade" style="--sr-fd: 1.05s" method="get" action="<%= user_signed_in? ? new_cv_generation_path : login_path %>" data-lp-ask data-lp-samples="<%= t('home_landing.hero_samples').to_json %>">
+              <% unless user_signed_in? %><input type="hidden" name="return_to" value="<%= new_cv_generation_path %>" data-lp-return><% end %>
+              <%= svg.(icons[:brief], 'lp-lead') %>
+              <label class="lp-fld">
+                <span class="sr-only"><%= t('home_landing.ask_label') %></span>
+                <input type="text" name="job_title" dir="auto" placeholder=" " autocomplete="off" enterkeyhint="go" maxlength="120">
+                <span class="lp-ghost" aria-hidden="true" data-lp-ghost><%= t('home_landing.hero_samples').first %></span>
+              </label>
+              <button type="submit" class="sr-btn sr-primary"><%= t('home.generate_by_job') %></button>
+            </form>
+
+            <div class="lp-cta sr-fade" style="--sr-fd: 1.2s">
+              <a href="<%= build_href %>" class="sr-btn sr-dark"><%= svg.(icons[:pen]) %><%= t('home.resume_builder') %></a>
+              <a href="<%= user_signed_in? ? cv_analysis_path : login_path(return_to: cv_analysis_path) %>" class="sr-btn sr-outline"><%= svg.(icons[:chart]) %><%= t('home.analyze_resume') %></a>
+              <a href="<%= user_signed_in? ? linkedin_import_path : login_path(return_to: linkedin_import_path) %>" class="sr-btn sr-outline"><%= svg.(icons[:import]) %><%= t('home.import_from_linkedin') %></a>
+            </div>
+            <p class="lp-proof sr-fade" style="--sr-fd: 1.3s"><%= t('home.trusted_by', count: number_with_delimiter(users_count)) %></p>
+
+            <div class="sr-frame sr-rv lp-frame" style="--sr-rd: .2s" aria-hidden="true">
+              <div class="sr-frame-bar"><span class="sr-dots"><i></i><i></i><i></i></span><span class="sr-url">cvcrft.com<%= cv_analysis_path %></span><span style="width: 42px"></span></div>
+              <div class="sr-frame-body">
+                <div class="lp-shot">
+                  <div class="sr-box lp-shot-a">
+                    <span class="lp-muted"><%= t('home_landing.shot.overall') %></span>
+                    <div class="sr-meter lp-ring">
+                      <svg viewBox="0 0 160 160"><circle class="sr-meter-trk" cx="80" cy="80" r="70"/><circle class="sr-meter-val" cx="80" cy="80" r="70" data-sr-ring="86"/></svg>
+                      <div class="lp-num"><b data-sr-count="86">86</b><small><%= t('home_landing.shot.of_100') %></small></div>
+                    </div>
+                    <span class="lp-pill"><%= svg.(icons[:check]) %><%= t('home_landing.shot.excellent') %></span>
+                  </div>
+                  <div class="sr-box sr-plain">
+                    <div class="lp-bars">
+                      <% sections.each_with_index do |label, i| %>
+                        <div class="lp-row">
+                          <div class="lp-row-l"><span><%= label %></span><span class="sr-mono" data-sr-count="<%= scores[i] %>"><%= scores[i] %></span></div>
+                          <div class="sr-bar"><i style="--v: <%= scores[i] %>%; --bd: <%= (i * 0.12).round(2) %>s"></i></div>
+                        </div>
+                      <% end %>
+                    </div>
+                    <div class="lp-kw" dir="ltr">
+                      <% %w[SQL Power\ BI Stakeholder\ management Forecasting].each do |kw| %><span class="sr-tag ok"><%= kw %></span><% end %>
+                      <% %w[Python A/B\ testing].each do |kw| %><span class="sr-tag miss"><%= kw %></span><% end %>
+                    </div>
                   </div>
                 </div>
-                <div class="glass-soft rounded-[18px] px-[18px] py-4 flex flex-col gap-2.5" style="grid-column: 1 / -1">
-                  <span class="sr-grow rounded-md" style="animation-delay: 1.4s; height: 10px; background: rgba(255,255,255,0.16); width: 40%"></span>
-                  <span class="sr-grow rounded-md" style="animation-delay: 1.52s; height: 7px; background: rgba(255,255,255,0.09); width: 96%"></span>
-                  <span class="sr-grow rounded-md" style="animation-delay: 1.64s; height: 7px; background: rgba(255,255,255,0.09); width: 88%"></span>
-                  <span class="sr-grow rounded-md" style="animation-delay: 1.76s; height: 7px; background: rgba(255,255,255,0.07); width: 70%"></span>
-                </div>
               </div>
             </div>
-            <span class="glass sr-mono absolute -bottom-1.5 end-0 sm:-end-[18px] px-4 py-3 rounded-2xl flex items-center gap-2.5 text-sm font-semibold" dir="ltr">
-              <span class="sr-dot w-2 h-2 rounded-full" style="background: #7fbf86"></span>95% ATS</span>
           </div>
         </section>
 
         <!-- Features -->
-        <section id="features" class="pt-10 pb-24 md:pb-[120px] flex flex-col gap-12 scroll-mt-28">
-          <div class="flex flex-wrap items-end justify-between gap-4">
-            <h2 class="sr-mask m-0 font-semibold" style="font-size: clamp(32px, 4vw, 48px); letter-spacing: -0.02em; line-height: 1.2"><%= t('home.features_title') %></h2>
-            <p class="m-0 text-[17px] font-light max-w-[40ch]" style="color: rgba(238,243,238,0.62)"><%= t('home.features_subtitle') %></p>
-          </div>
-          <div class="grid gap-5" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr))">
-            <article class="glass sr-lift sr-reveal rounded-[32px] p-7 sm:p-10 flex flex-col gap-5 min-h-[420px] justify-between">
-              <span class="glass-soft sr-ico w-14 h-14 rounded-[18px] flex items-center justify-center" style="color: #2fa36b">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"></path></svg></span>
-              <div class="glass-soft rounded-[18px] p-4 flex flex-col gap-2" aria-hidden="true">
-                <span class="block h-[7px] rounded-md" style="background: rgba(255,255,255,0.14); width: 90%"></span>
-                <span class="block h-[7px] rounded-md" style="background: rgba(255,255,255,0.1); width: 70%"></span>
-                <span class="block h-[7px] rounded-md" style="background: rgba(214,184,119,0.45); width: 55%"></span>
-              </div>
-              <div class="flex flex-col gap-2.5">
-                <h3 class="m-0 text-[26px] font-semibold"><%= t('home.feature_job_gen_title') %></h3>
-                <p class="m-0 text-base font-light" style="color: rgba(238,243,238,0.68)"><%= t('home.feature_job_gen_desc') %></p>
-              </div>
-            </article>
-            <div class="grid gap-5">
-              <article class="glass sr-lift sr-reveal rounded-[32px] p-6 sm:p-8 flex gap-5 items-start">
-                <span class="glass-soft sr-ico flex-none w-[52px] h-[52px] rounded-2xl flex items-center justify-center" style="color: #2fa36b">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c0 3-3 7-6 8M13 21l4-9 4 9M14.5 18h5"></path></svg></span>
-                <div class="flex flex-col gap-2">
-                  <h3 class="m-0 text-[22px] font-semibold"><%= t('home.feature_translate_title') %></h3>
-                  <p class="m-0 text-[15px] font-light" style="color: rgba(238,243,238,0.68)"><%= t('home.feature_translate_desc') %></p>
+        <section id="features" class="lp-band">
+          <div class="lp-wrap">
+            <div class="sr-sec-head sr-rv"><h2><%= t('home.features_title') %></h2><p><%= t('home.features_subtitle') %></p></div>
+            <div class="lp-bento">
+              <article class="glass sr-box sr-rv lp-feat">
+                <span class="lp-ficon"><%= svg.(icons[:brief]) %></span>
+                <h3><%= t('home.feature_job_gen_title') %></h3>
+                <p><%= t('home.feature_job_gen_desc') %></p>
+                <div class="lp-mini" aria-hidden="true">
+                  <span class="lp-muted" style="font-size: 13px"><%= t('home_landing.mini.job_description') %></span>
+                  <div class="lp-ln" style="width: 92%"></div><div class="lp-ln" style="width: 70%"></div>
+                  <span class="lp-down"><%= svg.(icons[:down]) %></span>
+                  <span class="lp-muted" style="font-size: 13px"><%= t('home_landing.mini.summary') %></span>
+                  <div class="lp-ln lp-g" style="width: 96%"></div><div class="lp-ln lp-g" style="width: 80%"></div>
                 </div>
               </article>
-              <article class="glass sr-lift sr-reveal rounded-[32px] p-6 sm:p-8 flex gap-5 items-start">
-                <span class="glass-soft sr-ico flex-none w-[52px] h-[52px] rounded-2xl flex items-center justify-center" style="color: #2fa36b">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M12 18v-6M9 15l3 3 3-3"></path></svg></span>
-                <div class="flex flex-col gap-2">
-                  <h3 class="m-0 text-[22px] font-semibold"><%= t('home.feature_linkedin_title') %></h3>
-                  <p class="m-0 text-[15px] font-light" style="color: rgba(238,243,238,0.68)"><%= t('home.feature_linkedin_desc') %></p>
+              <article class="glass sr-box sr-rv lp-feat" style="--sr-rd: .08s">
+                <span class="lp-ficon"><%= svg.(icons[:globe]) %></span>
+                <h3><%= t('home.feature_translate_title') %></h3>
+                <p><%= t('home.feature_translate_desc') %></p>
+                <div class="lp-mini" aria-hidden="true">
+                  <div class="lp-mini-ar"><%= t('home_landing.mini.translate_from') %></div>
+                  <span class="lp-down"><%= svg.(icons[:down]) %></span>
+                  <div class="lp-mini-en"><%= t('home_landing.mini.translate_to') %></div>
+                </div>
+              </article>
+              <article class="glass sr-box sr-rv lp-feat">
+                <span class="lp-ficon"><%= svg.(icons[:import]) %></span>
+                <h3><%= t('home.feature_linkedin_title') %></h3>
+                <p><%= t('home.feature_linkedin_desc') %></p>
+                <div class="lp-mini" aria-hidden="true">
+                  <div class="lp-mini-row">
+                    <span class="lp-doc"><%= svg.(icons[:doc]) %></span>
+                    <div style="flex: 1"><div class="lp-ln" style="width: 80%"></div><div class="lp-ln" style="width: 55%; margin-top: 6px"></div></div>
+                    <%= svg.(icons[:fwd], 'lp-fwd') %>
+                    <div style="flex: 1"><div class="lp-ln lp-g"></div><div class="lp-ln lp-g" style="width: 70%; margin-top: 6px"></div></div>
+                  </div>
+                </div>
+              </article>
+              <article class="glass sr-box sr-rv lp-feat" style="--sr-rd: .08s">
+                <span class="lp-ficon"><%= svg.(icons[:chart]) %></span>
+                <h3><%= t('home.analyze_resume') %></h3>
+                <div class="lp-mini" aria-hidden="true">
+                  <% sections.first(3).each_with_index do |label, i| %>
+                    <div class="lp-row">
+                      <div class="lp-row-l" style="font-size: 13px"><span><%= label %></span><span class="sr-mono"><%= scores[i] %></span></div>
+                      <div class="sr-bar"><i style="--v: <%= scores[i] %>%; --bd: <%= (i * 0.15).round(2) %>s"></i></div>
+                    </div>
+                  <% end %>
                 </div>
               </article>
             </div>
@@ -253,67 +446,59 @@
         </section>
 
         <!-- Tagline reveal -->
-        <section aria-label="<%= t('home_landing.tagline_1') %>" class="pt-10 pb-24 md:pb-[120px]">
-          <p data-lp-tagline class="lp-balance m-0 mx-auto max-w-[680px] text-center text-4xl md:text-5xl font-semibold" style="letter-spacing: -0.02em; line-height: 1.2">
-            <% t('home_landing.tagline_1').split.each do |word| %><span class="lp-tw"><%= word %></span> <% end %><br>
-            <% t('home_landing.tagline_2').split.each do |word| %><span class="lp-tw lp-gold"><%= word %></span> <% end %>
-          </p>
+        <section aria-label="<%= t('home_landing.tagline_1') %>" class="lp-tagline">
+          <div class="lp-wrap">
+            <p data-lp-tagline>
+              <% t('home_landing.tagline_1').split.each do |word| %><span class="lp-tw"><%= word %></span> <% end %><br>
+              <% t('home_landing.tagline_2').split.each do |word| %><span class="lp-tw"><%= word %></span> <% end %>
+            </p>
+          </div>
         </section>
 
-        <!-- How it works -->
-        <section id="how-it-works" class="pt-10 pb-24 md:pb-[120px] flex flex-wrap gap-10 items-start scroll-mt-28">
-          <div class="flex flex-col gap-4" style="flex: 1 1 300px">
-            <span class="sr-mono text-[13px] tracking-[0.08em]" style="color: #d6b877" dir="ltr">01 — 03</span>
-            <h2 class="sr-mask m-0 font-semibold" style="font-size: clamp(32px, 4vw, 48px); letter-spacing: -0.02em; line-height: 1.2"><%= t('home.how_title') %></h2>
-          </div>
-          <ol class="glass list-none m-0 p-2 sm:p-3 rounded-[32px] flex flex-col gap-2 min-w-0" style="flex: 2 1 560px">
-            <% [1, 2, 3].each do |n| %>
-              <li class="glass-soft sr-lift sr-reveal rounded-3xl p-5 sm:p-7 flex gap-4 sm:gap-6 items-start">
-                <% if n == 1 %>
-                  <span class="sr-mono flex-none w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-lg font-semibold" style="background: #0b7f48; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.5)">1</span>
-                <% else %>
-                  <span class="glass sr-mono flex-none w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-lg font-semibold"><%= n %></span>
-                <% end %>
-                <div class="flex flex-col gap-1.5">
-                  <h3 class="m-0 text-xl sm:text-[22px] font-semibold"><%= t("home.step#{n}_title") %></h3>
-                  <p class="m-0 text-[15px] sm:text-base font-light" style="color: rgba(238,243,238,0.68)"><%= t("home.step#{n}_desc") %></p>
+        <!-- How it works: pinned, the wheel turns every 2s and scrolling picks the step. -->
+        <section id="how-it-works" class="lp-how" data-lp-how>
+          <div class="lp-how-pin">
+            <div class="lp-wrap lp-how-grid">
+              <div>
+                <h2><%= t('home.how_title') %></h2>
+                <ol class="lp-steps">
+                  <% [ 1, 2, 3 ].each do |n| %>
+                    <li class="lp-step<%= ' is-on' if n == 1 %>" data-lp-step="<%= n - 1 %>">
+                      <h3><button type="button" aria-expanded="<%= n == 1 %>" aria-controls="lp-step-<%= n %>"><span class="sr-mono" dir="ltr">0<%= n %></span><span><%= t("home.step#{n}_title") %></span></button></h3>
+                      <div class="lp-step-d" id="lp-step-<%= n %>"><p><%= t("home.step#{n}_desc") %></p></div>
+                    </li>
+                  <% end %>
+                </ol>
+              </div>
+              <div class="lp-wheel" aria-hidden="true" data-lp-wheel>
+                <span class="lp-arc"></span><span class="lp-arc lp-a2"></span>
+                <div class="lp-hub">
+                  <% 6.times do |i| %>
+                    <div class="lp-c<%= ' is-top' if i.zero? %>"><span class="lp-n">0<%= (i % 3) + 1 %></span><%= svg.(icons[%i[pen spark download][i % 3]]) %></div>
+                  <% end %>
                 </div>
-              </li>
-            <% end %>
-          </ol>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- Templates -->
-        <section id="templates" class="pt-10 pb-24 md:pb-[120px] scroll-mt-28">
-          <div class="glass sr-reveal rounded-[40px] grid gap-12 items-center" style="padding: clamp(28px, 5vw, 64px); grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr))">
-            <div class="flex flex-col gap-5">
-              <h2 class="sr-mask m-0 font-semibold" style="font-size: clamp(32px, 4vw, 48px); letter-spacing: -0.02em; line-height: 1.2"><%= t('home.templates_title') %></h2>
-              <p class="m-0 text-[17px] font-light max-w-[48ch]" style="color: rgba(238,243,238,0.68)"><%= t('home.templates_desc') %></p>
-              <span class="glass-soft self-start px-4 py-2.5 rounded-xl text-sm" style="color: rgba(238,243,238,0.85)"><%= t('home.templates_coming_soon') %></span>
-            </div>
-            <div aria-hidden="true" class="relative h-[320px] sm:h-[380px]" dir="ltr">
-              <div class="glass-soft absolute flex flex-col gap-[9px] p-5 box-border" style="top: 40px; left: 6%; width: 52%; height: 82%; border-radius: 20px; transform: rotate(-8deg)">
-                <span class="block h-2.5 rounded-md" style="width: 50%; background: rgba(255,255,255,0.2)"></span>
-                <span class="block h-1.5 rounded-md" style="width: 90%; background: rgba(255,255,255,0.08)"></span>
-                <span class="block h-1.5 rounded-md" style="width: 80%; background: rgba(255,255,255,0.08)"></span>
-              </div>
-              <div class="glass-soft absolute grid gap-3 p-5 box-border" style="top: 30px; right: 6%; width: 52%; height: 82%; border-radius: 20px; transform: rotate(7deg); grid-template-columns: 1fr 2fr">
-                <span class="rounded-[10px]" style="background: rgba(214,184,119,0.18)"></span>
-                <span class="flex flex-col gap-[9px]"><span class="block h-2.5 rounded-md" style="width: 70%; background: rgba(255,255,255,0.2)"></span><span class="block h-1.5 rounded-md" style="width: 95%; background: rgba(255,255,255,0.08)"></span></span>
-              </div>
-              <div class="glass sr-float absolute flex flex-col gap-2.5 p-6 box-border" style="top: 10px; left: 50%; margin-left: -28%; width: 56%; height: 90%; border-radius: 22px">
-                <span class="block rounded-md" style="height: 14px; width: 55%; background: rgba(255,255,255,0.32)"></span>
-                <span class="block rounded-md" style="height: 7px; width: 35%; background: #0b7f48; opacity: 0.8"></span>
-                <span class="block my-2" style="height: 1px; background: rgba(255,255,255,0.14)"></span>
-                <span class="block h-1.5 rounded-md" style="width: 92%; background: rgba(255,255,255,0.12)"></span>
-                <span class="block h-1.5 rounded-md" style="width: 86%; background: rgba(255,255,255,0.12)"></span>
-                <span class="block h-1.5 rounded-md" style="width: 74%; background: rgba(255,255,255,0.12)"></span>
-                <span class="block rounded-md mt-2.5" style="height: 9px; width: 40%; background: rgba(255,255,255,0.22)"></span>
-                <span class="block h-1.5 rounded-md" style="width: 90%; background: rgba(255,255,255,0.12)"></span>
-                <span class="block h-1.5 rounded-md" style="width: 80%; background: rgba(255,255,255,0.12)"></span>
-              </div>
+        <section id="templates" class="lp-band" style="padding-bottom: 64px">
+          <div class="lp-wrap">
+            <div class="sr-sec-head sr-rv"><span class="sr-eyebrow"><%= t('home.templates_label') %></span><h2><%= t('home.templates_title') %></h2><p><%= t('home.templates_desc') %></p></div>
+          </div>
+          <div class="sr-strip sr-rv">
+            <div class="sr-track">
+              <% (templates + templates).each_with_index do |tpl, i| %>
+                <% copy = i >= templates.size %>
+                <button type="button" class="lp-tpl" data-sr-follow="<%= t('actions.preview') %>" data-sr-panel="lp-tpl-panel" data-lp-tpl-name="<%= tpl[:name] %>" data-lp-tpl-src="<%= tpl[:full] %>"<% if copy %> aria-hidden="true" tabindex="-1"<% end %>>
+                  <span class="lp-tpl-ph"><img src="<%= tpl[:thumb] %>" srcset="<%= tpl[:thumb] %> 1x, <%= tpl[:thumb2x] %> 2x" alt="<%= copy ? '' : tpl[:name] %>" loading="lazy" decoding="async" width="320" height="414"></span>
+                  <span class="lp-tpl-nm" dir="auto"><%= tpl[:name] %></span>
+                </button>
+              <% end %>
             </div>
           </div>
+          <p class="lp-tpl-chip"><%= t('home.templates_coming_soon') %></p>
         </section>
 
         <!-- Pricing: billing testers only until payments launch -->
@@ -325,128 +510,254 @@
                import: [ UserUsageLimits::BASE_DOCUMENT_AI, :document_ai ],
                coach: [ Coach::FREE_MESSAGES, :coach_message ]
              } %>
-          <section id="pricing" class="pt-10 pb-24 md:pb-[120px] flex flex-col gap-8 scroll-mt-28" data-testid="landing-pricing">
-            <h2 class="sr-mask lp-balance m-0 font-semibold" style="font-size: clamp(32px, 4vw, 48px); letter-spacing: -0.02em; line-height: 1.2"><%= t('home_landing.pricing.title') %></h2>
-            <div class="glass sr-reveal rounded-[32px] p-4 sm:p-8 overflow-x-auto" data-testid="pricing-table">
-              <table class="w-full text-[15px]" style="border-collapse: collapse">
-                <thead>
-                  <tr>
-                    <td class="hidden sm:table-cell pb-4"></td>
-                    <th scope="col" class="text-end align-bottom pb-4 ps-3 sm:ps-6">
-                      <span class="block sr-mono text-xl sm:text-2xl font-semibold whitespace-nowrap"><%= t('home_landing.pricing.free_price') %></span>
-                      <span class="block text-xs sm:text-sm font-normal" style="color: rgba(238,243,238,0.6)"><%= t('home_landing.pricing.free_name') %></span>
-                    </th>
-                    <% Billing::PACKS.each do |id, pack| %>
-                      <th scope="col" class="text-end align-bottom pb-4 ps-3 sm:ps-6">
-                        <span class="block sr-mono text-xl sm:text-2xl font-semibold whitespace-nowrap" style="color: #d6b877"><%= t('home_landing.pricing.price', price: number_with_precision(pack[:amount_halalas] / 100.0, precision: 0)) %></span>
-                        <span class="block text-xs sm:text-sm font-normal whitespace-nowrap" style="color: rgba(238,243,238,0.6)"><%= t('home_landing.pricing.pack_name', credits: number_with_delimiter(pack[:credits])) %></span>
+          <section id="pricing" class="lp-band" style="padding-top: 32px" data-testid="landing-pricing">
+            <div class="lp-wrap">
+              <div class="sr-sec-head sr-rv"><h2><%= t('home_landing.pricing.title') %></h2></div>
+              <div class="sr-box sr-rv lp-price" data-testid="pricing-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <td class="lp-c0"></td>
+                      <th scope="col">
+                        <span class="lp-p"><%= t('home_landing.pricing.free_price') %></span>
+                        <span class="lp-s"><%= t('home_landing.pricing.free_name') %></span>
                       </th>
-                    <% end %>
-                  </tr>
-                </thead>
-                <tbody>
-                  <% features.each do |key, (free, kind)| %>
-                    <tr class="sm:hidden border-t border-white/10">
-                      <th scope="colgroup" colspan="<%= Billing::PACKS.size + 1 %>" class="text-start font-light text-sm pt-3" style="color: rgba(238,243,238,0.85)"><%= t("home_landing.pricing.free_uses.#{key}") %></th>
-                    </tr>
-                    <tr class="sm:border-t sm:border-white/10">
-                      <th scope="row" class="hidden sm:table-cell text-start font-light py-3.5 pe-3" style="color: rgba(238,243,238,0.85)"><%= t("home_landing.pricing.free_uses.#{key}") %></th>
-                      <td class="text-end sr-mono font-semibold text-sm sm:text-[15px] pt-1.5 pb-3 sm:py-3.5 ps-3 sm:ps-6 whitespace-nowrap"><%= free %></td>
                       <% Billing::PACKS.each_value do |pack| %>
-                        <td class="text-end sr-mono font-semibold text-sm sm:text-[15px] pt-1.5 pb-3 sm:py-3.5 ps-3 sm:ps-6 whitespace-nowrap" style="color: #d6b877"><%= kind ? pack[:credits] / Billing::UsageGate.cost(kind) : free %></td>
+                        <th scope="col">
+                          <span class="lp-p lp-gr"><%= t('home_landing.pricing.price', price: number_with_precision(pack[:amount_halalas] / 100.0, precision: 0)) %></span>
+                          <span class="lp-s"><%= t('home_landing.pricing.pack_name', credits: number_with_delimiter(pack[:credits])) %></span>
+                        </th>
                       <% end %>
                     </tr>
-                  <% end %>
-                </tbody>
-                <tfoot>
-                  <tr style="border-top: 1px solid rgba(255,255,255,0.08)">
-                    <td class="hidden sm:table-cell"></td>
-                    <td class="pt-4 ps-3 sm:ps-6 text-end">
-                      <a href="<%= user_signed_in? ? new_resume_path : login_path(return_to: new_resume_path) %>" class="sr-btn glass-soft inline-flex items-center justify-center min-h-[44px] px-4 rounded-2xl font-semibold text-sm whitespace-nowrap"><%= t('home_landing.pricing.free_cta') %></a>
-                    </td>
-                    <% Billing::PACKS.each_key do %>
-                      <td class="pt-4 ps-3 sm:ps-6 text-end">
-                        <a href="<%= user_signed_in? ? credits_path : login_path(return_to: credits_path) %>" class="sr-btn sr-primary inline-flex items-center justify-center min-h-[44px] px-4 rounded-2xl font-semibold text-sm whitespace-nowrap"><%= t('home_landing.pricing.buy_cta') %></a>
-                      </td>
+                  </thead>
+                  <tbody>
+                    <% features.each do |key, (free, kind)| %>
+                      <tr class="lp-lbl">
+                        <th scope="colgroup" colspan="<%= Billing::PACKS.size + 1 %>"><%= t("home_landing.pricing.free_uses.#{key}") %></th>
+                      </tr>
+                      <tr class="lp-val">
+                        <th scope="row"><%= t("home_landing.pricing.free_uses.#{key}") %></th>
+                        <td><%= free %></td>
+                        <% Billing::PACKS.each_value do |pack| %>
+                          <td><%= kind ? pack[:credits] / Billing::UsageGate.cost(kind) : free %></td>
+                        <% end %>
+                      </tr>
                     <% end %>
-                  </tr>
-                </tfoot>
-              </table>
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td class="lp-c0"></td>
+                      <td><a href="<%= build_href %>" class="sr-btn sr-outline"><%= t('home_landing.pricing.free_cta') %></a></td>
+                      <% Billing::PACKS.each_key do %>
+                        <td><a href="<%= user_signed_in? ? credits_path : login_path(return_to: credits_path) %>" class="sr-btn sr-primary"><%= t('home_landing.pricing.buy_cta') %></a></td>
+                      <% end %>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <p class="lp-price-foot"><%= t('home_landing.pricing.footnote', bonus: Billing::SIGNUP_BONUS) %> <%= t('home_landing.pricing.payment_note') %></p>
             </div>
-            <p class="m-0 text-sm" style="color: rgba(238,243,238,0.6)"><%= t('home_landing.pricing.footnote', bonus: Billing::SIGNUP_BONUS) %> <%= t('home_landing.pricing.payment_note') %></p>
           </section>
         <% end %>
 
         <!-- FAQ -->
-        <section id="faq" class="pt-10 pb-24 md:pb-[120px] flex flex-wrap gap-10 items-start scroll-mt-28">
-          <div class="flex flex-col gap-4" style="flex: 1 1 300px">
-            <h2 class="sr-mask lp-balance m-0 font-semibold" style="font-size: clamp(32px, 4vw, 48px); letter-spacing: -0.02em; line-height: 1.2"><%= t('home_landing.faq_title') %></h2>
-            <p class="lp-pretty m-0 text-lg font-light max-w-[40ch]" style="color: rgba(238,243,238,0.62)"><%= t('home_landing.faq_subtitle') %></p>
-          </div>
-          <div class="lp-faq glass sr-reveal p-2 sm:p-3 rounded-[32px] flex flex-col gap-2 min-w-0" style="flex: 2 1 560px">
-            <% (1..6).each do |n| %>
-              <details class="glass-soft rounded-3xl">
-                <summary class="flex items-center justify-between gap-4 p-5 sm:p-6">
-                  <h3 class="m-0 text-lg sm:text-xl font-semibold"><%= t("home_landing.faq.q#{n}") %></h3>
-                  <span class="lp-plus flex-none flex" aria-hidden="true" style="color: #d6b877"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg></span>
-                </summary>
-                <p class="lp-pretty m-0 px-5 sm:px-6 pb-5 sm:pb-6 text-base font-light" style="color: rgba(238,243,238,0.7)">
-                  <%= t("home_landing.faq.a#{n}") %>
-                  <% if n == 6 %><a href="<%= privacy_path %>" class="underline underline-offset-4" style="color: #d6b877"><%= t('home_landing.faq.privacy_link') %></a><% end %>
-                </p>
-              </details>
-            <% end %>
-          </div>
-        </section>
-
-        <!-- CTA -->
-        <section id="start" class="pt-5 pb-20 md:pb-[100px]">
-          <div class="glass sr-reveal relative overflow-hidden rounded-[40px] flex flex-wrap items-center justify-center md:justify-between gap-8 text-center md:text-start" style="padding: clamp(36px, 6vw, 80px)">
-            <div aria-hidden="true" class="absolute rounded-full" style="top: -140px; left: -80px; width: 420px; height: 420px; background: radial-gradient(circle, rgba(0,150,85,0.35), rgba(0,150,85,0) 65%); filter: blur(30px)"></div>
-            <div aria-hidden="true" class="absolute top-0 inset-x-0" style="height: 10px; opacity: 0.8">
-              <svg width="100%" height="10"><defs><pattern id="saduCta" width="20" height="10" patternUnits="userSpaceOnUse"><path d="M0 0L5 10L10 0Z" fill="rgba(0,140,78,0.8)"></path><path d="M10 10L15 0L20 10Z" fill="rgba(214,184,119,0.7)"></path></pattern></defs><rect width="100%" height="10" fill="url(#saduCta)"></rect></svg>
-            </div>
-            <div class="relative flex flex-col gap-3.5 max-w-[620px]">
-              <h2 class="sr-mask m-0 font-semibold" style="font-size: clamp(30px, 3.8vw, 46px); letter-spacing: -0.02em; line-height: 1.2"><%= t('home.cta_title') %></h2>
-              <p class="m-0 text-[17px] font-light" style="color: rgba(238,243,238,0.7)"><%= t('home.cta_description') %></p>
-            </div>
-            <div class="relative flex flex-col items-center gap-3">
-              <a href="<%= build_href %>" class="sr-btn sr-primary flex items-center gap-3 min-h-[58px] px-[34px] rounded-[18px] font-semibold text-[17px]" style="box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 20px 44px -18px rgba(0,140,78,0.7)">
-                <%= t('home.cta_button') %>
-                <span class="sr-ico flex"><%= arrow %></span>
-              </a>
-              <span class="text-[13px]" style="color: rgba(238,243,238,0.55)"><%= t('home.cta_no_card') %></span>
+        <section id="faq" class="lp-band" style="padding-top: 32px">
+          <div class="lp-wrap">
+            <div class="sr-sec-head sr-rv"><h2><%= t('home_landing.faq_title') %></h2><p><%= t('home_landing.faq_subtitle') %></p></div>
+            <div class="sr-faq lp-faq">
+              <% (1..6).each do |n| %>
+                <details class="sr-rv" style="--sr-rd: <%= ((n - 1) * 0.05).round(2) %>s">
+                  <summary><h3><%= t("home_landing.faq.q#{n}") %></h3><span class="sr-pm" aria-hidden="true"></span></summary>
+                  <div class="sr-faq-a lp-faq-a">
+                    <p>
+                      <%= t("home_landing.faq.a#{n}") %>
+                      <% if n == 6 %><a href="<%= privacy_path %>"><%= t('home_landing.faq.privacy_link') %></a><% end %>
+                    </p>
+                  </div>
+                </details>
+              <% end %>
             </div>
           </div>
         </section>
 
-        </main>
+        <!-- Final call to action: a light box in both themes -->
+        <section id="start" class="lp-start">
+          <div class="lp-wrap">
+            <div class="sr-cta sr-box sr-rv lp-cta-box">
+              <h2><%= t('home.cta_title') %></h2>
+              <p><%= t('home.cta_description') %></p>
+              <a href="<%= build_href %>" class="sr-btn sr-dark"><%= t('home.cta_button') %><span class="sr-ico flex"><%= arrow %></span></a>
+              <small><%= t('home.cta_no_card') %></small>
+            </div>
+          </div>
+        </section>
 
-        <%= render 'shared/site_footer' %>
-        <% end %>
-      </div>
+      </main>
+
+      <div class="lp-wrap lp-foot"><%= render 'shared/site_footer' %></div>
+
+      <aside id="lp-tpl-panel" class="sr-side" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="lp-tpl-panel-title">
+        <div class="lp-side-h">
+          <h3 id="lp-tpl-panel-title" dir="auto"><%= templates.first&.dig(:name) %></h3>
+          <button type="button" class="sr-btn sr-icon-btn" data-sr-panel-close aria-label="<%= t('actions.close') %>"><%= svg.(icons[:x]) %></button>
+        </div>
+        <img class="lp-side-img" data-lp-tpl-img src="<%= templates.first&.dig(:full) %>" alt="<%= templates.first&.dig(:name) %>" width="1000" height="1294" loading="lazy" decoding="async">
+        <a href="<%= build_href %>" class="sr-btn sr-primary lp-side-go"><%= t('home.resume_builder') %></a>
+      </aside>
+      <% end %>
     </div>
 
     <%= render 'shared/site_scripts' %>
     <script>
-      // Tagline reveal: each word lights up as it crosses a line 40% up from the bottom.
       (function () {
-        var words = document.querySelectorAll('[data-lp-tagline] .lp-tw');
-        if (!words.length) return;
-        if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          words.forEach(function (w) { w.classList.add('is-on'); });
-          return;
-        }
-        var io = new IntersectionObserver(function (entries) {
-          var k = 0;
-          entries.forEach(function (e) {
-            var on = e.isIntersecting || e.boundingClientRect.top < 0;
-            // Words that cross together still light up one by one, in reading order.
-            e.target.style.transitionDelay = on ? (k++ * 70) + 'ms' : '0ms';
-            e.target.classList.toggle('is-on', on);
+        var d = document;
+        var RM = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+        var hasIO = 'IntersectionObserver' in window;
+        function each(list, fn) { Array.prototype.forEach.call(list || [], fn); }
+
+        // Tagline reveal: each word lights up as it crosses a line 40% up from the bottom.
+        (function () {
+          var words = d.querySelectorAll('[data-lp-tagline] .lp-tw');
+          if (!words.length) return;
+          if (!hasIO || RM.matches) { each(words, function (w) { w.classList.add('is-on'); }); return; }
+          var io = new IntersectionObserver(function (entries) {
+            var k = 0;
+            entries.forEach(function (e) {
+              var on = e.isIntersecting || e.boundingClientRect.top < 0;
+              // Words that cross together still light up one by one, in reading order.
+              e.target.style.transitionDelay = on ? (k++ * 70) + 'ms' : '0ms';
+              e.target.classList.toggle('is-on', on);
+            });
+          }, { rootMargin: '0px 0px -40% 0px' });
+          each(words, function (w) { io.observe(w); });
+        })();
+
+        // Hero job title: sample titles type themselves until the visitor focuses the field.
+        (function () {
+          var form = d.querySelector('[data-lp-ask]');
+          if (!form) return;
+          var input = form.querySelector('input[name="job_title"]');
+          var ghost = form.querySelector('[data-lp-ghost]');
+          var back = form.querySelector('[data-lp-return]');
+          var base = back ? back.value : '';
+          form.addEventListener('submit', function () {
+            var v = input.value.trim();
+            if (!v) { input.disabled = true; setTimeout(function () { input.disabled = false; }, 0); }
+            if (back) back.value = v ? base + '?job_title=' + encodeURIComponent(v) : base;
           });
-        }, { rootMargin: '0px 0px -40% 0px' });
-        words.forEach(function (w) { io.observe(w); });
+          var samples = [];
+          try { samples = JSON.parse(form.getAttribute('data-lp-samples')) || []; } catch (e) {}
+          if (!ghost || samples.length < 2 || RM.matches) return;
+          var timer = null, s = 0, c = samples[0].length, del = true;
+          function stop() { clearTimeout(timer); timer = null; ghost.classList.remove('lp-caret'); }
+          function tick() {
+            var w = samples[s];
+            if (del) {
+              c--; ghost.textContent = w.slice(0, c);
+              if (c <= 0) { del = false; s = (s + 1) % samples.length; timer = setTimeout(tick, 350); return; }
+              timer = setTimeout(tick, 26);
+            } else {
+              c++; ghost.textContent = samples[s].slice(0, c);
+              if (c >= samples[s].length) { del = true; timer = setTimeout(tick, 1800); return; }
+              timer = setTimeout(tick, 55 + Math.random() * 50);
+            }
+          }
+          ghost.classList.add('lp-caret');
+          timer = setTimeout(tick, 2600);
+          input.addEventListener('focus', stop);
+          input.addEventListener('input', stop);
+        })();
+
+        // How it works: six circles on an arc. The top one is the active step.
+        (function () {
+          var how = d.querySelector('[data-lp-how]');
+          var wheel = how && how.querySelector('[data-lp-wheel]');
+          if (!wheel) return;
+          var cs = wheel.querySelectorAll('.lp-c');
+          var steps = how.querySelectorAll('[data-lp-step]');
+          var k = 0, timer = null, moving = null, visible = false, lastThird = -1;
+          function pinned() { return getComputedStyle(how.firstElementChild).position === 'sticky'; }
+          function place(animate) {
+            var r = wheel.clientWidth < 600 ? 175 : 320;
+            each(cs, function (c, i) {
+              var a = (i - k) * 60;
+              var n = ((a % 360) + 540) % 360 - 180;
+              var dist = Math.abs(n);
+              var top = dist < 1;
+              c.style.transform = 'rotate(' + a + 'deg) translateY(' + (-r) + 'px) rotate(' + (-a) + 'deg) scale(' + (top ? 1 : dist <= 60 ? 0.6 : 0.42) + ')';
+              c.style.opacity = top ? 1 : dist <= 60 ? 0.55 : 0;
+              if (top && animate && !c.classList.contains('is-top')) { c.classList.remove('is-arrive'); void c.offsetWidth; c.classList.add('is-arrive'); }
+              c.classList.toggle('is-top', top);
+            });
+            var cur = ((k % 3) + 3) % 3;
+            each(steps, function (el, i) {
+              el.classList.toggle('is-on', i === cur);
+              var b = el.querySelector('button');
+              if (b) b.setAttribute('aria-expanded', i === cur ? 'true' : 'false');
+            });
+          }
+          function go(to) {
+            k = to;
+            if (!RM.matches) {
+              wheel.classList.add('is-moving');
+              clearTimeout(moving);
+              moving = setTimeout(function () { wheel.classList.remove('is-moving'); }, 480);
+            }
+            place(!RM.matches);
+          }
+          function toStep(s) { var cur = ((k % 3) + 3) % 3; if (s !== cur) go(k + ((s - cur + 3) % 3)); }
+          function stopTimer() { clearInterval(timer); timer = null; }
+          function run() { stopTimer(); if (!RM.matches && visible) timer = setInterval(function () { go(k + 1); }, 2000); }
+
+          each(cs, function (c) { c.style.transition = 'none'; });
+          place(false);
+          void wheel.offsetWidth;
+          each(cs, function (c) { c.style.transition = ''; });
+
+          each(steps, function (el) {
+            var b = el.querySelector('button');
+            if (b) b.addEventListener('click', function () { toStep(+el.getAttribute('data-lp-step')); run(); });
+          });
+
+          // Scrolling through the pinned section picks the step: one third each.
+          var queued = false;
+          function onScroll() {
+            if (queued || !visible || !pinned()) return;
+            queued = true;
+            requestAnimationFrame(function () {
+              queued = false;
+              var rect = how.getBoundingClientRect();
+              var span = rect.height - window.innerHeight;
+              if (span <= 0) return;
+              var p = Math.min(1, Math.max(0, -rect.top / span));
+              var third = Math.min(2, Math.floor(p * 3));
+              if (third !== lastThird) { lastThird = third; toStep(third); run(); }
+            });
+          }
+          window.addEventListener('scroll', onScroll, { passive: true });
+
+          if (hasIO) {
+            new IntersectionObserver(function (entries) {
+              visible = entries[0].isIntersecting;
+              if (visible) { onScroll(); run(); } else stopTimer();
+            }, { threshold: 0.35 }).observe(how.firstElementChild);
+          }
+          if (window.ResizeObserver) new ResizeObserver(function () { place(false); }).observe(wheel);
+          if (RM.addEventListener) RM.addEventListener('change', function () { if (RM.matches) stopTimer(); else run(); });
+        })();
+
+        // Template preview: fill the side panel with the card that opened it.
+        d.addEventListener('click', function (e) {
+          var card = e.target.closest && e.target.closest('[data-lp-tpl-src]');
+          if (!card) return;
+          var panel = d.getElementById('lp-tpl-panel');
+          if (!panel) return;
+          var name = card.getAttribute('data-lp-tpl-name');
+          var img = panel.querySelector('[data-lp-tpl-img]');
+          panel.querySelector('#lp-tpl-panel-title').textContent = name;
+          img.src = card.getAttribute('data-lp-tpl-src');
+          img.alt = name;
+        });
       })();
     </script>
   </body>

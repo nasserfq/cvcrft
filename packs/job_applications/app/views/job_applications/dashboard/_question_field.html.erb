@@ -4,7 +4,8 @@
 <% required = question["required"] == true %>
 <% name = "answers[#{id}]" %>
 <% dom = "answer_#{application.id}_#{id.parameterize(separator: '_')}" %>
-<% field = "glass-soft rounded-2xl px-4 min-h-[52px] text-[16px] w-full" %>
+<% field = "sr-input text-[16px]" %>
+<% chip = "border border-line-2 bg-surface rounded-full min-h-[44px] px-4 flex items-center gap-2 cursor-pointer text-[15px] transition-colors duration-300 hover:border-action has-[:checked]:border-action has-[:checked]:bg-action/10" %>
 <% options = Array(question["options"]).map { |o| o.is_a?(Hash) ? [ (o["label"] || o["value"]).to_s, (o["value"] || o["label"]).to_s ] : [ o.to_s, o.to_s ] } %>
 <% label = question["label"].to_s.presence || id %>
 
@@ -13,11 +14,11 @@
     <legend class="mb-2 text-[14px] font-semibold" dir="auto"><%= label %></legend>
     <div class="flex flex-wrap gap-2">
       <% options.each_with_index do |(text, value), i| %>
-        <label class="glass-soft sr-btn rounded-full min-h-[44px] px-4 flex items-center gap-2 cursor-pointer text-[15px] has-[:checked]:border-[#2fa36b] has-[:checked]:bg-[rgba(47,163,107,0.18)]">
+        <label class="<%= chip %>">
           <% if type == "radio" %>
-            <%= radio_button_tag name, value, false, id: "#{dom}_#{i}", required:, class: "accent-[#2fa36b] w-4 h-4" %>
+            <%= radio_button_tag name, value, false, id: "#{dom}_#{i}", required:, class: "w-4 h-4" %>
           <% else %>
-            <%= check_box_tag "#{name}[]", value, false, id: "#{dom}_#{i}", class: "accent-[#2fa36b] w-4 h-4" %>
+            <%= check_box_tag "#{name}[]", value, false, id: "#{dom}_#{i}", class: "w-4 h-4" %>
           <% end %>
           <span dir="auto"><%= text %></span>
         </label>
@@ -26,13 +27,13 @@
   </fieldset>
 <% elsif %w[radio checkbox].include?(type) %>
   <label class="flex items-start gap-3 text-[15px] cursor-pointer" data-question="<%= id %>">
-    <%= check_box_tag name, "1", false, id: dom, required:, class: "accent-[#2fa36b] w-5 h-5 mt-0.5 shrink-0" %>
+    <%= check_box_tag name, "1", false, id: dom, required:, class: "w-5 h-5 mt-0.5 shrink-0" %>
     <span dir="auto"><%= label %></span>
   </label>
 <% elsif type == "file" %>
   <div class="flex flex-col gap-2 text-[14px]" data-question="<%= id %>">
     <span class="font-semibold" dir="auto"><%= label %></span>
-    <%= link_to application.posting.apply_url.presence || application.posting.url, class: "sr-btn inline-flex items-center gap-1.5 min-h-[44px] text-[15px]", style: "color: #7fd3a6", target: "_blank", rel: "noopener noreferrer" do %>
+    <%= link_to application.posting.apply_url.presence || application.posting.url, class: "sr-btn sr-outline sr-sm self-start gap-1.5", target: "_blank", rel: "noopener noreferrer" do %>
       <%= seera_icon("solar:link-bold", width: 16) %>
       <span><%= t('seera_apply.apply.open_job') %></span>
     <% end %>
@@ -41,13 +42,13 @@
   <label class="flex flex-col gap-2 text-[14px]" for="<%= dom %>" data-question="<%= id %>">
     <span class="font-semibold" dir="auto"><%= label %></span>
     <% if type == "select" %>
-      <%= select_tag name, options_for_select(options), prompt: t('seera_apply.setup.choose'), id: dom, required:, class: field, style: "color: #eef3ee" %>
+      <%= select_tag name, options_for_select(options), prompt: t('seera_apply.setup.choose'), id: dom, required:, class: field %>
     <% elsif type == "textarea" %>
-      <%= text_area_tag name, nil, id: dom, required:, rows: 4, maxlength: 4000, class: "#{field} py-3", style: "color: #eef3ee" %>
+      <%= text_area_tag name, nil, id: dom, required:, rows: 4, maxlength: 4000, class: field %>
     <% else %>
       <% input_type = { "email" => "email", "tel" => "tel", "url" => "url", "number" => "number" }.fetch(type, "text") %>
       <%= tag.input type: input_type, name:, id: dom, required:, maxlength: (500 unless input_type == "number"),
-            dir: (%w[email tel url number].include?(input_type) ? "ltr" : nil), class: field, style: "color: #eef3ee" %>
+            dir: (%w[email tel url number].include?(input_type) ? "ltr" : nil), class: field %>
     <% end %>
   </label>
 <% end %>

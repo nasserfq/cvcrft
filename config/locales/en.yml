@@ -21,6 +21,7 @@ en:
     logout_full: "Sign Out"
     build_cv: "Build Your CV Now"
     pricing: "Pricing"
+    theme_toggle: "Switch theme"
   
   # Common actions
   actions:

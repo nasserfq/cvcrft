@@ -2,11 +2,11 @@
 <% place = posting.city ? t("seera_apply.cities.#{posting.city}") : posting.location %>
 <li id="<%= dom_id(match) %>">
   <a href="<%= posting.url %>" target="_blank" rel="noopener noreferrer"
-     class="glass sr-lift sr-up rounded-[28px] p-6 sm:p-7 flex items-start justify-between gap-5"
-     style="animation-delay: <%= [ 0.05 * index, 0.6 ].min.round(2) %>s">
-    <div class="flex flex-col gap-2 min-w-0">
-      <h2 class="m-0 text-[19px] sm:text-[21px] font-semibold leading-snug break-words"><%= posting.title %></h2>
-      <p class="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px]" style="color: rgba(238,243,238,0.7)">
+     class="glass sr-lift sr-rv grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-3 px-5 py-4 sm:px-6"
+     style="--sr-rd: <%= [ 0.06 * index, 0.36 ].min.round(2) %>s">
+    <div class="flex flex-col gap-1 min-w-0">
+      <h2 class="m-0 text-[17px] sm:text-[18px] font-semibold leading-snug break-words"><%= posting.title %></h2>
+      <p class="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px]" style="color: var(--sr-ink-3)">
         <span class="inline-flex items-center gap-1.5 min-w-0">
           <%= seera_icon("solar:case-bold", width: 16, class: "shrink-0") %>
           <span class="break-words"><%= posting.employer.name %></span>
@@ -19,6 +19,7 @@
         <% end %>
       </p>
     </div>
-    <span class="glass-soft sr-mono shrink-0 rounded-full px-3 py-1.5 text-[14px] font-semibold" dir="ltr" style="color: #7fd3a6" data-testid="score"><%= t('seera_apply.score', score: match.score) %></span>
+    <span class="sr-mono shrink-0 text-[15px] font-semibold" dir="ltr" style="color: var(--sr-main-text)" data-testid="score"><%= t('seera_apply.score', score: match.score) %></span>
+    <div class="sr-bar col-span-2" style="height: 6px" role="presentation"><i style="--v: <%= (match.score.to_i * 10).clamp(0, 100) %>%"></i></div>
   </a>
 </li>

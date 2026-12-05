@@ -1,6 +1,27 @@
 en:
   home_landing:
     skip_to_content: "Skip to content"
+    hero_samples:
+      - "Senior Data Analyst, Riyadh"
+      - "Product Manager, Fintech"
+      - "Registered Nurse, ICU"
+      - "Mechanical Engineer, Dammam"
+    ask_label: "Target job"
+    shot:
+      overall: "Overall Score"
+      of_100: "out of 100"
+      excellent: "Excellent"
+      sections:
+        - "ATS Compatibility"
+        - "Content Quality"
+        - "Formatting"
+        - "Keyword Optimization"
+        - "Impact Statements"
+    mini:
+      job_description: "Job Description"
+      summary: "Professional summary"
+      translate_from: "قدت فريقاً من ستة محللين لتقليل وقت التقارير ٤٠٪"
+      translate_to: "Led a team of six analysts to cut reporting time by 40%"
     tagline_1: "Write it once in your own words."
     tagline_2: "Send a resume recruiters actually read."
     faq_title: "Questions before you start"

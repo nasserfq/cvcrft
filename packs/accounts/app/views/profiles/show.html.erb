@@ -20,36 +20,34 @@
    } %>
 <% svg = ->(name, size = 18) { "<svg class=\"shrink-0\" width=\"#{size}\" height=\"#{size}\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">#{icons[name]}</svg>".html_safe } %>
 <% arrow = '<svg class="sr-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>'.html_safe %>
-<% muted = "color: rgba(238,243,238,0.6)" %>
-<% soft = "color: rgba(238,243,238,0.72)" %>
-<% primary_class = "sr-btn sr-primary inline-flex items-center justify-center gap-2.5 min-h-[52px] px-5 rounded-2xl font-semibold text-[15px] border-0 cursor-pointer" %>
-<% primary_style = "box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 18px 40px -18px rgba(0,140,78,0.6)" %>
-<% secondary_class = "sr-btn glass-soft inline-flex items-center justify-center gap-2.5 min-h-[52px] px-[18px] rounded-2xl text-[15px]" %>
-<% card_class = "glass sr-reveal rounded-[28px] p-5 sm:p-7 flex flex-col gap-5" %>
+<% muted = "color: rgb(var(--sr-ink-rgb) / 0.6)" %>
+<% soft = "color: rgb(var(--sr-ink-rgb) / 0.72)" %>
+<% primary_class = "sr-btn sr-primary justify-center gap-2.5 font-semibold text-[15px] cursor-pointer" %>
+<% secondary_class = "sr-btn sr-outline justify-center gap-2.5 text-[15px]" %>
+<% card_class = "glass sr-reveal p-5 sm:p-7 flex flex-col gap-5" %>
 <% card_title = "m-0 text-[19px] font-semibold flex items-center gap-3" %>
 <% title_icon = "glass-soft sr-ico flex-none w-11 h-11 rounded-[14px] flex items-center justify-center" %>
-<% icon_btn = "glass-soft flex-none w-11 h-11 rounded-xl flex items-center justify-center transition-colors duration-300" %>
+<% icon_btn = "glass-soft flex-none w-11 h-11 rounded-full flex items-center justify-center transition-colors duration-300" %>
 <% pct = ->(left, max) { max.to_f.positive? ? ((left.to_f / max) * 100).clamp(0, 100).to_i : 0 } %>
 <% display_name = @user.name.presence || @user.email.split('@').first %>
 <% initial = @user.name&.first&.upcase || @user.email&.first&.upcase || "U" %>
 
 <%# A long page: the wrapper rises without sr-fadeUp's blur so it paints fast on phones. %>
-<div dir="<%= text_direction %>" data-controller="confirm-delete" class="sr-page relative overflow-clip leading-relaxed" style="color: #eef3ee; animation-name: sr-riseUp">
+<div dir="<%= text_direction %>" data-controller="confirm-delete" class="sr-page relative overflow-clip leading-relaxed" style="animation-name: sr-riseUp">
   <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-10">
 
     <!-- Profile header -->
     <header class="flex flex-col lg:flex-row lg:items-end justify-between gap-8">
       <div class="flex flex-col sm:flex-row items-start sm:items-center gap-6 min-w-0">
-        <span class="glass sr-up sr-mono flex-none w-24 h-24 sm:w-28 sm:h-28 rounded-[28px] flex items-center justify-center text-4xl sm:text-5xl font-semibold" style="animation-delay: 0s; color: #d6b877; background: linear-gradient(155deg, rgba(214,184,119,0.22), rgba(0,108,53,0.18))" aria-hidden="true"><%= initial %></span>
+        <span class="glass sr-up sr-mono flex-none w-24 h-24 sm:w-28 sm:h-28 rounded-[28px] flex items-center justify-center text-4xl sm:text-5xl font-semibold" style="animation-delay: 0s; color: var(--sr-main-text); background: linear-gradient(155deg, var(--sr-tint-2), rgb(11 127 72 / 0.14))" aria-hidden="true"><%= initial %></span>
         <div class="flex flex-col items-start gap-3 min-w-0">
-          <span class="glass-soft sr-up inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="animation-delay: .05s; color: rgba(238,243,238,0.9)">
+          <span class="sr-badge sr-up" style="animation-delay: .05s">
             <span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>
             <%= t('profile.title') %>
           </span>
           <h1 class="m-0 font-semibold break-words max-w-full" style="font-size: clamp(30px, 4.4vw, 52px); line-height: 1.15; letter-spacing: -0.02em">
             <% words = display_name.split %>
-            <% delay = 0.1 %>
-            <% words.each_with_index do |word, i| %><span class="sr-w" style="<%= 'color: #d6b877; ' if i == words.size - 1 && words.size > 1 %>animation-delay: <%= delay.round(2) %>s"><%= word %></span> <% delay += 0.08 %><% end %>
+            <% words.each_with_index do |word, i| %><span class="sr-w" style="<%= 'color: var(--sr-main-text); ' if i == words.size - 1 && words.size > 1 %>--i: <%= i %>"><%= word %> </span><% end %>
           </h1>
           <div class="sr-up flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[15px] min-w-0" style="animation-delay: .4s; <%= muted %>">
             <span class="sr-mono truncate max-w-full" dir="ltr"><%= @user.email %></span>
@@ -60,16 +58,16 @@
       <div class="sr-up flex flex-wrap items-center gap-2.5" style="animation-delay: .5s">
         <% if Billing.enabled_for?(current_user) %>
           <%= link_to credits_path, class: secondary_class do %>
-            <span style="color: #d6b877"><%= svg.call(:coin) %></span>
+            <span style="color: var(--sr-main-text)"><%= svg.call(:coin) %></span>
             <%= t('billing.title') %>
-            <span class="sr-mono font-semibold" dir="ltr" style="color: #d6b877"><%= Billing::Credits.balance(current_user) %></span>
+            <span class="sr-mono font-semibold" dir="ltr" style="color: var(--sr-main-text)"><%= Billing::Credits.balance(current_user) %></span>
           <% end %>
         <% end %>
         <%= link_to resumes_path, class: secondary_class do %>
           <%= svg.call(:folder) %>
           <%= t('profile.my_cv') %>
         <% end %>
-        <%= link_to new_resume_path, class: primary_class, style: primary_style do %>
+        <%= link_to new_resume_path, class: primary_class do %>
           <%= svg.call(:add) %>
           <%= t('profile.new_resume') %>
           <span class="sr-ico flex"><%= arrow %></span>
@@ -80,14 +78,14 @@
     <% if flash[:notice].present? || flash[:alert].present? %>
       <div class="flex flex-col gap-3">
         <% if flash[:notice].present? %>
-          <div role="status" class="glass-soft sr-up flex items-start gap-3 rounded-2xl px-4 py-3.5" style="animation-delay: .55s; border-color: rgba(47,163,107,0.4); background: rgba(47,163,107,0.1)">
-            <span style="color: #2fa36b"><%= svg.call(:check, 20) %></span>
+          <div role="status" class="glass-soft sr-up flex items-start gap-3 rounded-2xl px-4 py-3.5" style="animation-delay: .55s; border-color: color-mix(in srgb, var(--sr-ok) 40%, transparent); background: color-mix(in srgb, var(--sr-ok) 10%, transparent)">
+            <span style="color: var(--sr-ok)"><%= svg.call(:check, 20) %></span>
             <p class="m-0 text-[15px]"><%= flash[:notice] %></p>
           </div>
         <% end %>
         <% if flash[:alert].present? %>
-          <div role="alert" class="glass-soft sr-up flex items-start gap-3 rounded-2xl px-4 py-3.5" style="animation-delay: .55s; border-color: rgba(214,184,119,0.45); background: rgba(214,184,119,0.1)">
-            <span style="color: #d6b877"><%= svg.call(:warning, 20) %></span>
+          <div role="alert" class="glass-soft sr-up flex items-start gap-3 rounded-2xl px-4 py-3.5" style="animation-delay: .55s; border-color: color-mix(in srgb, var(--sr-warn) 45%, transparent); background: color-mix(in srgb, var(--sr-warn) 10%, transparent)">
+            <span style="color: var(--sr-warn)"><%= svg.call(:warning, 20) %></span>
             <p class="m-0 text-[15px]"><%= flash[:alert] %></p>
           </div>
         <% end %>
@@ -97,15 +95,14 @@
     <!-- Stats -->
     <div class="sr-up grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" style="animation-delay: .6s">
       <% [
-           [ @stats[:total_resumes], t('profile.completed_resumes'), "#eef3ee", :doc ],
-           [ @stats[:total_drafts], t('profile.drafts_in_progress'), "#d6b877", :pen ],
-           [ @stats[:total_cv_generations], t('profile.pdf_files'), "#2fa36b", :download ],
-           [ @stats[:total_translations], t('profile.ai_translations'), "#2fa36b", :translate ]
-         ].each do |value, label, color, icon| %>
-        <div class="glass sr-lift rounded-[24px] p-5 flex flex-col gap-3">
-          <span class="glass-soft sr-ico w-10 h-10 rounded-xl flex items-center justify-center" style="color: <%= color %>"><%= svg.call(icon) %></span>
-          <span class="sr-mono font-semibold" style="font-size: clamp(26px, 3vw, 34px); line-height: 1.1; color: <%= color %>"><%= value %></span>
-          <span class="text-sm" style="<%= muted %>"><%= label %></span>
+           [ @stats[:total_resumes], t('profile.completed_resumes'), :doc ],
+           [ @stats[:total_drafts], t('profile.drafts_in_progress'), :pen ],
+           [ @stats[:total_cv_generations], t('profile.pdf_files'), :download ],
+           [ @stats[:total_translations], t('profile.ai_translations'), :translate ]
+         ].each do |value, label, icon| %>
+        <div class="glass sr-box sr-lift sr-stat">
+          <span class="sr-stat-k inline-flex items-center gap-2"><%= svg.call(icon, 16) %><%= label %></span>
+          <span class="sr-stat-v" data-sr-count="<%= value.to_i %>"><%= value %></span>
         </div>
       <% end %>
     </div>
@@ -118,11 +115,11 @@
         <section class="<%= card_class %>">
           <div class="flex flex-wrap items-center justify-between gap-4">
             <h2 class="<%= card_title %>">
-              <span class="<%= title_icon %>" style="color: #2fa36b"><%= svg.call(:doc, 20) %></span>
+              <span class="<%= title_icon %>" style="color: var(--sr-main-text)"><%= svg.call(:doc, 20) %></span>
               <%= t('profile.resumes') %>
               <span class="sr-mono text-sm font-normal" style="<%= muted %>">(<%= @resumes.count %>)</span>
             </h2>
-            <%= link_to new_resume_path, class: primary_class, style: primary_style do %>
+            <%= link_to new_resume_path, class: primary_class do %>
               <%= svg.call(:add) %>
               <%= t('profile.create_new_resume') %>
             <% end %>
@@ -136,22 +133,22 @@
                   <div class="flex-1 min-w-0 flex flex-col gap-1">
                     <h3 class="m-0 text-[17px] font-semibold truncate"><%= resume_name %></h3>
                     <p class="m-0 text-sm truncate" style="<%= muted %>" dir="ltr"><%= resume.email %></p>
-                    <span class="inline-flex items-center gap-1.5 text-xs" style="color: rgba(238,243,238,0.5)">
+                    <span class="inline-flex items-center gap-1.5 text-xs" style="color: rgb(var(--sr-ink-rgb) / 0.5)">
                       <%= svg.call(:clock, 14) %>
                       <span class="sr-mono" dir="ltr"><%= resume.updated_at.strftime("%Y-%m-%d") %></span>
                     </span>
                   </div>
                   <div class="flex items-center gap-2">
-                    <%= link_to resume_path(resume), class: "#{icon_btn} hover:text-[#2fa36b]", style: soft, title: t('profile.view'), aria: { label: t('ux_confirm.aria.view_resume', name: resume_name) } do %>
+                    <%= link_to resume_path(resume), class: "#{icon_btn} hover:text-action-ink", style: soft, title: t('profile.view'), aria: { label: t('ux_confirm.aria.view_resume', name: resume_name) } do %>
                       <%= svg.call(:eye) %>
                     <% end %>
-                    <%= link_to edit_resume_path(resume), class: "#{icon_btn} hover:text-[#d6b877]", style: soft, title: t('profile.edit'), aria: { label: t('ux_confirm.aria.edit_resume', name: resume_name) } do %>
+                    <%= link_to edit_resume_path(resume), class: "#{icon_btn} hover:text-action-ink", style: soft, title: t('profile.edit'), aria: { label: t('ux_confirm.aria.edit_resume', name: resume_name) } do %>
                       <%= svg.call(:pen) %>
                     <% end %>
-                    <%= link_to "/api/export_pdf?resume_id=#{resume.id}", class: "#{icon_btn} hover:text-[#2fa36b]", style: soft, title: t('profile.download_pdf'), aria: { label: t('ux_confirm.aria.download_pdf', name: resume_name) } do %>
+                    <%= link_to "/api/export_pdf?resume_id=#{resume.id}", class: "#{icon_btn} hover:text-action-ink", style: soft, title: t('profile.download_pdf'), aria: { label: t('ux_confirm.aria.download_pdf', name: resume_name) } do %>
                       <%= svg.call(:download) %>
                     <% end %>
-                    <%= button_to resume_path(resume), method: :delete, class: "#{icon_btn} cursor-pointer hover:text-red-300", style: soft, title: t('profile.delete'),
+                    <%= button_to resume_path(resume), method: :delete, class: "#{icon_btn} cursor-pointer hover:text-err", style: soft, title: t('profile.delete'),
                         aria: { label: t('ux_confirm.aria.delete_resume', name: resume_name) },
                         form: {
                           data: {
@@ -169,10 +166,10 @@
             </ul>
           <% else %>
             <div class="glass-soft rounded-[24px] px-6 py-12 flex flex-col items-center text-center gap-3">
-              <span class="glass sr-float w-16 h-16 rounded-[20px] flex items-center justify-center" style="color: #2fa36b"><%= svg.call(:doc, 28) %></span>
+              <span class="glass sr-float w-16 h-16 rounded-[20px] flex items-center justify-center" style="color: var(--sr-main-text)"><%= svg.call(:doc, 28) %></span>
               <p class="m-0 text-[18px] font-semibold"><%= t('profile.no_resumes_yet') %></p>
               <p class="m-0 text-sm mb-3" style="<%= muted %>"><%= t('profile.start_creating') %></p>
-              <%= link_to new_resume_path, class: primary_class, style: primary_style do %>
+              <%= link_to new_resume_path, class: primary_class do %>
                 <%= svg.call(:add) %>
                 <%= t('profile.create_first_resume') %>
                 <span class="sr-ico flex"><%= arrow %></span>
@@ -185,24 +182,24 @@
         <% if @drafts.any? %>
           <section class="<%= card_class %>">
             <h2 class="<%= card_title %>">
-              <span class="<%= title_icon %>" style="color: #d6b877"><%= svg.call(:pen, 20) %></span>
+              <span class="<%= title_icon %>" style="color: var(--sr-main-text)"><%= svg.call(:pen, 20) %></span>
               <%= t('profile.drafts') %>
               <span class="sr-mono text-sm font-normal" style="<%= muted %>">(<%= @drafts.count %>)</span>
             </h2>
             <ul class="list-none m-0 p-0 flex flex-col gap-2.5">
               <% @drafts.each do |draft| %>
                 <% draft_name = draft.complete_name.presence || t('profile.draft_no_name') %>
-                <li class="glass-soft sr-lift rounded-[20px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4" style="border-color: rgba(214,184,119,0.28)">
+                <li class="glass-soft sr-lift rounded-[20px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4" style="border-color: color-mix(in srgb, var(--sr-main-2) 35%, transparent)">
                   <div class="flex-1 min-w-0 flex flex-col gap-1">
                     <p class="m-0 text-[17px] font-semibold truncate"><%= draft_name %></p>
                     <p class="m-0 text-sm" style="<%= muted %>"><%= t('profile.last_edited', date: draft.updated_at.strftime("%Y-%m-%d %H:%M")) %></p>
                   </div>
                   <div class="flex items-center gap-2">
-                    <%= link_to edit_resume_path(draft), class: "sr-btn glass-soft inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl text-[15px] font-medium", style: "color: #d6b877; border-color: rgba(214,184,119,0.4); background: rgba(214,184,119,0.1)" do %>
+                    <%= link_to edit_resume_path(draft), class: "sr-btn sr-outline sr-sm justify-center gap-2 font-medium" do %>
                       <%= svg.call(:pen) %>
                       <%= t('profile.continue_editing') %>
                     <% end %>
-                    <%= button_to resume_path(draft), method: :delete, class: "#{icon_btn} cursor-pointer hover:text-red-300", style: soft,
+                    <%= button_to resume_path(draft), method: :delete, class: "#{icon_btn} cursor-pointer hover:text-err", style: soft,
                         title: t('profile.delete'),
                         aria: { label: t('ux_confirm.aria.delete_draft', name: draft_name) },
                         form: {
@@ -228,14 +225,14 @@
         <!-- Coupon -->
         <section class="<%= card_class %>">
           <h2 class="<%= card_title %>">
-            <span class="<%= title_icon %>" style="color: #2fa36b"><%= svg.call(:tag, 20) %></span>
+            <span class="<%= title_icon %>" style="color: var(--sr-main-text)"><%= svg.call(:tag, 20) %></span>
             <%= t('profile.coupon_code') %>
           </h2>
           <p class="m-0 text-sm" style="<%= soft %>"><%= t('profile.coupon_hint') %></p>
           <%= form_with url: redeem_coupon_profile_path, method: :post, local: true, class: "flex flex-col gap-3" do |f| %>
             <%= f.text_field :code, placeholder: random_coupon_code_placeholder, autocomplete: "off", "aria-label": t('profile.coupon_code'),
-                  class: "sr-mono glass-soft w-full min-h-[52px] rounded-2xl px-4 py-3 text-base uppercase focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d6b877]", style: "color: #eef3ee" %>
-            <button type="submit" class="<%= primary_class %> w-full" style="<%= primary_style %>">
+                  class: "sr-input sr-mono w-full text-base uppercase" %>
+            <button type="submit" class="<%= primary_class %> w-full">
               <%= t('profile.apply_coupon') %>
             </button>
           <% end %>
@@ -243,46 +240,44 @@
 
         <!-- Generation credits -->
         <% [
-             [ t('profile.generation_credits'), :check, "#d6b877", [
-                 [ t('profile.job_based_generation'), @stats[:job_based_remaining], @stats[:job_based_max], "#2fa36b" ]
+             [ t('profile.generation_credits'), :check, [
+                 [ t('profile.job_based_generation'), @stats[:job_based_remaining], @stats[:job_based_max] ]
                ] ],
-             [ t('profile.translation_credits'), :translate, "#2fa36b", [
-                 [ t('profile.professional_summary'), @stats[:remaining_summary_translations], @stats[:summary_translations_max], "#2fa36b" ],
-                 [ t('profile.job_descriptions'), @stats[:remaining_jobs_translations], @stats[:jobs_translations_max], "#2fa36b" ]
+             [ t('profile.translation_credits'), :translate, [
+                 [ t('profile.professional_summary'), @stats[:remaining_summary_translations], @stats[:summary_translations_max] ],
+                 [ t('profile.job_descriptions'), @stats[:remaining_jobs_translations], @stats[:jobs_translations_max] ]
                ] ]
-           ].each do |title, icon, color, rows| %>
+           ].each do |title, icon, rows| %>
           <section class="<%= card_class %>">
             <h2 class="<%= card_title %>">
-              <span class="<%= title_icon %>" style="color: <%= color %>"><%= svg.call(icon, 20) %></span>
+              <span class="<%= title_icon %>" style="color: var(--sr-main-text)"><%= svg.call(icon, 20) %></span>
               <%= title %>
             </h2>
             <div class="flex flex-col gap-2.5">
-              <% rows.each_with_index do |(label, left, max, bar), i| %>
+              <% rows.each_with_index do |(label, left, max), i| %>
                 <% width = @stats[:unlimited] ? 100 : pct.call(left, max) %>
                 <div class="glass-soft rounded-[18px] p-4 flex flex-col gap-2.5">
                   <div class="flex items-center justify-between gap-3">
                     <span class="text-sm font-medium"><%= label %></span>
-                    <span class="sr-mono text-sm font-semibold" style="color: <%= bar %>" dir="ltr">
+                    <span class="sr-mono text-sm font-semibold" style="color: var(--sr-main-text)" dir="ltr">
                       <% if @stats[:unlimited] %><%= t('profile.unlimited') %><% else %><%= left %>/<%= max %><% end %>
                     </span>
                   </div>
-                  <div class="w-full h-2 rounded-full overflow-hidden" style="background: rgba(255,255,255,0.08)" role="presentation">
-                    <span class="sr-grow h-2 rounded-full" style="width: <%= width %>%; background: <%= bar %>; animation-delay: <%= (0.7 + i * 0.12).round(2) %>s"></span>
-                  </div>
+                  <div class="sr-bar" role="presentation"><i style="--v: <%= width %>%; transition-delay: <%= (i * 0.1).round(2) %>s"></i></div>
                 </div>
               <% end %>
             </div>
           </section>
         <% end %>
         <% if @stats[:credits_enabled] && !@stats[:unlimited] %>
-          <p class="text-xs px-1" style="color: rgba(238,243,238,0.7)"><%= t("ux_overage.profile.then_credit_each", count: @stats[:credit_balance], **credit_costs) %></p>
+          <p class="text-xs px-1" style="color: rgb(var(--sr-ink-rgb) / 0.7)"><%= t("ux_overage.profile.then_credit_each", count: @stats[:credit_balance], **credit_costs) %></p>
         <% end %>
 
         <!-- PDF history -->
         <% if @cv_generations.any? %>
           <section class="<%= card_class %>">
             <h2 class="<%= card_title %>">
-              <span class="<%= title_icon %>" style="color: #d6b877"><%= svg.call(:download, 20) %></span>
+              <span class="<%= title_icon %>" style="color: var(--sr-main-text)"><%= svg.call(:download, 20) %></span>
               <%= t('profile.pdf_history') %>
             </h2>
             <ul class="list-none m-0 p-0 flex flex-col gap-2">
@@ -290,18 +285,18 @@
                 <li class="glass-soft rounded-2xl ps-4 pe-2 py-2 flex items-center justify-between gap-3 min-h-[60px]">
                   <div class="sr-mono flex flex-col" dir="ltr">
                     <span class="text-sm"><%= gen.created_at.strftime("%Y-%m-%d") %></span>
-                    <span class="text-xs" style="color: rgba(238,243,238,0.5)"><%= gen.created_at.strftime("%H:%M") %></span>
+                    <span class="text-xs" style="color: rgb(var(--sr-ink-rgb) / 0.5)"><%= gen.created_at.strftime("%H:%M") %></span>
                   </div>
                   <div class="flex items-center gap-2">
                     <% if gen.status == "completed" %>
-                      <span class="glass-soft px-2.5 py-1 rounded-full text-xs font-medium" style="background: rgba(47,163,107,0.12); border-color: rgba(47,163,107,0.35); color: #2fa36b"><%= t('profile.status_completed') %></span>
+                      <span class="sr-st ok"><%= t('profile.status_completed') %></span>
                     <% elsif gen.status == "failed" %>
-                      <span class="glass-soft px-2.5 py-1 rounded-full text-xs font-medium" style="background: rgba(248,113,113,0.12); border-color: rgba(248,113,113,0.35); color: #fca5a5"><%= t('profile.status_failed') %></span>
+                      <span class="sr-st err"><%= t('profile.status_failed') %></span>
                     <% else %>
-                      <span class="glass-soft px-2.5 py-1 rounded-full text-xs font-medium" style="<%= soft %>"><%= gen.status %></span>
+                      <span class="sr-st neu"><%= gen.status %></span>
                     <% end %>
                     <% if gen.status == "completed" && gen.resume_id %>
-                      <%= link_to "/api/export_pdf?resume_id=#{gen.resume_id}", class: "#{icon_btn} hover:text-[#d6b877]", style: "color: #2fa36b", title: t('profile.download_pdf'), aria: { label: t('profile.download_pdf') } do %>
+                      <%= link_to "/api/export_pdf?resume_id=#{gen.resume_id}", class: "#{icon_btn} hover:text-action-ink", style: "color: var(--sr-main-text)", title: t('profile.download_pdf'), aria: { label: t('profile.download_pdf') } do %>
                         <%= svg.call(:download) %>
                       <% end %>
                     <% end %>
@@ -313,9 +308,9 @@
         <% end %>
 
         <!-- Danger zone -->
-        <section class="<%= card_class %>" style="border-color: rgba(248,113,113,0.32)">
-          <h2 class="<%= card_title %>" style="color: #fca5a5">
-            <span class="<%= title_icon %>" style="color: #fca5a5; background: rgba(248,113,113,0.1); border-color: rgba(248,113,113,0.3)"><%= svg.call(:warning, 20) %></span>
+        <section class="<%= card_class %>" style="border-color: color-mix(in srgb, var(--sr-err) 35%, transparent)">
+          <h2 class="<%= card_title %>" style="color: var(--sr-err)">
+            <span class="<%= title_icon %>" style="color: var(--sr-err); background: color-mix(in srgb, var(--sr-err) 8%, transparent); border-color: color-mix(in srgb, var(--sr-err) 30%, transparent)"><%= svg.call(:warning, 20) %></span>
             <%= t('profile.danger_zone') %>
           </h2>
           <p class="m-0 text-[15px] leading-relaxed" style="<%= soft %>"><%= t('pdpl_profile.export_hint') %></p>
@@ -326,8 +321,7 @@
           <p class="m-0 text-[15px] leading-relaxed" style="<%= soft %>"><%= t('profile.danger_warning') %></p>
           <%= button_to profile_path,
               method: :delete,
-              class: "sr-btn w-full inline-flex items-center justify-center gap-2.5 min-h-[52px] px-5 rounded-2xl font-semibold text-[15px] text-white bg-red-600 hover:bg-red-500 border-0 cursor-pointer",
-              style: "box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 18px 40px -18px rgba(220,38,38,0.6)",
+              class: "sr-btn sr-danger w-full justify-center gap-2.5 font-semibold text-[15px] cursor-pointer",
               form: {
                 data: {
                   action: "submit->confirm-delete#intercept",

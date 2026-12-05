@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, Suspense, lazy, memo } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, Suspense, lazy, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import i18n from "../lib/i18n";
@@ -106,11 +106,11 @@ class StepErrorBoundary extends React.Component {
   if (!this.state.failed) return this.props.children;
   return (
    <div role="alert" data-error className="py-10 flex flex-col items-center gap-4 text-center">
-    <p className="text-sm text-red-300">{t("form.step_load_failed")}</p>
+    <p className="text-sm text-err">{t("form.step_load_failed")}</p>
     <button
      type="button"
      onClick={this.props.onRetry}
-     className="sr-btn glass-soft min-h-[44px] px-5 rounded-2xl text-sm font-medium text-mist touch-manipulation"
+     className="sr-btn sr-outline sr-sm min-h-[44px] touch-manipulation"
     >
      {t("actions.retry")}
     </button>
@@ -240,18 +240,18 @@ const saveResponseError = async (response, prefix) => {
 const StepLoadingSkeleton = memo(() => (
  <div className="animate-pulse space-y-6">
   <div className="text-center mb-6">
-   <div className="inline-flex items-center justify-center w-16 h-16 rounded-[22px] bg-white/[0.06] mb-4" />
+   <div className="inline-flex items-center justify-center w-16 h-16 rounded-[22px] bg-fill/[0.06] mb-4" />
    <div className="h-6 bg-primary/10 rounded-lg w-1/2 mx-auto mb-2" />
-   <div className="h-4 bg-white/10 rounded-lg w-2/3 mx-auto" />
+   <div className="h-4 bg-fill/10 rounded-lg w-2/3 mx-auto" />
   </div>
   <div className="glass-soft p-6 rounded-[24px]">
    <div className="h-5 bg-primary/10 rounded-lg w-1/4 mb-4" />
    <div className="space-y-3">
-    <div className="h-12 bg-white/[0.06] rounded-xl" />
-    <div className="h-12 bg-white/[0.06] rounded-xl" />
+    <div className="h-12 bg-fill/[0.06] rounded-xl" />
+    <div className="h-12 bg-fill/[0.06] rounded-xl" />
     <div className="grid grid-cols-2 gap-4">
-     <div className="h-12 bg-white/[0.06] rounded-xl" />
-     <div className="h-12 bg-white/[0.06] rounded-xl" />
+     <div className="h-12 bg-fill/[0.06] rounded-xl" />
+     <div className="h-12 bg-fill/[0.06] rounded-xl" />
     </div>
    </div>
   </div>
@@ -2406,12 +2406,12 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
 
  // Manual save button (the save status itself is shown in the header).
  const renderSaveDraftButton = (stepNumber) => (
-  <div className="mt-4 sm:mt-6 pt-4 border-t border-white/10 flex items-center justify-end">
+  <div className="mt-4 sm:mt-6 pt-4 border-t border-line flex items-center justify-end">
    <button
     type="button"
     onClick={() => saveDraft(stepNumber)}
     disabled={isSavingDraft}
-    className="text-sm text-mist/60 hover:text-mist underline underline-offset-4 disabled:opacity-50 min-h-[44px] px-3 rounded-xl hover:bg-white/5 active:bg-white/10 transition-all touch-manipulation"
+    className="sr-btn sr-ghost text-sm font-medium underline underline-offset-4 disabled:opacity-50 touch-manipulation"
    >
     {isSavingDraft ? t('form.saving') : t('form.manual_save')}
    </button>
@@ -2595,6 +2595,37 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
    }, 100);
   }
  };
+
+ // A step tab only goes back; going forward always runs nextStep's validation.
+ const goBackToStep = (step) => {
+  if (step < 1 || step >= currentStep) return;
+  if (resumeId) {
+   saveDraft(currentStep, true);
+  }
+  setCurrentStep(step);
+  const url = new URL(window.location);
+  url.searchParams.set("step", step);
+  window.history.pushState({}, "", url);
+ };
+
+ // The step pane slides in from the side it comes from (forward: inline end).
+ const stepPaneRef = useRef(null);
+ const shownStepRef = useRef(currentStep);
+ useLayoutEffect(() => {
+  const from = shownStepRef.current;
+  shownStepRef.current = currentStep;
+  const pane = stepPaneRef.current;
+  if (from === currentStep || !pane || typeof pane.animate !== "function") return;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const rtl = getComputedStyle(pane).direction === "rtl";
+  const offset = (currentStep > from ? 24 : -24) * (rtl ? -1 : 1);
+  pane.animate(
+   [{ opacity: 0, transform: `translateX(${offset}px)` }, { opacity: 1, transform: "none" }],
+   { duration: 600, easing: "cubic-bezier(.32,.72,0,1)" }
+  );
+ }, [currentStep]);
+
+ const stepLabels = [t('steps.personal_info'), t('steps.experience'), t('steps.skills_education'), t('steps.review')];
 
  const prevStep = () => {
   if (currentStep > 1) {
@@ -2960,9 +2991,9 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
  return (
   <div data-turbo="false" className="py-2 sm:py-6 overflow-x-hidden w-full max-w-full">
    <div className="max-w-4xl mx-auto px-2 sm:px-4 w-full">
-    <div data-form-card className="glass rounded-[32px] overflow-hidden w-full text-mist">
+    <div data-form-card className="glass overflow-hidden w-full text-mist">
      {/* Header with step indicator */}
-     <div className="px-4 sm:px-8 py-5 sm:py-6 border-b border-white/10">
+     <div className="px-4 sm:px-8 py-5 sm:py-6 border-b border-line">
       <div className="flex items-center justify-between flex-wrap gap-3">
        <div className="flex items-center gap-3 flex-wrap">
         <h1 className="m-0 flex items-center gap-2.5 text-lg sm:text-2xl font-semibold text-mist">
@@ -2974,7 +3005,7 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
          <button
           type="button"
           onClick={() => setShowImportModal(true)}
-          className="sr-btn glass-soft inline-flex items-center gap-2 min-h-[44px] px-4 rounded-2xl text-mist text-sm font-medium touch-manipulation"
+          className="sr-btn sr-outline sr-sm gap-2 min-h-[44px] touch-manipulation"
          >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
@@ -2989,8 +3020,8 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
         {saveIndicator && (
          <span role="status" data-save-status={saveIndicator} className={`text-xs flex items-center gap-1 whitespace-nowrap ${
           saveIndicator === "saving" ? "text-mist/70" :
-          saveIndicator === "saved" ? "text-action" :
-          "text-red-300"
+          saveIndicator === "saved" ? "text-primary" :
+          "text-err"
          }`}>
           {saveIndicator === "saving" && (
            <>
@@ -3019,30 +3050,41 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
           )}
          </span>
         )}
-        <span className="sr-mono glass-soft text-xs sm:text-sm text-mist/80 px-3 py-1 rounded-full whitespace-nowrap">
+        <span className="sr-mono glass-soft sm:hidden text-xs text-mist/80 px-3 py-1 rounded-full whitespace-nowrap">
          {t('steps.step_of', { current: currentStep, total: totalSteps })}
         </span>
        </div>
       </div>
-      {/* Progress Bar */}
-      <div className="mt-4" dir="rtl">
-       <div className="w-full bg-white/10 rounded-full h-1.5 overflow-hidden">
-        <div
-         className="h-1.5 rounded-full bg-gradient-to-l from-gold to-primary-soft transition-[width] duration-700 ease-[cubic-bezier(.16,1,.3,1)] shadow-[0_0_12px_rgba(214,184,119,0.45)]"
-         style={{ width: `${(currentStep / totalSteps) * 100}%` }}
-        ></div>
-       </div>
-      </div>
+      {/* Steps: the highlight slides to the current one (.sr-tabs). Earlier steps go back; the next one validates first. */}
+      <nav className="sr-tabs mt-4" aria-label={t('steps.step_of', { current: currentStep, total: totalSteps })}>
+       {stepLabels.map((label, i) => {
+        const step = i + 1;
+        const isCurrent = step === currentStep;
+        return (
+         <button
+          key={step}
+          type="button"
+          aria-current={isCurrent ? "step" : undefined}
+          disabled={step > currentStep + 1}
+          onClick={() => (step < currentStep ? goBackToStep(step) : step > currentStep ? nextStep() : undefined)}
+          className="disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation"
+         >
+          <span className="sr-ct">{step}</span>
+          <span className={isCurrent ? "" : "hidden sm:inline"}>{label}</span>
+         </button>
+        );
+       })}
+      </nav>
      </div>
 
      {/* Portaled: the card's backdrop filter would trap a fixed element. */}
      {isStale && createPortal(
-      <div role="alert" data-save-status="stale" className="fixed inset-x-4 z-50 mx-auto max-w-md flex items-center justify-between gap-3 rounded-2xl border border-red-400/40 px-4 py-2 text-sm text-red-200 shadow-lg" style={{ bottom: "max(1rem, env(safe-area-inset-bottom))", backgroundColor: "var(--color-darkCard)" }}>
+      <div role="alert" data-save-status="stale" className="fixed inset-x-4 z-50 mx-auto max-w-md flex items-center justify-between gap-3 rounded-[20px] border border-err/40 px-4 py-2 text-sm text-err shadow-glass" style={{ bottom: "max(1rem, env(safe-area-inset-bottom))", backgroundColor: "var(--sr-surface)" }}>
        <span>{t('form.stale_tab')}</span>
        <button
         type="button"
         onClick={() => window.location.reload()}
-        className="shrink-0 min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 active:bg-white/20 text-mist font-medium touch-manipulation"
+        className="sr-btn sr-outline sr-sm shrink-0 min-h-[44px] touch-manipulation"
        >
         {t('form.reload')}
        </button>
@@ -3051,11 +3093,11 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
      )}
 
      {/* Step Content */}
-     <div className="px-4 sm:px-8 py-6 overflow-x-hidden" {...stepContentHandlers}>{renderStepContent()}</div>
+     <div className="px-4 sm:px-8 py-6 overflow-x-hidden" {...stepContentHandlers}><div ref={stepPaneRef}>{renderStepContent()}</div></div>
 
      {/* Navigation Buttons - Mobile Optimized with Safe Area */}
      <div 
-      className="px-4 sm:px-8 py-4 border-t border-white/10 bg-white/[0.03]" 
+      className="px-4 sm:px-8 py-4 border-t border-line bg-bg-2" 
       dir="rtl"
       style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
      >
@@ -3066,7 +3108,7 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
          <button
           type="button"
           onClick={nextStep}
-          className="sr-btn sr-primary flex-1 inline-flex items-center justify-center gap-2.5 min-h-[52px] rounded-2xl px-5 text-[15px] font-semibold shadow-glow touch-manipulation"
+          className="sr-btn sr-primary flex-1 gap-2.5 min-h-[52px] px-5 text-[15px] touch-manipulation"
          >
           {t('steps.next')}
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -3078,7 +3120,7 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
           type="button"
           onClick={exportToPDF}
           disabled={isExporting}
-          className="sr-btn flex-1 inline-flex items-center justify-center gap-2.5 min-h-[52px] rounded-2xl bg-action px-5 text-[15px] font-semibold text-darkBase hover:bg-actionHover disabled:opacity-50 shadow-glow-gold touch-manipulation"
+          className="sr-btn sr-primary flex-1 gap-2.5 min-h-[52px] px-5 text-[15px] disabled:opacity-50 touch-manipulation"
          >
           {isExporting ? (
            <>
@@ -3093,18 +3135,18 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
           )}
          </button>
         )}
-        <a href="/resumes" className="sr-btn glass-soft inline-flex items-center justify-center min-h-[52px] px-5 rounded-2xl text-[15px] font-medium text-mist touch-manipulation">
+        <a href="/resumes" className="sr-btn sr-outline min-h-[52px] px-5 text-[15px] font-medium touch-manipulation">
          {t('actions.cancel')}
         </a>
        </div>
        {exportError && currentStep === totalSteps && (
-        <p role="alert" className="text-sm text-red-300 text-center">{exportError}</p>
+        <p role="alert" className="text-sm text-err text-center">{exportError}</p>
        )}
        {currentStep > 1 && (
         <button
          type="button"
          onClick={prevStep}
-         className="sr-btn glass-soft w-full min-h-[48px] rounded-2xl text-[15px] font-medium text-mist flex items-center justify-center gap-2 touch-manipulation"
+         className="sr-btn sr-ghost w-full min-h-[48px] text-[15px] font-medium gap-2 touch-manipulation"
         >
          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
