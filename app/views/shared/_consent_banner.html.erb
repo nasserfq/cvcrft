@@ -3,8 +3,8 @@
 <div id="consent-banner" hidden role="dialog" aria-live="polite"
      aria-label="<%= t('consent.title') %>"
      class="fixed bottom-0 inset-x-0 z-[9999] p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-  <div class="mx-auto max-w-3xl bg-white/80 dark:bg-darkCard/70 backdrop-blur-xl text-ink dark:text-mist
-              border border-borderLight dark:border-borderDark rounded-[20px]
+  <div class="mx-auto max-w-3xl bg-surface/80 backdrop-blur-xl text-mist
+              border border-line rounded-[20px]
               shadow-glass
               p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4">
     <div class="flex-1">
@@ -16,11 +16,11 @@
     </div>
     <div class="flex gap-3 shrink-0">
       <button type="button" onclick="window.analyticsConsent.decline()"
-              class="min-h-11 px-4 rounded-xl text-sm font-medium border border-borderLight dark:border-borderDark bg-white/60 dark:bg-white/5">
+              class="sr-btn sr-outline sr-sm min-h-11 px-4">
         <%= t("consent.decline") %>
       </button>
       <button type="button" onclick="window.analyticsConsent.accept()"
-              class="min-h-11 px-5 rounded-xl text-sm font-semibold bg-primary text-white">
+              class="sr-btn sr-primary sr-sm min-h-11 px-5">
         <%= t("consent.accept") %>
       </button>
     </div>

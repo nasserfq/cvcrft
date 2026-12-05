@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="<%= current_locale %>" dir="<%= text_direction %>" class="dark scroll-smooth">
+<html lang="<%= current_locale %>" dir="<%= text_direction %>" class="scroll-smooth">
   <head>
+    <%= render "shared/theme_boot" %>
     <meta charset="UTF-8">
     <title><%= content_for(:title) || t('site.name') + " | " + t('site.tagline') %></title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="description" content="<%= content_for(:description) || t('site.description') %>">
-    <meta name="theme-color" content="#07120D">
     
     <!-- Canonical & Language Alternates -->
     <link rel="canonical" href="https://cvcrft.com<%= request.path == '/' ? '' : request.path %>">
@@ -62,26 +62,16 @@
             font-feature-settings: "ss01", "ss02";
             -webkit-font-smoothing: antialiased;
         }
-        /* Custom Scrollbar */
+        /* Custom Scrollbar (the thumb colour lives in the stylesheet, per theme) */
         ::-webkit-scrollbar {
             width: 6px;
         }
         ::-webkit-scrollbar-track {
             background: transparent;
         }
-        ::-webkit-scrollbar-thumb {
-            background: #cbd5e1;
-            border-radius: 3px;
-        }
-        .dark ::-webkit-scrollbar-thumb {
-            background: #333;
-        }
-        
+
         .gradient-text {
-            background-clip: text;
-            -webkit-background-clip: text;
-            color: transparent;
-            background-image: linear-gradient(135deg, #0B7F48 0%, #D6B877 100%);
+            color: var(--sr-main-text);
         }
 
         .blob {
@@ -89,6 +79,7 @@
             filter: blur(90px);
             opacity: 0.5;
             z-index: -1;
+            background-color: var(--sr-glow);
             animation: pulse 10s infinite alternate;
         }
 
@@ -96,20 +87,15 @@
             0% { transform: scale(1); }
             100% { transform: scale(1.1); }
         }
-        
+
         @keyframes scan {
             0% { top: 0%; opacity: 0; }
             10% { opacity: 1; }
             90% { opacity: 1; }
             100% { top: 100%; opacity: 0; }
         }
-
-        /* Mobile Menu Transition */
-        #mobile-menu {
-            transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
-        }
     </style>
-    
+
     <%# Includes all stylesheet files in app/assets/stylesheets %>
     <%= stylesheet_link_tag "application", "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
@@ -131,7 +117,8 @@
       Visit the guide for more information: https://vite-ruby.netlify.app/guide/rails
     -->
   </head>
-  <body class="relative bg-darkBase text-mist selection:bg-gold selection:text-darkBase overflow-x-hidden text-lg <%= yield(:body_class) %>">
+  <body class="relative bg-darkBase text-mist selection:bg-tint selection:text-ink overflow-x-hidden text-lg <%= yield(:body_class) %>">
+    <div id="sr-nav-sentinel" aria-hidden="true"></div>
     <%= render 'shared/consent_banner' %>
     <%# Long pages let the ambient scroll with them, as /privacy and /terms do: pinned under a long glass card it is re-blurred on every scroll frame. %>
     <% if content_for?(:ambient_scrolls) %>
@@ -145,20 +132,7 @@
     </main>
     <%= render 'layouts/footer' %>
     
-    <!-- Global hover/touch animation for native buttons and anchor-buttons -->
-    <style>
-      /* subtle lift and shadow when active (hover or touch) */
-      .js-hover-active {
-        transform: translateY(-3px);
-        box-shadow: 0 8px 20px rgba(2,6,23,0.08);
-        transition: transform 160ms ease, box-shadow 160ms ease;
-      }
-      /* ensure smooth transition when class is removed */
-      button, a[role="button"], a.button {
-        transition: transform 160ms ease, box-shadow 160ms ease;
-      }
-    </style>
-
+    <!-- Global hover/touch lift for native buttons and anchor-buttons (.js-hover-active is styled in the stylesheet) -->
     <script>
       (function () {
         // Apply active class on hover/focus/touch for buttons and anchors that act like buttons.

@@ -19,6 +19,7 @@ ar:
     logout_full: "تسجيل الخروج"
     build_cv: "ابنِ سيرتك الآن"
     pricing: "الأسعار"
+    theme_toggle: "تبديل المظهر"
   
   # Common actions
   actions:
