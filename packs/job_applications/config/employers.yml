@@ -25,6 +25,7 @@
   site: null
   country: SA
   verified: true  # all Riyadh
+  active: false  # board gone: Greenhouse returns 404 since 2026-11-28 (Sentry RUBY-RAILS-B)
 - name: Deliveroo
   ats: greenhouse
   identifier: deliveroo
