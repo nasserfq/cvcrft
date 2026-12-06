@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="<%= I18n.locale %>" dir="<%= text_direction %>" class="scroll-smooth">
+<head>
+    <%= render "shared/theme_boot" %>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title><%= t('ux_i18n.test_login.title') %> — <%= t('site.name') %></title>
+    <meta name="robots" content="noindex,nofollow" />
+    <link rel="icon" href="/icon.png?v=7" type="image/png" />
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <%# No analytics on this page: the token must never reach PostHog. %>
+    <%= stylesheet_link_tag "application", "data-turbo-track": "reload" %>
+</head>
+<body class="bg-darkBase text-mist overflow-x-hidden">
+    <div class="sr-page relative overflow-clip min-h-dvh leading-relaxed">
+      <%= render 'shared/ambient' %>
+
+      <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pb-10">
+        <main id="main" class="flex justify-center pt-16 pb-20 md:pt-24 md:pb-[100px]">
+          <div class="w-full max-w-[460px]">
+            <div class="glass relative overflow-hidden p-6 sm:p-8">
+              <header class="flex flex-col items-center text-center gap-3 mb-6">
+                <span class="sr-brand-mark" style="width: 56px; height: 56px; border-radius: 18px" aria-hidden="true">
+                  <%= render 'shared/logo_mark', size: 30 %>
+                </span>
+                <h1 class="m-0 font-semibold text-[28px] sm:text-[30px]" style="line-height: 1.2; letter-spacing: -0.02em">
+                  <%= t('ux_i18n.test_login.title') %>
+                </h1>
+              </header>
+
+              <% if error %>
+                <div role="alert" class="glass-soft flex items-center gap-3 rounded-2xl px-4 py-3.5 mb-5" style="border-color: color-mix(in srgb, var(--sr-err) 40%, transparent); background: color-mix(in srgb, var(--sr-err) 8%, transparent)">
+                  <%= seera_icon "solar:danger-circle-linear", width: 20, style: "color: var(--sr-err)" %>
+                  <p class="m-0 text-[15px]"><%= error %></p>
+                </div>
+              <% end %>
+
+              <%= form_with url: test_login_path, method: :post, local: true, data: { turbo: false }, class: "flex flex-col gap-5" do %>
+                <div class="flex flex-col gap-1.5">
+                  <label for="token" class="text-sm font-semibold"><%= t('ux_i18n.test_login.token') %></label>
+                  <input id="token" name="token" type="password" autocomplete="current-password" required autofocus dir="ltr" class="sr-input w-full text-base" />
+                </div>
+                <button type="submit" class="sr-btn sr-primary w-full justify-center gap-2.5 font-semibold text-[16px] cursor-pointer">
+                  <%= seera_icon "solar:login-2-linear", width: 20 %>
+                  <span><%= t('auth.login_title') %></span>
+                </button>
+              <% end %>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+</body>
+</html>
