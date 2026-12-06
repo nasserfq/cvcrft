@@ -59,6 +59,8 @@ module PdfText
     string = value.to_s
     string = string.dup.force_encoding(Encoding::UTF_8) unless string.encoding == Encoding::UTF_8
     string = string.scrub("").unicode_normalize(:nfc)
+    # Helvetica draws a tab with zero width, so "•\tText" would print glued.
+    string = string.tr("\t", " ")
     return string if encodable?(string)
 
     string.gsub(SPACES, " ").each_char.map { |char| replace(char) }.join

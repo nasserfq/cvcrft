@@ -41,6 +41,11 @@ class PdfTextTest < ActiveSupport::TestCase
     assert_equal "“quoted” – café • ok … ½ ™ X", PdfText.sanitize("“quoted” – café • ok … ½ ™ Ｘ")
   end
 
+  test "sanitize turns tabs into spaces so bullets do not touch the word" do
+    assert_equal "• Led a team", PdfText.sanitize("•\tLed a team")
+    assert_equal "Led a team", PdfText.sanitize("Led\ta team")
+  end
+
   test "every template renders a 200-character certification name and issuer" do
     words = ("Microsoft Certified Azure Solutions Architect Expert " * 5)[0, 200]
     @resume.certifications.destroy_all
