@@ -72,7 +72,7 @@ const PdfPagesPreview = ({ src, title, onLoad, onError, style }) => {
         canvas.setAttribute("aria-hidden", "true");
         canvas.className = "block w-full h-auto bg-white shadow-sm";
 
-        const task = page.render({ canvas, viewport });
+        const task = page.render({ canvasContext: canvas.getContext("2d"), viewport });
         renderTasks.push(task);
         await task.promise;
         renderTasks = renderTasks.filter((pending) => pending !== task);
