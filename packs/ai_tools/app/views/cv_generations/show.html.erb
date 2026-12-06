@@ -206,6 +206,9 @@
         <% end %>
 
         <% if pdf_ready && metadata["pdf_data"].present? %>
+          <% content_for :head do %>
+            <%= vite_javascript_tag "entrypoints/pdf_preview.js" %>
+          <% end %>
           <!-- PDF preview -->
           <section class="glass sr-reveal rounded-[28px] p-4 sm:p-5 flex flex-col gap-4">
             <div class="flex items-center justify-between gap-3 px-1">
@@ -213,9 +216,9 @@
               <span class="sr-mono text-xs truncate" style="<%= muted %>" dir="ltr"><%= metadata["pdf_filename"] %></span>
             </div>
             <div class="rounded-[20px] overflow-hidden border border-line bg-white keep-light">
-              <iframe src="<%= view_pdf_cv_generation_path(@cv_generation) %>" class="block w-full border-0" style="height: min(80dvh, 900px)" title="<%= t("#{tk}.pdf_title") %>">
-                <p><%= t("#{tk}.pdf_fallback") %> <%= link_to t("#{tk}.pdf_fallback_link"), download_pdf_cv_generation_path(@cv_generation) %></p>
-              </iframe>
+              <seera-pdf-preview src="<%= view_pdf_cv_generation_path(@cv_generation) %>" label="<%= t("#{tk}.pdf_title") %>" class="block w-full" style="height: min(80dvh, 900px)">
+                <p data-pdf-fallback hidden class="m-2"><%= t("#{tk}.pdf_fallback") %> <%= link_to t("#{tk}.pdf_fallback_link"), download_pdf_cv_generation_path(@cv_generation) %></p>
+              </seera-pdf-preview>
             </div>
           </section>
         <% end %>

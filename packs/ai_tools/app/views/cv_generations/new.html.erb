@@ -7,6 +7,7 @@
   <%# The generator below is compiled by in-browser Babel on DOMContentLoaded, which a
       Turbo Drive visit never fires, so arriving here always loads the page in full. %>
   <meta name="turbo-visit-control" content="reload">
+  <%= vite_javascript_tag "entrypoints/pdf_preview.js" %>
   <style>
     .line-clamp-3 {
       display: -webkit-box;
@@ -20,17 +21,11 @@
       border: none;
       background: #ffffff;
     }
-    @media (max-width: 768px) {
-      .pdf-modal iframe {
-        min-height: 60dvh;
-      }
-    }
     .pdf-preview-frame {
       width: 100%;
       height: 100%;
       border: none;
       margin: 0;
-      padding: 0;
     }
   </style>
 <% end %>
@@ -238,6 +233,30 @@
       <script type="text/babel" data-presets="env,react">
         const { useState, useEffect } = React;
         const t = window.CV_TRANSLATIONS;
+
+        const hidePdfLoading = () => {
+          const el = document.getElementById('pdf-loading');
+          if (el) el.style.display = 'none';
+        };
+
+        // The PDF's pages drawn as canvases (entrypoints/pdf_preview.js): iOS shows a
+        // PDF in an <iframe> as a blank box.
+        const PdfPreview = ({ src, label, className, style, onDone }) => {
+          const ref = React.useRef(null);
+
+          useEffect(() => {
+            const el = ref.current;
+            if (!el || !onDone) return undefined;
+            el.addEventListener('pdf-preview:load', onDone);
+            el.addEventListener('pdf-preview:error', onDone);
+            return () => {
+              el.removeEventListener('pdf-preview:load', onDone);
+              el.removeEventListener('pdf-preview:error', onDone);
+            };
+          }, [onDone]);
+
+          return <seera-pdf-preview ref={ref} src={src} label={label} class={className} style={style} />;
+        };
 
         // Live percentage while a CV is generating (shared/_ai_progress + window.SeeraProgress).
         const progressNode = () => document.getElementById('cvgen-progress');
@@ -1317,9 +1336,9 @@
 
                   <div className="flex-1 overflow-hidden p-2 sm:p-4">
                     <div className="h-full rounded-[20px] overflow-hidden border border-line bg-white keep-light">
-                      <iframe
-                        src={cvData.metadata?.pdf_path ? `/${cvData.metadata.pdf_path}` : `/cv_generations/${cvData.id}/download_pdf`}
-                        title={t.cv_preview}
+                      <PdfPreview
+                        src={`/cv_generations/${cvData.id}/view_pdf`}
+                        label={t.cv_preview}
                         className="w-full h-full pdf-viewer"
                       />
                     </div>
@@ -1382,13 +1401,13 @@
                         <GlassLoader label={t.loading_pdf} />
                       </div>
                       <div className="rounded-[18px] overflow-hidden border border-line bg-white keep-light">
-                        <iframe
+                        <PdfPreview
                           className="pdf-preview-frame"
                           src={previewPdfUrl}
-                          title={previewTitle || t.cv_preview}
-                          style={{ width: '100%', height: '74dvh', border: 'none', background: '#ffffff' }}
-                          onLoad={() => { const el = document.getElementById('pdf-loading'); if (el) el.style.display = 'none'; }}
-                        ></iframe>
+                          label={previewTitle || t.cv_preview}
+                          style={{ width: '100%', height: '74dvh', background: '#ffffff' }}
+                          onDone={hidePdfLoading}
+                        />
                       </div>
                     </div>
                     <div className="flex justify-end gap-2 p-4 border-t border-line">

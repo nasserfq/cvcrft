@@ -48,8 +48,7 @@ class AtsPdfGenerator
     # Set strict encoding to prevent issues with special characters
     Prawn::Document.generate(pdf_path, force_encoding: true, margin: template[:margin]) do |pdf|
       pdf.extend(PdfText::Document)
-      # Use core PDF font with encoding set
-      pdf.font "Helvetica", enable_smart_quotes: false do
+      pdf.font PdfFonts.apply(pdf), enable_smart_quotes: false do
         # Header Section
         pdf.text resume.complete_name.to_s.strip, size: template[:name_size], style: :bold, align: :center
         pdf.text "#{resume.email} | #{resume.phone_number} | #{[ resume.city, resume.country ].compact.join(', ')}", size: template[:contact_size], align: :center
@@ -175,7 +174,7 @@ class AtsPdfGenerator
 
           unless category.empty? && details.empty?
             # Draw the category name in bold with a colon
-            pdf.font("Helvetica-Bold") do
+            pdf.font(PdfFonts::FAMILY, style: :bold) do
               pdf.text "#{category}:", size: template[:body_size], align: :left
             end
 
@@ -223,7 +222,7 @@ class AtsPdfGenerator
               pdf.text prof, size: template[:meta_size], align: :right
             end
             # Add language name in bold
-            pdf.font("Helvetica-Bold") { pdf.text lang, size: template[:body_size] }
+            pdf.font(PdfFonts::FAMILY, style: :bold) { pdf.text lang, size: template[:body_size] }
           end
           pdf.move_down template[:detail_gap]
         end

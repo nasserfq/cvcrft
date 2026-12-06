@@ -181,6 +181,22 @@ class AtsTemplatePdfServiceTest < ActiveSupport::TestCase
     assert_equal %w[Current Recent Middle Oldest Unknown], sorted.map(&:job_title)
   end
 
+  # Built-in Helvetica is not embedded, so viewers substitute their own font:
+  # Chrome on iPhone drew "•" with no width and glued it to the next word.
+  test "both generators embed the CV font instead of built-in Helvetica" do
+    [
+      AtsTemplatePdfService.generate_pdf(@resume, sample_data, template: "harvard_classic"),
+      AtsPdfGenerator.generate_pdf(@resume, sample_data, template: "classic_01")
+    ].each do |result|
+      bytes = File.binread(result[:path])
+
+      assert_includes bytes, "/FontFile2"
+      assert_match %r{/BaseFont /\w{6}\+LiberationSans-Bold(?=[\s/>])}, bytes
+      assert_match %r{/BaseFont /\w{6}\+LiberationSans(?=[\s/>])}, bytes
+      assert_no_match %r{/BaseFont /Helvetica}, bytes
+    end
+  end
+
   private
     def sample_data
       {
