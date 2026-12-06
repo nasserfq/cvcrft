@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import SidePanel from "./SidePanel";
+import PdfPagesPreview from "./PdfPagesPreview";
 
 // Static page-1 WebP previews live in public/ats_previews (bin/rails ats_previews:generate).
 // Cards load the small thumbnail (1x/2x); the full image loads only in the lightbox.
@@ -222,13 +223,11 @@ const ReviewStep = ({
                 <span className="text-sm text-mist/55">{t("preview.loading")}</span>
               </div>
             )}
-            <iframe
+            <PdfPagesPreview
               key={pdfPreviewUrl}
               src={pdfPreviewUrl}
               title={t("preview.title")}
-              className="w-full max-w-full block"
               style={{
-                border: 0,
                 height: "clamp(320px, 60dvh, 900px)",
                 minHeight: "320px",
               }}
