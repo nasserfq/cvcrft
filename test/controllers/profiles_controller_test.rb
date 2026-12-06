@@ -155,4 +155,15 @@ class ProfilesControllerTest < ActionDispatch::IntegrationTest
     assert_equal 0, Resume.where(user_id: user.id).count
     assert_not CouponRedemptionStore.redeemed?(user.id, code) if code
   end
+
+  test "AI CV history downloads the AI CV's own PDF, not the source CV" do
+    resume = @user.resumes.create!(complete_name: "History User", is_draft: false,
+                                   email: "history-#{SecureRandom.hex(4)}@example.com")
+    generation = create_test_cv_generation(@user, resume: resume, status: "completed",
+                                           metadata: { "pdf_generated" => true, "pdf_data" => Base64.encode64("%PDF-1.4") })
+
+    get profile_url
+    assert_response :success
+    assert_select "a[href=?]", download_pdf_cv_generation_path(generation)
+  end
 end
