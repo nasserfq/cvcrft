@@ -5,7 +5,10 @@ module CvGenerator
   # leaves the generation's last good PDF in place.
   class PdfRenderer
     # Bump when the layout changes; stored on each generation as pdf_version.
-    VERSION = "2.1"
+    # A generation drawn with an older version is redrawn the next time its
+    # PDF is opened (CvGenerationPdfRegenerator.refresh_if_stale).
+    # 2.2 = embedded Liberation Sans font.
+    VERSION = "2.2"
 
     def initialize(resume, template_key)
       @resume = resume

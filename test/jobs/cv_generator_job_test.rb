@@ -115,7 +115,7 @@ class CvGeneratorJobTest < ActiveSupport::TestCase
         "pdf_generated" => true,
         "pdf_filename" => "generated_cv.pdf",
         "pdf_size" => 9,
-        "pdf_version" => "2.1",
+        "pdf_version" => CvGenerator::PdfRenderer::VERSION,
         "pdf_generated_at" => Time.now.to_i
       }, meta.except("pdf_data"))
     end
