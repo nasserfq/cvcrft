@@ -295,8 +295,10 @@
                     <% else %>
                       <span class="sr-st neu"><%= gen.status %></span>
                     <% end %>
-                    <% if gen.status == "completed" && gen.resume_id %>
-                      <%= link_to "/api/export_pdf?resume_id=#{gen.resume_id}", class: "#{icon_btn} hover:text-action-ink", style: "color: var(--sr-main-text)", title: t('profile.download_pdf'), aria: { label: t('profile.download_pdf') } do %>
+                    <%# An AI CV downloads its own stored PDF (AI summary, chosen style); a builder export re-renders its CV. %>
+                    <% ai_pdf = gen.ai_model != "cv_builder" && ActiveModel::Type::Boolean.new.cast(gen.metadata&.dig("pdf_generated")) %>
+                    <% if gen.status == "completed" && (ai_pdf || gen.resume_id) %>
+                      <%= link_to (ai_pdf ? download_pdf_cv_generation_path(gen) : "/api/export_pdf?resume_id=#{gen.resume_id}"), data: { turbo: false }, class: "#{icon_btn} hover:text-action-ink", style: "color: var(--sr-main-text)", title: t('profile.download_pdf'), aria: { label: t('profile.download_pdf') } do %>
                         <%= svg.call(:download) %>
                       <% end %>
                     <% end %>
