@@ -4,7 +4,7 @@ class LinkedinImportsController < ApplicationController
 
   include UserRateLimit
   rate_limit_per_user to: 5, within: 1.minute, only: :create, name: "linkedin-import"
-  before_action :set_linkedin_import, only: [ :status, :show, :update, :destroy, :download_pdf, :save_to_cv ]
+  before_action :set_linkedin_import, only: [ :status, :show, :update, :destroy, :save_to_cv ]
   include AiCapacity
   refuse_when_ai_busy only: :create
 
@@ -152,16 +152,6 @@ class LinkedinImportsController < ApplicationController
     rescue => e
       render json: { success: false, error: e.message }, status: :unprocessable_entity
     end
-  end
-
-  # GET /linkedin-import/:id/download-pdf
-  def download_pdf
-    unless @linkedin_import.completed? && @linkedin_import.resume.present?
-      redirect_to linkedin_import_edit_path(@linkedin_import), alert: "Please save your CV first"
-      return
-    end
-
-    redirect_to download_resume_path(@linkedin_import.resume, format: :pdf)
   end
 
   # DELETE /linkedin-import/:id
