@@ -14,6 +14,6 @@ Write `plans/<yyyy-mm-dd>-<short-slug>.md` containing:
 5. Tests: which tests in `test/` to add or change per unit.
 6. Risks: what could break (use the researcher's impact list) and how to check it.
 
-Rules for this repo: code goes in the pack that owns the feature (`packs/README.md`). Paid features stay behind their flag (for example `BILLING_ENABLED`). The UI is the Seera design: light and dark themes, green only (no gold), built from the `--sr-*` variables and `sr-*` classes in `docs/design-system.md`, and every user-facing string needs Arabic and English. Never plan anything that touches production data or secrets.
+Rules for this repo: code goes in the pack that owns the feature (`packs/README.md`). Paid features stay behind their flag (for example `BILLING_ENABLED`). The UI is the Seera design: light and dark themes, green with Seera gold accents (gold only through the `--sr-gold*` variables), built from the `--sr-*` variables and `sr-*` classes in `docs/design-system.md`, and every user-facing string needs Arabic and English. Never plan anything that touches production data or secrets.
 
 Reply with the plan's path and a 5-line summary.
