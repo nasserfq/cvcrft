@@ -81,6 +81,9 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Refund key: `metadata["overage_key"]`, set only when the run cost credits.
 - Rows with `ai_model == "cv_builder"` are legacy builder-export rows: excluded by `scope :ai_generated`
   from lists, the 150 cap and `CvGenerationPdfRegenerator` (which redraws PDFs from stored data, no AI).
+- Stale PDFs: `download_pdf`/`view_pdf` call `CvGenerationPdfRegenerator.refresh_if_stale`, which redraws a
+  completed generation whose `metadata["pdf_version"]` isn't `CvGenerator::PdfRenderer::VERSION` (no AI, no
+  charge, status unchanged); a failed redraw keeps serving the old PDF.
 - Pollers: `cv_generations/new.html.erb` (2 s → 5 s after 1 min → 10 s after 5 min, up to
   `MAX_PROCESSING_TIME`, then "taking longer" linking to the generation); `show.html.erb` every 4 s up
   to `MAX_PROCESSING_TIME`.

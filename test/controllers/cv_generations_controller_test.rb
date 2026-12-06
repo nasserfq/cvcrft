@@ -358,6 +358,67 @@ class CvGenerationsControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to cv_generation_path(@cv_generation)
   end
 
+  def completed_with_stale_pdf(version: "2.1")
+    @cv_generation.update!(resume: @resume, generated_content: "Old summary",
+                           metadata: { "pdf_generated" => true, "pdf_data" => Base64.encode64("old pdf"),
+                                       "pdf_version" => version, "ats_template" => "harvard_classic",
+                                       "generated_data" => { "professional_summary" => "Old summary" } })
+    @cv_generation
+  end
+
+  test "viewing an old-version PDF redraws it from stored data, free and without the AI" do
+    with_credit_charges do
+      completed_with_stale_pdf
+      balance = Billing::Credits.balance(@user)
+      Billing::UsageGate.expects(:allow!).never
+      AiModel.expects(:complete).never
+
+      with_new_pdf do
+        assert_no_difference -> { CvGeneratorJob.jobs.size } do
+          get view_pdf_cv_generation_url(@cv_generation)
+        end
+      end
+
+      assert_response :success
+      assert_equal "new pdf", response.body
+      assert_equal CvGenerator::PdfRenderer::VERSION, @cv_generation.reload.metadata["pdf_version"]
+      assert_equal "Old summary", @cv_generation.generated_content
+      assert_equal balance, Billing::Credits.balance(@user)
+    end
+  end
+
+  test "downloading an old-version PDF serves the redrawn one" do
+    completed_with_stale_pdf
+
+    with_new_pdf do
+      get download_pdf_cv_generation_url(@cv_generation)
+    end
+
+    assert_response :success
+    assert_equal "new pdf", response.body
+  end
+
+  test "viewing a current-version PDF serves it as stored" do
+    completed_with_stale_pdf(version: CvGenerator::PdfRenderer::VERSION)
+    AtsTemplatePdfService.expects(:generate_pdf).never
+
+    get view_pdf_cv_generation_url(@cv_generation)
+
+    assert_response :success
+    assert_equal "old pdf", response.body
+  end
+
+  test "an old-version PDF that can't be redrawn is still served" do
+    completed_with_stale_pdf
+    AtsTemplatePdfService.stubs(:generate_pdf).raises(RuntimeError, "prawn broke")
+
+    get view_pdf_cv_generation_url(@cv_generation)
+
+    assert_response :success
+    assert_equal "old pdf", response.body
+    assert_equal "2.1", @cv_generation.reload.metadata["pdf_version"]
+  end
+
   test "deleting a running generation cancels it first and refunds its credit" do
     with_credit_charges do
       balance = Billing::Credits.balance(@user)

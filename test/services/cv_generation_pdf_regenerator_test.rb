@@ -74,4 +74,44 @@ class CvGenerationPdfRegeneratorTest < ActiveSupport::TestCase
   test "returns zero counts when nothing matches" do
     assert_equal({ total: 0, success: 0, failed: 0 }, CvGenerationPdfRegenerator.call)
   end
+
+  test "refresh_if_stale redraws an old-version PDF without the AI and returns the fresh record" do
+    target = create_generation
+    target.update_columns(metadata: target.metadata.merge("pdf_version" => "2.1"))
+    AiModel.expects(:complete).never
+
+    refreshed = CvGenerationPdfRegenerator.refresh_if_stale(target)
+
+    assert_equal Base64.encode64("new pdf"), refreshed.metadata["pdf_data"]
+    assert_equal CvGenerator::PdfRenderer::VERSION, refreshed.metadata["pdf_version"]
+    assert_equal "completed", refreshed.status
+  end
+
+  test "refresh_if_stale leaves a current-version PDF alone" do
+    target = create_generation
+    target.update_columns(metadata: target.metadata.merge("pdf_version" => CvGenerator::PdfRenderer::VERSION))
+    AtsTemplatePdfService.expects(:generate_pdf).never
+
+    assert_same target, CvGenerationPdfRegenerator.refresh_if_stale(target)
+    assert_equal Base64.encode64("old"), target.reload.metadata["pdf_data"]
+  end
+
+  test "refresh_if_stale skips unfinished, builder and readonly list records" do
+    AtsTemplatePdfService.expects(:generate_pdf).never
+    processing = create_generation(status: "processing")
+    builder = create_generation(ai_model: "cv_builder")
+    listed = CvGeneration.without_pdf_data.find(create_generation.id)
+
+    [ processing, builder, listed ].each do |generation|
+      assert_same generation, CvGenerationPdfRegenerator.refresh_if_stale(generation)
+    end
+  end
+
+  test "refresh_if_stale keeps the old PDF and doesn't raise when the redraw fails" do
+    target = create_generation
+    AtsTemplatePdfService.stubs(:generate_pdf).raises(RuntimeError, "boom")
+
+    assert_same target, CvGenerationPdfRegenerator.refresh_if_stale(target)
+    assert_equal Base64.encode64("old"), target.reload.metadata["pdf_data"]
+  end
 end

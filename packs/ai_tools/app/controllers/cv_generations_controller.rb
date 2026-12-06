@@ -293,6 +293,9 @@ class CvGenerationsController < ApplicationController
     # Old "regenerate" links: regenerating is a POST now (regenerate).
     return redirect_to(@cv_generation) if params[:regenerate].present?
 
+    # PDFs drawn before the current layout are redrawn from stored data (no AI, no charge).
+    @cv_generation = CvGenerationPdfRegenerator.refresh_if_stale(@cv_generation)
+
     # Now attempt to send the PDF (original or regenerated)
     if @cv_generation.metadata&.dig("pdf_generated") && @cv_generation.metadata&.dig("pdf_data")
       pdf_data = Base64.decode64(@cv_generation.metadata["pdf_data"])
@@ -321,6 +324,9 @@ class CvGenerationsController < ApplicationController
   def view_pdf
     # Old "regenerate" links: regenerating is a POST now (regenerate).
     return redirect_to(@cv_generation) if params[:regenerate].present?
+
+    # PDFs drawn before the current layout are redrawn from stored data (no AI, no charge).
+    @cv_generation = CvGenerationPdfRegenerator.refresh_if_stale(@cv_generation)
 
     if @cv_generation.metadata&.dig("pdf_generated") && @cv_generation.metadata&.dig("pdf_data")
       pdf_data = Base64.decode64(@cv_generation.metadata["pdf_data"])
