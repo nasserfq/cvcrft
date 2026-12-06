@@ -15,7 +15,8 @@
 }
 
 /*
-  Seera "aqrgo": white, Seera green and near-black ink, light and dark.
+  Seera "aqrgo": white, Seera green, Seera gold accents and near-black ink,
+  light and dark.
 
   The runtime variables below (--sr-*) carry the whole palette. Light lives on
   :root, dark on :root[data-theme="dark"]; shared/_theme_boot picks one before
@@ -25,7 +26,10 @@
   editing the views. Inside a subtree that overrides a variable (.sr-cta), the
   utilities follow the override too.
 
-  No gold: the only amber left is --sr-warn, for real warnings.
+  Gold (--sr-gold*) is an accent next to the green: the logo spark, the light
+  circling the buttons, badges, eyebrows, step numbers and a few glints (see
+  docs/design-system.md). Hard-code a gold value nowhere else; use the
+  variables or the gold utilities. Warnings are orange (--sr-warn), not gold.
 */
 @property --sr-a {
   syntax: "<angle>";
@@ -39,6 +43,10 @@
   --sr-main-text: #0b7f48;
   --sr-tint: #c6eed9;
   --sr-tint-2: #ecf8f1;
+  --sr-gold: #d6b877;
+  --sr-gold-2: #f1dfae;
+  --sr-gold-ink: #9a7a2e;
+  --sr-gold-deep: #b8923f;
 
   --sr-bg: #ffffff;
   --sr-bg-2: #f5faf7;
@@ -61,7 +69,7 @@
 
   --sr-ok: #1f9d61;
   --sr-good: #6fb67a;
-  --sr-warn: #c99a3a;
+  --sr-warn: #e0892b;
   --sr-err: #d9604c;
 
   --sr-ease: cubic-bezier(0.32, 0.72, 0, 1);
@@ -73,6 +81,7 @@
 :root[data-theme="dark"] {
   --sr-main-text: #4cc58a;
   --sr-tint-2: #10241a;
+  --sr-gold-ink: #e3c98a;
 
   --sr-bg: #050a07;
   --sr-bg-2: #09110c;
@@ -95,7 +104,7 @@
 
   --sr-ok: #2fa36b;
   --sr-good: #7fbf86;
-  --sr-warn: #d6b877;
+  --sr-warn: #f0a04b;
   --sr-err: #e0715f;
 
   color-scheme: dark;
@@ -119,12 +128,16 @@
   --color-primary-soft: var(--sr-main-text);
   --color-primaryAccent: var(--sr-main-text);
 
-  /* The old gold tokens are green now. */
+  /* Action stays green. */
   --color-action: var(--sr-main);
   --color-actionHover: #006c35;
   --color-action-ink: var(--sr-main-text);
-  --color-gold: var(--sr-main-text);
-  --color-gold-deep: var(--sr-main);
+
+  /* Seera gold, the accent. */
+  --color-gold: var(--sr-gold);
+  --color-gold-2: var(--sr-gold-2);
+  --color-gold-ink: var(--sr-gold-ink);
+  --color-gold-deep: var(--sr-gold-deep);
 
   /* Surfaces. */
   --color-canvas: var(--sr-bg-2);
@@ -330,8 +343,7 @@ html:not(.dark) .text-gray-700 {
 }
 
 ::selection {
-  background: var(--sr-tint);
-  color: #0a1410;
+  background: color-mix(in srgb, var(--sr-gold) 40%, transparent);
 }
 ::-webkit-scrollbar-thumb {
   background: rgb(var(--sr-ink-rgb) / 0.2) !important;
@@ -346,7 +358,7 @@ html:not(.dark) .text-gray-700 {
   transform: translateY(-2px) !important;
 }
 
-/* 8. Logo mark: the three strokes of س draw in, then the mint spark pops. */
+/* 8. Logo mark: the three strokes of س draw in, then the gold spark pops. */
 @keyframes seera-seg { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
 @keyframes seera-pop {
   0% { transform: scale(0) rotate(-90deg); opacity: 0; }
@@ -360,7 +372,7 @@ html:not(.dark) .text-gray-700 {
 .seera-mark .s3 { animation-delay: 1.15s; animation-duration: 0.9s; }
 .seera-mark .spark,
 svg .spark {
-  fill: var(--sr-tint);
+  fill: var(--sr-gold);
 }
 .seera-mark .spark {
   transform-box: fill-box;
@@ -694,8 +706,9 @@ button:active:not(:disabled), [role="button"]:active, .sr-btn:active, .sr-lift:a
 .sr-btn .sr-ico { transition: transform 0.5s var(--sr-ease-out); }
 [dir="ltr"] .sr-arrow { transform: scaleX(-1); }
 
-/* Primary: green capsule with a thin light circling its edge. Also applied to
-   the legacy solid-green buttons. */
+/* Primary: green capsule with a thin gold light circling its edge and a faint
+   gold outline. Also applied to the legacy solid-green buttons. The focus ring
+   (:focus-visible above) is more specific, so it still replaces the outline. */
 .sr-primary,
 :is(a, button).bg-primary,
 :is(a, button).bg-action,
@@ -707,7 +720,9 @@ input[type="submit"].bg-primary {
   background: linear-gradient(120deg, var(--sr-main) 0%, var(--sr-main) 30%, var(--sr-main-2) 100%);
   background-size: 160% 100%;
   background-position: 0% 0;
-  box-shadow: 0 8px 22px -10px rgb(11 127 72 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.28);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sr-gold-2) 55%, transparent), 0 10px 24px -12px rgb(11 127 72 / 0.7);
+  outline: 1px solid color-mix(in srgb, var(--sr-gold) 45%, transparent);
+  outline-offset: 2px;
   transition:
     transform 0.5s var(--sr-ease-out),
     box-shadow 0.5s var(--sr-ease-out),
@@ -721,7 +736,11 @@ input[type="submit"].bg-primary {
     position: relative;
   }
 }
+/* The circling gold edge light, on every button but ghost and danger. Each
+   button isolates, so the ring at z-index -1 sits above its own background. */
 .sr-primary::before,
+.sr-dark::before,
+.sr-outline::before,
 :is(a, button).bg-primary::before,
 :is(a, button).bg-action::before {
   content: "";
@@ -730,7 +749,7 @@ input[type="submit"].bg-primary {
   z-index: -1;
   border-radius: inherit;
   padding: 1.5px;
-  background: conic-gradient(from var(--sr-a), transparent 0deg, transparent 250deg, rgb(255 255 255 / 0.95) 320deg, transparent 360deg);
+  background: conic-gradient(from var(--sr-a), transparent 0deg, transparent 250deg, var(--sr-gold-2) 300deg, var(--sr-gold) 330deg, transparent 360deg);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -738,12 +757,15 @@ input[type="submit"].bg-primary {
   pointer-events: none;
 }
 @keyframes sr-edge { to { --sr-a: 360deg; } }
-:is(.sr-primary, :is(a, button).bg-primary, :is(a, button).bg-action):is(:disabled, [aria-disabled="true"])::before {
+.sr-dark::before { padding: 2px; animation-duration: 2.8s; }
+.sr-outline::before { animation-duration: 3.6s; }
+:is(.sr-primary, .sr-dark, .sr-outline, :is(a, button).bg-primary, :is(a, button).bg-action):is(:disabled, [aria-disabled="true"])::before {
   display: none;
 }
 
 /* Outline: hairline capsule. */
 .sr-outline {
+  isolation: isolate;
   border: 1px solid var(--sr-line-2);
   border-radius: 999px;
   background: transparent;
@@ -751,11 +773,12 @@ input[type="submit"].bg-primary {
 }
 /* Dark: near-black capsule (black with a hairline in the dark theme). */
 .sr-dark {
+  isolation: isolate;
   border: 1px solid transparent;
   border-radius: 999px;
   background: #0a1410;
   color: #fff !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 0 0 1px color-mix(in srgb, var(--sr-gold) 25%, transparent);
 }
 :root[data-theme="dark"] .sr-dark {
   background: #000;
@@ -832,7 +855,7 @@ input[type="submit"].bg-primary:active:not(:disabled) {
   aspect-ratio: 1;
   left: -40%;
   top: -60%;
-  background: conic-gradient(from 0deg, var(--sr-main), var(--sr-tint), #fff, var(--sr-tint), var(--sr-main-2), #fff, var(--sr-main));
+  background: conic-gradient(from 0deg, var(--sr-main), var(--sr-tint), var(--sr-gold), #fff, var(--sr-main-2), var(--sr-gold-2), var(--sr-main));
   opacity: calc(var(--sr-flow-op) * 0.26);
   filter: blur(48px);
   animation: sr-turn var(--sr-dur, 16s) linear infinite;
@@ -896,7 +919,8 @@ input[type="submit"].bg-primary:active:not(:disabled) {
 }
 .sr-glow > i:nth-of-type(1) { top: -420px; left: calc(50% - 650px); background: radial-gradient(closest-side, var(--sr-glow), transparent); animation: sr-glow1 22s ease-in-out infinite alternate; }
 .sr-glow > i:nth-of-type(2) { top: -360px; left: calc(50% - 150px); background: radial-gradient(closest-side, var(--sr-glow-2), transparent); animation: sr-glow2 26s ease-in-out infinite alternate; }
-.sr-glow > i:nth-of-type(3) { top: 60px; left: calc(50% - 450px); height: 600px; background: radial-gradient(closest-side, var(--sr-glow-2), transparent); opacity: 0.7; animation: sr-glow3 30s ease-in-out infinite alternate; }
+.sr-glow > i:nth-of-type(3) { top: 60px; left: calc(50% - 450px); height: 600px; background: radial-gradient(closest-side, color-mix(in srgb, var(--sr-gold) 28%, transparent), transparent); opacity: 0.7; animation: sr-glow3 30s ease-in-out infinite alternate; }
+:root[data-theme="dark"] .sr-glow > i:nth-of-type(3) { background: radial-gradient(closest-side, color-mix(in srgb, var(--sr-gold) 14%, transparent), transparent); }
 .sr-glow.is-fixed > i,
 .sr-app-page .sr-glow > i { opacity: 0.55; }
 .sr-glow > svg { position: absolute; top: 120px; inset-inline-start: -220px; opacity: 0.8; }
@@ -1023,7 +1047,7 @@ body.menu-open .sr-nav .sr-nav-in { background: transparent; border-color: trans
   place-items: center;
   color: #fff;
   background: linear-gradient(135deg, var(--sr-main), var(--sr-main-2));
-  box-shadow: 0 6px 16px -8px rgb(11 127 72 / 0.8);
+  box-shadow: 0 6px 16px -8px rgb(11 127 72 / 0.8), inset 0 0 0 1px color-mix(in srgb, var(--sr-gold) 35%, transparent);
   flex: none;
 }
 @layer components {
@@ -1038,7 +1062,18 @@ body.menu-open .sr-nav .sr-nav-in { background: transparent; border-color: trans
   color: var(--sr-ink-2);
   transition: color 0.4s, background-color 0.4s;
 }
-.sr-nav-links a[aria-current="page"] { color: var(--sr-main-text); }
+.sr-nav-links a[aria-current="page"] { position: relative; color: var(--sr-main-text); }
+.sr-nav-links a[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--sr-gold);
+}
 @media (hover: hover) and (pointer: fine) {
   .sr-nav-links a:hover { color: var(--sr-ink); background: rgb(11 127 72 / 0.07); }
 }
@@ -1149,10 +1184,10 @@ html[lang="ar"] .sr-sec-head h2 { line-height: 1.35; }
   border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--sr-main-text);
-  background: rgb(11 127 72 / 0.08);
+  color: var(--sr-gold-ink);
+  background: color-mix(in srgb, var(--sr-gold) 16%, transparent);
 }
-:root[data-theme="dark"] .sr-eyebrow { background: rgb(47 179 116 / 0.12); }
+:root[data-theme="dark"] .sr-eyebrow { background: color-mix(in srgb, var(--sr-gold) 12%, transparent); }
 .sr-badge {
   display: inline-flex;
   align-items: center;
@@ -1167,7 +1202,7 @@ html[lang="ar"] .sr-sec-head h2 { line-height: 1.35; }
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
-.sr-badge > b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; background: var(--sr-main); color: #fff; }
+.sr-badge > b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; background: linear-gradient(135deg, var(--sr-gold), var(--sr-gold-deep)); color: #fff; }
 .sr-badge > b svg { width: 14px; height: 14px; }
 
 /* Stats, counters, bars and the score ring. */
@@ -1183,11 +1218,11 @@ html[lang="ar"] .sr-sec-head h2 { line-height: 1.35; }
   height: 100%;
   width: 0;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--sr-main), var(--sr-main-2));
+  background: linear-gradient(90deg, var(--sr-main), var(--sr-main-2) 75%, var(--sr-gold));
   transition: width 1.6s var(--sr-ease-out);
   transition-delay: var(--bd, 0s);
 }
-[dir="rtl"] .sr-bar > i { background: linear-gradient(270deg, var(--sr-main), var(--sr-main-2)); }
+[dir="rtl"] .sr-bar > i { background: linear-gradient(270deg, var(--sr-main), var(--sr-main-2) 75%, var(--sr-gold)); }
 .sr-bar.is-in > i,
 html:not(.sr-js) .sr-bar > i { width: var(--v); }
 .sr-meter { position: relative; }
@@ -1255,7 +1290,7 @@ html:not(.sr-js) .sr-bar > i { width: var(--v); }
   pointer-events: none;
 }
 .sr-ct { font: 600 12px/1 "JetBrains Mono", ui-monospace, monospace; padding: 3px 7px; border-radius: 99px; background: var(--sr-line); }
-:is(.sr-tabs > *, .sr-tabs > form > *):is([aria-current]:not([aria-current="false"]), [aria-selected="true"], .is-on) .sr-ct { background: var(--sr-main); color: #fff; }
+:is(.sr-tabs > *, .sr-tabs > form > *):is([aria-current]:not([aria-current="false"]), [aria-selected="true"], .is-on) .sr-ct { background: var(--sr-gold); color: #0a1410; }
 
 /* Side panel sliding in from the inline end, and its scrim. */
 .sr-scrim {
@@ -1446,6 +1481,8 @@ html.sr-locked { overflow: hidden; }
 /* Reduced motion: every component lands in its final, static state. */
 @media (prefers-reduced-motion: reduce) {
   .sr-primary::before,
+  .sr-dark::before,
+  .sr-outline::before,
   :is(a, button).bg-primary::before,
   :is(a, button).bg-action::before,
   .sr-box::after { display: none; }
