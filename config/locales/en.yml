@@ -566,7 +566,7 @@ en:
     hero_badge: "Powered by AI"
     hero_title_1: "Your professional resume,"
     hero_title_2: "ready in minutes."
-    hero_description: "Seera (سيرة) means CV in Arabic. Seera AI is the smart assistant for building ATS-compatible resumes: tailor your resume to job descriptions, translate your experience, and import your data from LinkedIn."
+    hero_description: "Tailor it to any job, translate it, and pass ATS checks."
     trusted_by: "Trusted by %{count}+ users"
     
     # Action buttons
@@ -581,7 +581,7 @@ en:
     score: "Score"
     
     # Features section
-    features_title: "Tools Designed for Your Success"
+    features_title: "What Seera does"
     features_subtitle: "Everything you need to create a resume that convinces recruiters."
     
     feature_job_gen_title: "Generate by Job"
@@ -611,12 +611,12 @@ en:
     # Templates section
     templates_label: "Templates"
     templates_title: "Simplicity is the Key to Acceptance"
-    templates_desc: "Choose from multiple ATS-optimized templates—from Harvard classic to two-column corporate and minimalist layouts—each built to pass applicant tracking systems."
-    templates_coming_soon: "11 professional ATS layouts · pick yours at export"
+    templates_desc: "11 ATS-ready layouts, from Harvard classic to two-column corporate."
+    templates_coming_soon: "Pick yours when you export."
     
     # CTA section
     cta_title: "Ready to Get Your Next Job?"
-    cta_description: "Join the many who have advanced their careers using Seera AI. The experience is completely free."
+    cta_description: "Building and downloading your resume costs nothing."
     cta_button: "Start Now"
     cta_no_card: "No credit card required"
     

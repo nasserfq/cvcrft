@@ -82,132 +82,195 @@
     }
     </script>
     <style>
-      /* Landing only. Shared components (.sr-*) live in application.tailwind.css (§13). */
-      .lp-skip { position: absolute; inset-inline-start: 16px; top: -64px; z-index: 90; padding: 8px 12px; border-radius: 12px; background: var(--sr-main); color: #fff; font-weight: 600; transition: top .7s var(--sr-ease); }
-      .lp-skip:focus { top: 16px; outline: 2px solid var(--sr-main-2); outline-offset: 2px; }
+      /* Hallmark · v2.0.0 · redesign: full · theme: brand (Seera green + gold, Bricolage Grotesque / Readex Pro) · genre: editorial · shape: Feature Stack (swapped from draw 367893 Marquee Hero: the product needs explaining in seconds) · hero: Stage, the real CV page with its score · nav: shared header · footer: shared footer · signature: a real Seera template page carrying its ATS score · draw: 367893 */
+      /* Hallmark · pre-emit critique: P4 H5 E4 S4 R5 V4 · weakest: S, the rows could sit on another CV tool; carried by the real template pages and the Arabic to English line */
+      /* Hallmark · dropped the "Powered by AI" eyebrow, the drawn browser window, the glow orbs, the gold swash and the icon tiles · gates 54, 11, 81 and 3 name them */
+      /* Hallmark · dropped "No credit card required" under the close · 19 names it; the line above already says building is free */
+      /* Hallmark · reworded the step labels "01" to list numerals "1" · 54 names a 01 label over a head */
+      /* Hallmark · answered F24 · the job field keeps its 3:1 edge for the field contrast floor and its soft lift because it is the page's one action */
+      /* Hallmark · reworded hero_description, features_title, templates_desc, templates_coming_soon, cta_description; dropped features_subtitle, templates_title, hero_badge · 58, 19, 54 and 63 name them */
+      /* Landing only. Shared components (.sr-*) live in application.tailwind.css. */
+      :root {
+        --lp-paper: var(--sr-bg);
+        --lp-paper-2: var(--sr-bg-2);
+        --lp-surface: var(--sr-surface);
+        --lp-ink: var(--sr-ink);
+        --lp-ink-2: var(--sr-ink-2);
+        --lp-ink-3: var(--sr-ink-3);
+        --lp-accent: var(--sr-main);
+        --lp-accent-2: var(--sr-main-2);
+        --lp-accent-text: var(--sr-main-text);
+        --lp-on-accent: #fbfdfc;
+        --lp-gold: var(--sr-gold);
+        --lp-gold-2: var(--sr-gold-2);
+        --lp-gold-ink: var(--sr-gold-ink);
+        --lp-ok: var(--sr-ok);
+        --lp-line: var(--sr-line);
+        --lp-line-2: var(--sr-line-2);
+        --lp-shadow: var(--sr-shadow);
+        --lp-lift: 0 40px 80px -40px rgb(11 127 72 / .45);
+        --lp-paper-shadow: 0 2px 4px rgb(10 20 16 / .06), 0 30px 60px -30px rgb(10 20 16 / .35);
+        --lp-font-ar: "Readex Pro", sans-serif;
+        --lp-container: 1312px;
+        --lp-gutter: clamp(20px, 4.4vw, 64px);
+        --lp-display: clamp(44px, 5.4vw, 80px);
+        --lp-section: clamp(34px, 3.6vw, 52px);
+        --lp-title: clamp(21px, 1.8vw, 25px);
+        --lp-lead: clamp(17px, 1.5vw, 21px);
+        --lp-gap-s: 120px;
+        --lp-gap: 144px;
+        --lp-ease: var(--sr-ease);
+      }
+      html, body { overflow-x: clip; }
+      [hidden] { display: none !important; }
+      .lp-skip { position: absolute; inset-inline-start: 16px; top: -64px; z-index: 90; padding: 8px 12px; border-radius: 12px; background: var(--lp-accent); color: var(--lp-on-accent); font-weight: 600; transition: top .7s var(--lp-ease); }
+      .lp-skip:focus { top: 16px; }
+      .lp-page :focus-visible { outline: 2px solid var(--lp-accent-2); outline-offset: 3px; transition: none; }
       .lp-page { position: relative; min-height: 100dvh; overflow-x: clip; line-height: 1.6; }
-      .lp-page :is(h1, h2, h3) { margin: 0; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
+      .lp-page :is(h1, h2, h3) { margin: 0; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
       html[lang="ar"] .lp-page :is(h1, h2, h3) { letter-spacing: 0; }
       .lp-page p { margin: 0; text-wrap: pretty; }
-      .lp-wrap { max-width: 1200px; margin-inline: auto; padding-inline: max(20px, 4vw); }
-      .lp-band { position: relative; padding: 96px 0; scroll-margin-top: 72px; }
-      .lp-muted { color: var(--sr-ink-2); }
+      .lp-wrap { max-width: calc(var(--lp-container) + 2 * var(--lp-gutter)); margin-inline: auto; padding-inline: var(--lp-gutter); }
+      .lp-sec { position: relative; padding-block: var(--lp-gap-s); scroll-margin-top: 72px; }
+      .lp-h2 { font-size: var(--lp-section); line-height: 1.08; }
+      html[lang="ar"] .lp-h2 { line-height: 1.3; }
+      .lp-lead { font-size: var(--lp-lead); line-height: 1.5; color: var(--lp-ink-2); }
+      .lp-head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px 32px; align-items: end; margin-bottom: 56px; }
+      .lp-head .lp-lead { max-width: 34ch; justify-self: end; text-align: end; }
       .lp-page svg.lp-i { width: 20px; height: 20px; flex: none; }
+      .lp-page .lp-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; color: var(--lp-accent-text); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; transition: text-underline-offset .4s var(--lp-ease), color .4s var(--lp-ease); }
+      .lp-link svg { width: 18px; height: 18px; }
+      @media (hover: hover) and (pointer: fine) { .lp-page .lp-link:hover { text-underline-offset: 9px; } .lp-tool h3 a:hover { color: var(--lp-accent-text); } }
+      .lp-page .lp-link:active, .lp-tool h3 a:active { color: var(--lp-ink); }
+      .lp-tool h3 a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--lp-line-2); text-underline-offset: 8px; transition: color .4s var(--lp-ease); }
+      .lp-tool h3 a svg { width: 20px; height: 20px; color: var(--lp-accent-text); }
+      [dir="rtl"] .lp-tool h3 a svg { transform: scaleX(-1); }
 
-      /* Hero */
-      .lp-hero { position: relative; padding: calc(150px + env(safe-area-inset-top)) 0 40px; text-align: center; overflow: hidden; }
-      .lp-h1 { font-size: clamp(40px, 7vw, 76px); line-height: 1.04; margin: 24px auto 20px !important; max-width: 900px; }
-      html[lang="ar"] .lp-h1 { line-height: 1.25; font-size: clamp(36px, 6.4vw, 68px); }
-      .lp-h1 .lp-l2 { display: block; color: var(--sr-main-text); }
-      .lp-h1 .lp-l2::after { content: ""; display: block; width: min(280px, 46%); height: 5px; margin: .14em auto 0; border-radius: 99px; background: linear-gradient(90deg, transparent, var(--sr-gold) 20%, var(--sr-gold-2) 50%, var(--sr-gold) 80%, transparent); opacity: 0; animation: lp-gold-in .9s var(--sr-ease-out) 1.4s forwards; }
-      @keyframes lp-gold-in { from { opacity: 0; transform: scaleX(.2); } to { opacity: 1; transform: none; } }
-      .lp-sub { max-width: 640px; margin: 0 auto 32px !important; font-size: 18px; line-height: 1.65; color: var(--sr-ink-2); }
-      .lp-ask { display: flex; align-items: center; gap: 8px; max-width: 600px; margin: 0 auto; padding: 6px; padding-inline-start: 20px; border-radius: 999px; background: var(--sr-surface); border: 1px solid var(--sr-line-2); box-shadow: 0 24px 50px -24px rgb(11 127 72 / .45), var(--sr-shadow); text-align: start; }
-      .lp-ask svg.lp-lead { width: 20px; height: 20px; color: var(--sr-main-text); flex: none; }
+      /* Hero: the head, one line, the job field; the real template page carries its score. */
+      .lp-hero { position: relative; min-height: min(100dvh, 1000px); display: grid; align-items: center; padding: calc(112px + env(safe-area-inset-top)) 0 64px; }
+      .lp-hero-in { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 64px; align-items: center; }
+      .lp-h1 { font-size: var(--lp-display); line-height: 1.02; margin: 0 0 24px !important; }
+      html[lang="ar"] .lp-h1 { line-height: 1.22; font-size: clamp(40px, 4.8vw, 72px); }
+      .lp-h1 .lp-l2 { display: block; }
+      .lp-sub { max-width: 30ch; margin: 0 0 36px !important; font-size: var(--lp-lead); line-height: 1.5; color: var(--lp-ink-2); }
+      .lp-ask { display: flex; align-items: center; gap: 8px; max-width: 580px; padding: 6px; padding-inline-start: 20px; border-radius: 999px; background: var(--lp-surface); border: 1px solid var(--lp-ink-3); box-shadow: var(--lp-lift); text-align: start; }
+      .lp-ask svg.lp-lead-i { width: 20px; height: 20px; color: var(--lp-accent-text); flex: none; }
       .lp-fld { position: relative; flex: 1; display: flex; align-items: center; min-width: 0; }
-      .lp-page .lp-ask input { flex: 1; min-width: 0; width: 100%; height: 48px; min-height: 0; padding: 0; border: 0; border-radius: 0; outline: 0; box-shadow: none; background: transparent; color: var(--sr-ink); font: 500 16px/1 inherit; font-family: inherit; }
-      .lp-page .lp-ask input:focus { box-shadow: none; border: 0; }
-      .lp-ask:focus-within { border-color: var(--sr-main); }
-      .lp-ghost { position: absolute; inset-inline-start: 0; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--sr-ink-3); white-space: nowrap; overflow: hidden; max-width: 100%; font-weight: 500; }
+      .lp-page .lp-ask input { flex: 1; min-width: 0; width: 100%; height: 48px; min-height: 0; padding: 0; border: 0; border-radius: 0; outline: 0; box-shadow: none; background: transparent; color: var(--lp-ink); font: 500 16px/1 inherit; font-family: inherit; }
+      .lp-page .lp-ask input:focus { box-shadow: none; border: 0; outline: 0; }
+      .lp-ask:focus-within { outline: 2px solid var(--lp-accent-2); outline-offset: 3px; }
+      .lp-ghost { position: absolute; inset-inline-start: 0; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--lp-ink-3); white-space: nowrap; overflow: hidden; max-width: 100%; font-weight: 500; }
       .lp-fld input:focus + .lp-ghost, .lp-fld input:not(:placeholder-shown) + .lp-ghost { opacity: 0; }
-      .lp-caret::after { content: ""; display: inline-block; width: 2px; height: 1.1em; background: var(--sr-main); vertical-align: -3px; margin-inline-start: 2px; animation: lp-blink 1s steps(1) infinite; }
+      .lp-caret::after { content: ""; display: inline-block; width: 2px; height: 1.1em; background: var(--lp-accent); vertical-align: -3px; margin-inline-start: 2px; animation: lp-blink 1s steps(1) infinite; }
       @keyframes lp-blink { 50% { opacity: 0; } }
-      .lp-cta { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
-      .lp-cta svg { width: 18px; height: 18px; }
-      .lp-proof { margin-top: 20px !important; font-size: 14px; color: var(--sr-ink-3); }
-      .lp-frame { margin: 56px auto 0; max-width: 1040px; }
-      .lp-shot { display: grid; grid-template-columns: 280px 1fr; gap: 16px; padding: 20px; }
-      .lp-shot-a { padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
-      .lp-ring { width: 168px; height: 168px; }
-      .lp-num { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
-      .lp-num b { font: 600 44px/1 "JetBrains Mono", ui-monospace, monospace; color: var(--sr-main-text); }
-      .lp-num small { color: var(--sr-ink-3); font-size: 13px; }
-      .lp-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: color-mix(in srgb, var(--sr-ok) 12%, transparent); color: var(--sr-ok); }
+      .lp-ask .sr-btn { min-height: 48px; }
+      .lp-alt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; margin-top: 20px; }
+      .lp-proof { font-size: 14px; color: var(--lp-ink-3); }
+
+      .lp-visual { position: relative; justify-self: center; width: min(100%, 460px); }
+      .lp-sheet { display: block; width: 100%; height: auto; aspect-ratio: 1000 / 1294; border-radius: 6px; background: var(--lp-on-accent); box-shadow: var(--lp-paper-shadow); }
+      .lp-score { position: absolute; inset-inline-start: -64px; bottom: 40px; width: 300px; padding: 20px; border-radius: 20px; background: var(--lp-surface); border: 1px solid var(--lp-line); box-shadow: var(--lp-lift), var(--lp-shadow); display: grid; gap: 12px; }
+      .lp-score-top { display: flex; align-items: center; gap: 14px; }
+      .lp-ring { position: relative; width: 72px; height: 72px; flex: none; }
+      .lp-num { position: absolute; inset: 0; display: grid; place-content: center; }
+      .lp-num b { font-size: 24px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; color: var(--lp-accent-text); }
+      .lp-score-l { display: grid; gap: 2px; font-size: 14px; color: var(--lp-ink-2); }
+      .lp-score-l small { font-size: 13px; color: var(--lp-ink-3); }
+      .lp-pill { display: inline-flex; align-items: center; gap: 6px; width: max-content; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: color-mix(in srgb, var(--lp-ok) 12%, transparent); color: var(--lp-accent-text); }
+      .lp-kw .sr-tag.ok { color: var(--lp-accent-text); }
       .lp-pill svg { width: 14px; height: 14px; }
-      .lp-bars { display: flex; flex-direction: column; gap: 14px; padding: 24px; }
-      .lp-row { display: grid; gap: 6px; }
-      .lp-row-l { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
-      .lp-kw { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 24px 24px; }
-      @media (max-width: 760px) { .lp-shot { grid-template-columns: 1fr; padding: 10px; gap: 10px; } .lp-shot-a { padding: 16px; } .lp-bars { padding: 16px; } .lp-kw { padding: 0 16px 16px; } .lp-frame { margin-top: 40px; } }
+      .lp-bars { display: grid; gap: 8px; }
+      .lp-row { display: grid; gap: 4px; }
+      .lp-row-l { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--lp-ink-2); }
+      .lp-row-l span:last-child { font-variant-numeric: tabular-nums; color: var(--lp-ink); }
+      .lp-kw { display: flex; flex-wrap: wrap; gap: 4px; }
+      .lp-kw .sr-tag { font-size: 12px; }
+      @media (max-width: 1100px) { .lp-score { inset-inline-start: -32px; width: 270px; } }
+      @media (max-width: 960px) {
+        .lp-hero { min-height: 0; padding-top: calc(120px + env(safe-area-inset-top)); }
+        .lp-hero-in { grid-template-columns: minmax(0, 1fr); gap: 56px; }
+        .lp-visual { width: min(88%, 420px); justify-self: end; margin-inline-end: 4%; }
+        .lp-score { inset-inline-start: -14%; bottom: 24px; }
+      }
       @media (max-width: 560px) {
-        .lp-hero { padding-top: calc(120px + env(safe-area-inset-top)); }
-        .lp-sub { font-size: 16px; }
+        .lp-sub { font-size: 17px; }
         .lp-ask { flex-wrap: wrap; border-radius: 28px; padding: 6px; padding-inline-start: 16px; }
         .lp-fld { flex: 1 1 60%; }
         .lp-ask .sr-primary { flex: 1 1 100%; }
-        .lp-cta > * { flex: 1 1 100%; }
+        .lp-visual { width: 78%; }
+        .lp-score { width: 236px; padding: 14px; inset-inline-start: -22%; bottom: 16px; }
+        .lp-kw { display: none; }
       }
 
-      /* Features bento */
-      .lp-bento { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
-      .lp-feat { padding: 28px; display: flex; flex-direction: column; gap: 12px; min-height: 300px; }
-      .lp-feat:nth-child(1) { grid-column: span 4; } .lp-feat:nth-child(2) { grid-column: span 2; } .lp-feat:nth-child(3), .lp-feat:nth-child(4) { grid-column: span 3; }
-      .lp-feat h3 { font-size: 22px; } .lp-feat p { color: var(--sr-ink-2); }
-      .lp-ficon { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--sr-main), var(--sr-main-2)); }
-      .lp-ficon svg { width: 22px; height: 22px; }
-      .lp-mini { margin-top: auto; border-radius: 16px; background: var(--sr-surface); border: 1px solid var(--sr-line); padding: 14px; font-size: 14px; display: grid; gap: 8px; }
-      .lp-ln { height: 8px; border-radius: 99px; background: var(--sr-line); }
-      .lp-ln.lp-g { background: linear-gradient(90deg, var(--sr-main), var(--sr-gold)); }
-      [dir="rtl"] .lp-ln.lp-g { background: linear-gradient(270deg, var(--sr-main), var(--sr-gold)); }
-      .lp-mini-row { display: flex; align-items: center; gap: 8px; }
-      .lp-mini-ar { direction: rtl; text-align: right; font-family: "Readex Pro", sans-serif; color: var(--sr-ink-2); }
-      .lp-mini-en { direction: ltr; text-align: left; }
-      .lp-down { color: var(--sr-main-text); justify-self: center; }
+      /* What Seera does: four rows, each the tool at work beside its line. */
+      .lp-rows { display: grid; margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--lp-line); }
+      .lp-tool { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 64px; align-items: center; padding: 48px 0; border-top: 1px solid var(--lp-line); }
+      .lp-tool h3 { font-size: var(--lp-title); line-height: 1.25; margin-bottom: 12px !important; }
+      .lp-tool p { color: var(--lp-ink-2); max-width: 44ch; }
+      .lp-tool .lp-link { margin-top: 12px; }
+      .lp-demo { min-height: 200px; padding: 28px 32px; border-radius: 24px; background: var(--lp-paper-2); display: grid; align-content: center; gap: 10px; font-size: 15px; }
+      .lp-demo-l { font-size: 13px; color: var(--lp-ink-3); }
+      .lp-demo-job { font-size: 17px; font-weight: 600; }
+      .lp-ln { height: 8px; border-radius: 99px; background: var(--lp-line-2); }
+      .lp-ln.lp-g { background: linear-gradient(90deg, var(--lp-accent), var(--lp-gold)); }
+      [dir="rtl"] .lp-ln.lp-g { background: linear-gradient(270deg, var(--lp-accent), var(--lp-gold)); }
+      .lp-demo-ar { direction: rtl; text-align: right; font-family: var(--lp-font-ar); font-size: 18px; color: var(--lp-ink-2); }
+      .lp-demo-en { direction: ltr; text-align: left; font-size: 18px; font-weight: 600; }
+      .lp-down { color: var(--lp-accent-text); justify-self: center; }
       .lp-down svg { width: 18px; height: 18px; }
-      .lp-doc { width: 34px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 8px; color: var(--sr-main-text); background: var(--sr-bg-2); border: 1px solid var(--sr-line); }
-      .lp-doc svg { width: 20px; height: 20px; }
-      .lp-fwd { width: 18px; height: 18px; flex: none; color: var(--sr-main-text); }
+      .lp-demo-row { display: flex; align-items: center; gap: 16px; }
+      .lp-doc { width: 44px; height: 56px; flex: none; display: grid; place-items: center; border-radius: 8px; color: var(--lp-accent-text); background: var(--lp-surface); border: 1px solid var(--lp-line); }
+      .lp-doc svg { width: 22px; height: 22px; }
+      .lp-fwd { width: 20px; height: 20px; flex: none; color: var(--lp-accent-text); }
       [dir="rtl"] .lp-fwd { transform: scaleX(-1); }
-      @media (max-width: 900px) { .lp-bento { grid-template-columns: 1fr 1fr; } .lp-feat:nth-child(n) { grid-column: span 1; } .lp-feat:nth-child(1) { grid-column: span 2; } }
-      @media (max-width: 600px) { .lp-bento { grid-template-columns: 1fr; } .lp-feat:nth-child(n) { grid-column: auto; min-height: 0; } .lp-feat { padding: 22px; } }
+      .lp-demo .lp-row-l { font-size: 14px; }
+      @media (max-width: 860px) { .lp-tool { grid-template-columns: minmax(0, 1fr); padding: 40px 0; } .lp-demo { padding: 22px; min-height: 0; } .lp-head { grid-template-columns: minmax(0, 1fr); } .lp-head .lp-lead { justify-self: start; text-align: start; } }
 
-      /* Tagline: each word lights up as it crosses a line. */
-      .lp-tagline { padding: 120px 0 48px; text-align: center; }
-      .lp-tagline p { font-size: clamp(32px, 5.2vw, 60px); line-height: 1.15; font-weight: 600; letter-spacing: -.02em; max-width: 920px; margin: 0 auto; text-wrap: balance; }
-      html[lang="ar"] .lp-tagline p { line-height: 1.45; letter-spacing: 0; }
-      .lp-tw { color: var(--sr-ink); opacity: .22; transition: opacity .9s var(--sr-ease); }
+      /* Statement: each word lights up as it crosses a line. */
+      .lp-tagline { padding-block: var(--lp-gap) var(--lp-gap-s); }
+      .lp-tagline p { font-size: clamp(36px, 5.4vw, 76px); line-height: 1.08; font-weight: 600; letter-spacing: -.025em; max-width: 21ch; text-wrap: balance; }
+      html[lang="ar"] .lp-tagline p { line-height: 1.45; letter-spacing: 0; max-width: 20ch; }
+      .lp-tw { color: var(--lp-ink); opacity: .2; transition: opacity .9s var(--lp-ease); }
       .lp-tw.is-on { opacity: 1; }
-      @media (max-width: 640px) { .lp-tagline { padding: 72px 0; } }
 
       /* How it works: pinned wheel. */
       .lp-how { height: 260vh; position: relative; scroll-margin-top: 0; }
       .lp-how-pin { position: sticky; top: 0; height: 100vh; height: 100dvh; display: flex; align-items: center; overflow: hidden; }
-      .lp-how-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; width: 100%; }
-      .lp-how h2 { font-size: clamp(30px, 4.4vw, 48px); line-height: 1.15; margin-bottom: 28px !important; }
-      html[lang="ar"] .lp-how h2 { line-height: 1.35; }
-      .lp-steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-      .lp-step { border-radius: 20px; border: 1px solid transparent; opacity: .45; transition: background-color .6s var(--sr-ease), border-color .6s var(--sr-ease), opacity .6s var(--sr-ease), box-shadow .6s var(--sr-ease); }
-      .lp-step h3 { font-size: 20px; }
-      .lp-step button { display: flex; gap: 12px; align-items: baseline; width: 100%; padding: 16px 20px 0; text-align: start; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; border-radius: 20px; }
-      .lp-step button .sr-mono { font-size: 14px; color: var(--sr-gold-ink); }
-      .lp-step-d { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; padding: 0 20px 16px; color: var(--sr-ink-2); transition: grid-template-rows .6s var(--sr-ease), opacity .6s, visibility 0s .6s; }
+      .lp-how-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: center; width: 100%; }
+      .lp-how .lp-h2 { margin-bottom: 32px !important; }
+      .lp-steps { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--lp-line); }
+      .lp-step { border-bottom: 1px solid var(--lp-line); opacity: .45; transition: opacity .6s var(--lp-ease); }
+      .lp-step h3 { font-size: var(--lp-title); }
+      .lp-step button { display: flex; gap: 16px; align-items: baseline; width: 100%; min-height: 56px; padding: 20px 0 0; text-align: start; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+      .lp-step .lp-n { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--lp-gold-ink); }
+      .lp-step-d { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; padding: 0 0 20px; padding-inline-start: 34px; color: var(--lp-ink-2); transition: grid-template-rows .6s var(--lp-ease), opacity .6s, visibility 0s .6s; }
       .lp-step-d > p { overflow: hidden; }
-      .lp-step.is-on { opacity: 1; background: var(--sr-surface); border-color: var(--sr-line); box-shadow: var(--sr-shadow); }
-      .lp-step.is-on .lp-step-d { grid-template-rows: 1fr; opacity: 1; visibility: visible; padding-top: 6px; transition: grid-template-rows .6s var(--sr-ease), opacity .6s, visibility 0s; }
+      .lp-step.is-on { opacity: 1; }
+      .lp-step.is-on .lp-step-d { grid-template-rows: 1fr; opacity: 1; visibility: visible; padding-top: 8px; transition: grid-template-rows .6s var(--lp-ease), opacity .6s, visibility 0s; }
       .lp-wheel { position: relative; height: 440px; }
       .lp-hub { position: absolute; left: 50%; top: 100%; width: 0; height: 0; }
-      .lp-arc { position: absolute; left: 50%; top: 100%; width: 640px; height: 640px; margin: -320px 0 0 -320px; border-radius: 50%; border: 1px dashed color-mix(in srgb, var(--sr-gold) 45%, transparent); }
-      .lp-arc.lp-a2 { width: 860px; height: 860px; margin: -430px 0 0 -430px; border-style: solid; border-color: var(--sr-line); }
-      .lp-c { position: absolute; left: 0; top: 0; width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%; display: grid; place-items: center; text-align: center; background: var(--sr-surface); border: 1px solid var(--sr-line-2); color: var(--sr-ink-2); will-change: transform; transition: transform 1s var(--sr-ease), opacity 1s var(--sr-ease), filter .5s ease-out, background-color 1s var(--sr-ease), color 1s var(--sr-ease); }
+      .lp-arc { position: absolute; left: 50%; top: 100%; width: 640px; height: 640px; margin: -320px 0 0 -320px; border-radius: 50%; border: 1px dashed color-mix(in srgb, var(--lp-gold) 45%, transparent); }
+      .lp-arc.lp-a2 { width: 860px; height: 860px; margin: -430px 0 0 -430px; border-style: solid; border-color: var(--lp-line); }
+      .lp-c { position: absolute; left: 0; top: 0; width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%; display: grid; place-items: center; text-align: center; background: var(--lp-surface); border: 1px solid var(--lp-line-2); color: var(--lp-ink-2); will-change: transform; transition: transform 1s var(--lp-ease), opacity 1s var(--lp-ease), filter .5s ease-out, background-color 1s var(--lp-ease), color 1s var(--lp-ease); }
       .lp-c svg { width: 40px; height: 40px; }
-      .lp-c .lp-n { position: absolute; top: 20px; font: 600 13px/1 "JetBrains Mono", ui-monospace, monospace; color: var(--sr-gold-ink); }
-      .lp-c.is-top { background: linear-gradient(135deg, var(--sr-main), var(--sr-main-2)); color: #fff; border-color: transparent; box-shadow: 0 30px 60px -24px rgb(11 127 72 / .7), inset 0 0 0 2px color-mix(in srgb, var(--sr-gold) 55%, transparent); }
-      .lp-c.is-top .lp-n { color: var(--sr-gold-2); }
-      .lp-c::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--sr-gold); opacity: 0; }
+      .lp-c .lp-n { position: absolute; top: 20px; font-size: 13px; font-weight: 600; color: var(--lp-gold-ink); }
+      .lp-c.is-top { background: linear-gradient(135deg, var(--lp-accent), var(--lp-accent-2)); color: var(--lp-on-accent); border-color: transparent; box-shadow: var(--lp-lift), inset 0 0 0 2px color-mix(in srgb, var(--lp-gold) 55%, transparent); }
+      .lp-c.is-top .lp-n { color: var(--lp-gold-2); }
+      .lp-c::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--lp-gold); opacity: 0; }
       .lp-c.is-arrive::after { animation: lp-pulse 1.2s var(--sr-ease-out); }
       @keyframes lp-pulse { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(1.55); } }
       .lp-wheel.is-moving .lp-c:not(.is-top) { filter: blur(3px); }
       .lp-wheel.is-moving .lp-c.is-top { filter: blur(1.5px); }
       @media (max-width: 900px) {
         .lp-how { height: 240vh; }
-        .lp-how-grid { grid-template-columns: 1fr; gap: 0; }
-        .lp-how h2 { margin-bottom: 12px !important; font-size: 28px; text-align: center; }
+        .lp-how-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+        .lp-how .lp-h2 { margin-bottom: 12px !important; font-size: 30px; }
         .lp-wheel { height: 250px; order: -1; }
         .lp-arc { width: 360px; height: 360px; margin: -180px 0 0 -180px; }
         .lp-arc.lp-a2 { width: 500px; height: 500px; margin: -250px 0 0 -250px; }
         .lp-c { width: 104px; height: 104px; margin: -52px 0 0 -52px; }
-        .lp-c svg { width: 30px; height: 30px; } .lp-c .lp-n { top: 14px; font-size: 11px; }
-        .lp-step button { padding: 12px 16px 0; } .lp-step-d { padding: 0 16px 12px; } .lp-step h3 { font-size: 17px; } .lp-step-d { font-size: 15px; }
+        .lp-c svg { width: 30px; height: 30px; } .lp-c .lp-n { top: 14px; font-size: 12px; }
+        .lp-step button { padding-top: 14px; } .lp-step-d { padding-bottom: 14px; font-size: 15px; } .lp-step h3 { font-size: 18px; }
         .lp-how-pin { align-items: flex-start; padding-top: calc(84px + env(safe-area-inset-top)); }
       }
       /* No JS, no sticky or reduced motion: a plain section, every step open. */
@@ -221,64 +284,68 @@
         .lp-how-pin { position: relative; height: auto; padding: 96px 0; }
       }
 
-      /* Templates strip */
-      .lp-tpl { width: 220px; flex: none; padding: 8px; border-radius: 22px; background: var(--sr-glass); border: 1px solid var(--sr-line); box-shadow: var(--sr-shadow); color: inherit; font: inherit; cursor: pointer; transition: transform .7s var(--sr-ease), box-shadow .7s var(--sr-ease); }
-      @media (hover: hover) and (pointer: fine) { .lp-tpl { cursor: none; } .lp-tpl:hover { transform: translateY(-6px); } }
-      .lp-tpl-ph { display: block; border-radius: 14px; overflow: hidden; background: #fff; aspect-ratio: 320 / 414; border: 1px solid var(--sr-line); }
+      /* Templates: the real page-one previews run past the edge. */
+      .lp-tpls { padding-bottom: var(--lp-gap-s); }
+      .lp-tpl { width: 240px; flex: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; transition: transform .7s var(--lp-ease); }
+      @media (hover: hover) and (pointer: fine) { .lp-tpl { cursor: none; } .lp-tpl:hover { transform: translateY(-8px); } }
+      .lp-tpl:active { transform: translateY(-2px); }
+      .lp-tpl-ph { display: block; border-radius: 6px; overflow: hidden; background: var(--lp-on-accent); aspect-ratio: 320 / 414; box-shadow: var(--lp-paper-shadow); }
       .lp-tpl-ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
-      .lp-tpl-nm { display: block; padding: 10px 6px 4px; font-size: 14px; font-weight: 500; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .lp-tpl-chip { text-align: center; margin-top: 8px !important; color: var(--sr-ink-3); font-size: 14px; }
+      .lp-tpl-nm { display: block; padding: 14px 2px 0; font-size: 14px; font-weight: 500; text-align: start; color: var(--lp-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .lp-tpl-chip { margin-top: 8px !important; color: var(--lp-ink-3); font-size: 14px; }
       .lp-side-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
       .lp-side-h h3 { margin: 0; font-size: 20px; font-weight: 600; }
-      .lp-side-img { display: block; width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--sr-line); background: #fff; }
+      .lp-side-img { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--lp-line); background: var(--lp-on-accent); }
       .lp-side-go { width: 100%; margin-top: 16px; }
 
       /* Pricing */
-      .lp-price { max-width: 880px; margin: 0 auto; padding: 8px 28px 24px; }
+      .lp-price { border-top: 1px solid var(--lp-line-2); }
       .lp-price table { width: 100%; border-collapse: collapse; }
-      .lp-price th, .lp-price td { padding: 14px 8px; border-bottom: 1px solid var(--sr-line); }
-      .lp-price thead th { text-align: end; vertical-align: bottom; padding-top: 24px; }
-      .lp-price .lp-p { display: block; font: 600 24px/1.2 "JetBrains Mono", ui-monospace, monospace; white-space: nowrap; }
-      .lp-price .lp-p.lp-gr { color: var(--sr-main-text); }
-      .lp-price .lp-s { display: block; font-size: 13px; font-weight: 400; color: var(--sr-ink-3); white-space: nowrap; }
-      .lp-price tbody th { text-align: start; font-weight: 400; color: var(--sr-ink-2); }
-      .lp-price td { text-align: end; font: 600 15px/1 "JetBrains Mono", ui-monospace, monospace; white-space: nowrap; }
-      .lp-price tfoot td { border: 0; padding-top: 20px; }
+      .lp-price th, .lp-price td { padding: 18px 12px; border-bottom: 1px solid var(--lp-line); }
+      .lp-price thead th { text-align: end; vertical-align: bottom; padding-top: 28px; }
+      .lp-price .lp-p { display: block; font-size: 28px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .lp-price .lp-p.lp-gr { color: var(--lp-accent-text); }
+      .lp-price .lp-s { display: block; font-size: 14px; font-weight: 400; color: var(--lp-ink-3); white-space: nowrap; }
+      .lp-price tbody th { text-align: start; font-weight: 400; color: var(--lp-ink-2); }
+      .lp-price td { text-align: end; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .lp-price tfoot td { border: 0; padding-top: 24px; }
       .lp-price tfoot .sr-btn { width: 100%; padding: 0 12px; }
-      .lp-price-foot { color: var(--sr-ink-3); font-size: 14px; text-align: center; margin-top: 16px !important; }
+      .lp-price-foot { color: var(--lp-ink-3); font-size: 14px; margin-top: 20px !important; }
       @media (max-width: 640px) {
-        .lp-price { padding: 4px 14px 18px; }
-        .lp-price .lp-p { font-size: 18px; } .lp-price td { font-size: 14px; }
+        .lp-price .lp-p { font-size: 20px; } .lp-price td { font-size: 15px; }
+        .lp-price th, .lp-price td { padding-inline: 4px; }
         .lp-price tr.lp-lbl th { padding-bottom: 0; border: 0; font-size: 14px; }
         .lp-price tr.lp-val th { display: none; }
         .lp-price tr.lp-val td { padding-top: 6px; }
         .lp-price .lp-c0 { display: none; }
-        .lp-price thead th { padding-inline: 4px; }
-        .lp-price tfoot td { padding-inline: 3px; }
         .lp-price tfoot .sr-btn { min-height: 44px; font-size: 14px; }
       }
       @media (min-width: 641px) { .lp-price tr.lp-lbl { display: none; } }
 
-      /* FAQ and final call to action */
-      .lp-faq { max-width: 820px; margin: 0 auto; }
-      .lp-faq-a a { color: var(--sr-main-text) !important; text-decoration: underline !important; text-underline-offset: 4px; }
-      .lp-start { padding: 0 0 24px; }
-      .lp-cta-box { max-width: 1040px; margin: 0 auto; padding: 72px 32px; }
-      .lp-cta-box h2 { font-size: clamp(30px, 4.6vw, 52px); line-height: 1.12; max-width: 640px; margin: 0 auto 14px !important; }
-      html[lang="ar"] .lp-cta-box h2 { line-height: 1.35; }
-      .lp-cta-box p { max-width: 520px; margin: 0 auto 28px !important; color: var(--sr-ink-2); font-size: 18px; }
-      .lp-cta-box small { display: block; margin-top: 14px; color: var(--sr-ink-3); font-size: 14px; }
-      .lp-foot { margin-top: 72px; }
+      /* Questions: the head beside the rows. */
+      .lp-faq-grid { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 32px 64px; align-items: start; }
+      .lp-faq-grid > header { position: sticky; top: 112px; display: grid; gap: 16px; }
+      .lp-faq-a a { color: var(--lp-accent-text) !important; text-decoration: underline !important; text-underline-offset: 4px; }
+      .lp-page .sr-faq details { padding-block: 4px; }
+      @media (max-width: 860px) { .lp-faq-grid { grid-template-columns: minmax(0, 1fr); } .lp-faq-grid > header { position: static; } }
+
+      /* Close: a band of tinted paper, the head beside the action. */
+      .lp-page .lp-close { padding-block: 96px; text-align: start; border-radius: 0; }
+      .lp-close-in { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 32px 64px; align-items: center; }
+      .lp-close h2 { font-size: var(--lp-section); line-height: 1.08; }
+      html[lang="ar"] .lp-close h2 { line-height: 1.3; }
+      .lp-close p { color: var(--lp-ink-2); font-size: var(--lp-lead); margin-bottom: 24px !important; }
+      .lp-close .sr-btn { min-height: 52px; padding-inline: 28px; }
       .lp-foot .sr-foot { margin-top: 0; }
-      @media (max-width: 640px) { .lp-band { padding: 64px 0; } .lp-cta-box { padding: 48px 20px; border-radius: 28px; } .lp-cta-box p { font-size: 16px; } }
+      @media (max-width: 860px) { .lp-close-in { grid-template-columns: minmax(0, 1fr); } .lp-close { padding-block: 72px; } }
+      @media (max-width: 640px) { .lp-sec { padding-block: 88px; } .lp-tagline { padding-block: 96px 72px; } .lp-head { margin-bottom: 40px; } }
 
       @media (prefers-reduced-motion: reduce) {
         .lp-tw { opacity: 1; transition: none; }
         .lp-caret::after { animation: none; display: none; }
-        .lp-h1 .lp-l2::after { opacity: 1; animation: none; }
         .lp-how { height: auto; }
         .lp-how-pin { position: relative; height: auto; padding: 96px 0; }
-        .lp-c, .lp-step, .lp-step-d, .lp-tpl { transition: none; }
+        .lp-c, .lp-step, .lp-step-d, .lp-tpl, .lp-link, .lp-skip { transition: none; }
         .lp-c.is-arrive::after { animation: none; }
         .lp-wheel.is-moving .lp-c { filter: none !important; }
         .lp-tpl:hover { transform: none; }
@@ -332,124 +399,123 @@
             thumb2x: CvGenerationHelper.ats_preview_url("#{key}-thumb@2x.webp"),
             full: CvGenerationHelper.ats_preview_url("#{key}.webp") }
         end
+        hero_tpl = templates.find { |tpl| tpl[:key] == 'harvard_classic' } || templates.first
       %>
       <main id="main" tabindex="-1" class="outline-none">
 
-        <!-- Hero -->
+        <!-- Hero: the head, one line and the job field beside a real template page with its score. -->
         <section id="top" class="lp-hero">
-          <div class="sr-glow" aria-hidden="true"><i class="sr-orb1"></i><i class="sr-orb2"></i><i class="sr-orb3"></i></div>
-          <div class="lp-wrap">
-            <span class="sr-badge sr-fade" style="--sr-fd: .05s"><b><%= svg.(icons[:spark]) %></b><%= t('home.hero_badge') %></span>
-            <h1 class="lp-h1"><span><% line1.each_with_index do |word, i| %><span class="sr-w" style="--i: <%= i %>"><%= word %> </span><% end %></span><span class="lp-l2"><% line2.each_with_index do |word, i| %><span class="sr-w" style="--i: <%= line1.size + i %>"><%= word %> </span><% end %></span></h1>
-            <p class="lp-sub sr-fade" style="--sr-fd: .9s"><%= t('home.hero_description') %></p>
+          <div class="lp-wrap lp-hero-in">
+            <div>
+              <h1 class="lp-h1"><span><% line1.each_with_index do |word, i| %><span class="sr-w" style="--i: <%= i %>"><%= word %> </span><% end %></span><span class="lp-l2"><% line2.each_with_index do |word, i| %><span class="sr-w" style="--i: <%= line1.size + i %>"><%= word %> </span><% end %></span></h1>
+              <p class="lp-sub"><%= t('home.hero_description') %></p>
 
-            <form class="lp-ask sr-fade" style="--sr-fd: 1.05s" method="get" action="<%= user_signed_in? ? new_cv_generation_path : login_path %>" data-lp-ask data-lp-samples="<%= t('home_landing.hero_samples').to_json %>">
-              <% unless user_signed_in? %><input type="hidden" name="return_to" value="<%= new_cv_generation_path %>" data-lp-return><% end %>
-              <%= svg.(icons[:brief], 'lp-lead') %>
-              <label class="lp-fld">
-                <span class="sr-only"><%= t('home_landing.ask_label') %></span>
-                <input type="text" name="job_title" dir="auto" placeholder=" " autocomplete="off" enterkeyhint="go" maxlength="120">
-                <span class="lp-ghost" aria-hidden="true" data-lp-ghost><%= t('home_landing.hero_samples').first %></span>
-              </label>
-              <button type="submit" class="sr-btn sr-primary"><%= t('home.generate_by_job') %></button>
-            </form>
+              <form class="lp-ask" method="get" action="<%= user_signed_in? ? new_cv_generation_path : login_path %>" data-lp-ask data-lp-samples="<%= t('home_landing.hero_samples').to_json %>">
+                <% unless user_signed_in? %><input type="hidden" name="return_to" value="<%= new_cv_generation_path %>" data-lp-return><% end %>
+                <%= svg.(icons[:brief], 'lp-lead-i') %>
+                <label class="lp-fld">
+                  <span class="sr-only"><%= t('home_landing.ask_label') %></span>
+                  <input type="text" name="job_title" dir="auto" placeholder=" " autocomplete="off" enterkeyhint="go" maxlength="120">
+                  <span class="lp-ghost" aria-hidden="true" data-lp-ghost><%= t('home_landing.hero_samples').first %></span>
+                </label>
+                <button type="submit" class="sr-btn sr-primary"><%= t('home.generate_by_job') %></button>
+              </form>
 
-            <div class="lp-cta sr-fade" style="--sr-fd: 1.2s">
-              <a href="<%= build_href %>" class="sr-btn sr-dark"><%= svg.(icons[:pen]) %><%= t('home.resume_builder') %></a>
-              <a href="<%= user_signed_in? ? cv_analysis_path : login_path(return_to: cv_analysis_path) %>" class="sr-btn sr-outline"><%= svg.(icons[:chart]) %><%= t('home.analyze_resume') %></a>
-              <a href="<%= user_signed_in? ? linkedin_import_path : login_path(return_to: linkedin_import_path) %>" class="sr-btn sr-outline"><%= svg.(icons[:import]) %><%= t('home.import_from_linkedin') %></a>
-            </div>
-            <p class="lp-proof sr-fade" style="--sr-fd: 1.3s"><%= t('home.trusted_by', count: number_with_delimiter(users_count)) %></p>
-
-            <div class="sr-frame sr-rv lp-frame" style="--sr-rd: .2s" aria-hidden="true">
-              <div class="sr-frame-bar"><span class="sr-dots"><i></i><i></i><i></i></span><span class="sr-url">cvcrft.com<%= cv_analysis_path %></span><span style="width: 42px"></span></div>
-              <div class="sr-frame-body">
-                <div class="lp-shot">
-                  <div class="sr-box lp-shot-a">
-                    <span class="lp-muted"><%= t('home_landing.shot.overall') %></span>
-                    <div class="sr-meter lp-ring">
-                      <svg viewBox="0 0 160 160"><circle class="sr-meter-trk" cx="80" cy="80" r="70"/><circle class="sr-meter-val" cx="80" cy="80" r="70" data-sr-ring="86"/></svg>
-                      <div class="lp-num"><b data-sr-count="86">86</b><small><%= t('home_landing.shot.of_100') %></small></div>
-                    </div>
-                    <span class="lp-pill"><%= svg.(icons[:check]) %><%= t('home_landing.shot.excellent') %></span>
-                  </div>
-                  <div class="sr-box sr-plain">
-                    <div class="lp-bars">
-                      <% sections.each_with_index do |label, i| %>
-                        <div class="lp-row">
-                          <div class="lp-row-l"><span><%= label %></span><span class="sr-mono" data-sr-count="<%= scores[i] %>"><%= scores[i] %></span></div>
-                          <div class="sr-bar"><i style="--v: <%= scores[i] %>%; --bd: <%= (i * 0.12).round(2) %>s"></i></div>
-                        </div>
-                      <% end %>
-                    </div>
-                    <div class="lp-kw" dir="ltr">
-                      <% %w[SQL Power\ BI Stakeholder\ management Forecasting].each do |kw| %><span class="sr-tag ok"><%= kw %></span><% end %>
-                      <% %w[Python A/B\ testing].each do |kw| %><span class="sr-tag miss"><%= kw %></span><% end %>
-                    </div>
-                  </div>
-                </div>
+              <div class="lp-alt">
+                <a href="<%= build_href %>" class="lp-link"><%= svg.(icons[:pen]) %><%= t('home.resume_builder') %></a>
+                <span class="lp-proof"><%= t('home.trusted_by', count: number_with_delimiter(users_count)) %></span>
               </div>
             </div>
+
+            <figure class="lp-visual" aria-hidden="true">
+              <% if hero_tpl %><img class="lp-sheet" src="<%= hero_tpl[:full] %>" alt="" width="1000" height="1294" decoding="async" fetchpriority="high"><% end %>
+              <div class="lp-score">
+                <div class="lp-score-top">
+                  <div class="sr-meter lp-ring">
+                    <svg viewBox="0 0 160 160"><circle class="sr-meter-trk" cx="80" cy="80" r="70"/><circle class="sr-meter-val" cx="80" cy="80" r="70" data-sr-ring="86"/></svg>
+                    <div class="lp-num"><b data-sr-count="86">86</b></div>
+                  </div>
+                  <div class="lp-score-l"><span><%= t('home_landing.shot.overall') %></span><small><%= t('home_landing.shot.of_100') %></small><span class="lp-pill"><%= svg.(icons[:check]) %><%= t('home_landing.shot.excellent') %></span></div>
+                </div>
+                <div class="lp-bars">
+                  <% sections.each_with_index do |label, i| %>
+                    <div class="lp-row">
+                      <div class="lp-row-l"><span><%= label %></span><span data-sr-count="<%= scores[i] %>"><%= scores[i] %></span></div>
+                      <div class="sr-bar"><i style="--v: <%= scores[i] %>%; --bd: <%= (i * 0.12).round(2) %>s"></i></div>
+                    </div>
+                  <% end %>
+                </div>
+                <div class="lp-kw" dir="ltr">
+                  <% %w[SQL Power\ BI Forecasting].each do |kw| %><span class="sr-tag ok"><%= kw %></span><% end %>
+                  <% %w[Python A/B\ testing].each do |kw| %><span class="sr-tag miss"><%= kw %></span><% end %>
+                </div>
+              </div>
+            </figure>
           </div>
         </section>
 
-        <!-- Features -->
-        <section id="features" class="lp-band">
+        <!-- What Seera does: four rows, each tool at work beside its line. -->
+        <section id="features" class="lp-sec">
           <div class="lp-wrap">
-            <div class="sr-sec-head sr-rv"><h2><%= t('home.features_title') %></h2><p><%= t('home.features_subtitle') %></p></div>
-            <div class="lp-bento">
-              <article class="glass sr-box sr-rv lp-feat">
-                <span class="lp-ficon"><%= svg.(icons[:brief]) %></span>
-                <h3><%= t('home.feature_job_gen_title') %></h3>
-                <p><%= t('home.feature_job_gen_desc') %></p>
-                <div class="lp-mini" aria-hidden="true">
-                  <span class="lp-muted" style="font-size: 13px"><%= t('home_landing.mini.job_description') %></span>
+            <div class="lp-head"><h2 class="lp-h2"><%= t('home.features_title') %></h2></div>
+            <ul class="lp-rows">
+              <li class="lp-tool">
+                <div>
+                  <h3><%= t('home.feature_job_gen_title') %></h3>
+                  <p><%= t('home.feature_job_gen_desc') %></p>
+                </div>
+                <div class="lp-demo" aria-hidden="true">
+                  <span class="lp-demo-l"><%= t('home_landing.mini.job_description') %></span>
+                  <span class="lp-demo-job" dir="auto"><%= t('home_landing.hero_samples').first %></span>
                   <div class="lp-ln" style="width: 92%"></div><div class="lp-ln" style="width: 70%"></div>
                   <span class="lp-down"><%= svg.(icons[:down]) %></span>
-                  <span class="lp-muted" style="font-size: 13px"><%= t('home_landing.mini.summary') %></span>
+                  <span class="lp-demo-l"><%= t('home_landing.mini.summary') %></span>
                   <div class="lp-ln lp-g" style="width: 96%"></div><div class="lp-ln lp-g" style="width: 80%"></div>
                 </div>
-              </article>
-              <article class="glass sr-box sr-rv lp-feat" style="--sr-rd: .08s">
-                <span class="lp-ficon"><%= svg.(icons[:globe]) %></span>
-                <h3><%= t('home.feature_translate_title') %></h3>
-                <p><%= t('home.feature_translate_desc') %></p>
-                <div class="lp-mini" aria-hidden="true">
-                  <div class="lp-mini-ar"><%= t('home_landing.mini.translate_from') %></div>
-                  <span class="lp-down"><%= svg.(icons[:down]) %></span>
-                  <div class="lp-mini-en"><%= t('home_landing.mini.translate_to') %></div>
+              </li>
+              <li class="lp-tool">
+                <div>
+                  <h3><%= t('home.feature_translate_title') %></h3>
+                  <p><%= t('home.feature_translate_desc') %></p>
                 </div>
-              </article>
-              <article class="glass sr-box sr-rv lp-feat">
-                <span class="lp-ficon"><%= svg.(icons[:import]) %></span>
-                <h3><%= t('home.feature_linkedin_title') %></h3>
-                <p><%= t('home.feature_linkedin_desc') %></p>
-                <div class="lp-mini" aria-hidden="true">
-                  <div class="lp-mini-row">
+                <div class="lp-demo" aria-hidden="true">
+                  <div class="lp-demo-ar"><%= t('home_landing.mini.translate_from') %></div>
+                  <span class="lp-down"><%= svg.(icons[:down]) %></span>
+                  <div class="lp-demo-en"><%= t('home_landing.mini.translate_to') %></div>
+                </div>
+              </li>
+              <li class="lp-tool">
+                <div>
+                  <h3><a href="<%= user_signed_in? ? linkedin_import_path : login_path(return_to: linkedin_import_path) %>"><%= t('home.feature_linkedin_title') %><%= svg.(icons[:fwd]) %></a></h3>
+                  <p><%= t('home.feature_linkedin_desc') %></p>
+                </div>
+                <div class="lp-demo" aria-hidden="true">
+                  <div class="lp-demo-row">
                     <span class="lp-doc"><%= svg.(icons[:doc]) %></span>
-                    <div style="flex: 1"><div class="lp-ln" style="width: 80%"></div><div class="lp-ln" style="width: 55%; margin-top: 6px"></div></div>
+                    <div style="flex: 1"><div class="lp-ln" style="width: 80%"></div><div class="lp-ln" style="width: 55%; margin-top: 8px"></div></div>
                     <%= svg.(icons[:fwd], 'lp-fwd') %>
-                    <div style="flex: 1"><div class="lp-ln lp-g"></div><div class="lp-ln lp-g" style="width: 70%; margin-top: 6px"></div></div>
+                    <div style="flex: 1"><div class="lp-ln lp-g"></div><div class="lp-ln lp-g" style="width: 70%; margin-top: 8px"></div></div>
                   </div>
                 </div>
-              </article>
-              <article class="glass sr-box sr-rv lp-feat" style="--sr-rd: .08s">
-                <span class="lp-ficon"><%= svg.(icons[:chart]) %></span>
-                <h3><%= t('home.analyze_resume') %></h3>
-                <div class="lp-mini" aria-hidden="true">
+              </li>
+              <li class="lp-tool">
+                <div>
+                  <h3><a href="<%= user_signed_in? ? cv_analysis_path : login_path(return_to: cv_analysis_path) %>"><%= t('home.analyze_resume') %><%= svg.(icons[:fwd]) %></a></h3>
+                </div>
+                <div class="lp-demo" aria-hidden="true">
                   <% sections.first(3).each_with_index do |label, i| %>
                     <div class="lp-row">
-                      <div class="lp-row-l" style="font-size: 13px"><span><%= label %></span><span class="sr-mono"><%= scores[i] %></span></div>
+                      <div class="lp-row-l"><span><%= label %></span><span><%= scores[i] %></span></div>
                       <div class="sr-bar"><i style="--v: <%= scores[i] %>%; --bd: <%= (i * 0.15).round(2) %>s"></i></div>
                     </div>
                   <% end %>
                 </div>
-              </article>
-            </div>
+              </li>
+            </ul>
           </div>
         </section>
 
-        <!-- Tagline reveal -->
+        <!-- Statement: the words light up as they cross a line. -->
         <section aria-label="<%= t('home_landing.tagline_1') %>" class="lp-tagline">
           <div class="lp-wrap">
             <p data-lp-tagline>
@@ -464,11 +530,11 @@
           <div class="lp-how-pin">
             <div class="lp-wrap lp-how-grid">
               <div>
-                <h2><%= t('home.how_title') %></h2>
+                <h2 class="lp-h2"><%= t('home.how_title') %></h2>
                 <ol class="lp-steps">
                   <% [ 1, 2, 3 ].each do |n| %>
                     <li class="lp-step<%= ' is-on' if n == 1 %>" data-lp-step="<%= n - 1 %>">
-                      <h3><button type="button" aria-expanded="<%= n == 1 %>" aria-controls="lp-step-<%= n %>"><span class="sr-mono" dir="ltr">0<%= n %></span><span><%= t("home.step#{n}_title") %></span></button></h3>
+                      <h3><button type="button" aria-expanded="<%= n == 1 %>" aria-controls="lp-step-<%= n %>"><span class="lp-n" dir="ltr"><%= n %></span><span><%= t("home.step#{n}_title") %></span></button></h3>
                       <div class="lp-step-d" id="lp-step-<%= n %>"><p><%= t("home.step#{n}_desc") %></p></div>
                     </li>
                   <% end %>
@@ -486,12 +552,12 @@
           </div>
         </section>
 
-        <!-- Templates -->
-        <section id="templates" class="lp-band" style="padding-bottom: 64px">
+        <!-- Templates: the real page-one previews run past the edge. -->
+        <section id="templates" class="lp-sec lp-tpls">
           <div class="lp-wrap">
-            <div class="sr-sec-head sr-rv"><span class="sr-eyebrow"><%= t('home.templates_label') %></span><h2><%= t('home.templates_title') %></h2><p><%= t('home.templates_desc') %></p></div>
+            <div class="lp-head"><h2 class="lp-h2"><%= t('home.templates_label') %></h2><p class="lp-lead"><%= t('home.templates_desc') %></p></div>
           </div>
-          <div class="sr-strip sr-rv">
+          <div class="sr-strip">
             <div class="sr-track">
               <% (templates + templates).each_with_index do |tpl, i| %>
                 <% copy = i >= templates.size %>
@@ -502,7 +568,7 @@
               <% end %>
             </div>
           </div>
-          <p class="lp-tpl-chip"><%= t('home.templates_coming_soon') %></p>
+          <div class="lp-wrap"><p class="lp-tpl-chip"><%= t('home.templates_coming_soon') %></p></div>
         </section>
 
         <!-- Pricing: billing testers only until payments launch -->
@@ -514,10 +580,10 @@
                import: [ UserUsageLimits::BASE_DOCUMENT_AI, :document_ai ],
                coach: [ Coach::FREE_MESSAGES, :coach_message ]
              } %>
-          <section id="pricing" class="lp-band" style="padding-top: 32px" data-testid="landing-pricing">
+          <section id="pricing" class="lp-sec" data-testid="landing-pricing">
             <div class="lp-wrap">
-              <div class="sr-sec-head sr-rv"><h2><%= t('home_landing.pricing.title') %></h2></div>
-              <div class="sr-box sr-rv lp-price" data-testid="pricing-table">
+              <div class="lp-head"><h2 class="lp-h2"><%= t('home_landing.pricing.title') %></h2></div>
+              <div class="lp-price" data-testid="pricing-table">
                 <table>
                   <thead>
                     <tr>
@@ -564,13 +630,13 @@
           </section>
         <% end %>
 
-        <!-- FAQ -->
-        <section id="faq" class="lp-band" style="padding-top: 32px">
-          <div class="lp-wrap">
-            <div class="sr-sec-head sr-rv"><h2><%= t('home_landing.faq_title') %></h2><p><%= t('home_landing.faq_subtitle') %></p></div>
+        <!-- Questions: the head beside the rows. -->
+        <section id="faq" class="lp-sec">
+          <div class="lp-wrap lp-faq-grid">
+            <header><h2 class="lp-h2"><%= t('home_landing.faq_title') %></h2><p class="lp-lead"><%= t('home_landing.faq_subtitle') %></p></header>
             <div class="sr-faq lp-faq">
               <% (1..6).each do |n| %>
-                <details class="sr-rv" style="--sr-rd: <%= ((n - 1) * 0.05).round(2) %>s">
+                <details>
                   <summary><h3><%= t("home_landing.faq.q#{n}") %></h3><span class="sr-pm" aria-hidden="true"></span></summary>
                   <div class="sr-faq-a lp-faq-a">
                     <p>
@@ -584,21 +650,22 @@
           </div>
         </section>
 
-        <!-- Final call to action: a light box in both themes -->
-        <section id="start" class="lp-start">
-          <div class="lp-wrap">
-            <div class="sr-cta sr-box sr-rv lp-cta-box">
-              <h2><%= t('home.cta_title') %></h2>
+        <!-- Close: a band of tinted paper, the head beside the action. -->
+        <section id="start">
+          <div class="sr-cta lp-close">
+          <div class="lp-wrap lp-close-in">
+            <h2><%= t('home.cta_title') %></h2>
+            <div>
               <p><%= t('home.cta_description') %></p>
               <a href="<%= build_href %>" class="sr-btn sr-dark"><%= t('home.cta_button') %><span class="sr-ico flex"><%= arrow %></span></a>
-              <small><%= t('home.cta_no_card') %></small>
             </div>
+          </div>
           </div>
         </section>
 
       </main>
 
-      <div class="lp-wrap lp-foot"><%= render 'shared/site_footer' %></div>
+      <div class="lp-foot"><div class="lp-wrap"><%= render 'shared/site_footer' %></div></div>
 
       <aside id="lp-tpl-panel" class="sr-side" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="lp-tpl-panel-title">
         <div class="lp-side-h">
