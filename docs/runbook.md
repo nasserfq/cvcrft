@@ -43,6 +43,17 @@ AWS Health dashboard.
 snapshots, so this shows as a rise in `unknown_field` fallbacks (`apply_applications.error_code`), not a
 test failure. Refresh `test/fixtures/files/ats_forms/` from the live form and update that submitter.
 
+## Test user
+
+`https://cvcrft.com/test-login` signs one dedicated account in with a token instead of an emailed code,
+so the owner or a browser agent can test every feature on the live site. It counts as a tester for
+billing, the coach and Seera Apply, with normal quotas and credits.
+
+- `TEST_LOGIN_TOKEN`: the token, 32+ characters (`openssl rand -hex 32`). GitHub repo secret.
+- `TEST_USER_EMAIL`: the account it signs in as; created on first use. GitHub repo secret.
+- Off (the page is a 404) while either is unset or the token is shorter than 32.
+- To turn it off: delete the `TEST_LOGIN_TOKEN` secret and run Deploy. Each sign-in logs `[test-login]`.
+
 ## 3. Service levels
 
 | SLI | SLO | Where |

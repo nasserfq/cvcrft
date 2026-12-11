@@ -32,6 +32,9 @@ env:
     - ADMIN_PASSWORD
     - MOYASAR_SECRET_KEY
     - JEV_API_KEY
+    # Test login (packs/accounts). Optional: /test-login is a 404 while either is empty.
+    - TEST_LOGIN_TOKEN
+    - TEST_USER_EMAIL
     # Social sign-in (packs/accounts). Optional: a provider's button is hidden while its vars are empty.
     - GOOGLE_CLIENT_ID
     - GOOGLE_CLIENT_SECRET
