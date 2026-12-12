@@ -9,6 +9,7 @@
 
 pub mod home;
 pub mod html;
+pub mod login;
 pub mod pages;
 pub mod resume_edit;
 pub mod resumes;
@@ -96,6 +97,20 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 }
             }
             Err(why) => eprintln!("front door: {} off: {why}", seo::SWITCH),
+        }
+    }
+    if on(login::SWITCH) {
+        match site()
+            .and_then(|site| login::Login::load(root, site, |name| std::env::var(name).ok()))
+        {
+            Ok(login) => {
+                let login = Arc::new(login);
+                router = router.route(
+                    login::PATH,
+                    any(move |state, req| login::serve(login.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", login::SWITCH),
         }
     }
     // One read-only pool for every unit that reads the database (it connects on first use).
