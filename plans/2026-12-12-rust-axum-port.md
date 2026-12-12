@@ -56,6 +56,19 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   Replay 85/85, fallback 45.9%; every switch `original`: 85/85, 90.6% (the rest are Thruster
   cache hits). Next: HTML pages after Phase 2.
 
+## Phase 2 status
+
+- `rust/app/src/rails_session/` reads and writes the `_cvcraft_session` cookie (AES-256-GCM,
+  metadata envelope, legacy CBC fallback), Devise's signed `remember_user_token`, the Warden user
+  (`[[id], salt]` checked against `users.encrypted_password` through a read-only Postgres lookup)
+  and CSRF tokens (masked, global and per form, origin check) as this app's Rails does.
+- Found: the app's cookie keys use PBKDF2-HMAC-SHA1, not SHA256 (`rust/README.md`, Session);
+  confirm in production before Phase 3.
+- `rust/fixtures/cross-check` (CI `rust` job): Rails writes cookies and tokens, Rust reads them;
+  Rust writes, Rails reads them and real requests with Rust's cookies sign in and pass CSRF.
+- No route moved. Before one reads the session in production, `SECRET_KEY_BASE` becomes its own
+  deploy secret (`rust/README.md`, Production secret).
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

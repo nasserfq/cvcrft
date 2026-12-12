@@ -1,0 +1,613 @@
+{
+  "rails": "8.1.4",
+  "secret_key_base": "rust-fixtures-not-a-secret-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "config": {
+    "key_generator_digest": "OpenSSL::Digest::SHA1",
+    "key_generator_hash_digest_class (configured)": "OpenSSL::Digest::SHA256",
+    "key_generator_iterations": 1000,
+    "derived_keys": {
+      "authenticated encrypted cookie (32)": "a1d37e8f6d81d9044628195bec6e8ade5d7a41802b9d26901d69502138d7875e",
+      "encrypted cookie (32)": "0ab0df2d97250119de37544bb07c29c5d7ef505ce0e21e0a3e62b39be0ede9ba",
+      "signed encrypted cookie (64)": "a1dfca089ffb984eac146a1320b98028d00d32198298f0bf500e9cdb00d48b247717adcc0689da116bee41c7089f967eaacb0efa2e21481327215ef0e78ea946",
+      "signed cookie (64)": "6017178a537f6b7fff90918b6019f60ab021d04fec0be5953f13edee20995c1a46bdd4a5b4ce49b628c4ca492d11ce80f5d5a3c0e12e2fd075f4c495c1be9f5b"
+    },
+    "use_authenticated_cookie_encryption": true,
+    "encrypted_cookie_cipher": null,
+    "signed_cookie_digest": null,
+    "cookies_digest": null,
+    "cookies_serializer": "json",
+    "use_cookies_with_metadata": true,
+    "use_message_serializer_for_metadata": true,
+    "cookies_rotations": {
+      "encrypted": 0,
+      "signed": 0
+    },
+    "session_store": "ActionDispatch::Session::CookieStore",
+    "session_options": {
+      "key": "_cvcraft_session",
+      "same_site": "lax",
+      "secure": true,
+      "expire_after": 2592000
+    },
+    "remember_for": 1209600,
+    "allow_forgery_protection": true,
+    "per_form_csrf_tokens": true,
+    "forgery_protection_origin_check": true,
+    "csrf_token_storage_strategy": "ActionController::RequestForgeryProtection::SessionStore"
+  },
+  "user": {
+    "id": 2000000001,
+    "encrypted_password": "$2a$04$ouq69kCgj.vX6TJBAu/gaeOIi8RtV7NHyxDKNytNKuCdnnNoeiQkG"
+  },
+  "cookies": {
+    "anonymous": {
+      "set_cookie": "_cvcraft_session=CdIYFsBoPkPpCV1WGWwt09kY3teIPIZcm9un9niOEMmvsEhtoM22U9aEzdkw8ZJURQFo33T0qwta5Vr5X%2BvPoaAfmw8BjeEEIUmTLWX1ROri8U7Xdzwqy5h9yseYxMb0xEK4wL%2BtEkNBlNIRt2MH0zs%2BSJH7qaOwIsIpPV68M6MXOci55UebMaCx%2FrKblTc5UR27DLrV31vZiQvTuNBUVRAjNAbOmKKRR77nlqZExFaIZIJtlabHXE7fYQauS1%2BCA4AuXr62bDiaXEvW2efN1H36DxvTX%2BQcFEtiQFDudGS2WhQZs8uC8eCOOINxGg%3D%3D--QQLOiUZdcvGDf5Kj--z3pDsBbRKpFq%2Fykxi5AW4g%3D%3D; path=/; expires=Mon, 11 Jan 2027 17:35:49 GMT; secure; httponly; samesite=lax",
+      "value": "CdIYFsBoPkPpCV1WGWwt09kY3teIPIZcm9un9niOEMmvsEhtoM22U9aEzdkw8ZJURQFo33T0qwta5Vr5X+vPoaAfmw8BjeEEIUmTLWX1ROri8U7Xdzwqy5h9yseYxMb0xEK4wL+tEkNBlNIRt2MH0zs+SJH7qaOwIsIpPV68M6MXOci55UebMaCx/rKblTc5UR27DLrV31vZiQvTuNBUVRAjNAbOmKKRR77nlqZExFaIZIJtlabHXE7fYQauS1+CA4AuXr62bDiaXEvW2efN1H36DxvTX+QcFEtiQFDudGS2WhQZs8uC8eCOOINxGg==--QQLOiUZdcvGDf5Kj--z3pDsBbRKpFq/ykxi5AW4g==",
+      "rails_reads": {
+        "session_id": "d6668be6ff732228b2d0e3b5ac9e9920",
+        "_csrf_token": "cgKYun_KGIa18C6ftskg5PJ4hBFNRH0iIpQpufog-SQ"
+      }
+    },
+    "flash": {
+      "set_cookie": "_cvcraft_session=UdgemyWe6%2B0OHRBkZQUIa9k%2BhUldxm%2FIArldaXypAaUlxZ0gtJ9FuIypYSpuSLr15gr53iwAJZFFSvQFo%2FgvgooFS%2Bg1tgspDVf46QzllfgL413UW%2FxegTLBntgu1sx27JgNaugLg4WwfLK96hEoJrUWVLkUe0SG%2FWEuLcOfLkZyE5Z9HTgDna1Mc%2BK8Jt13LaVmEoVePQ2veOYFaqNGhCiR4FTbprgUiG9SKwvDQyNBRkIhzPlUx0kWuWI2U61sUYz%2Blz87GI%2FCabYnkULgyZmdTshquC4qoGnFtz%2FhBrjhjyl9QdBinc9D9yecFaMr06ybr5hRJRTt%2Fo%2BdMMYRlrp4wG8qqC1Hj3y7z25hFFtGgWJrl7GBIbArmzHCL2fIhha2CrpS4ljmVNgEUnvJp6ouJTrJAHzyWz4%3D--LM4QHyoECnQSw%2F9%2B--H2D1aCzdV92iifbVtcyhBA%3D%3D; path=/; expires=Mon, 11 Jan 2027 17:35:49 GMT; secure; httponly; samesite=lax",
+      "value": "UdgemyWe6+0OHRBkZQUIa9k+hUldxm/IArldaXypAaUlxZ0gtJ9FuIypYSpuSLr15gr53iwAJZFFSvQFo/gvgooFS+g1tgspDVf46QzllfgL413UW/xegTLBntgu1sx27JgNaugLg4WwfLK96hEoJrUWVLkUe0SG/WEuLcOfLkZyE5Z9HTgDna1Mc+K8Jt13LaVmEoVePQ2veOYFaqNGhCiR4FTbprgUiG9SKwvDQyNBRkIhzPlUx0kWuWI2U61sUYz+lz87GI/CabYnkULgyZmdTshquC4qoGnFtz/hBrjhjyl9QdBinc9D9yecFaMr06ybr5hRJRTt/o+dMMYRlrp4wG8qqC1Hj3y7z25hFFtGgWJrl7GBIbArmzHCL2fIhha2CrpS4ljmVNgEUnvJp6ouJTrJAHzyWz4=--LM4QHyoECnQSw/9+--H2D1aCzdV92iifbVtcyhBA==",
+      "rails_reads": {
+        "session_id": "9d76f826cc20d5699e824f7866ff85f6",
+        "user_return_to": "/profile",
+        "flash": {
+          "discard": [],
+          "flashes": {
+            "alert": "يرجى تسجيل الدخول أولاً"
+          }
+        }
+      }
+    },
+    "signed_in": {
+      "set_cookie": "_cvcraft_session=aq3Te8blZ%2BGP5oMR0CcYOglB2ca2uDL6T%2FF%2F0fQJS3N0BJ878BhhSxtmka2Zy%2FJatHjAw%2F8RWZ4wIiODB0zPZkfaW1LJP5NZXxbFWjS4hvV4MVlUtqb2K05FWBCbNn6wiU2StFWirYESqcP30u98t5fDTP%2FvW%2FyNbmA0wlZ%2F4meGNZ8XVTPKkUpiGgJB6ApKU9Tgr31cxUpE4qSZXi5FhI5jdc1SOzfUd3Bw8LoWvM0Ladlcg08u3Z4vPEPm2cIkeRFoIQosjjETiPHK%2FsSsee%2BQdUdWdksXL0fGfVtC5kraV%2FQjPZwgBSJxEIVESbim20AZVpcOiYt1GvKh0sWYI20akNSR2DdKZp9HaHvf%2BU57rPQnRO00fYpdvv3n%2Faox6UpZSY0QjAmjPCZy4TJ2sUuC6VMIp2RNZW1%2FiAdJCa%2FcBiOkFvPGBdyD--GADrLQTifao6gOho--4VRivFJ5LufMiB%2FeDD7ZYA%3D%3D; path=/; expires=Mon, 11 Jan 2027 17:35:49 GMT; secure; httponly; samesite=lax",
+      "value": "aq3Te8blZ+GP5oMR0CcYOglB2ca2uDL6T/F/0fQJS3N0BJ878BhhSxtmka2Zy/JatHjAw/8RWZ4wIiODB0zPZkfaW1LJP5NZXxbFWjS4hvV4MVlUtqb2K05FWBCbNn6wiU2StFWirYESqcP30u98t5fDTP/vW/yNbmA0wlZ/4meGNZ8XVTPKkUpiGgJB6ApKU9Tgr31cxUpE4qSZXi5FhI5jdc1SOzfUd3Bw8LoWvM0Ladlcg08u3Z4vPEPm2cIkeRFoIQosjjETiPHK/sSsee+QdUdWdksXL0fGfVtC5kraV/QjPZwgBSJxEIVESbim20AZVpcOiYt1GvKh0sWYI20akNSR2DdKZp9HaHvf+U57rPQnRO00fYpdvv3n/aox6UpZSY0QjAmjPCZy4TJ2sUuC6VMIp2RNZW1/iAdJCa/cBiOkFvPGBdyD--GADrLQTifao6gOho--4VRivFJ5LufMiB/eDD7ZYA==",
+      "rails_reads": {
+        "session_id": "34be229474b5f217dee78a59ec8cf375",
+        "warden.user.user.key": [
+          [
+            2000000001
+          ],
+          "$2a$04$ouq69kCgj.vX6TJBAu/gae"
+        ],
+        "_csrf_token": "XtSmI9NvFxnl4tljP2ePZoUfshi3nc_5SjLPWTDHJr8"
+      }
+    },
+    "expired": {
+      "value": "jxAeuIhvBffUkaxhnl3FZLV+1DGOTt6ShueJlwnaXJHIGbLQinVFSMQ/VxWWfTgu6H+bQIUv00kRavGpGbcD7QQONU3erm79ndRYFZVcl+RoFPXy6kVvAz0kQpIlGpq1of9+886+n4etW8zh/HSa9AypRMtcEQWMo0SLbnolJpyHnCiCCk64tmEAjxCzChzcugAYN1so5cuhed7fkzJOtVLan0Hx8+X0hyiLzOThk9mmiolsAyjkI6o4XJjn/1/1rR7n+UfQ2m4D6OOFqWI9FcnMZCceAmS3fC/58K2HHiNlyXnb2tt6cz9pFCLgJl+qMkWgTy76l8pT7hCXk7Fd3l30C+XzJWUHtEP5dkpq3bADcBdCq8b7+7xA4qHtum6jC35v9818GJnV9r1pILrhObWiucah/NjwQ8JC8DZpsXB/mboW7VwM2Bmk--P4ioWIDu7l8fOnYm--Is0m1s2g6a4nXViO/Q8JaA==",
+      "made_from": {
+        "session_id": "ffffffffffffffffffffffffffffffff",
+        "_csrf_token": "ZzBtT88jFBFr0PFkNgcUygMX73fcluQKR5ZgpyeWk1E",
+        "warden.user.user.key": [
+          [
+            2000000001
+          ],
+          "$2a$04$ouq69kCgj.vX6TJBAu/gae"
+        ]
+      },
+      "rails_reads": null
+    },
+    "wrong_purpose": {
+      "value": "83ZMdDQnJl2AtnI7vlQrNOe4NP9YQsfo0EOfPTK6yd9iVMEqdO9mfH8iHOz6+cyviyCV4kCLTKPFotDlHUZGFtpKku/CSkYvWqcaIFjJKSxwFTUA/Z2xCxTp4Do6baMBsLyGPkK6y7r7taEJaZ8bsv79gH8eX89HrXAhib37GuwEU/WIPG13Ja3sV7QNf6m+rJO2HXt2TxgeiZSIMZo2DIfx5tSLhWis2mWQoppg/r+cpV0/Nu1xfMs5Bl2//Sd3kAnVTJ6AjgmZ7d/2dhv63IMuRxoKb5qDlGUxZHHjDDzGcHQq4dWSv1mkapAtOktcot4Rbv84n0KEGSNslRSkS9SePwfJHau4uWjVcIGJBFZCbOPSAIZjHsMy64Ki0JJBInup0mlQXosUYxCq1td4K6GcZsinGYrl82Y41s6EEuc=--zpw1f+O3lQbqM2cm--eBcRmP4BXmJhpIBAME0Agg==",
+      "made_from": {
+        "session_id": "ffffffffffffffffffffffffffffffff",
+        "_csrf_token": "ZzBtT88jFBFr0PFkNgcUygMX73fcluQKR5ZgpyeWk1E",
+        "warden.user.user.key": [
+          [
+            2000000001
+          ],
+          "$2a$04$ouq69kCgj.vX6TJBAu/gae"
+        ]
+      },
+      "rails_reads": null
+    },
+    "valid": {
+      "value": "cwc1vamV5Utph7o9fZJOcBOzW8wXzXCsY0yU9IxHNY9Grw6b7mT5gCvba5fF4wE3MolAH6eIuKQ7yZ3k9vba0B6x2C0O08E1CyHKPehl7ROJuB/jrc6MruVUDwmv6JZRjmlUYXSwnINrVKWo4gPDfueuOZENsGM81OtrsChpvoxvssHRA/0bhbadrqMNn5c6ic5XGF+QxGwoOlghfs+5IpD28C3aQnF2JShmdVJIBaHrEAmF5fjcgL/rTExlRc3/SPqDH2kKfPRagNIbntcdomlYlKSAHGTJ+QqCBLlgX93Mwx6O4qN6TKrgTjOae5sW2YP/e67UfBtA4Bo7As1UyvLRWdn2gYuCyy3J0J4hx3LOhUm7Bc9BVqQce2ZLUV6T/rF7LoXYtI0Tg/bpkTz8QwsyrXeqER70Fu/1NaxJ7nM49hqrWWq9KSFP--PbbAAx4avVh7zYyw--szUtEvhlJ2o59Bx7yGIG/A==",
+      "made_from": {
+        "session_id": "ffffffffffffffffffffffffffffffff",
+        "_csrf_token": "ZzBtT88jFBFr0PFkNgcUygMX73fcluQKR5ZgpyeWk1E",
+        "warden.user.user.key": [
+          [
+            2000000001
+          ],
+          "$2a$04$ouq69kCgj.vX6TJBAu/gae"
+        ]
+      },
+      "rails_reads": {
+        "session_id": "ffffffffffffffffffffffffffffffff",
+        "_csrf_token": "ZzBtT88jFBFr0PFkNgcUygMX73fcluQKR5ZgpyeWk1E",
+        "warden.user.user.key": [
+          [
+            2000000001
+          ],
+          "$2a$04$ouq69kCgj.vX6TJBAu/gae"
+        ]
+      }
+    },
+    "tampered": {
+      "value": "cgc1vamV5Utph7o9fZJOcBOzW8wXzXCsY0yU9IxHNY9Grw6b7mT5gCvba5fF4wE3MolAH6eIuKQ7yZ3k9vba0B6x2C0O08E1CyHKPehl7ROJuB/jrc6MruVUDwmv6JZRjmlUYXSwnINrVKWo4gPDfueuOZENsGM81OtrsChpvoxvssHRA/0bhbadrqMNn5c6ic5XGF+QxGwoOlghfs+5IpD28C3aQnF2JShmdVJIBaHrEAmF5fjcgL/rTExlRc3/SPqDH2kKfPRagNIbntcdomlYlKSAHGTJ+QqCBLlgX93Mwx6O4qN6TKrgTjOae5sW2YP/e67UfBtA4Bo7As1UyvLRWdn2gYuCyy3J0J4hx3LOhUm7Bc9BVqQce2ZLUV6T/rF7LoXYtI0Tg/bpkTz8QwsyrXeqER70Fu/1NaxJ7nM49hqrWWq9KSFP--PbbAAx4avVh7zYyw--szUtEvhlJ2o59Bx7yGIG/A==",
+      "made_from": {
+        "session_id": "ffffffffffffffffffffffffffffffff",
+        "_csrf_token": "ZzBtT88jFBFr0PFkNgcUygMX73fcluQKR5ZgpyeWk1E",
+        "warden.user.user.key": [
+          [
+            2000000001
+          ],
+          "$2a$04$ouq69kCgj.vX6TJBAu/gae"
+        ]
+      },
+      "rails_reads": null
+    },
+    "no_expiry": {
+      "value": "5uA9ui89aqtGf4iem9+4WHbfJCwdr1KAn15i0fVXbVeRTsGuiibQQN5klkUiaF5UuZQwQXTaRe+jN2T31dpcDWH4MHxxFSPjde1qkyyQa2IIE/UoIgLC2Glb4G1d1PjquuUMPv4xA8kf9hhzyxGHaFrct5957sAAZ4eYZrRCG+cwdKwLG/6JAz7BJrODWXcmfGmAEYQqEDY5Yeu/zqf+ogMPfI6kTIEdkkdGmM4oWTSLhNyh2qnNko3V2bkXrSYwsmlL0fUzBFt3oGYPP2/KoThNl/WbKzX5W6UNhBhWRuVXAoohTskz7kM44s3etlpq/CADGNNzpbumb9WdYwGCER2ouclFyLSWwmNbB0eTHEzUl0F2596OqwZaD/Zf0J0zC8djkFYn9tet2GPt47DkLLJi8kA=--Nm7LM6C4rwPYV4Bg--xR/ZsQ6Jhi4Eq0M0X0CyzA==",
+      "made_from": {
+        "session_id": "ffffffffffffffffffffffffffffffff",
+        "_csrf_token": "ZzBtT88jFBFr0PFkNgcUygMX73fcluQKR5ZgpyeWk1E",
+        "warden.user.user.key": [
+          [
+            2000000001
+          ],
+          "$2a$04$ouq69kCgj.vX6TJBAu/gae"
+        ]
+      },
+      "rails_reads": {
+        "session_id": "ffffffffffffffffffffffffffffffff",
+        "_csrf_token": "ZzBtT88jFBFr0PFkNgcUygMX73fcluQKR5ZgpyeWk1E",
+        "warden.user.user.key": [
+          [
+            2000000001
+          ],
+          "$2a$04$ouq69kCgj.vX6TJBAu/gae"
+        ]
+      }
+    },
+    "legacy_cbc": {
+      "value": "VVRRWThFeTUrU28yUjlSL0RXZWN2NlB4Q2Z1Y1pHK2NPSUpJaWVHc0hLeWtmTnVLa0NQRXFYb0FhV25VaUdja0tWZTRPcXJGRkcyWVN4bk9oR29Vc1phVWI1UTV5VHlpeTBkUVhkbWJ3d2Y4Y2Uzb09laWxKcUFKVkpzWHpkcmhWbmM0aENXM0J4YUw4ZTZTVEdzNWcxdHBTaVo0TDBibm9YbDFFbTZSSVA1d2k3SG9Ec3dSK21oSVJlZXhBaUFTUUpqcE96enBLTjJKMENQYnJveTJHRmxsdXVwNHRiSXhuT2xWOWJOQVpUQjVpZVFMMm1iaXZPN05lWUFNUldlenpTREJ3WmNVWWlENE9IVGxURHV4bEVjbDZSTzJ3TmpySEV1ZFpKTWNZVktQNXUvQStkQWl6OW44V3hXTnJhNUFJL3E2RmNEUjNXdDlseituSEdsdVl4anV4aDJHQmJyVXJmY283YWkrRjRDc2JKWGFRZCtlS2pBc0tpbUVJQjBpRjVyZ1ljekV0RWhmZkVsWlRKdW5xL3JQSUoybzJtRUhHcnhkVmM2V3Fkdk1TQ2ZUcldBRkhCNVlaOGFidXdMOC0tbXRGSjZGVU5ISjV2UzZ2UEc1OTRuQT09--8c30fb17b7b6a7c38cde04bd7c13197012d599b6",
+      "made_from": {
+        "session_id": "ffffffffffffffffffffffffffffffff",
+        "_csrf_token": "ZzBtT88jFBFr0PFkNgcUygMX73fcluQKR5ZgpyeWk1E",
+        "warden.user.user.key": [
+          [
+            2000000001
+          ],
+          "$2a$04$ouq69kCgj.vX6TJBAu/gae"
+        ]
+      },
+      "rails_reads": {
+        "session_id": "ffffffffffffffffffffffffffffffff",
+        "_csrf_token": "ZzBtT88jFBFr0PFkNgcUygMX73fcluQKR5ZgpyeWk1E",
+        "warden.user.user.key": [
+          [
+            2000000001
+          ],
+          "$2a$04$ouq69kCgj.vX6TJBAu/gae"
+        ]
+      }
+    },
+    "remember_user_token": {
+      "value": "eyJfcmFpbHMiOnsibWVzc2FnZSI6Ilcxc3lNREF3TURBd01EQXhYU3dpSkRKaEpEQTBKRzkxY1RZNWEwTm5haTUyV0RaVVNrSkJkUzluWVdVaUxDSXhOemszTURrMk9UUTVMakV3TVRnME9EZ2lYUT09IiwiZXhwIjoiMjAyNi0xMi0yNlQxNzozNTo0OS4xMDFaIiwicHVyIjoiY29va2llLnJlbWVtYmVyX3VzZXJfdG9rZW4ifX0=--ccc7df5029123f0ffa121e496d1edb2a786c5ad5",
+      "made_from": [
+        [
+          2000000001
+        ],
+        "$2a$04$ouq69kCgj.vX6TJBAu/gae",
+        "1797096949.1018488"
+      ],
+      "rails_reads": [
+        [
+          2000000001
+        ],
+        "$2a$04$ouq69kCgj.vX6TJBAu/gae",
+        "1797096949.1018488"
+      ],
+      "set_cookie": "remember_user_token=eyJfcmFpbHMiOnsibWVzc2FnZSI6Ilcxc3lNREF3TURBd01EQXhYU3dpSkRKaEpEQTBKRzkxY1RZNWEwTm5haTUyV0RaVVNrSkJkUzluWVdVaUxDSXhOemszTURrMk9UUTVMakV3TVRnME9EZ2lYUT09IiwiZXhwIjoiMjAyNi0xMi0yNlQxNzozNTo0OS4xMDFaIiwicHVyIjoiY29va2llLnJlbWVtYmVyX3VzZXJfdG9rZW4ifX0%3D--ccc7df5029123f0ffa121e496d1edb2a786c5ad5; path=/; expires=Sat, 26 Dec 2026 17:35:49 GMT; httponly; samesite=lax"
+    }
+  },
+  "csrf": {
+    "session_token": "NTaPiB1lSVgDJEekkX1O1DMeqTiaGBdiSVsRFbSac-Y",
+    "base_url": "https://example.test",
+    "cases": [
+      {
+        "kind": "global",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "global",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "global",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "global",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": true
+      },
+      {
+        "kind": "global padded",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew==",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "global padded",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew==",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "global padded",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew==",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "global padded",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew==",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": true
+      },
+      {
+        "kind": "global standard alphabet",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb/CNY8Dhzu7Jt+ReOdDIB7la8VSL6v48VFk7M/OTDy48mHb1+EvFh+2aqew",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "global standard alphabet",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb/CNY8Dhzu7Jt+ReOdDIB7la8VSL6v48VFk7M/OTDy48mHb1+EvFh+2aqew",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "global standard alphabet",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb/CNY8Dhzu7Jt+ReOdDIB7la8VSL6v48VFk7M/OTDy48mHb1+EvFh+2aqew",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "global standard alphabet",
+        "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb/CNY8Dhzu7Jt+ReOdDIB7la8VSL6v48VFk7M/OTDy48mHb1+EvFh+2aqew",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": true
+      },
+      {
+        "kind": "global tampered",
+        "token": "XRJ6o0IgsSALTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "global tampered",
+        "token": "XRJ6o0IgsSALTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "global tampered",
+        "token": "XRJ6o0IgsSALTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "global tampered",
+        "token": "XRJ6o0IgsSALTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": false
+      },
+      {
+        "kind": "global of another session",
+        "token": "7rKE-Hguz1l2Gk7c68LwngP3YV51onHInuuxU1CkYEpX5ZXXHNfxeI2nm2JHCuC8oFLYgzRT1QLZ511UsU9Yag",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "global of another session",
+        "token": "7rKE-Hguz1l2Gk7c68LwngP3YV51onHInuuxU1CkYEpX5ZXXHNfxeI2nm2JHCuC8oFLYgzRT1QLZ511UsU9Yag",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "global of another session",
+        "token": "7rKE-Hguz1l2Gk7c68LwngP3YV51onHInuuxU1CkYEpX5ZXXHNfxeI2nm2JHCuC8oFLYgzRT1QLZ511UsU9Yag",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "global of another session",
+        "token": "7rKE-Hguz1l2Gk7c68LwngP3YV51onHInuuxU1CkYEpX5ZXXHNfxeI2nm2JHCuC8oFLYgzRT1QLZ511UsU9Yag",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": false
+      },
+      {
+        "kind": "per-form",
+        "token": "gpUaiEEJqqSimxvX6bCnYu0f6W9MnG-imZklQ1E6xUO-z68gVp3FfhkeL3yvKmiAyB9RMFGiCZKfdDQ0MAlTog",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "per-form",
+        "token": "gpUaiEEJqqSimxvX6bCnYu0f6W9MnG-imZklQ1E6xUO-z68gVp3FfhkeL3yvKmiAyB9RMFGiCZKfdDQ0MAlTog",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "per-form",
+        "token": "gpUaiEEJqqSimxvX6bCnYu0f6W9MnG-imZklQ1E6xUO-z68gVp3FfhkeL3yvKmiAyB9RMFGiCZKfdDQ0MAlTog",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "per-form",
+        "token": "gpUaiEEJqqSimxvX6bCnYu0f6W9MnG-imZklQ1E6xUO-z68gVp3FfhkeL3yvKmiAyB9RMFGiCZKfdDQ0MAlTog",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": false
+      },
+      {
+        "kind": "per-form, relative action",
+        "token": "nQw710rE42NQEe6m1yV_tKyoyQY8e6bAnZUQzHMlNdihVo5_XVCMueuU2g2Rv7BWiahxWSFFwPCbeAG7EhajOQ",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "per-form, relative action",
+        "token": "nQw710rE42NQEe6m1yV_tKyoyQY8e6bAnZUQzHMlNdihVo5_XVCMueuU2g2Rv7BWiahxWSFFwPCbeAG7EhajOQ",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "per-form, relative action",
+        "token": "nQw710rE42NQEe6m1yV_tKyoyQY8e6bAnZUQzHMlNdihVo5_XVCMueuU2g2Rv7BWiahxWSFFwPCbeAG7EhajOQ",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "per-form, relative action",
+        "token": "nQw710rE42NQEe6m1yV_tKyoyQY8e6bAnZUQzHMlNdihVo5_XVCMueuU2g2Rv7BWiahxWSFFwPCbeAG7EhajOQ",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": false
+      },
+      {
+        "kind": "real token, masked",
+        "token": "Uy7fNRkdkxWkkKE3DUpbzcyXVgO3ZS2S_umy4IJd_LBmGFC9BHjaTae05pOcNxUZ_4n_Oy19OvC3sqP1NsePVg",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "real token, masked",
+        "token": "Uy7fNRkdkxWkkKE3DUpbzcyXVgO3ZS2S_umy4IJd_LBmGFC9BHjaTae05pOcNxUZ_4n_Oy19OvC3sqP1NsePVg",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "real token, masked",
+        "token": "Uy7fNRkdkxWkkKE3DUpbzcyXVgO3ZS2S_umy4IJd_LBmGFC9BHjaTae05pOcNxUZ_4n_Oy19OvC3sqP1NsePVg",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "real token, masked",
+        "token": "Uy7fNRkdkxWkkKE3DUpbzcyXVgO3ZS2S_umy4IJd_LBmGFC9BHjaTae05pOcNxUZ_4n_Oy19OvC3sqP1NsePVg",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": true
+      },
+      {
+        "kind": "real token, unmasked",
+        "token": "NTaPiB1lSVgDJEekkX1O1DMeqTiaGBdiSVsRFbSac-Y",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "real token, unmasked",
+        "token": "NTaPiB1lSVgDJEekkX1O1DMeqTiaGBdiSVsRFbSac-Y",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "real token, unmasked",
+        "token": "NTaPiB1lSVgDJEekkX1O1DMeqTiaGBdiSVsRFbSac-Y",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "real token, unmasked",
+        "token": "NTaPiB1lSVgDJEekkX1O1DMeqTiaGBdiSVsRFbSac-Y",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": true
+      },
+      {
+        "kind": "real token, unmasked, padded",
+        "token": "NTaPiB1lSVgDJEekkX1O1DMeqTiaGBdiSVsRFbSac-Y=",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "real token, unmasked, padded",
+        "token": "NTaPiB1lSVgDJEekkX1O1DMeqTiaGBdiSVsRFbSac-Y=",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "real token, unmasked, padded",
+        "token": "NTaPiB1lSVgDJEekkX1O1DMeqTiaGBdiSVsRFbSac-Y=",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": true
+      },
+      {
+        "kind": "real token, unmasked, padded",
+        "token": "NTaPiB1lSVgDJEekkX1O1DMeqTiaGBdiSVsRFbSac-Y=",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": true
+      },
+      {
+        "kind": "empty",
+        "token": "",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "empty",
+        "token": "",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "empty",
+        "token": "",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "empty",
+        "token": "",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": false
+      },
+      {
+        "kind": "not base64",
+        "token": "not base64!",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "not base64",
+        "token": "not base64!",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "not base64",
+        "token": "not base64!",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "not base64",
+        "token": "not base64!",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": false
+      },
+      {
+        "kind": "48 bytes",
+        "token": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4",
+        "path": "/locale/en",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "48 bytes",
+        "token": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4",
+        "path": "/locale/en/",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "48 bytes",
+        "token": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4",
+        "path": "/locale/ar",
+        "method": "PATCH",
+        "valid": false
+      },
+      {
+        "kind": "48 bytes",
+        "token": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4",
+        "path": "/locale/en",
+        "method": "POST",
+        "valid": false
+      }
+    ],
+    "no_session": {
+      "kind": "global, session has no _csrf_token",
+      "token": "XRJ6o0IgsS8LTXGDyZSBeH3S8Tmb_CNY8Dhzu7Jt-ReOdDIB7la8VSL6v48VFk7M_OTDy48mHb1-EvFh-2aqew",
+      "path": "/locale/en",
+      "method": "PATCH",
+      "valid": false
+    },
+    "origins": [
+      {
+        "origin": null,
+        "valid": true
+      },
+      {
+        "origin": "https://example.test",
+        "valid": true
+      },
+      {
+        "origin": "https://evil.test",
+        "valid": false
+      },
+      {
+        "origin": "http://example.test",
+        "valid": false
+      },
+      {
+        "origin": "https://example.test:8443",
+        "valid": false
+      },
+      {
+        "origin": "null",
+        "valid": "raises"
+      }
+    ]
+  },
+  "generated_at": "2026-12-12T17:35:49.107Z"
+}
