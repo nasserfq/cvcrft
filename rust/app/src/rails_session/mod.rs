@@ -35,9 +35,10 @@ pub use csrf::{
     NullOrigin, RealToken, SESSION_KEY as CSRF_SESSION_KEY, generate_csrf_token,
     valid_request_origin, verified_request,
 };
+pub use message::as_json_encode;
 pub use warden::{
-    PgUsers, USER_KEY as WARDEN_USER_KEY, UserLookup, WardenUser, authenticatable_salt,
-    current_user_id,
+    PgUsers, SessionUser, USER_KEY as WARDEN_USER_KEY, UserLookup, WardenUser,
+    authenticatable_salt, current_user_id,
 };
 
 /// `config/initializers/session_store.rb`: the cookie store's key.

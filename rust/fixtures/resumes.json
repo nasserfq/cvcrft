@@ -1,0 +1,102 @@
+{
+  "full": {
+    "id": 3000000101,
+    "sections": {
+      "experiences": {
+        "body": "[{\"id\":3000001002,\"resume_id\":3000000101,\"company\":\"Initech\",\"position\":null,\"start_date\":\"2019-01\",\"end_date\":\"2022-02\",\"arabic_description\":null,\"english_description\":\"Wrote software.\",\"ats_keywords\":null,\"created_at\":\"2026-11-01T09:42:15.123Z\",\"updated_at\":\"2026-11-01T09:42:15.123Z\",\"job_title\":\"Engineer\",\"responsibilities\":null,\"is_current\":false},{\"id\":3000001001,\"resume_id\":3000000101,\"company\":\"Acme \\u0026 Sons\",\"position\":\"Lead\",\"start_date\":\"2022-03\",\"end_date\":null,\"arabic_description\":null,\"english_description\":null,\"ats_keywords\":[\"rails\",\"\\u003crust\\u003e \\u0026 co\",{\"z\":[2,true],\"a\":null},\"é/\"],\"created_at\":\"2026-11-01T09:40:15.123Z\",\"updated_at\":\"2026-11-01T09:41:15.123Z\",\"job_title\":\"Lead \\u003cEngineer\\u003e\",\"responsibilities\":\"Led the team.\\nShipped \\\"v2\\\".\",\"is_current\":true}]",
+        "etag": "W/\"c3740788b5202404e6b4bada313c2ca9\""
+      },
+      "skills_section": {
+        "body": "[{\"id\":3000002001,\"resume_id\":3000000101,\"name\":null,\"level\":null,\"category\":\"Technical\",\"created_at\":\"2026-11-01T09:50:15.123Z\",\"updated_at\":\"2026-11-01T09:50:15.123Z\",\"skill_names\":[\"Ruby\",\"Rust\",\"\\u003cSQL\\u003e\"]},{\"id\":3000002002,\"resume_id\":3000000101,\"name\":\"Leadership\",\"level\":\"expert\",\"category\":\"Soft\",\"created_at\":\"2026-11-01T09:51:15.123Z\",\"updated_at\":\"2026-11-01T09:51:15.123Z\",\"skill_names\":null}]",
+        "etag": "W/\"f4a2f2920293a9eb21aa23807a92c3ec\""
+      },
+      "educations": {
+        "body": "[{\"id\":3000003001,\"resume_id\":3000000101,\"degree\":\"BSc Computer Science\",\"institution\":\"KSU\",\"start_date\":\"2014-09\",\"end_date\":\"2018-06\",\"gpa\":\"4.5/5\",\"is_current\":false,\"created_at\":\"2026-11-01T10:00:15.123Z\",\"updated_at\":\"2026-11-01T10:00:15.123Z\"}]",
+        "etag": "W/\"d57a4887256361039058afd657bcc9aa\""
+      },
+      "certifications_section": {
+        "body": "[{\"id\":3000004001,\"resume_id\":3000000101,\"name\":\"AWS SA\",\"organization\":\"Amazon\",\"date\":\"2023-04\",\"created_at\":\"2026-11-01T10:10:15.123Z\",\"updated_at\":\"2026-11-01T10:10:15.123Z\"}]",
+        "etag": "W/\"7531c0fe947c00e807b86d893372fbec\""
+      },
+      "languages_section": {
+        "body": "[{\"id\":3000005001,\"resume_id\":3000000101,\"language\":\"Arabic\",\"proficiency\":\"Native\",\"created_at\":\"2026-11-01T10:20:15.123Z\",\"updated_at\":\"2026-11-01T10:20:15.123Z\"},{\"id\":3000005002,\"resume_id\":3000000101,\"language\":\"English\",\"proficiency\":\"Fluent\",\"created_at\":\"2026-11-01T10:21:15.123Z\",\"updated_at\":\"2026-11-01T10:21:15.123Z\"}]",
+        "etag": "W/\"123887e5613569e13418ccc0c69f97d4\""
+      }
+    }
+  },
+  "arabic": {
+    "id": 3000000102,
+    "sections": {
+      "experiences": {
+        "body": "[{\"id\":3000001003,\"resume_id\":3000000102,\"company\":\"شركة المثال\",\"position\":null,\"start_date\":\"2020-05\",\"end_date\":null,\"arabic_description\":\"تطوير الأنظمة وصيانتها في الشركة\",\"english_description\":null,\"ats_keywords\":null,\"created_at\":\"2026-11-01T09:43:15.123Z\",\"updated_at\":\"2026-11-01T09:43:15.123Z\",\"job_title\":\"مطورة\",\"responsibilities\":\"تطوير الأنظمة وصيانتها\",\"is_current\":null}]",
+        "etag": "W/\"1d7d01304a741249ffb776b73db7cfbc\""
+      },
+      "skills_section": {
+        "body": "[{\"id\":3000002003,\"resume_id\":3000000102,\"name\":null,\"level\":null,\"category\":\"تقنية\",\"created_at\":\"2026-11-01T09:52:15.123Z\",\"updated_at\":\"2026-11-01T09:52:15.123Z\",\"skill_names\":[\"روبي\",\"Rails\"]}]",
+        "etag": "W/\"7b10732cd3a600f31db84aaee9dee49f\""
+      },
+      "educations": {
+        "body": "[{\"id\":3000003002,\"resume_id\":3000000102,\"degree\":\"بكالوريوس\",\"institution\":\"جامعة الملك سعود\",\"start_date\":\"2012\",\"end_date\":null,\"gpa\":null,\"is_current\":true,\"created_at\":\"2026-11-01T10:01:15.123Z\",\"updated_at\":\"2026-11-01T10:01:15.123Z\"}]",
+        "etag": "W/\"a4a2e474e60106d2821f9feecde07dec\""
+      },
+      "certifications_section": {
+        "body": "[]",
+        "etag": "W/\"4f53cda18c2baa0c0354bb5f9a3ecbe5\""
+      },
+      "languages_section": {
+        "body": "[{\"id\":3000005003,\"resume_id\":3000000102,\"language\":\"العربية\",\"proficiency\":\"اللغة الأم\",\"created_at\":\"2026-11-01T10:22:15.123Z\",\"updated_at\":\"2026-11-01T10:22:15.123Z\"}]",
+        "etag": "W/\"bc2e53c87a92f40cb5ba8bc4d62bc8c8\""
+      }
+    }
+  },
+  "empty": {
+    "id": 3000000103,
+    "sections": {
+      "experiences": {
+        "body": "[]",
+        "etag": "W/\"4f53cda18c2baa0c0354bb5f9a3ecbe5\""
+      },
+      "skills_section": {
+        "body": "[]",
+        "etag": "W/\"4f53cda18c2baa0c0354bb5f9a3ecbe5\""
+      },
+      "educations": {
+        "body": "[]",
+        "etag": "W/\"4f53cda18c2baa0c0354bb5f9a3ecbe5\""
+      },
+      "certifications_section": {
+        "body": "[]",
+        "etag": "W/\"4f53cda18c2baa0c0354bb5f9a3ecbe5\""
+      },
+      "languages_section": {
+        "body": "[]",
+        "etag": "W/\"4f53cda18c2baa0c0354bb5f9a3ecbe5\""
+      }
+    }
+  },
+  "english": {
+    "id": 3000000201,
+    "sections": {
+      "experiences": {
+        "body": "[{\"id\":3000001005,\"resume_id\":3000000201,\"company\":\"Globex\",\"position\":null,\"start_date\":\"2018-06\",\"end_date\":\"2020-01\",\"arabic_description\":null,\"english_description\":null,\"ats_keywords\":null,\"created_at\":\"2026-11-01T09:45:15.123Z\",\"updated_at\":\"2026-11-01T09:45:15.123Z\",\"job_title\":\"Engineer\",\"responsibilities\":null,\"is_current\":null}]",
+        "etag": "W/\"a8fd88547445273d7187b3631cd2ac92\""
+      },
+      "skills_section": {
+        "body": "[]",
+        "etag": "W/\"4f53cda18c2baa0c0354bb5f9a3ecbe5\""
+      },
+      "educations": {
+        "body": "[]",
+        "etag": "W/\"4f53cda18c2baa0c0354bb5f9a3ecbe5\""
+      },
+      "certifications_section": {
+        "body": "[]",
+        "etag": "W/\"4f53cda18c2baa0c0354bb5f9a3ecbe5\""
+      },
+      "languages_section": {
+        "body": "[]",
+        "etag": "W/\"4f53cda18c2baa0c0354bb5f9a3ecbe5\""
+      }
+    }
+  }
+}

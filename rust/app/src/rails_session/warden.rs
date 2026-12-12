@@ -90,8 +90,18 @@ pub async fn current_user_id<L: UserLookup>(
         .map(|_| user.id))
 }
 
-/// The `users` table, read-only: every connection opens with
-/// `default_transaction_read_only = on`.
+/// The signed-in user, as far as a page needs it: Warden found the session's user and its salt
+/// still matches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionUser {
+    pub id: i64,
+    /// `users.locale`, which `switch_locale` falls back on and keeps up to date.
+    pub locale: String,
+}
+
+/// The app's database, read-only: every connection opens with
+/// `default_transaction_read_only = on`. Named for the `users` lookup it first served; the
+/// units that read other tables share its pool (`pool`).
 #[derive(Clone)]
 pub struct PgUsers {
     pool: PgPool,
@@ -115,6 +125,30 @@ impl PgUsers {
                     .options([("default_transaction_read_only", "on")]),
             );
         Self { pool }
+    }
+
+    /// The pool, for units that read other tables through the same read-only connections.
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// Warden's `user(:user)` for the session's user, as `current_user_id` checks it, with what
+    /// the page reads of the user: `None` when Rails would find nobody signed in.
+    pub async fn session_user(
+        &self,
+        user: &WardenUser,
+    ) -> Result<Option<SessionUser>, sqlx::Error> {
+        let row: Option<(String, String)> =
+            sqlx::query_as("SELECT encrypted_password, locale FROM users WHERE id = $1")
+                .bind(user.id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row
+            .filter(|(password, _)| authenticatable_salt(password) == user.salt)
+            .map(|(_, locale)| SessionUser {
+                id: user.id,
+                locale,
+            }))
     }
 
     /// `User.count`: every row of `users` (the model has no default scope).
@@ -249,6 +283,19 @@ mod tests {
         let users = PgUsers::with_options(options);
         let found = users.encrypted_password(id).await;
         let missing = users.encrypted_password(id + 1).await;
+        let salt = authenticatable_salt(hash).to_string();
+        let session_user = users
+            .session_user(&WardenUser {
+                id,
+                salt: salt.clone(),
+            })
+            .await;
+        let stale = users
+            .session_user(&WardenUser {
+                id,
+                salt: "$2a$04$another".into(),
+            })
+            .await;
         let write = sqlx::query("DELETE FROM users WHERE id = $1")
             .bind(id)
             .execute(&users.pool)
@@ -261,6 +308,14 @@ mod tests {
 
         assert_eq!(found.expect("query"), Some(hash.to_string()));
         assert_eq!(missing.expect("query"), None);
+        assert_eq!(
+            session_user.expect("query"),
+            Some(SessionUser {
+                id,
+                locale: "ar".into()
+            })
+        );
+        assert_eq!(stale.expect("query"), None);
         assert!(write.is_err(), "the lookup's connections are read-only");
     }
 }

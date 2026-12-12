@@ -22,9 +22,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::body::{Body, Bytes};
+use axum::body::Bytes;
 use axum::extract::{Request, State};
-use axum::http::{HeaderValue, Method, StatusCode, header};
+use axum::http::Method;
 use axum::response::Response;
 use minijinja::Value;
 use serde_json::{Map, Value as Json};
@@ -33,7 +33,6 @@ use yaml_rust2::{Yaml, YamlLoader};
 use super::html::i18n::yaml11_differs;
 use super::html::views::ruby_strip;
 use super::html::{Site, Visit};
-use crate::headers;
 use crate::original::{self, Original};
 
 /// Kill switch: `RUST_ANYTHING_UNIT_SEO=original` leaves the SEO pages to Rails.
@@ -328,33 +327,14 @@ impl Seo {
         )
     }
 
-    /// `ActionController::RoutingError` in production: ShowExceptions hands it to
-    /// PublicExceptions, which sends public/404.html with only its type and length. HSTS, the
-    /// request id and the runtime come from the middleware outside it; Puma drops the body of a
-    /// HEAD and keeps its length.
+    /// `ActionController::RoutingError` in production: Rails' 404 page (`html::not_found`).
     fn not_found(&self, head: bool, req: &Request) -> Response {
-        let started = Instant::now();
-        let mut response = Response::new(if head {
-            Body::empty()
-        } else {
-            Body::from(self.not_found.clone())
-        });
-        *response.status_mut() = StatusCode::NOT_FOUND;
-        let out = response.headers_mut();
-        out.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("text/html; charset=UTF-8"),
-        );
-        out.insert(
-            header::CONTENT_LENGTH,
-            HeaderValue::from(self.not_found.len()),
-        );
-        out.insert(header::STRICT_TRANSPORT_SECURITY, headers::HSTS);
-        if let Some(id) = headers::request_id(req.headers()) {
-            out.insert("x-request-id", id);
-        }
-        out.insert("x-runtime", headers::runtime(started));
-        response
+        super::html::not_found(
+            &self.not_found,
+            head,
+            crate::headers::request_id(req.headers()),
+            Instant::now(),
+        )
     }
 }
 
@@ -426,7 +406,8 @@ fn json(yaml: &Yaml) -> Result<Json, String> {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::Method;
+    use axum::body::Body;
+    use axum::http::{Method, StatusCode};
 
     use super::*;
 
@@ -553,7 +534,10 @@ mod tests {
         assert!(rails(
             Method::GET,
             "/cv-templates",
-            &[("user-agent", "Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36")]
+            &[(
+                "user-agent",
+                "Mozilla/5.0 (Windows NT 10.0) Chrome/110.0.0.0 Safari/537.36"
+            )]
         ));
     }
 

@@ -1,3 +1,4 @@
+mod allow_browser;
 #[cfg(test)]
 mod front_door_tests;
 mod headers;

@@ -19,7 +19,7 @@ pub mod views;
 use std::path::Path;
 use std::time::{Instant, SystemTime};
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::Request;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
@@ -28,8 +28,15 @@ use serde_json::{Map, Value as Json};
 use sha2::{Digest, Sha256};
 
 use crate::headers::{self, Rails};
-use crate::rails_session::{self, CSRF_SESSION_KEY, Keys, RealToken, SESSION_COOKIE};
+use crate::rails_session::{
+    self, CSRF_SESSION_KEY, Keys, RealToken, SESSION_COOKIE, WARDEN_USER_KEY, WardenUser,
+};
 use views::Views;
+
+const HTML: &str = "text/html; charset=utf-8";
+const JSON: &str = "application/json; charset=utf-8";
+/// Rails' default `Cache-Control` for an answer that sets none.
+const PRIVATE: &str = "max-age=0, private, must-revalidate";
 
 /// Query keys a page may carry that Rails reads nowhere on these pages (campaign tags), besides
 /// `locale`. Any other key, `format` and the route's own names included, goes to Rails.
@@ -80,10 +87,15 @@ pub struct Visit {
     pub path: String,
     /// `I18n.locale` for the request.
     pub locale: &'static str,
+    /// `params[:locale]` and the `locale` cookie, which `switch_locale` reads.
+    param_locale: Option<String>,
+    cookie_locale: Option<String>,
     /// The `locale` cookie `switch_locale` sets, if any.
     set_locale: Option<String>,
     session: Map<String, Json>,
-    real_token: RealToken,
+    /// The session's CSRF token: made when a page prints one (`Visit::read`), left as it is for a
+    /// signed-in JSON answer, which prints none (`None` when the session holds none).
+    real_token: Option<RealToken>,
     request_id: HeaderValue,
     if_none_match: Option<HeaderValue>,
     /// Rails answers `Vary: Accept` when it read the format from `Accept`.
@@ -95,9 +107,42 @@ pub struct Visit {
     skip_session: bool,
 }
 
+/// Which sessions a unit serves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sessions {
+    /// No session, or one holding only `session_id` and `_csrf_token` (a page for anyone).
+    Anonymous,
+    /// A Warden user, and besides it only `session_id`, `_csrf_token` and `user_return_to` (no
+    /// flash). The user is checked against the database before the answer (`sign_in`).
+    SignedIn,
+}
+
 impl Visit {
     /// The visit, or `None` when Rails should answer it.
     pub fn read(req: &Request, keys: &Keys) -> Option<Self> {
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Anonymous)?;
+        visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
+        Some(visit)
+    }
+
+    /// A signed-in visit and the user its session names, still unchecked: the user must be found
+    /// (`rails_session::PgUsers::session_user`) and the locale settled with `sign_in` before
+    /// answering. `None` when Rails should answer: no user in the session, a flash or any other
+    /// key, or anything `read` refuses.
+    pub fn read_signed_in(req: &Request, keys: &Keys) -> Option<(Self, WardenUser)> {
+        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn)?;
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, user?))
+    }
+
+    fn read_as(
+        req: &Request,
+        keys: &Keys,
+        sessions: Sessions,
+    ) -> Option<(Self, Option<WardenUser>)> {
         let started = Instant::now();
         let now = SystemTime::now();
         let (method, headers) = (req.method(), req.headers());
@@ -115,18 +160,22 @@ impl Visit {
         if cookies.get("remember_user_token").is_some() {
             return None;
         }
-        let mut session = match cookies.get(SESSION_COOKIE) {
+        let session = match cookies.get(SESSION_COOKIE) {
             None => Map::new(),
             Some(raw) => {
                 let raw = raw.as_deref()?;
                 let read = keys.read_encrypted(SESSION_COOKIE, raw, now)?;
                 match read.value {
-                    Json::Object(data) if !read.rotated && anonymous(&data) => data,
+                    Json::Object(data) if !read.rotated => data,
                     _ => return None,
                 }
             }
         };
-        let real_token = RealToken::from_session(&mut session)?;
+        let user = match sessions {
+            Sessions::Anonymous if anonymous(&session) => None,
+            Sessions::SignedIn if signed_in(&session) => Some(WardenUser::from_session(&session)?),
+            _ => return None,
+        };
         let cookie_locale = cookies.get("locale").cloned().flatten();
         // `blank?` also counts Unicode spaces: a non-ASCII cookie leaves the question open.
         let first_visit = match cookie_locale.as_deref() {
@@ -135,11 +184,12 @@ impl Visit {
                 query.empty && cookies.get(SESSION_COOKIE).is_none() && locale.is_none_or(is_blank),
             ),
         };
-        let locale = locale_for(query.locale.as_deref(), cookie_locale.as_deref());
+        let locale = locale_for(query.locale.as_deref(), cookie_locale.as_deref(), None);
         let set_locale = set_locale_cookie(
             cookie_locale.as_deref(),
             query.locale.as_deref(),
             locale,
+            false,
             now,
         );
         let mut none_match = headers.get_all(header::IF_NONE_MATCH).iter();
@@ -147,21 +197,63 @@ impl Visit {
             (Some(_), Some(_)) => return None,
             (tag, _) => tag.cloned(),
         };
-        Some(Self {
+        let visit = Self {
             started,
             now,
             head: method == Method::HEAD,
             path: req.uri().path().to_string(),
             locale,
+            param_locale: query.locale,
+            cookie_locale,
             set_locale,
             session,
-            real_token,
+            real_token: None,
             request_id: headers::request_id(headers)?,
             if_none_match,
             vary_accept,
             first_visit,
             skip_session: false,
-        })
+        };
+        Some((visit, user))
+    }
+
+    /// `switch_locale` for a signed-in user whose saved locale is `user_locale`: the parameter,
+    /// else the cookie, else the user's, else Arabic, and the cookie saved whenever it differs.
+    /// `None` when Rails would also save the locale on the user (`update_column`): that write
+    /// stays with Rails.
+    pub fn sign_in(&mut self, user_locale: &str) -> Option<()> {
+        let locale = locale_for(
+            self.param_locale.as_deref(),
+            self.cookie_locale.as_deref(),
+            Some(user_locale),
+        );
+        if user_locale != locale {
+            return None;
+        }
+        self.locale = locale;
+        self.set_locale = set_locale_cookie(
+            self.cookie_locale.as_deref(),
+            self.param_locale.as_deref(),
+            locale,
+            true,
+            self.now,
+        );
+        Some(())
+    }
+
+    /// `request.head?`.
+    pub fn head(&self) -> bool {
+        self.head
+    }
+
+    /// When the request was read.
+    pub fn started(&self) -> Instant {
+        self.started
+    }
+
+    /// The request id Rails answers with.
+    pub fn request_id(&self) -> HeaderValue {
+        self.request_id.clone()
     }
 
     /// `request.session_options[:skip] = true`: the answer carries no session cookie.
@@ -180,12 +272,10 @@ impl Visit {
             ar => self.locale == "ar",
             dir => if self.locale == "ar" { "rtl" } else { "ltr" },
             target_locale => target,
-            csrf_token => self.real_token.form_authenticity_token(),
-            locale_form_token => self.real_token.form_authenticity_token_for(
-                &format!("/locale/{target}"),
-                "patch",
-                &self.path,
-            ),
+            csrf_token => self.real_token.as_ref().map(RealToken::form_authenticity_token),
+            locale_form_token => self.real_token.as_ref().map(|token| {
+                token.form_authenticity_token_for(&format!("/locale/{target}"), "patch", &self.path)
+            }),
             year => year,
             request_path => self.path.clone(),
             ..page
@@ -200,6 +290,24 @@ impl Visit {
         self,
         site: &Site,
         body: String,
+        cache_control: &'static str,
+        preload_link: bool,
+    ) -> Option<Response> {
+        self.respond_as(site, body, HTML, cache_control, preload_link)
+    }
+
+    /// `render json:` of an encoded body (`rails_session::as_json_encode`), with what `respond`
+    /// adds around a page except the stylesheet's `Link`, which only a page's
+    /// `stylesheet_link_tag` sends.
+    pub fn respond_json(self, site: &Site, body: String) -> Option<Response> {
+        self.respond_as(site, body, JSON, PRIVATE, false)
+    }
+
+    fn respond_as(
+        self,
+        site: &Site,
+        body: String,
+        content_type: &'static str,
         cache_control: &'static str,
         preload_link: bool,
     ) -> Option<Response> {
@@ -223,10 +331,7 @@ impl Visit {
         *response.status_mut() = status;
         let out = response.headers_mut();
         if !fresh {
-            out.insert(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("text/html; charset=utf-8"),
-            );
+            out.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
         }
         out.insert(
             header::CACHE_CONTROL,
@@ -272,13 +377,62 @@ impl Visit {
 /// A session Rust may serve: nothing in it but the cookie store's `session_id` and a CSRF token,
 /// so no Warden user, no flash and nothing a controller left for later.
 fn anonymous(session: &Map<String, Json>) -> bool {
-    session.iter().all(|(key, value)| match key.as_str() {
+    session
+        .iter()
+        .all(|(key, value)| plain_session_entry(key, value))
+}
+
+/// A signed-in session Rust may serve: a Warden user (checked later), the entries `anonymous`
+/// allows, and a `user_return_to` the app saved before sign-in (kept as it is). No flash: the
+/// next page Rails renders shows it.
+fn signed_in(session: &Map<String, Json>) -> bool {
+    session.contains_key(WARDEN_USER_KEY)
+        && session.iter().all(|(key, value)| match key.as_str() {
+            WARDEN_USER_KEY => WardenUser::from_session(session).is_some(),
+            "user_return_to" => value.is_string(),
+            _ => plain_session_entry(key, value),
+        })
+}
+
+fn plain_session_entry(key: &str, value: &Json) -> bool {
+    match key {
         "session_id" => value.as_str().is_some_and(|id| !id.is_empty()),
         CSRF_SESSION_KEY => value
             .as_str()
             .is_some_and(|t| RealToken::decode(t).is_some()),
         _ => false,
-    })
+    }
+}
+
+/// `ActiveRecord::RecordNotFound` (or `ActionController::RoutingError`) in production:
+/// ShowExceptions hands it to PublicExceptions, which sends public/404.html (`page`) with only its
+/// type and length. No cookie: the exception skips the cookie jar and the session store. HSTS, the
+/// request id and the runtime come from the middleware outside it; Puma drops the body of a HEAD
+/// and keeps its length.
+pub fn not_found(
+    page: &Bytes,
+    head: bool,
+    request_id: Option<HeaderValue>,
+    started: Instant,
+) -> Response {
+    let mut response = Response::new(if head {
+        Body::empty()
+    } else {
+        Body::from(page.clone())
+    });
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    let out = response.headers_mut();
+    out.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=UTF-8"),
+    );
+    out.insert(header::CONTENT_LENGTH, HeaderValue::from(page.len()));
+    out.insert(header::STRICT_TRANSPORT_SECURITY, headers::HSTS);
+    if let Some(id) = request_id {
+        out.insert("x-request-id", id);
+    }
+    out.insert("x-runtime", headers::runtime(started));
+    response
 }
 
 /// `request.format` is HTML: `Some(vary)` when it is, `vary` true when Rails read it from
@@ -418,21 +572,26 @@ fn is_blank(text: &str) -> bool {
     text.bytes().all(|b| b" \t\n\x0b\x0c\r".contains(&b))
 }
 
-/// `extract_locale` without a user: a valid parameter, else a valid cookie, else Arabic.
-fn locale_for(param: Option<&str>, cookie: Option<&str>) -> &'static str {
+/// `extract_locale`: a valid parameter, else a valid cookie, else the signed-in user's saved
+/// locale when valid, else Arabic.
+fn locale_for(param: Option<&str>, cookie: Option<&str>, user: Option<&str>) -> &'static str {
     let valid = |locale: Option<&str>| i18n::LOCALES.into_iter().find(|l| Some(*l) == locale);
-    valid(param).or(valid(cookie)).unwrap_or("ar")
+    valid(param)
+        .or(valid(cookie))
+        .or(valid(user))
+        .unwrap_or("ar")
 }
 
-/// `persist_locale_preference` without a user: the cookie is saved when a `locale` parameter was
-/// given (not blank) and the cookie differs.
+/// `persist_locale_preference`: the cookie is saved when it differs and either a `locale`
+/// parameter was given (not blank) or a user is signed in.
 fn set_locale_cookie(
     cookie: Option<&str>,
     param: Option<&str>,
     locale: &str,
+    signed_in: bool,
     now: SystemTime,
 ) -> Option<String> {
-    if !param.is_some_and(|p| !is_blank(p)) || cookie == Some(locale) {
+    if !(signed_in || param.is_some_and(|p| !is_blank(p))) || cookie == Some(locale) {
         return None;
     }
     let expires = headers::http_date(headers::a_year_after(now));
@@ -504,12 +663,15 @@ mod tests {
     #[test]
     fn locale_and_its_cookie_as_switch_locale_does() {
         let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_797_093_531);
-        assert_eq!(locale_for(None, None), "ar");
-        assert_eq!(locale_for(Some("fr"), Some("en")), "en");
-        assert_eq!(locale_for(Some("ar"), Some("en")), "ar");
+        assert_eq!(locale_for(None, None, None), "ar");
+        assert_eq!(locale_for(Some("fr"), Some("en"), None), "en");
+        assert_eq!(locale_for(Some("ar"), Some("en"), None), "ar");
+        assert_eq!(locale_for(None, Some("fr"), Some("en")), "en");
+        assert_eq!(locale_for(None, Some("ar"), Some("en")), "ar");
+        assert_eq!(locale_for(None, None, Some("fr")), "ar");
         let set = |cookie, param| {
-            let locale = locale_for(param, cookie);
-            set_locale_cookie(cookie, param, locale, now)
+            let locale = locale_for(param, cookie, None);
+            set_locale_cookie(cookie, param, locale, false, now)
         };
         assert_eq!(
             set(None, Some("en")).as_deref(),
@@ -522,6 +684,90 @@ mod tests {
         assert_eq!(set(None, Some(" ")), None);
         assert!(set(Some("en"), Some("fr")).is_none());
         assert!(set(Some("fr"), Some("fr")).is_some());
+        // Signed in, the cookie follows the locale even without a parameter.
+        assert!(set_locale_cookie(None, None, "ar", true, now).is_some());
+        assert!(set_locale_cookie(Some("ar"), None, "ar", true, now).is_none());
+    }
+
+    fn visit_with(
+        session: serde_json::Value,
+        query: &str,
+        cookie: &str,
+    ) -> Option<(Visit, WardenUser)> {
+        let keys = Keys::derive("html-test-not-a-secret");
+        let raw = keys.write_encrypted(SESSION_COOKIE, &session, None);
+        let cookie = format!("{SESSION_COOKIE}={}{cookie}", rails_session::escape(&raw));
+        let req = axum::http::Request::builder()
+            .uri(format!("/resumes/1/experiences{query}"))
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .expect("a request");
+        Visit::read_signed_in(&req, &keys)
+    }
+
+    #[test]
+    fn signed_in_sessions_and_their_locale() {
+        let user = serde_json::json!([[7], "$2a$04$salt"]);
+        let (mut visit, warden) = visit_with(
+            serde_json::json!({"session_id": "abc", "warden.user.user.key": user, "user_return_to": "/resumes"}),
+            "",
+            "",
+        )
+        .expect("signed in");
+        assert_eq!(warden.id, 7);
+        assert!(visit.real_token.is_none(), "no CSRF token is made for JSON");
+        assert_eq!(visit.sign_in("en"), Some(()));
+        assert_eq!(visit.locale, "en");
+        assert!(
+            visit
+                .set_locale
+                .as_deref()
+                .is_some_and(|c| c.starts_with("locale=en;"))
+        );
+
+        // The cookie or parameter differs from the user's saved locale: Rails saves it on the user.
+        let (mut visit, _) = visit_with(
+            serde_json::json!({"warden.user.user.key": user}),
+            "",
+            "; locale=en",
+        )
+        .expect("signed in");
+        assert_eq!(visit.sign_in("ar"), None);
+        let (mut visit, _) = visit_with(
+            serde_json::json!({"warden.user.user.key": user}),
+            "?locale=ar",
+            "",
+        )
+        .expect("signed in");
+        assert_eq!(visit.sign_in("ar"), Some(()));
+        assert!(visit.set_locale.is_some());
+        let (mut visit, _) = visit_with(
+            serde_json::json!({"warden.user.user.key": user}),
+            "",
+            "; locale=ar",
+        )
+        .expect("signed in");
+        assert_eq!(visit.sign_in("ar"), Some(()));
+        assert!(visit.set_locale.is_none(), "the cookie already says ar");
+
+        for refused in [
+            serde_json::json!({"session_id": "abc"}),
+            serde_json::json!({"warden.user.user.key": [7, "salt"]}),
+            serde_json::json!({"warden.user.user.key": user, "flash": {"discard": [], "flashes": {"notice": "x"}}}),
+            serde_json::json!({"warden.user.user.key": user, "social_return_to": "/x"}),
+            serde_json::json!({"warden.user.user.key": user, "user_return_to": 5}),
+            serde_json::json!({"warden.user.user.key": user, "_csrf_token": "not base64!"}),
+        ] {
+            assert!(visit_with(refused.clone(), "", "").is_none(), "{refused}");
+        }
+        assert!(
+            visit_with(
+                serde_json::json!({"warden.user.user.key": user}),
+                "",
+                "; remember_user_token=x"
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -536,6 +782,8 @@ mod tests {
             serde_json::json!({"_csrf_token": "not base64!"}),
         ] {
             assert!(!anonymous(bad.as_object().expect("a map")), "{bad}");
+            let user = bad.get("warden.user.user.key").is_some();
+            assert_eq!(signed_in(bad.as_object().expect("a map")), user, "{bad}");
         }
     }
 }

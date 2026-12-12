@@ -1,0 +1,274 @@
+# frozen_string_literal: true
+
+# The signed-in fixtures of the Rust port's recording (rust/README.md, Resumes): three users and
+# their résumés with fixed ids, texts and timestamps, written straight to the tables (no
+# callbacks, no validations, as old rows and drafts may hold what the models now refuse).
+#
+#   rust/rails-server --runner rust/fixtures/seed.rb              seed (bin/rust-record does)
+#   rust/rails-server --runner rust/fixtures/seed.rb FILE         seed, then write FILE: each
+#                                                                 section as Rails renders it
+#   rust/rails-server --runner rust/fixtures/seed.rb --inputs FILE  write the signed-in requests
+#
+# Seeding again replaces the same rows and clears the recording's cache, so a recording always
+# starts from the same database. It refuses any database but cvcraft_rust_record. FILE (rust/fixtures/resumes.json) is what ResumesController's
+# section endpoints answer, byte for byte; the Rust tests compare their own answer with it
+# (rust/fixtures/cross-check). --inputs writes rust/inputs/resumes.jsonl: session cookies for
+# these users, encrypted with rust/rails-server's dummy SECRET_KEY_BASE and no expiry, so the
+# file stays valid. Run it again only when the users or cases change, and commit the result.
+module RustSeed
+  # rust/rails-server's dummy key: the recorded cookies are only valid with it.
+  RECORD_SECRET_KEY_BASE = "rust-record-not-a-secret"
+
+  # BCrypt of "rust-record" at cost 4; the first 29 characters are Devise's authenticatable_salt.
+  PASSWORDS = {
+    ar: "$2a$04$Mmb4uL7.3i.F9llQbC4uaO09QoCE7wwwnq8JYfrqkSUCWYTUShBN.",
+    en: "$2a$04$672Kk.CJF1D0cUTeopvR1uUOkB3iPCaeKuhmhOnCx2POVlObkm5Iq",
+    empty: "$2a$04$xOomVLuKKZKhr/tutlpm7u7MA7LXe4acTLFw5ei3C9NtRirbhd6GG"
+  }.freeze
+
+  USERS = {
+    ar: { id: 3_000_000_001, email: "rust-cv-ar@example.test", name: "Rust CV", locale: "ar" },
+    en: { id: 3_000_000_002, email: "rust-cv-en@example.test", name: "Rust CV English", locale: "en" },
+    empty: { id: 3_000_000_003, email: "rust-cv-empty@example.test", name: "Rust CV Empty", locale: "ar" }
+  }.freeze
+
+  # A user id no row has.
+  GONE_USER_ID = 3_000_000_009
+
+  # User agents of the browser cases (rust/app/src/allow_browser.rs).
+  BROWSERS = {
+    "chrome" => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " \
+                "Chrome/131.0.0.0 Safari/537.36",
+    "ios-safari" => "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 " \
+                    "(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+    "old-safari" => "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 " \
+                    "(KHTML, like Gecko) Version/15.6 Safari/605.1.15"
+  }.freeze
+
+  RESUMES = {
+    full: 3_000_000_101, # every section, English text, HTML-special characters
+    arabic: 3_000_000_102, # a draft: Arabic summary and duties, as the builder keeps them before translation
+    empty: 3_000_000_103, # no sections
+    float: 3_000_000_104, # a float in a json column: Rust leaves it to Rails
+    english: 3_000_000_201 # the English user's
+  }.freeze
+
+  SECTIONS = {
+    "experiences" => :work_experiences,
+    "skills_section" => :skills,
+    "educations" => :educations,
+    "certifications_section" => :certifications,
+    "languages_section" => :languages
+  }.freeze
+
+  T0 = Time.utc(2026, 11, 1, 9, 30, 15.123456r)
+
+  module_function
+
+  def at(minutes)
+    T0 + (minutes * 60)
+  end
+
+  def seed!
+    database = ActiveRecord::Base.connection.current_database
+    abort "#{database}: seed only the recording's database (cvcraft_rust_record)" unless database == "cvcraft_rust_record"
+
+    resume_ids = RESUMES.values
+    user_ids = USERS.values.map { |u| u[:id] } + [ GONE_USER_ID ]
+    ActiveRecord::Base.transaction do
+      [ WorkExperience, Skill, Education, Certification, Language ].each { |m| m.where(resume_id: resume_ids).delete_all }
+      Resume.where(id: resume_ids).or(Resume.where(user_id: user_ids)).delete_all
+      User.where(id: user_ids).delete_all
+
+      USERS.each do |key, user|
+        User.insert!(user.merge(encrypted_password: PASSWORDS.fetch(key), created_at: at(0), updated_at: at(0)))
+      end
+
+      ar = USERS[:ar][:id]
+      Resume.insert_all!(uniform([
+        resume(RESUMES[:full], ar, complete_name: "Sara <Dev> & Co", email: "sara@example.test",
+               phone_number: "+966 50 000 0000", city: "Riyadh", country: "Saudi Arabia",
+               professional_summary: "ملخص قديم", professional_summary_english: "Builds \"fast\" Rails & Rust apps.\nLine two ",
+               created_at: at(1), updated_at: at(2)),
+        resume(RESUMES[:arabic], ar, complete_name: "سارة", is_draft: true,
+               professional_summary: "مطورة برمجيات بخبرة عشر سنوات", professional_summary_english: nil,
+               created_at: at(3), updated_at: at(4)),
+        resume(RESUMES[:empty], ar, complete_name: "Empty", created_at: at(5), updated_at: at(5)),
+        resume(RESUMES[:float], ar, complete_name: "Float", created_at: at(6), updated_at: at(6)),
+        resume(RESUMES[:english], USERS[:en][:id], complete_name: "John Smith", professional_summary_english: "Engineer.",
+               created_at: at(7), updated_at: at(7))
+      ]))
+
+      WorkExperience.insert_all!(uniform([
+        # Inserted newest first: the endpoint orders by start_date.
+        { id: 3_000_001_001, resume_id: RESUMES[:full], company: "Acme & Sons", job_title: "Lead <Engineer>", position: "Lead",
+          start_date: "2022-03", end_date: nil, is_current: true,
+          responsibilities: "Led the team.\nShipped \"v2\".", english_description: nil, arabic_description: nil,
+          created_at: at(10), updated_at: at(11) },
+        { id: 3_000_001_002, resume_id: RESUMES[:full], company: "Initech", job_title: "Engineer", position: nil,
+          start_date: "2019-01", end_date: "2022-02", is_current: false,
+          responsibilities: nil, english_description: "Wrote software.", arabic_description: nil,
+          created_at: at(12), updated_at: at(12) },
+        { id: 3_000_001_003, resume_id: RESUMES[:arabic], company: "شركة المثال", job_title: "مطورة", position: nil,
+          start_date: "2020-05", end_date: nil, is_current: nil,
+          responsibilities: "تطوير الأنظمة وصيانتها", arabic_description: "تطوير الأنظمة وصيانتها في الشركة",
+          english_description: nil, created_at: at(13), updated_at: at(13) },
+        { id: 3_000_001_004, resume_id: RESUMES[:float], company: "Floats Inc", job_title: "Engineer", start_date: "2021-01",
+          created_at: at(14), updated_at: at(14) },
+        { id: 3_000_001_005, resume_id: RESUMES[:english], company: "Globex", job_title: "Engineer", start_date: "2018-06",
+          end_date: "2020-01", created_at: at(15), updated_at: at(15) }
+      ]))
+      # json columns keep their text as written: spacing, a repeated key, escapes.
+      execute "UPDATE work_experiences SET ats_keywords = $$[ \"rails\",  \"<rust> & co\", {\"z\": 1, \"a\": null, \"z\": [2, true]}, \"\\u00e9\\/\" ]$$::json " \
+              "WHERE resume_id = #{RESUMES[:full]} AND company = 'Acme & Sons'"
+      execute "UPDATE work_experiences SET ats_keywords = '{\"score\": 0.5}'::json WHERE resume_id = #{RESUMES[:float]}"
+
+      Skill.insert_all!(uniform([
+        { id: 3_000_002_001, resume_id: RESUMES[:full], category: "Technical", skill_names: [ "Ruby", "Rust", "<SQL>" ],
+          created_at: at(20), updated_at: at(20) },
+        { id: 3_000_002_002, resume_id: RESUMES[:full], category: "Soft", skill_names: nil, name: "Leadership", level: "expert",
+          created_at: at(21), updated_at: at(21) },
+        { id: 3_000_002_003, resume_id: RESUMES[:arabic], category: "تقنية", skill_names: [ "روبي", "Rails" ],
+          created_at: at(22), updated_at: at(22) }
+      ]))
+      # Blank text reads as nil through the JSON coder.
+      execute "UPDATE skills SET skill_names = '  ' WHERE resume_id = #{RESUMES[:full]} AND category = 'Soft'"
+
+      Education.insert_all!(uniform([
+        { id: 3_000_003_001, resume_id: RESUMES[:full], degree: "BSc Computer Science", institution: "KSU", start_date: "2014-09",
+          end_date: "2018-06", gpa: "4.5/5", is_current: false, created_at: at(30), updated_at: at(30) },
+        { id: 3_000_003_002, resume_id: RESUMES[:arabic], degree: "بكالوريوس", institution: "جامعة الملك سعود", start_date: "2012",
+          end_date: nil, gpa: nil, is_current: true, created_at: at(31), updated_at: at(31) }
+      ]))
+      Certification.insert_all!(uniform([
+        { id: 3_000_004_001, resume_id: RESUMES[:full], name: "AWS SA", organization: "Amazon", date: "2023-04",
+          created_at: at(40), updated_at: at(40) }
+      ]))
+      Language.insert_all!(uniform([
+        { id: 3_000_005_001, resume_id: RESUMES[:full], language: "Arabic", proficiency: "Native", created_at: at(50), updated_at: at(50) },
+        { id: 3_000_005_002, resume_id: RESUMES[:full], language: "English", proficiency: "Fluent", created_at: at(51), updated_at: at(51) },
+        { id: 3_000_005_003, resume_id: RESUMES[:arabic], language: "العربية", proficiency: "اللغة الأم", created_at: at(52), updated_at: at(52) }
+      ]))
+    end
+    # The recording's own cache: ResumesController keeps each section 10 minutes, home the user
+    # count (which the seeded users change) and its fragments.
+    Rails.cache.clear
+  end
+
+  # insert_all! takes rows with the same keys: the missing ones are nil.
+  def uniform(rows)
+    keys = rows.flat_map(&:keys).uniq
+    rows.map { |row| keys.to_h { |key| [ key, row[key] ] } }
+  end
+
+  def resume(id, user_id, **attrs)
+    { id: id, user_id: user_id, title: nil, target_position: nil, summary: nil, ats_score: nil,
+      professional_summary: nil, complete_name: nil, email: nil, phone_number: nil, city: nil, country: nil,
+      professional_summary_english: nil, is_draft: false, source: "manual" }.merge(attrs)
+  end
+
+  def execute(sql)
+    ActiveRecord::Base.connection.execute(sql)
+  end
+
+  # What each section endpoint answers for each seeded résumé, as ResumesController renders it
+  # (`render json: relation.as_json`), and the Rack::ETag of that body.
+  def sections
+    RESUMES.except(:float).to_h do |name, id|
+      resume = Resume.find(id)
+      bodies = SECTIONS.to_h do |endpoint, association|
+        relation = resume.public_send(association)
+        relation = relation.order(start_date: :asc) if endpoint == "experiences"
+        body = relation.as_json.to_json
+        [ endpoint, { "body" => body, "etag" => "W/\"#{Digest::SHA256.hexdigest(body)[0, 32]}\"" } ]
+      end
+      [ name.to_s, { "id" => id, "sections" => bodies } ]
+    end
+  end
+
+  # A `_cvcraft_session=` cookie (escaped, as a browser sends it) holding `data`, with no
+  # expiry, encrypted as the cookie store encrypts it.
+  def session_cookie(data)
+    env = Rack::MockRequest.env_for("https://example.test/")
+    jar = ActionDispatch::Request.new(Rails.application.env_config.merge(env)).cookie_jar
+    jar.encrypted["_cvcraft_session"] = { value: data }
+    "_cvcraft_session=#{Rack::Utils.escape(jar["_cvcraft_session"])}"
+  end
+
+  def signed_in(user, csrf: true, **extra)
+    password = PASSWORDS.fetch(user)
+    data = { "session_id" => Digest::MD5.hexdigest("rust-record-#{user}"),
+             "warden.user.user.key" => [ [ USERS.fetch(user)[:id] ], password[0, 29] ] }
+    data["_csrf_token"] = Base64.urlsafe_encode64(Digest::SHA256.digest("rust-record-#{user}"), padding: false) if csrf
+    session_cookie(data.merge(extra))
+  end
+
+  def inputs
+    abort "run with rust/rails-server's SECRET_KEY_BASE" unless Rails.application.secret_key_base == RECORD_SECRET_KEY_BASE
+
+    ar, en, empty = signed_in(:ar), signed_in(:en, csrf: false), signed_in(:empty)
+    full, arabic, english = RESUMES.values_at(:full, :arabic, :english)
+    cases = []
+    add = lambda do |name, path, cookie: nil, method: "GET", headers: {}|
+      headers = headers.merge("Cookie" => cookie) if cookie
+      cases << { "name" => name, "method" => method, "path" => path }.merge(headers.empty? ? {} : { "headers" => headers })
+    end
+    fetch = { "Accept" => "*/*" } # what the builder's fetch() sends
+
+    SECTIONS.each_key do |endpoint|
+      # The Arabic user: no locale cookie yet (Rails sets one), then with it.
+      add.("resume-#{endpoint}-ar", "/resumes/#{full}/#{endpoint}", cookie: ar, headers: fetch)
+      add.("resume-#{endpoint}-ar-cookie", "/resumes/#{full}/#{endpoint}", cookie: "#{ar}; locale=ar", headers: fetch)
+      add.("resume-#{endpoint}-en", "/resumes/#{english}/#{endpoint}", cookie: "locale=en; #{en}", headers: fetch)
+      add.("resume-#{endpoint}-arabic", "/resumes/#{arabic}/#{endpoint}", cookie: ar, headers: fetch)
+      add.("resume-#{endpoint}-empty-cv", "/resumes/#{RESUMES[:empty]}/#{endpoint}", cookie: ar)
+      add.("resume-#{endpoint}-other-user", "/resumes/#{full}/#{endpoint}", cookie: en, headers: fetch)
+      add.("resume-#{endpoint}-signed-out", "/resumes/#{full}/#{endpoint}", headers: fetch)
+    end
+    add.("resume-experiences-en-param", "/resumes/#{english}/experiences?locale=en", cookie: en)
+    add.("resume-experiences-browser-accept", "/resumes/#{full}/experiences", cookie: ar,
+         headers: { "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" })
+    add.("resume-experiences-no-accept", "/resumes/#{full}/experiences", cookie: ar)
+    add.("resume-experiences-head", "/resumes/#{full}/experiences", cookie: ar, method: "HEAD")
+    etag = sections.dig("full", "sections", "experiences", "etag")
+    add.("resume-experiences-if-none-match", "/resumes/#{full}/experiences", cookie: "#{ar}; locale=ar",
+         headers: { "If-None-Match" => etag })
+    add.("resume-experiences-missing", "/resumes/3000000999/experiences", cookie: ar)
+    add.("resume-experiences-empty-account", "/resumes/#{full}/experiences", cookie: empty)
+    add.("resume-experiences-id-suffix", "/resumes/#{full}abc/experiences", cookie: ar)
+    add.("resume-experiences-id-word", "/resumes/abc/experiences", cookie: ar)
+    add.("resume-experiences-float", "/resumes/#{RESUMES[:float]}/experiences", cookie: ar)
+    add.("resume-experiences-return-to", "/resumes/#{full}/experiences",
+         cookie: signed_in(:ar, "user_return_to" => "/resumes"))
+    add.("resume-experiences-flash", "/resumes/#{full}/experiences",
+         cookie: signed_in(:ar, "flash" => { "discard" => [], "flashes" => { "notice" => "Saved" } }))
+    add.("resume-experiences-stale-salt", "/resumes/#{full}/experiences",
+         cookie: session_cookie("warden.user.user.key" => [ [ USERS[:ar][:id] ], "$2a$04$notthesaltanymore0000000" ]))
+    add.("resume-experiences-gone-user", "/resumes/#{full}/experiences",
+         cookie: session_cookie("warden.user.user.key" => [ [ GONE_USER_ID ], PASSWORDS[:ar][0, 29] ]))
+    add.("resume-experiences-signed-out-json", "/resumes/#{full}/experiences", headers: { "Accept" => "application/json" })
+    add.("resume-experiences-xhr", "/resumes/#{full}/experiences", cookie: ar, headers: { "X-Requested-With" => "XMLHttpRequest" })
+    add.("resume-experiences-post", "/resumes/#{full}/experiences", cookie: ar, method: "POST")
+    add.("resume-experiences-query", "/resumes/#{full}/experiences?page=2", cookie: ar)
+    add.("resume-experiences-format", "/resumes/#{full}/experiences.json", cookie: ar)
+    add.("resume-experiences-remember-me", "/resumes/#{full}/experiences", cookie: "#{ar}; remember_user_token=x")
+    # Real browsers: Rust answers the current ones, Rails turns Safari 15 away (406).
+    BROWSERS.each do |name, agent|
+      add.("resume-experiences-#{name}", "/resumes/#{full}/experiences", cookie: ar, headers: fetch.merge("User-Agent" => agent))
+    end
+    cases
+  end
+end
+
+case ARGV.first
+when "--inputs"
+  out = ARGV.fetch(1)
+  File.write(out, RustSeed.inputs.map { |c| JSON.generate(c) }.join("\n") + "\n")
+  puts "#{out}: #{File.readlines(out).size} requests"
+else
+  RustSeed.seed!
+  if (out = ARGV.first)
+    File.write(out, JSON.pretty_generate(RustSeed.sections) + "\n")
+    puts "#{out}: the seeded sections as Rails renders them"
+  end
+end

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Records what the Rails app answers on the public routes, for the Rust port.
+# Records what the Rails app answers on the routes the Rust port has taken
+# (rust/inputs/*.jsonl: the public pages, and the signed-in resume sections).
 # Cases land in rust/app-cases/http/; `rust-anything app replay .` checks a build
 # against them. See rust/README.md.
 #
@@ -24,13 +25,17 @@ cd "$(dirname "$0")/.."
 [ -d node_modules ] || npm install --no-audit --no-fund
 npm run --silent build:css
 rust/rails-server --prepare
+# The signed-in cases' users and résumés, with fixed ids and timestamps.
+rust/rails-server --runner rust/fixtures/seed.rb
+mkdir -p tmp
+cat rust/inputs/*.jsonl > tmp/rust-inputs.jsonl
 
 exec rust-anything app record . \
   --http \
   --name seera \
   --ready "GET /up" \
   --ready-timeout 120 \
-  --inputs rust/inputs/public.jsonl \
+  --inputs tmp/rust-inputs.jsonl \
   --no-traps \
   --effects http,smtp \
   --normalize timestamps \
