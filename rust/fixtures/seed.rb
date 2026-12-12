@@ -8,6 +8,7 @@
 #   rust/rails-server --runner rust/fixtures/seed.rb FILE         seed, then write FILE: each
 #                                                                 section as Rails renders it
 #   rust/rails-server --runner rust/fixtures/seed.rb --inputs FILE  write the signed-in requests
+#   rust/rails-server --runner rust/fixtures/seed.rb --admin-inputs FILE  write the admin requests
 #
 # Seeding again replaces the same rows and clears the recording's cache, so a recording always
 # starts from the same database. It refuses any database but cvcraft_rust_record (or cvcraft_rust_record_<suffix>). FILE (rust/fixtures/resumes.json) is what ResumesController's
@@ -63,6 +64,18 @@ module RustSeed
 
   T0 = Time.utc(2026, 11, 1, 9, 30, 15.123456r)
 
+  # The admin pages (rust/app/src/units/admin/): 22 more users, so the users list has a second
+  # page (20 a page), among them a nameless one, one with HTML in its name, a long name, an Arabic
+  # one; a résumé with a title and ATS score; six CV generations (a second page in the user's
+  # table, 5 a page) and two translations for the Arabic user. The Health page's rows are made
+  # an hour before seeding, with fixed durations (its windows count back from now).
+  ADMIN_USERS = (611..632).map { |n| 3_000_000_000 + n }.freeze
+  ADMIN_RESUME = 3_000_000_301
+  CV_GENERATIONS = (1..6).map { |n| 3_000_006_000 + n }.freeze
+  AI_TRANSLATIONS = [ 3_000_007_001, 3_000_007_002 ].freeze
+  # The recording's dummy admin credentials (rust/rails-server).
+  ADMIN_AUTH = "Basic #{Base64.strict_encode64('rust-admin:rust-record-admin')}"
+
   module_function
 
   def at(minutes)
@@ -76,9 +89,10 @@ module RustSeed
       abort "#{database}: seed only the recording's database (cvcraft_rust_record or cvcraft_rust_record_*)"
     end
 
-    resume_ids = RESUMES.values
-    user_ids = USERS.values.map { |u| u[:id] } + [ GONE_USER_ID ]
+    resume_ids = RESUMES.values + [ ADMIN_RESUME ]
+    user_ids = USERS.values.map { |u| u[:id] } + [ GONE_USER_ID ] + ADMIN_USERS
     ActiveRecord::Base.transaction do
+      [ CvGeneration, AiTranslation, CvAnalysis ].each { |m| m.where(user_id: user_ids).delete_all }
       [ WorkExperience, Skill, Education, Certification, Language ].each { |m| m.where(resume_id: resume_ids).delete_all }
       Resume.where(id: resume_ids).or(Resume.where(user_id: user_ids)).delete_all
       User.where(id: user_ids).delete_all
@@ -154,10 +168,46 @@ module RustSeed
         { id: 3_000_005_002, resume_id: RESUMES[:full], language: "English", proficiency: "Fluent", created_at: at(51), updated_at: at(51) },
         { id: 3_000_005_003, resume_id: RESUMES[:arabic], language: "العربية", proficiency: "اللغة الأم", created_at: at(52), updated_at: at(52) }
       ]))
+      seed_admin!
     end
     # The recording's own cache: ResumesController keeps each section 10 minutes, home the user
     # count (which the seeded users change) and its fragments.
     Rails.cache.clear
+  end
+
+  def seed_admin!
+    names = { 11 => nil, 12 => "<b>Bold & \"quoted\"</b> 'x'", 13 => "A very long name that goes on and on past fifty characters",
+              14 => "مستخدم عربي" }
+    User.insert_all!(ADMIN_USERS.map do |id|
+      n = id - 3_000_000_000
+      { id: id, email: "rust-admin-#{n}@example.test", name: names.fetch(n, "Admin User #{n}"), locale: "en",
+        encrypted_password: PASSWORDS.fetch(:empty), created_at: at(60 + n), updated_at: at(60 + n) }
+    end)
+    Resume.insert_all!(uniform([
+      resume(ADMIN_RESUME, ADMIN_USERS.first, complete_name: "Nameless <Owner>", email: "owner@example.test",
+             title: "Senior Engineer & Lead of a team with a title over fifty characters", ats_score: 87,
+             created_at: at(70), updated_at: at(71))
+    ]))
+    ar = USERS[:ar][:id]
+    statuses = %w[completed failed processing completed cancelled draft]
+    CvGeneration.insert_all!(uniform(CV_GENERATIONS.each_with_index.map do |id, i|
+      { id: id, user_id: ar, resume_id: i.even? ? RESUMES[:full] : nil, status: statuses[i],
+        ai_model: i == 5 ? "cv_builder" : "claude-sonnet", tokens_used: i == 2 ? nil : 1000 + i,
+        job_description: "Job #{i}", created_at: at(80 + i), updated_at: at(81 + i) }
+    end))
+    AiTranslation.insert_all!(uniform([
+      { id: AI_TRANSLATIONS[0], user_id: ar, resume_id: RESUMES[:full], arabic_text: "نص عربي طويل " * 6,
+        english_text: "Long English text <with tags> & more, past the fifty character cut", ai_model: "claude-sonnet",
+        status: "completed", tokens_used: 321, created_at: at(90), updated_at: at(90) },
+      { id: AI_TRANSLATIONS[1], user_id: ar, resume_id: nil, arabic_text: nil, english_text: "Short", ai_model: nil,
+        status: "failed", created_at: at(91), updated_at: at(91) }
+    ]))
+    # Health: three analyses done in 2, 4 and 10.25 seconds and one failed, an hour ago.
+    hour_ago = Time.current.change(usec: 0) - 3600
+    CvAnalysis.insert_all!([ 2, 4, 10.25, nil ].each_with_index.map do |seconds, i|
+      { user_id: USERS[:empty][:id], status: seconds ? "completed" : "failed", original_filename: "cv-#{i}.pdf",
+        created_at: hour_ago - i, updated_at: hour_ago - i + (seconds || 1) }
+    end)
   end
 
   # insert_all! takes rows with the same keys: the missing ones are nil.
@@ -263,6 +313,80 @@ module RustSeed
     end
     edit_cases(add)
     cases
+  end
+
+  # rust/inputs/admin.jsonl: the admin cases.
+  def admin_inputs
+    abort "run with rust/rails-server's SECRET_KEY_BASE" unless Rails.application.secret_key_base == RECORD_SECRET_KEY_BASE
+
+    cases = []
+    admin_cases(lambda do |name, path, cookie: nil, method: "GET", headers: {}|
+      headers = headers.merge("Cookie" => cookie) if cookie
+      cases << { "name" => name, "method" => method, "path" => path }.merge(headers.empty? ? {} : { "headers" => headers })
+    end)
+    cases
+  end
+
+  # The admin panel's read pages (rust/app/src/units/admin/), behind HTTP Basic auth.
+  def admin_cases(add)
+    auth = { "Authorization" => ADMIN_AUTH }
+    page = auth.merge("Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+    bad = ->(credentials) { { "Authorization" => "Basic #{Base64.strict_encode64(credentials)}" } }
+
+    # The 401 Rust answers: no credentials, wrong ones.
+    add.("admin-no-auth", "/admin")
+    add.("admin-users-no-auth", "/admin/users")
+    add.("admin-wrong-password", "/admin", headers: bad.("rust-admin:wrong"))
+    add.("admin-wrong-user", "/admin", headers: bad.("admin:rust-record-admin"))
+    add.("admin-no-colon", "/admin", headers: bad.("rust-admin"))
+    add.("admin-bearer", "/admin", headers: { "Authorization" => "Bearer rust-record-admin" })
+    add.("admin-health-no-auth", "/admin/health")
+    add.("admin-user-no-auth", "/admin/users/#{USERS[:ar][:id]}")
+    # Users: the dashboard (admin root) and its pages and orders.
+    add.("admin-root", "/admin", headers: page)
+    add.("admin-users", "/admin/users", headers: page)
+    add.("admin-users-page-2", "/admin/users?_page=2", headers: auth)
+    add.("admin-users-page-1", "/admin/users?_page=1", headers: auth)
+    add.("admin-users-page-past", "/admin/users?_page=9", headers: auth)
+    add.("admin-root-page-2", "/admin?_page=2", headers: auth)
+    add.("admin-users-order-name", "/admin/users?user%5Border%5D=name&user%5Bdirection%5D=asc", headers: auth)
+    add.("admin-users-order-email-desc", "/admin/users?user[order]=email&user[direction]=desc&_page=2", headers: auth)
+    add.("admin-users-order-id-desc", "/admin?user%5Bdirection%5D=desc&user%5Border%5D=id", headers: auth)
+    add.("admin-users-order-count", "/admin/users?user%5Border%5D=resume_count&user%5Bdirection%5D=desc", headers: auth)
+    add.("admin-users-order-only", "/admin/users?user%5Border%5D=created_at", headers: auth)
+    add.("admin-users-head", "/admin/users", method: "HEAD", headers: auth)
+    add.("admin-users-accept-html", "/admin/users", headers: auth.merge("Accept" => "text/html"))
+    add.("admin-users-session", "/admin/users", cookie: signed_in(:en), headers: auth)
+    add.("admin-users-anonymous-session", "/admin/users",
+         cookie: session_cookie("session_id" => Digest::MD5.hexdigest("rust-admin"),
+                                "_csrf_token" => Base64.urlsafe_encode64(Digest::SHA256.digest("rust-admin"), padding: false)),
+         headers: auth)
+    # Rails keeps these.
+    add.("admin-users-search", "/admin/users?search=rust", headers: auth)
+    add.("admin-users-per-page", "/admin/users?per_page=5", headers: auth)
+    add.("admin-users-page-word", "/admin/users?_page=two", headers: auth)
+    add.("admin-users-flash", "/admin/users",
+         cookie: signed_in(:en, "flash" => { "discard" => [], "flashes" => { "notice" => "User was successfully destroyed." } }),
+         headers: auth)
+    add.("admin-users-json", "/admin/users", headers: auth.merge("Accept" => "application/json"))
+    add.("admin-users-new", "/admin/users/new", headers: auth)
+    add.("admin-users-edit", "/admin/users/#{USERS[:ar][:id]}/edit", headers: auth)
+    add.("admin-users-lowercase-scheme", "/admin/users", headers: { "Authorization" => ADMIN_AUTH.sub("Basic", "basic") })
+    # Résumés.
+    add.("admin-resumes", "/admin/resumes", headers: page)
+    add.("admin-resumes-order-title", "/admin/resumes?resume%5Border%5D=title&resume%5Bdirection%5D=desc", headers: auth)
+    add.("admin-resumes-order-user", "/admin/resumes?resume%5Border%5D=user", headers: auth)
+    # Show pages.
+    add.("admin-user-show", "/admin/users/#{USERS[:ar][:id]}", headers: page)
+    add.("admin-user-show-plain", "/admin/users/#{ADMIN_USERS[1]}", headers: auth)
+    add.("admin-user-show-empty", "/admin/users/#{USERS[:empty][:id]}", headers: auth)
+    add.("admin-user-show-missing", "/admin/users/3000000999", headers: auth)
+    add.("admin-user-show-nested-page", "/admin/users/#{USERS[:ar][:id]}?cv_generations%5Bpage%5D=2", headers: auth)
+    add.("admin-user-show-id-suffix", "/admin/users/#{USERS[:ar][:id]}abc", headers: auth)
+    add.("admin-resume-show", "/admin/resumes/#{RESUMES[:full]}", headers: page)
+    add.("admin-resume-show-admin", "/admin/resumes/#{ADMIN_RESUME}", headers: auth)
+    add.("admin-resume-show-missing", "/admin/resumes/3000000999", headers: auth)
+    add.("admin-health", "/admin/health", headers: page)
   end
 
   # GET /resumes/:id/edit (rust/app/src/units/resume_edit.rs): the builder's page in the app layout.
@@ -392,9 +516,10 @@ when "--auth-inputs"
   out = ARGV.fetch(1)
   File.write(out, RustSeed.auth_inputs.map { |c| JSON.generate(c) }.join("\n") + "\n")
   puts "#{out}: #{File.readlines(out).size} requests"
-when "--inputs"
+when "--inputs", "--admin-inputs"
   out = ARGV.fetch(1)
-  File.write(out, RustSeed.inputs.map { |c| JSON.generate(c) }.join("\n") + "\n")
+  cases = ARGV.first == "--inputs" ? RustSeed.inputs : RustSeed.admin_inputs
+  File.write(out, cases.map { |c| JSON.generate(c) }.join("\n") + "\n")
   puts "#{out}: #{File.readlines(out).size} requests"
 else
   RustSeed.seed!

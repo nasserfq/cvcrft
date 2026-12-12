@@ -7,10 +7,17 @@
 //! read once at start. Re-add them if `wire` rewrites this file. CI replays with every
 //! `RUST_ANYTHING_UNIT_*` name found in `src/` set to `original`.
 
+pub mod admin;
+pub mod ai_tools;
+pub mod app_page;
+pub mod coach;
 pub mod home;
 pub mod html;
+pub mod imports;
+pub mod json_api;
 pub mod login;
 pub mod logout;
+pub mod my_jobs;
 pub mod pages;
 pub mod resume_edit;
 pub mod resumes;
@@ -169,6 +176,110 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_edit::SWITCH),
+        }
+    }
+    // The admin panel's read pages: three switches over one `Admin` (credentials, assets).
+    let admin_on = [
+        admin::USERS_SWITCH,
+        admin::RESUMES_SWITCH,
+        admin::HEALTH_SWITCH,
+    ]
+    .map(&on);
+    if admin_on.contains(&true) {
+        match site().and_then(|site| {
+            admin::Admin::load(root, site, db.clone(), |name| std::env::var(name).ok())
+        }) {
+            Ok(loaded) => {
+                let loaded = Arc::new(loaded);
+                let groups: [&[&str]; 3] = [
+                    &admin::USERS_PATHS,
+                    &admin::RESUMES_PATHS,
+                    &[admin::HEALTH_PATH],
+                ];
+                for (paths, on) in groups.into_iter().zip(admin_on) {
+                    for path in paths.iter().filter(|_| on) {
+                        let loaded = loaded.clone();
+                        router = router.route(
+                            path,
+                            any(move |state, req| admin::serve(loaded, state, req)),
+                        );
+                    }
+                }
+            }
+            Err(why) => {
+                for (switch, on) in [
+                    admin::USERS_SWITCH,
+                    admin::RESUMES_SWITCH,
+                    admin::HEALTH_SWITCH,
+                ]
+                .into_iter()
+                .zip(admin_on)
+                {
+                    if on {
+                        eprintln!("front door: {switch} off: {why}");
+                    }
+                }
+            }
+        }
+    }
+    if on(imports::SWITCH) {
+        match site() {
+            Ok(site) => {
+                let imports = Arc::new(imports::Imports::new(site, db.clone()));
+                for path in imports::PATHS {
+                    let imports = imports.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| imports::serve(imports, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", imports::SWITCH),
+        }
+    }
+    if on(ai_tools::SWITCH) {
+        match site().and_then(|site| ai_tools::AiTools::load(root, site, db.clone())) {
+            Ok(tools) => {
+                let tools = Arc::new(tools);
+                for path in ai_tools::PATHS {
+                    let tools = tools.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| ai_tools::serve(tools, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", ai_tools::SWITCH),
+        }
+    }
+    if on(coach::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match site().and_then(|site| coach::Coach::load(root, site, db.clone(), &vars)) {
+            Ok(coach) => {
+                let coach = Arc::new(coach);
+                for path in coach::PATHS {
+                    let coach = coach.clone();
+                    router =
+                        router.route(path, any(move |state, req| coach::serve(coach, state, req)));
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", coach::SWITCH),
+        }
+    }
+    if on(my_jobs::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match site().and_then(|site| my_jobs::MyJobs::load(root, site, db.clone(), &vars)) {
+            Ok(jobs) => {
+                let jobs = Arc::new(jobs);
+                for path in my_jobs::PATHS {
+                    let jobs = jobs.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| my_jobs::serve(jobs, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", my_jobs::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

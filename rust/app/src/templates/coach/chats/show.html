@@ -1,0 +1,26 @@
+{#
+  packs/coach/app/views/coach/chats/show.html.erb for a signed-in user Coach is on for, and one of
+  their chats. Rust serves no flashed session, so the alert prints nothing. chat_root is the
+  `tag.div` with its data attributes, built by units/coach; send_token is the send_to_seera form's
+  per-form CSRF token; coach_chat_tag is `vite_javascript_tag 'entrypoints/coach_chat.jsx'`.
+#}
+<style>
+  .cc-msg { animation: cc-msgin .7s var(--sr-ease-out) both; }
+  @keyframes cc-msgin { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+  .cc-composer { border: 1px solid var(--sr-line-2); background: var(--sr-surface); border-radius: 24px; transition: border-color .4s, box-shadow .4s; }
+  .cc-composer:focus-within { border-color: var(--sr-main); box-shadow: 0 0 0 4px rgb(11 127 72 / .12); }
+  .cc-composer textarea, .cc-composer textarea:focus { box-shadow: none; }
+  .cc-draft { position: sticky; top: 96px; animation: cc-slidein .9s var(--sr-ease) both .25s; }
+  [dir="rtl"] .cc-draft { animation-name: cc-slidein-rtl; }
+  @keyframes cc-slidein { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
+  @keyframes cc-slidein-rtl { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .cc-msg, .cc-draft { animation: none; } }
+</style>
+
+<div dir="{{ dir }}" class="sr-page relative leading-relaxed">
+  <div class="relative mx-auto max-w-[1200px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-5">
+    <form data-submit-once="true" class="self-end" method="post" action="{{ send_to_seera_path }}"><button class="sr-btn sr-primary font-semibold text-[15px] cursor-pointer" type="submit">{{ t('coach.send_to_seera.button') }}</button><input type="hidden" name="authenticity_token" value="{{ send_token }}" autocomplete="off" /></form>
+    {{ chat_root }}
+  </div>
+</div>
+{{ coach_chat_tag }}
