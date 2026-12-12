@@ -60,11 +60,11 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`302/302 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (28.8% now: the résumé and sign-in cases include 42 that Rails
-must keep, such as signed-out visits, and eight `*-old-safari` cases get Rails' 406).
+`325/325 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (28.6% now: the résumé, sign-in and billing cases include those Rails
+must keep, such as signed-out visits, and nine `*-old-safari` cases get Rails' 406).
 For the same cases it only goes down. With
-every kill switch set to `original` it is 97.4%, not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 97.5%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -85,6 +85,7 @@ back.
 | Login | `RUST_ANYTHING_UNIT_LOGIN` | `AuthController#login` (`GET /login`): the email step and the code step (`otp_sent=true`), with the flash and the social buttons, for a visitor who is not signed in. See Sign-in |
 | Logout | `RUST_ANYTHING_UNIT_LOGOUT` | `AuthController#logout` (`DELETE /auth/logout`, or the header's POST with `_method=delete`) for a signed-in user: Warden's `logout(:user)` on the session, then the redirect to `/?signed_out=true`. See Sign-in |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
+| Credits | `RUST_ANYTHING_UNIT_CREDITS` | `CreditsController#index` (`GET /credits`) for a signed-in user: Rails' 404 when billing is off for them, else the credits page with its signup-bonus write (see Billing) |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -204,7 +205,7 @@ Phase 3b: `GET /resumes/:id/edit` (`app/src/units/resume_edit.rs`), which `edit`
 | Rust serves | Rails keeps |
 | --- | --- |
 | a `step` query key (the redirect from `/resumes/new` adds it; nothing on the server reads it) | any other key but `locale`, `utm_*`, `gclid`, `fbclid`, `ref` |
-| a user Coach, Seera Apply and Billing are off for (`*_ENABLED` not `true`, the email not in `*_TESTERS`, read at start) | a tester or everyone once a flag is on: the header's coach and jobs links and credit chip (`header_credit_balance`) and the form's `data-billing-enabled` are not ported; an email that is not ASCII |
+| a user Coach and Seera Apply are off for (`*_ENABLED` not `true`, the email not in `*_TESTERS`, read at start); Billing may be on (Phase 5: the header's credit chip and `data-billing-enabled="true"`, below) | a tester or everyone once Coach or Seera Apply is on: the header's coach and jobs links are not ported; an email that is not ASCII |
 | a host of letters, digits, dots and dashes in the last `X-Forwarded-Host` entry or `Host` (`request.base_url` for `og:url` and `og:image`, 443 left out) | none, two of a header, IPv6 or anything to escape |
 | the résumé and its rows as `to_json` prints them | a float in `draft_data` or a section's `json` column, as for the sections |
 
@@ -291,6 +292,39 @@ column, so later runs and replays find it forgotten and Rust answers it (the sam
 return path kept) and accept its forms' tokens on `POST /auth/verify_otp`, and find Rust's
 logged-out session signed out, with a token that still passes, and equal to what Rails' own
 logout leaves.
+
+## Billing
+
+Phase 5 (packs/billing): `GET /credits` (`app/src/units/credits.rs`, `RUST_ANYTHING_UNIT_CREDITS`)
+and the header's credit chip on the résumé edit page, for the users billing is on for
+(`BILLING_ENABLED=true`, or the email in `BILLING_TESTERS`, read at start).
+`app/src/units/billing.rs` holds what they share: `Ledger`, the app's database with writes allowed
+(its own pool, as config/database.yml's production block says), and the wallet write
+`Billing::Credits.record!` makes, in one transaction: the user's row `FOR UPDATE`, the idempotency
+key looked up, then `users.credit_balance` (no `updated_at`) and the `credit_ledger_entries` row
+(`balance_after`, reason, key, jsonb metadata, `created_at` = `updated_at` to the microsecond, UTC).
+Rails and Rust writers wait on the same row lock, and a repeated key writes nothing. The only
+write Rust makes so far is the signup bonus (`signup_bonus:<id>`, `SIGNUP_BONUS_CREDITS`, plain
+integers only, else billing stays with Rails), which `Billing::Credits.balance` grants the first
+time billing looks at a user.
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| `GET /credits` for a signed-in user billing is off for: Rails' 404 page (`require_billing!`) | signed out (Rails' redirect to the login page), a session without `session_id` (Rails sees nobody signed in) |
+| `GET /credits` with billing on: balance (after the bonus), the two packs (prices, per-credit price, `data-delay`), the newest 20 ledger entries (`created_at DESC, id DESC`, `%Y-%m-%d %H:%M` UTC), the purchase forms' per-form tokens, the chip | a flash (`complete` and `purchase` leave one), a reason outside `CreditLedgerEntry::REASONS`, Coach or Seera Apply on, a locale Rails would save, another query key, JSON (406), the browsers `allow_browser` refuses |
+| the résumé edit page with billing on: the chip (`header_credit_balance`: the balance when positive, else `Billing::Credits.balance`, which may grant the bonus; only after the résumé is found) and `data-billing-enabled="true"` | as the edit page above |
+
+`POST /credits/purchase`, `GET /credits/complete`, the Moyasar callback and coupon redemption
+(ProfilesController) stay in Rails.
+
+Recording: `rust/fixtures/billing.rb` (`RustBilling`, loaded by `seed.rb`; `seed.rb
+--billing-inputs rust/inputs/billing.jsonl`) seeds five billing testers (`rails-server` names them
+in `BILLING_TESTERS`), a 22-row ledger, purchases and three résumés. `bin/rust-record` and replay
+reset the database before every server start (`fixtures/reset.sh`, `--db-reset`) and print the
+testers' balances, ledger and purchases after every case (`fixtures/dump.sh`, `--db-dump`), so a
+replay compares Rust's wallet writes with Rails' row for row. `rails-server` blanks
+`POSTHOG_API_KEY` (unset, the initializer falls back on a built-in key and posthog-ruby sends from
+a background thread, which lands in a random case's HTTP effects).
 
 ## Browsers
 

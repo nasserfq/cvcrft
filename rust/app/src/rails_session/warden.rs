@@ -162,6 +162,12 @@ impl PgUsers {
     }
 }
 
+/// config/database.yml's production block, as `PgUsers::from_env` connects, for the units that
+/// write (`units::billing`), which open their own pool without `default_transaction_read_only`.
+pub fn connect_options_from_env() -> PgConnectOptions {
+    connect_options(|name| std::env::var(name).ok())
+}
+
 /// config/database.yml's production block.
 pub(super) fn connect_options(env: impl Fn(&str) -> Option<String>) -> PgConnectOptions {
     let port = env("DATABASE_PORT")

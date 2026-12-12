@@ -252,6 +252,10 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
 every change is `insert!` under `user.with_lock`; a repeated key is a no-op. `spend!` refuses overspend.
 `ensure_signup_bonus!` (key `signup_bonus:<user id>`, skipped when `SIGNUP_BONUS_CREDITS=0`).
 Refunds are `grant!` with key `refund:<charge key>`. Reasons: `CreditLedgerEntry::REASONS`.
+The Rust front door (`rust/app/src/units/billing.rs`, `Ledger`) makes one of these writes too: the
+signup bonus, when `GET /credits` or the résumé edit page's credit chip asks for the balance, as `record!`
+does (user row `FOR UPDATE`, key looked up, `update_column` then the entry, one transaction). Any other
+wallet change stays in Rails; change both together.
 
 ## Free-tier counters
 

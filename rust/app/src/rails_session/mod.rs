@@ -38,7 +38,7 @@ pub use csrf::{
 pub use message::as_json_encode;
 pub use warden::{
     PgUsers, SessionUser, USER_KEY as WARDEN_USER_KEY, UserLookup, WardenUser,
-    authenticatable_salt, current_user_id,
+    authenticatable_salt, connect_options_from_env, current_user_id,
 };
 
 /// `config/initializers/session_store.rb`: the cookie store's key.

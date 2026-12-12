@@ -55,8 +55,14 @@ fi
 export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
 export SECRET_KEY_BASE="${SECRET_KEY_BASE:-rust-record-not-a-secret}"
 export BILLING_ENABLED=false COACH_ENABLED=false SEERA_APPLY_ENABLED=false
+# Billing is on for the users rust/fixtures/billing.rb seeds (and no one else).
+export BILLING_TESTERS="rust-billing-new@example.test,rust-billing-en@example.test,rust-billing-zero@example.test,rust-billing-switch@example.test,rust-billing-edit@example.test"
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE \
-  POSTHOG_API_KEY SENTRY_DSN AZURE_OPENAI_API_KEY JEV_API_KEY
+  SENTRY_DSN AZURE_OPENAI_API_KEY JEV_API_KEY
+# Blank, not unset: config/initializers/posthog.rb falls back on a built-in key when it is unset,
+# and posthog-ruby then sends captured exceptions from a background thread, which the HTTP
+# effect sink would record in whichever case runs at the time. A blank key disables the client.
+export POSTHOG_API_KEY=""
 
 case "${RUST_RECORD_ENV:-production}" in
   production)

@@ -7,6 +7,8 @@
 //! read once at start. Re-add them if `wire` rewrites this file. CI replays with every
 //! `RUST_ANYTHING_UNIT_*` name found in `src/` set to `original`.
 
+pub mod billing;
+pub mod credits;
 pub mod home;
 pub mod html;
 pub mod login;
@@ -158,9 +160,18 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", resumes::SWITCH),
         }
     }
+    // The pages that show or change the credit wallet write it through their own pool
+    // (`billing::Ledger`); without one they leave billing testers to Rails.
+    let ledger = billing::Ledger::from_env(|name| std::env::var(name).ok());
+    if let Err(why) = &ledger {
+        eprintln!("front door: billing off: {why}");
+    }
     if on(resume_edit::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
-        match site().and_then(|site| resume_edit::ResumeEdit::load(root, site, db.clone(), &vars)) {
+        let ledger = ledger.clone().ok();
+        match site()
+            .and_then(|site| resume_edit::ResumeEdit::load(root, site, db.clone(), ledger, &vars))
+        {
             Ok(edit) => {
                 let edit = Arc::new(edit);
                 router = router.route(
@@ -169,6 +180,21 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_edit::SWITCH),
+        }
+    }
+    if on(credits::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match ledger.clone().and_then(|ledger| {
+            site().and_then(|site| credits::Credits::load(root, site, db.clone(), ledger, &vars))
+        }) {
+            Ok(credits) => {
+                let credits = Arc::new(credits);
+                router = router.route(
+                    credits::PATH,
+                    any(move |state, req| credits::serve(credits.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", credits::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

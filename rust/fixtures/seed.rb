@@ -155,6 +155,7 @@ module RustSeed
         { id: 3_000_005_003, resume_id: RESUMES[:arabic], language: "العربية", proficiency: "اللغة الأم", created_at: at(52), updated_at: at(52) }
       ]))
     end
+    RustBilling.seed!
     # The recording's own cache: ResumesController keeps each section 10 minutes, home the user
     # count (which the seeded users change) and its fragments.
     Rails.cache.clear
@@ -387,10 +388,18 @@ module RustSeed
   end
 end
 
+require_relative "billing"
+
 case ARGV.first
 when "--auth-inputs"
   out = ARGV.fetch(1)
   File.write(out, RustSeed.auth_inputs.map { |c| JSON.generate(c) }.join("\n") + "\n")
+  puts "#{out}: #{File.readlines(out).size} requests"
+when "--billing-reset"
+  RustBilling.seed!
+when "--billing-inputs"
+  out = ARGV.fetch(1)
+  File.write(out, RustBilling.inputs.map { |c| JSON.generate(c) }.join("\n") + "\n")
   puts "#{out}: #{File.readlines(out).size} requests"
 when "--inputs"
   out = ARGV.fetch(1)

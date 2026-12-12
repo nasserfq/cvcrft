@@ -164,6 +164,28 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   another's Rails cache mid-recording (home's `Link` header then differs; record again).
 - Production: as the other page units, off until `SECRET_KEY_BASE` is a deploy secret.
 
+## Phase 5 status
+
+- Rust answers `GET /credits` (`RUST_ANYTHING_UNIT_CREDITS`, `rust/README.md`, Billing) for a signed-in
+  user: Rails' 404 page when billing is off for them (`require_billing!`); with billing on
+  (`BILLING_ENABLED`, `BILLING_TESTERS`), the balance after `Billing::Credits.balance`, the packs, the
+  newest 20 ledger entries, the purchase forms' per-form tokens and the header's credit chip.
+- The résumé edit page (`RUST_ANYTHING_UNIT_RESUME_EDIT`) now serves billing testers too: the chip
+  (`header_credit_balance`) and `data-billing-enabled="true"`.
+- One wallet write in Rust: the signup bonus (`units/billing.rs`, `Ledger`), as `Credits.record!` makes it
+  (user row `FOR UPDATE`, key lookup, `update_column`, ledger row, one transaction), so Rails and Rust
+  writers serialize on the same lock and the unique key. `docs/state-machines.md` says so.
+- Rails keeps: signed out, sessions without `session_id`, flashes, Coach or Seera Apply testers, a
+  locale to save, other query keys, JSON, `POST /credits/purchase`, `GET /credits/complete`, the Moyasar
+  callback, coupon redemption.
+- Recording: 23 `credits-*` cases in `rust/inputs/billing.jsonl` (`seed.rb --billing-inputs`), with the
+  database reset before each server start (`fixtures/reset.sh`) and the testers' users, ledger and
+  purchases dumped after every case (`fixtures/dump.sh`), so replay compares wallet writes row for row;
+  replay 325/325, fallback 28.6% (93/325); `RUST_ANYTHING_UNIT_CREDITS=original`: 325/325, 32.3%; every
+  switch `original`: 325/325, 97.5%; Thruster -> Puma: 325/325.
+- Production: as the other page units, off until `SECRET_KEY_BASE` is a deploy secret; the unit needs a
+  writable database connection (the read-only `PgUsers` pool is not used for the wallet).
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

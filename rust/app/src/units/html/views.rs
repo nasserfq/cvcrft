@@ -34,6 +34,10 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/auth/login.html"),
     ),
     (
+        "credits/index.html",
+        include_str!("../../templates/credits/index.html"),
+    ),
+    (
         "home/index.html",
         include_str!("../../templates/home/index.html"),
     ),

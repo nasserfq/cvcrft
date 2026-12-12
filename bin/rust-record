@@ -38,6 +38,8 @@ exec rust-anything app record . \
   --inputs tmp/rust-inputs.jsonl \
   --no-traps \
   --effects http,smtp \
+  --db-reset rust/fixtures/reset.sh \
+  --db-dump rust/fixtures/dump.sh \
   --normalize timestamps \
   --normalize uuids \
   --normalize 'csrf=name="csrf-token" content="[^"]*"' \
