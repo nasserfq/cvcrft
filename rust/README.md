@@ -61,11 +61,12 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`302/302 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (28.8% now: the résumé and sign-in cases include 42 that Rails
-must keep, such as signed-out visits, and eight `*-old-safari` cases get Rails' 406).
+`453/453 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (28.0% now, 127/453: the résumé, sign-in, admin, imports and AI
+tools, and Coach and Seera Apply cases include ones Rails must keep, such as signed-out visits,
+flashes and other formats, and the `*-old-safari` cases get Rails' 406).
 For the same cases it only goes down. With
-every kill switch set to `original` it is 97.4%, not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 98.2%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -104,11 +105,13 @@ Thruster sits in front of the front door, so it gzips, caches and adds
 `Vary` and `X-Cache` to a unit's answer as it does to Rails': the units only
 make what Rails makes, and gzip requests are answered by Rust too.
 
-Not ported yet, and why (the admin panel's read pages are in Rust, see Admin): `PATCH /locale/:locale` (saves a signed-in user's
-locale), the email code's `POST /auth/send_otp` and `POST /auth/verify_otp` and social sign-in
-(see Sign-in), the HTML pages for signed-in visitors other than the résumé edit page (the
-app layout and its signed-in header are ported for it; each page's view is next) and
-every route after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
+Not ported yet, and why (the admin panel's read pages, the imports and AI tools polling
+endpoints and the Coach and Seera Apply pages are in Rust, see their sections):
+`PATCH /locale/:locale` (saves a signed-in user's locale), the email code's `POST /auth/send_otp` and
+`POST /auth/verify_otp` and social sign-in (see Sign-in), the uploads and AI requests (see Imports
+and AI tools), the HTML pages for signed-in visitors other than the résumé edit, Coach and Seera
+Apply pages (the app layout and its signed-in header are ported for them; each page's view is
+next) and every route after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
 keeps checking Rails through the front door.
 
 ## HTML pages

@@ -228,6 +228,19 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   `Coach::TurnJob`'s stream (the front door tunnels the WebSocket).
 - Production: as 3b, off until `SECRET_KEY_BASE` is a deploy secret; Billing testers stay with Rails.
 
+## Combined status (Phases 7, 9, 4a, 6 and 8 together)
+
+- One branch carries all units; `Visit::read_as` takes one `Accepts` (`Html`, `Json`, `Form`), so
+  the page, JSON and form readers share one path. The admin seed's 22 users moved to ids
+  `3_000_000_611..632` (they collided with `seed_ai.rb`'s testers).
+- Recording: 453 cases (`public`, `resumes`, `auth`, `admin`, `ai`, `coach`). Replay 453/453,
+  fallback 28.0% (127/453); each switch `original`: 453/453 (admin health 28.5%, admin résumés
+  29.4%, admin users 33.6%, AI tools 34.4%, Coach 31.1%, home 32.9%, imports 33.3%, login 33.1%,
+  logout 30.0%, Seera Apply 30.5%, pages 32.0%, résumés 36.6%, résumé edit 31.1%, robots 29.4%,
+  SEO 37.1%, sitemap 32.7%, trailing slash 31.1%); every switch `original`: 453/453, 98.2% (the rest
+  Thruster cache hits); Thruster -> Puma: 453/453. `home-*` cases still flake when another
+  checkout's seed clears the shared `cvcraft_production_cache` mid-run; replay again.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.
