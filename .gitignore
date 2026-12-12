@@ -52,3 +52,9 @@ node_modules
 
 # CodeGraph local index
 /.codegraph/
+
+# Rust port (rust/README.md): build output and recordings. bin/rust-record
+# writes the cases again; they hold whole pages and are several MB.
+/rust/app/target/
+/rust/app-cases/
+/rust/.app-record/

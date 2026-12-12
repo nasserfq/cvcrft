@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Starts the Rails app the way the recording, replay and the Rust front door
+# all start it: test environment, feature flags off, no cloud credentials.
+# Usage: rust/rails-server PORT   (Postgres at DATABASE_URL, Redis at REDIS_URL)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+port="${1:?usage: rust/rails-server PORT}"
+
+export RAILS_ENV=test
+export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
+export SECRET_KEY_BASE="${SECRET_KEY_BASE:-rust-record-not-a-secret}"
+export BILLING_ENABLED=false COACH_ENABLED=false SEERA_APPLY_ENABLED=false
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE \
+  POSTHOG_API_KEY SENTRY_DSN AZURE_OPENAI_API_KEY JEV_API_KEY
+
+exec bin/rails server -b 127.0.0.1 -p "$port" -P "tmp/pids/rust-anything-$port.pid"

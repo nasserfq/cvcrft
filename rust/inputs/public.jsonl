@@ -1,0 +1,35 @@
+{"name": "up", "method": "GET", "path": "/up"}
+{"name": "home-ar", "method": "GET", "path": "/"}
+{"name": "home-en", "method": "GET", "path": "/?locale=en"}
+{"name": "home-locale-cookie", "method": "GET", "path": "/", "headers": {"Cookie": "locale=en"}}
+{"name": "home-locale-invalid", "method": "GET", "path": "/?locale=fr"}
+{"name": "home-modern-browser", "method": "GET", "path": "/", "headers": {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}}
+{"name": "home-old-browser", "method": "GET", "path": "/", "headers": {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/80.0.3987.149 Safari/537.36"}}
+{"name": "home-link-preview-crawler", "method": "GET", "path": "/", "headers": {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/80.0.3987.149 Safari/537.36 facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"}}
+{"name": "cv-templates-ar", "method": "GET", "path": "/cv-templates"}
+{"name": "cv-templates-en", "method": "GET", "path": "/cv-templates?locale=en"}
+{"name": "cv-template-ar", "method": "GET", "path": "/cv-templates/software-engineer"}
+{"name": "cv-template-en", "method": "GET", "path": "/cv-templates/data-scientist?locale=en"}
+{"name": "cv-template-unknown", "method": "GET", "path": "/cv-templates/no-such-job"}
+{"name": "cv-template-location-ar", "method": "GET", "path": "/cv-templates/riyadh/software-engineer"}
+{"name": "cv-template-location-en", "method": "GET", "path": "/cv-templates/dubai/devops-engineer?locale=en"}
+{"name": "cv-template-location-unknown-city", "method": "GET", "path": "/cv-templates/atlantis/software-engineer"}
+{"name": "cv-template-location-unknown-job", "method": "GET", "path": "/cv-templates/riyadh/no-such-job"}
+{"name": "jobs-ar", "method": "GET", "path": "/jobs"}
+{"name": "jobs-en", "method": "GET", "path": "/jobs?locale=en"}
+{"name": "jobs-city-ar", "method": "GET", "path": "/jobs/riyadh"}
+{"name": "jobs-city-en", "method": "GET", "path": "/jobs/cairo?locale=en"}
+{"name": "jobs-city-unknown", "method": "GET", "path": "/jobs/atlantis"}
+{"name": "sitemap", "method": "GET", "path": "/sitemap.xml"}
+{"name": "privacy-ar", "method": "GET", "path": "/privacy"}
+{"name": "privacy-en", "method": "GET", "path": "/privacy?locale=en"}
+{"name": "terms-ar", "method": "GET", "path": "/terms"}
+{"name": "terms-en", "method": "GET", "path": "/terms?locale=en"}
+{"name": "robots", "method": "GET", "path": "/robots.txt"}
+{"name": "locale-switch-en", "method": "PATCH", "path": "/locale/en", "headers": {"Referer": "/jobs"}}
+{"name": "locale-switch-ar-no-referer", "method": "PATCH", "path": "/locale/ar"}
+{"name": "locale-switch-invalid", "method": "PATCH", "path": "/locale/fr"}
+{"name": "trailing-slash", "method": "GET", "path": "/jobs/"}
+{"name": "trailing-slash-query", "method": "GET", "path": "/cv-templates/?locale=en"}
+{"name": "trailing-slash-head", "method": "HEAD", "path": "/privacy/"}
+{"name": "not-found", "method": "GET", "path": "/does-not-exist"}

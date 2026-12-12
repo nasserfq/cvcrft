@@ -129,3 +129,86 @@ jobs:
           name: screenshots
           path: ${{ github.workspace }}/tmp/screenshots
           if-no-files-found: ignore
+
+  # Rust front door (rust/README.md): records the public routes from Rails, then
+  # checks rust/app answers every one of them as Rails does.
+  rust:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=3
+
+      # GET /up answers 200 only when Redis answers too.
+      redis:
+        image: redis
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432
+      REDIS_URL: redis://localhost:6379/0
+
+    steps:
+      - name: Install packages
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential git libpq-dev libyaml-dev pkg-config
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: .ruby-version
+          bundler-cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+
+      - name: Install JavaScript dependencies
+        run: npm install
+
+      - name: Install rust-anything
+        run: npm i -g rust-anything@5.3.1
+
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+
+      - name: Check formatting
+        working-directory: rust/app
+        run: cargo fmt --check
+
+      - name: Lint
+        working-directory: rust/app
+        run: cargo clippy -- -D warnings
+
+      - name: Test
+        working-directory: rust/app
+        run: cargo test
+
+      - name: Record the Rails app
+        run: bin/rust-record
+
+      - name: Build the front door
+        working-directory: rust/app
+        run: cargo build --release
+
+      - name: Replay the recording against the front door
+        run: rust-anything app replay . --build rust/app/target/release/seera
+
+      - name: Keep the replay report
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-replay-report
+          path: ${{ github.workspace }}/rust/app-cases/replay-report.md
+          if-no-files-found: ignore
