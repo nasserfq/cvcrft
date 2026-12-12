@@ -71,7 +71,7 @@ module RustSeed
 
   def seed!
     database = ActiveRecord::Base.connection.current_database
-    abort "#{database}: seed only the recording's database (cvcraft_rust_record)" unless database == "cvcraft_rust_record"
+    abort "#{database}: seed only the recording's database (cvcraft_rust_record*)" unless database.start_with?("cvcraft_rust_record")
 
     resume_ids = RESUMES.values
     user_ids = USERS.values.map { |u| u[:id] } + [ GONE_USER_ID ]

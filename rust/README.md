@@ -14,7 +14,7 @@ answer itself (see Units). Plan:
 | `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés). `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). |
 | `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
-| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`). |
+| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `ai.jsonl` the imports and AI tools polling endpoints (written by `fixtures/seed_ai.rb --inputs`). |
 | `rails-server` | Starts Rails for record, replay and a local front door: production env behind Thruster (or `RUST_RECORD_ENV=test`), feature flags off, no cloud keys. `--front-door` puts the front door between Thruster and Puma. `--prepare` sets up its database and Vite build. `--runner FILE` runs `bin/rails runner FILE` in the same environment. |
 | `front-door` | The build replay tests: `rails-server --front-door`, Thruster → front door → Puma as in the image. |
 | `app-cases/` | The recording. Git-ignored: `bin/rust-record` writes it again. |
@@ -60,11 +60,12 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`253/253 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (27.3% now: the résumé cases include 25 that Rails
-must keep, such as signed-out visits, and six `*-old-safari` cases get Rails' 406).
+`323/323 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (26.6% now: the résumé cases include 25 that Rails
+must keep, such as signed-out visits, six `*-old-safari` cases get Rails' 406, and
+17 imports and AI tools cases are Rails' redirects, pages and 404s).
 For the same cases it only goes down. With
-every kill switch set to `original` it is 96.8%, not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 97.5%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -83,6 +84,8 @@ back.
 | Résumés | `RUST_ANYTHING_UNIT_RESUMES` | ResumesController's section endpoints for a signed-in user: `GET /resumes/:id/experiences`, `skills_section`, `educations`, `certifications_section`, `languages_section` (JSON the builder fetches when it opens a résumé). See Résumés |
 | Résumé edit | `RUST_ANYTHING_UNIT_RESUME_EDIT` | `ResumesController#edit` (`GET /resumes/:id/edit`): the builder's page in the app layout with the signed-in header, for a signed-in user. See Résumé edit page |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
+| Imports | `RUST_ANYTHING_UNIT_IMPORTS` | `CvImportsController#status`, `#show` and `LinkedinImportsController#status` as JSON for a signed-in user. See Imports and AI tools |
+| AI tools | `RUST_ANYTHING_UNIT_AI_TOOLS` | `CvAnalysesController#status`, `Api::TranslationsController#translation_status`, `CvGenerationsController#status`, `#count`, `#stats` as JSON for a signed-in user. See Imports and AI tools |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -340,3 +343,51 @@ thrust                        PID 1, port 80 (HTTP_PORT), gzip and cache as befo
 - Limits of the proxy: a request body is read whole first (64 MB at most,
   uploads are capped at 10 MB) and Rails must start answering within 60
   seconds.
+
+## Imports and AI tools
+
+Phase 4a: the JSON endpoints the upload and AI pages poll while Rails' Sidekiq jobs run
+(`app/src/units/imports.rs`, `app/src/units/ai_tools.rs`, shared parts in
+`app/src/units/json_api.rs`). Who Rust serves is who the résumé sections serve (see Résumés),
+read with `Visit::read_signed_in_json`, which negotiates the format as Rails does: a `.json`
+path is JSON whatever `Accept` says (no `Vary`); otherwise no `Accept` or a browser's is HTML
+(no `Vary`), and exactly `application/json`, `*/*` or `text/html` is that format with
+`Vary: Accept`. Any other `Accept` or extension goes to Rails.
+
+| Endpoint | Rust answers | Rails keeps |
+| --- | --- | --- |
+| `GET /cv-import/:id/status`, `GET /cv-import/:id` | any of those formats (the actions render JSON without `respond_to`); another user's or a missing import: the controller's JSON 404 | |
+| `GET /linkedin-import/:id/status` | the JSON format | HTML and `*/*` (the status page), another user's import (redirect with a flash) |
+| `GET /cv-analysis/:id/status` | JSON and `*/*` | HTML (redirect), another user's (redirect with a flash) |
+| `GET /api/translation_status/:job_id` | any format, a job id of letters, digits, `_` and `-`; none found: the controller's JSON 404 | other ids, a user who redeemed a coupon, two rows with the same job id and `created_at` |
+| `GET /cv_generations/:id/status` | the JSON format | HTML and `*/*` (the show page), another user's (PublicExceptions' JSON 404) |
+| `GET /cv_generations/count` | JSON and `*/*` | anything else (406) |
+| `GET /cv_generations/stats` | the JSON format, and its 422 when the user has no finished résumé | HTML and `*/*` |
+
+Rows are read as `row_to_json`; `json`/`jsonb` values (`parsed_data`, a generation's
+`metadata` sliced to `CLIENT_METADATA_KEYS`, a translation's `metadata` keys and the `jobs`
+parsed from `english_text`) are printed only when Ruby would print them as serde does: no floats,
+no nesting past `JSON.parse`'s 100, and `english_text` that serde cannot read only when Ruby could
+not either (it does not start like a JSON value). Timestamps are `xmlschema(3)`. A 200 gets the
+ETag, 304 and `Cache-Control` of the résumé sections; a 404 or 422 gets Rack::ETag's `no-cache`
+and no ETag. `translation_status`'s `remaining_summary` and `remaining_jobs` are
+`UserUsageLimits`' for a user with no coupon (5 less the higher of the counter and the completed
+rows); the coupons are the keys of `config/coupons.yml` and their redemptions Redis sets at
+`REDIS_URL` (Rails' default `redis://localhost:6379/1`), checked with one pipelined
+`SISMEMBER` per coupon. A Redis or database error sends the request to Rails.
+
+Stays in Rails, and why: the uploads and AI requests (`POST /cv-import`, `/linkedin-import`,
+`/cv-analysis`, `/api/translate_*`, `/cv_generations` and retry, regenerate, resume_draft): each
+reads the PDF with pdf-reader (Rust would need identical text), writes Active Record-encrypted
+text, throttles in Solid Cache, refuses while `AiCircuit.busy?`, charges through
+`Billing::UsageGate` and enqueues the Sidekiq job; the pages (`/cv-analysis`, `/linkedin-import`,
+`/cv_generations`, the show pages), `translation_limit`, the PDFs (`download_pdf`, `view_pdf`,
+`preview`) and every job. The jobs keep running in Rails' Sidekiq; Rust only reads the rows they
+write.
+
+Recording: `fixtures/seed_ai.rb` seeds three users (Arabic with a finished résumé and used
+counters, English with none, one with a redeemed coupon in Redis) and their imports, analyses,
+translations and generations in every status, with Arabic and HTML-special text, a float, a
+repeated key in a `json` column and a builder-export generation. `seed_ai.rb --inputs` writes the
+70 cases of `inputs/ai.jsonl` (signed in, each status, each format, another user's and missing
+rows, signed out, a flash, odd ids, HEAD).

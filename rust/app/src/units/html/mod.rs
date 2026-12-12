@@ -38,6 +38,8 @@ const HTML: &str = "text/html; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
 /// Rails' default `Cache-Control` for an answer that sets none.
 const PRIVATE: &str = "max-age=0, private, must-revalidate";
+/// Rack::ETag's `Cache-Control` for an answer it does not tag (a status other than 200 or 201).
+const NO_CACHE: &str = "no-cache";
 
 /// Query keys a page may carry that Rails reads nowhere on these pages (campaign tags), besides
 /// `locale`. Any other key, `format` and the route's own names included, goes to Rails.
@@ -106,6 +108,27 @@ pub struct Visit {
     pub first_visit: Option<bool>,
     /// `request.session_options[:skip]`: the session cookie is not written.
     skip_session: bool,
+    /// `request.format` as Rails negotiates it (`Format::Html` for the page units).
+    pub format: Format,
+}
+
+/// `request.format` for a JSON endpoint, as `formats` reads it: the path's `.json`
+/// (`params[:format]`), else `Accept`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Html,
+    Json,
+    /// `*/*`: `respond_to` picks its first format.
+    Any,
+}
+
+/// What a unit lets `Accept` (and the path's format) be.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Accepts {
+    /// A page: an HTML `Accept` only (`html_accept`).
+    Html,
+    /// A JSON endpoint; `true` when the path ended in `.json`.
+    Json(bool),
 }
 
 /// Which sessions a unit serves.
@@ -121,7 +144,7 @@ enum Sessions {
 impl Visit {
     /// The visit, or `None` when Rails should answer it.
     pub fn read(req: &Request, keys: &Keys) -> Option<Self> {
-        let (mut visit, _) = Self::read_as(req, keys, Sessions::Anonymous, &[])?;
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Anonymous, &[], Accepts::Html)?;
         visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
         Some(visit)
     }
@@ -141,7 +164,26 @@ impl Visit {
         keys: &Keys,
         harmless: &[&str],
     ) -> Option<(Self, WardenUser)> {
-        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn, harmless)?;
+        let (mut visit, user) =
+            Self::read_as(req, keys, Sessions::SignedIn, harmless, Accepts::Html)?;
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, user?))
+    }
+
+    /// A signed-in visit to a JSON endpoint (`render json:`), with the format Rails negotiates:
+    /// `json_path` when the route's path ended in `.json` (`params[:format]`, `Accept` unread),
+    /// else from `Accept` (`json_accept`). The session's CSRF token is left as it is: a JSON
+    /// answer prints none. `None` when Rails should answer, as `read_signed_in`.
+    pub fn read_signed_in_json(
+        req: &Request,
+        keys: &Keys,
+        json_path: bool,
+    ) -> Option<(Self, WardenUser)> {
+        let (mut visit, user) =
+            Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Json(json_path))?;
         visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
             Some(token) => Some(RealToken::decode(token.as_str()?)?),
             None => None,
@@ -154,6 +196,7 @@ impl Visit {
         keys: &Keys,
         sessions: Sessions,
         harmless: &[&str],
+        accepts: Accepts,
     ) -> Option<(Self, Option<WardenUser>)> {
         let started = Instant::now();
         let now = SystemTime::now();
@@ -166,7 +209,11 @@ impl Visit {
         {
             return None;
         }
-        let vary_accept = html_accept(headers)?;
+        let (format, vary_accept) = match accepts {
+            Accepts::Html => (Format::Html, html_accept(headers)?),
+            Accepts::Json(true) => (Format::Json, false),
+            Accepts::Json(false) => json_accept(headers)?,
+        };
         let query = Query::read(req.uri().query(), harmless)?;
         let cookies = Cookies::read(headers)?;
         if cookies.get("remember_user_token").is_some() {
@@ -225,6 +272,7 @@ impl Visit {
             vary_accept,
             first_visit,
             skip_session: false,
+            format,
         };
         Some((visit, user))
     }
@@ -335,6 +383,23 @@ impl Visit {
     /// `stylesheet_link_tag` sends.
     pub fn respond_json(self, site: &Site, body: String) -> Option<Response> {
         self.respond_as(site, body, JSON, PRIVATE, None)
+    }
+
+    /// `render json:, status:` of an encoded body for a status other than 200 or 201: no ETag
+    /// (Rack::ETag tags only those), so no 304 either, and Rack::ETag's `no-cache`.
+    pub fn respond_json_status(
+        mut self,
+        site: &Site,
+        body: String,
+        status: StatusCode,
+    ) -> Option<Response> {
+        self.if_none_match = None;
+        let mut response = self.respond_as(site, body, JSON, NO_CACHE, None)?;
+        *response.status_mut() = status;
+        response.headers_mut().remove(header::ETAG);
+        site.rails
+            .controller_headers(status, response.headers_mut());
+        Some(response)
     }
 
     fn respond_as(
@@ -495,6 +560,36 @@ fn html_accept(headers: &HeaderMap) -> Option<bool> {
         Some(true)
     } else {
         None
+    }
+}
+
+/// `request.format` from `Accept` for a path without a format, and whether Rails answers
+/// `Vary: Accept` (`should_apply_vary_header?`): none or a browser's is HTML with no `Vary`;
+/// exactly `application/json`, `*/*` or `text/html` is that format with a `Vary`. `None` for any
+/// other `Accept`.
+fn json_accept(headers: &HeaderMap) -> Option<(Format, bool)> {
+    match html_accept(headers) {
+        Some(false) => Some((Format::Html, false)),
+        Some(true) => {
+            let accept = headers.get(header::ACCEPT)?.as_bytes();
+            Some((
+                if accept == b"*/*" {
+                    Format::Any
+                } else {
+                    Format::Html
+                },
+                true,
+            ))
+        }
+        None => {
+            let mut accepts = headers.get_all(header::ACCEPT).iter();
+            match (accepts.next(), accepts.next()) {
+                (Some(accept), None) if accept.as_bytes() == b"application/json" => {
+                    Some((Format::Json, true))
+                }
+                _ => None,
+            }
+        }
     }
 }
 
@@ -727,6 +822,35 @@ mod tests {
         assert_eq!(vary("application/json"), None);
         assert_eq!(vary("application/json, text/html"), None);
         assert_eq!(vary("text/plain"), None);
+    }
+
+    #[test]
+    fn json_endpoint_formats_as_rails_negotiates_them() {
+        let browser = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+        assert_eq!(json_accept(&headers(&[])), Some((Format::Html, false)));
+        assert_eq!(
+            json_accept(&headers(&[("accept", browser)])),
+            Some((Format::Html, false))
+        );
+        assert_eq!(
+            json_accept(&headers(&[("accept", "application/json")])),
+            Some((Format::Json, true))
+        );
+        assert_eq!(
+            json_accept(&headers(&[("accept", "*/*")])),
+            Some((Format::Any, true))
+        );
+        assert_eq!(
+            json_accept(&headers(&[("accept", "text/html")])),
+            Some((Format::Html, true))
+        );
+        for other in [
+            "application/json, text/plain",
+            "text/plain",
+            "application/xml",
+        ] {
+            assert_eq!(json_accept(&headers(&[("accept", other)])), None, "{other}");
+        }
     }
 
     #[test]

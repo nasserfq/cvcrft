@@ -28,6 +28,12 @@ status, a job that writes one, a charge or a poller. Paths are under `packs/` un
 10. **AI calls go through `AiCircuit.call`** (`AiModel.ask`, `Coach::TurnJob`), and every action that starts
     AI work declares `refuse_when_ai_busy` (`AiCapacity`), which runs before any charge. See below.
 
+Status endpoints read rows only and never change them. The Rust front door may answer some of
+them (`cv-import`/`linkedin-import`/`cv-analysis` status, `translation_status`, a CV generation's
+status, count and stats; `rust/README.md`, Imports and AI tools) with the same JSON: when a status
+or the JSON a poller reads changes here, change `rust/app/src/units/imports.rs` or `ai_tools.rs`
+too, or switch them to `original`.
+
 ## AI breaker and backpressure
 
 `app/services/ai_circuit.rb`, state in `Rails.cache` (Solid Cache in prod, shared by web and Sidekiq).
