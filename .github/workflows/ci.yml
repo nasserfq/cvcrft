@@ -280,7 +280,7 @@ jobs:
           }
           boot on 8080
           # Thruster on port 80, the front door behind it, Puma behind that.
-          processes=$(docker top web-on -eo args)
+          processes=$(docker top web-on -eo pid,args)
           for process in thrust seera-front-door puma; do
             grep -q "$process" <<< "$processes" || { echo "no $process: $processes"; exit 1; }
           done
@@ -299,7 +299,7 @@ jobs:
           [ "$(docker inspect -f '{{.State.ExitCode}}' web-on)" != 137 ] || { echo "killed, not stopped"; docker logs web-on; exit 1; }
           docker rm web-on > /dev/null
           boot off 8081
-          processes=$(docker top web-off -eo args)
+          processes=$(docker top web-off -eo pid,args)
           grep -q thrust <<< "$processes" && grep -q puma <<< "$processes"
           ! grep -q seera-front-door <<< "$processes"
           curl -fsS -o /dev/null http://localhost:8081/
