@@ -32,12 +32,22 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - `rust/app` forwards everything to Rails: replay 35/35, fallback 100%.
 - CI job `rust`: fmt, clippy, tests, record, replay against the front door.
 - Not done yet: recording every route in `bin/rails routes`, a recording
-  database restored from a dump, the Dockerfile build stage, encryption keys.
+  database restored from a dump, encryption keys.
+
+## Phase 1a status
+
+- The image builds the front door (`bin/seera-front-door`); `bin/docker-entrypoint`
+  starts it on port 80 in front of Thruster and Puma (`bin/rails-behind-front-door`).
+  Process tree, signals and IP forwarding: `rust/README.md`, Production.
+- Rust answers the trailing-slash redirect (`RUST_ANYTHING_UNIT_TRAILING_SLASH`):
+  replay 47/47, fallback 74.5%. robots.txt, sitemap.xml and the locale switch
+  stay in Rails for now (reasons in `rust/README.md`, Units).
+- CI replays twice: as built (fallback under 100%) and with every switch `original` (100%).
 
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.
 2. Whole release: the existing Rollback workflow (previous image).
-3. Rust off: last pre-Phase-1 image (kept tagged), or `SEERA_FRONT_DOOR=off` (Phase 1 adds it) so the container starts Rails directly.
+3. Rust off: `SEERA_FRONT_DOOR: "off"` in config/deploy.yml env.clear, then Deploy: the container starts Thruster and Puma on port 80 as before, with no Rust process. Or the last pre-Phase-1 image (kept tagged).
 
 The database never needs rolling back: Rust runs no migrations before Phase 10, Rails migrations stay additive, and Rust writes only Rails-readable formats (session cookie, encrypted columns, ledger rows). Rust job queues drain on rollback; Rails job code stays until Phase 10. Before Phase 1 takes traffic, flip its switch to `original` once in production and back. CI replays with every switch set to `original`.

@@ -37,6 +37,10 @@
 !/app/assets/builds/application.css
 /public/assets
 
+# Ignore Rust build output and the recording (rust/README.md).
+/rust/app/target/
+/rust/app-cases/
+
 # Ignore CI service files.
 /.github
 

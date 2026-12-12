@@ -202,8 +202,22 @@ jobs:
         working-directory: rust/app
         run: cargo build --release
 
+      # Rust answers some routes itself: the fallback rate stays under 100%.
       - name: Replay the recording against the front door
-        run: rust-anything app replay . --build rust/app/target/release/seera
+        shell: bash
+        run: |
+          rust-anything app replay . --build rust/app/target/release/seera | tee "$RUNNER_TEMP/replay.txt"
+          ! grep -q '^Fallback rate: 100.0%' "$RUNNER_TEMP/replay.txt"
+
+      # Every kill switch named in rust/app/src set to `original`: Rails answers
+      # everything again, and still passes 100%.
+      - name: Replay with every unit switched back to Rails
+        shell: bash
+        run: |
+          switches=$(grep -rhoE 'RUST_ANYTHING_UNIT_[A-Z0-9_]+' rust/app/src | sort -u)
+          for switch in $switches; do export "$switch=original"; done
+          rust-anything app replay . --build rust/app/target/release/seera | tee "$RUNNER_TEMP/replay-original.txt"
+          grep -q '^Fallback rate: 100.0%' "$RUNNER_TEMP/replay-original.txt"
 
       - name: Keep the replay report
         uses: actions/upload-artifact@v4

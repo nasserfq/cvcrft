@@ -33,3 +33,15 @@
 {"name": "trailing-slash-query", "method": "GET", "path": "/cv-templates/?locale=en"}
 {"name": "trailing-slash-head", "method": "HEAD", "path": "/privacy/"}
 {"name": "not-found", "method": "GET", "path": "/does-not-exist"}
+{"name": "trailing-slash-many", "method": "GET", "path": "/jobs///"}
+{"name": "trailing-slash-only-slashes", "method": "GET", "path": "///"}
+{"name": "trailing-slash-head-query", "method": "HEAD", "path": "/jobs/?locale=en"}
+{"name": "trailing-slash-empty-query", "method": "GET", "path": "/jobs/?"}
+{"name": "trailing-slash-arabic-path", "method": "GET", "path": "/cv-templates/%D9%85%D9%87%D9%86%D8%AF%D8%B3-%D8%A8%D8%B1%D9%85%D8%AC%D9%8A%D8%A7%D8%AA/"}
+{"name": "trailing-slash-arabic-query", "method": "GET", "path": "/jobs/riyadh/?q=%D8%A7%D9%84%D8%B1%D9%8A%D8%A7%D8%B6&locale=ar"}
+{"name": "trailing-slash-unknown-path", "method": "GET", "path": "/no-such-page/"}
+{"name": "trailing-slash-protocol-relative", "method": "GET", "path": "//cvcrft.example/"}
+{"name": "trailing-slash-posthog-lookalike", "method": "GET", "path": "/ingestion/"}
+{"name": "trailing-slash-post", "method": "POST", "path": "/jobs/"}
+{"name": "trailing-slash-patch-locale", "method": "PATCH", "path": "/locale/en/"}
+{"name": "no-trailing-slash-query", "method": "GET", "path": "/jobs?locale=en&page=2"}

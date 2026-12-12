@@ -77,6 +77,9 @@ env:
     # screenshots but never presses Submit or sends email; remove it to go live.
     SEERA_APPLY_TESTERS: non1993@protonmail.com
     SEERA_APPLY_DRY_RUN: "true"
+    # Rust front door (rust/README.md): "off" starts Thruster and Puma on port
+    # 80 as before. One Rust route back to Rails: RUST_ANYTHING_UNIT_<NAME>: original.
+    SEERA_FRONT_DOOR: "on"
     # Sentry DSNs are meant to be public (they only allow sending events).
     SENTRY_DSN: https://058e816b8430efc0f1c2913d87129bc8@o4512250318618624.ingest.us.sentry.io/4512250323140608
 
