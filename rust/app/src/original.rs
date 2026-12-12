@@ -11,13 +11,14 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
-const ROOT: &str = match option_env!("RUST_ANYTHING_REPO") {
+/// The Rails repository: where the original starts, and where units read its files.
+pub const ROOT: &str = match option_env!("RUST_ANYTHING_REPO") {
     Some(root) => root,
     None => concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
 };
 const RUN: &[&str] = &["rust/rails-server", "{port}"];
 /// Names another script, relative to the repository, that starts the original on the port given
-/// as its argument: production sets it to `bin/rails-behind-front-door` (Thruster and Puma).
+/// as its argument: production sets it to `bin/rails-behind-front-door` (Puma).
 const RUN_ENV: &str = "SEERA_RAILS_SERVER";
 const FALLBACK_LOG: &str = "RUST_ANYTHING_FALLBACK_LOG";
 const READY: Option<&str> = Some("GET /up");
@@ -107,8 +108,8 @@ impl Running {
         }
     }
 
-    /// SIGTERM to the original's own process only, as `docker stop` sends it to PID 1 when there
-    /// is no front door: Thruster passes it on to Puma, which finishes its requests and exits.
+    /// SIGTERM to the original's own process only (Puma, in the image), as Thruster sent it to
+    /// Puma before there was a front door: Puma finishes its requests and exits.
     fn terminate(&self) {
         #[cfg(unix)]
         if let Ok(slot) = self.0.lock()
@@ -143,8 +144,8 @@ impl Drop for Running {
 
 /// Set by Ctrl-C or SIGTERM, which the original also gets: Ctrl-C and a SIGTERM while it starts
 /// go to its whole process group; once it serves, SIGTERM goes to its own process only, as
-/// `docker stop` sent it to Thruster before there was a front door, and Thruster passes it on to
-/// Puma, which finishes the open requests and exits.
+/// Thruster (PID 1, which relays `docker stop`'s SIGTERM here) sent it to Puma before there was a
+/// front door, and Puma finishes the open requests and exits.
 static STOPPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// When Ctrl-C or SIGTERM came: the time `finish` has left counts from here.
 static STOP_REQUESTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
@@ -328,7 +329,7 @@ impl Original {
 /// `X-Forwarded-For` as a reverse proxy passes it on: the values received, joined with `, `,
 /// then the address of the peer that sent the request. Rails takes the visitor from the right of
 /// that list, skipping trusted proxies (loopback and private ranges), so the extra hop changes
-/// nothing for `request.remote_ip`: Thruster already appended the same kind of address before.
+/// nothing for `request.remote_ip`: Thruster, in front, appends the same kind of address.
 pub fn forwarded_for(headers: &HeaderMap, peer: Option<IpAddr>) -> Option<HeaderValue> {
     let mut joined: Vec<u8> = Vec::new();
     for value in headers.get_all("x-forwarded-for") {

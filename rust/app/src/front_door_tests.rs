@@ -141,6 +141,7 @@ async fn answers_the_trailing_slash_redirect_itself() {
         answer.contains("\r\ncontent-type: text/html\r\n"),
         "{answer}"
     );
+    assert!(!answer.contains("\r\nvary:"), "Thruster adds it: {answer}");
     assert!(answer.ends_with("\r\n\r\n"), "an empty body: {answer}");
     let answer = send(
         door,
@@ -163,6 +164,66 @@ async fn kill_switch_sends_the_trailing_slash_back_to_rails() {
     .await;
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
     assert!(answer.contains("GET /jobs/\n"), "{answer}");
+}
+
+#[tokio::test]
+async fn answers_the_sitemap_and_robots_txt_itself_gzip_or_not() {
+    let door = front_door(echo_upstream().await, all_on).await;
+    let answer = send(
+        door,
+        "GET /sitemap.xml HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(
+        answer.contains("\r\ncontent-type: application/xml; charset=utf-8\r\n"),
+        "{answer}"
+    );
+    assert!(answer.contains("<loc>https://cvcrft.com/jobs/riyadh</loc>"));
+    let answer = send(
+        door,
+        "GET /sitemap.xml HTTP/1.1\r\nHost: a\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(
+        !answer.contains("content-encoding"),
+        "Thruster gzips it: {answer}"
+    );
+    assert!(answer.contains("<loc>https://cvcrft.com/jobs/riyadh</loc>"));
+    let answer = send(
+        door,
+        "GET /robots.txt HTTP/1.1\r\nHost: a\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(
+        answer.contains("\r\ncache-control: public, max-age=31556952\r\n"),
+        "{answer}"
+    );
+    assert!(answer.contains("User-agent"), "{answer}");
+    let answer = send(
+        door,
+        "GET /robots.txt HTTP/1.1\r\nHost: a\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(
+        answer.contains("GET /robots.txt\n"),
+        "Rails answers a Range: {answer}"
+    );
+}
+
+#[tokio::test]
+async fn kill_switches_send_robots_and_sitemap_back_to_rails() {
+    let door = front_door(echo_upstream().await, all_original).await;
+    for path in ["/sitemap.xml", "/robots.txt"] {
+        let answer = send(
+            door,
+            &format!("GET {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"),
+        )
+        .await;
+        assert!(answer.contains(&format!("GET {path}\n")), "{answer}");
+    }
 }
 
 /// A stand-in for Action Cable: answers the upgrade with 101, then echoes every byte back.

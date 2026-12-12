@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
-# Starts Rails in production behind the Rust front door (rust/app), which runs
-# this script with a free port once bin/docker-entrypoint has run db:prepare:
-# Thruster takes that port and runs Puma on TARGET_PORT (3000, as without the
-# front door). The front door sends SIGTERM here on shutdown; exec makes
-# Thruster this process, so it passes the signal on to Puma.
+# Starts Puma (bin/rails server) on PORT behind the Rust front door (rust/app),
+# which runs this script with a free internal port once bin/docker-entrypoint
+# has run db:prepare. Thruster sits in front of the front door. The front door
+# sends SIGTERM here on shutdown; exec makes Puma this process, so it finishes
+# its requests and exits.
 # Usage: bin/rails-behind-front-door PORT
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-export HTTP_PORT="${1:?usage: bin/rails-behind-front-door PORT}"
-export TARGET_PORT="${TARGET_PORT:-3000}"
-export PORT="$TARGET_PORT"
+export PORT="${1:?usage: bin/rails-behind-front-door PORT}"
 
-exec ./bin/thrust ./bin/rails server
+exec ./bin/rails server

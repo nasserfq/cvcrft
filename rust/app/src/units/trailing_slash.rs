@@ -1,7 +1,8 @@
 //! Port of `lib/trailing_slash_redirect.rb`, the first Rack middleware Rails runs: a GET or HEAD
 //! whose path ends in `/` gets a 301 to the same path without the trailing slashes, query kept.
 //! PostHog's proxy paths pass through, its API uses trailing slashes. Rails answers this before
-//! SSL, cookies, logging or the request id, so the answer is only these two headers.
+//! SSL, cookies, logging or the request id, so the answer is only these two headers (Thruster, in
+//! front, adds its `Vary` and `X-Cache` as it does to Rails' answer).
 
 use axum::body::Body;
 use axum::extract::Request;
