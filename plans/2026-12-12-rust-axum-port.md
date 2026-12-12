@@ -1,0 +1,43 @@
+# Seera on Rust and Axum: phased port
+
+Plan doc: https://claude.ai/artifact/1LCYRHxhDTFJ6J5BERot3x
+
+Port the Rails app to one Rust binary (Axum + sqlx) in phases, keeping the same
+PostgreSQL database and schema the whole way. A Rust front door (`rust/app`)
+sits where Rails sits and forwards every route it does not own yet to Rails, so
+each phase ships on its own and goes back to Rails with one env var
+(`RUST_ANYTHING_UNIT_<NAME>=original`). rust-anything records what Rails answers
+today (`bin/rust-record`) and a Rust route goes live only when `app replay`
+passes at 100%. Phase 0 changes nothing in production: the Dockerfile and
+deploy config are untouched. How to record and replay: `rust/README.md`.
+
+## Phases
+
+0. Prepare (no user-facing change)
+1. Front door and public pages
+2. Read the Rails session in Rust
+3. Resume builder
+4. Imports and AI tools
+5. Billing
+6. Coach
+7. Login and accounts
+8. Seera Apply
+9. Admin and remaining jobs
+10. Remove Rails
+
+## Phase 0 status
+
+- `bin/rust-record` records 35 requests on the Phase 1 public routes
+  (`rust/inputs/public.jsonl`) from Rails in the test environment.
+- `rust/app` forwards everything to Rails: replay 35/35, fallback 100%.
+- CI job `rust`: fmt, clippy, tests, record, replay against the front door.
+- Not done yet: recording every route in `bin/rails routes`, a recording
+  database restored from a dump, the Dockerfile build stage, encryption keys.
+
+## Rollback (every phase)
+
+1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.
+2. Whole release: the existing Rollback workflow (previous image).
+3. Rust off: last pre-Phase-1 image (kept tagged), or `SEERA_FRONT_DOOR=off` (Phase 1 adds it) so the container starts Rails directly.
+
+The database never needs rolling back: Rust runs no migrations before Phase 10, Rails migrations stay additive, and Rust writes only Rails-readable formats (session cookie, encrypted columns, ledger rows). Rust job queues drain on rollback; Rails job code stays until Phase 10. Before Phase 1 takes traffic, flip its switch to `original` once in production and back. CI replays with every switch set to `original`.
