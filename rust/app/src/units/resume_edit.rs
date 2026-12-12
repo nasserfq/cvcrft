@@ -67,13 +67,13 @@ const RESUME_COLUMNS: [(&str, Kind); 11] = [
 /// A feature flag as `Coach.enabled_for?`, `JobApplications.enabled_for?` and
 /// `Billing.enabled_for?` read it: on for everyone when `<NAME>_ENABLED` is `true`, else for the
 /// emails in `<NAME>_TESTERS` (comma-separated, stripped, any case).
-struct Flag {
+pub(super) struct Flag {
     everyone: bool,
     testers: Vec<String>,
 }
 
 impl Flag {
-    fn load(var: &impl Fn(&str) -> Option<String>, name: &str) -> Self {
+    pub(super) fn load(var: &impl Fn(&str) -> Option<String>, name: &str) -> Self {
         Self {
             everyone: var(&format!("{name}_ENABLED")).as_deref() == Some("true"),
             testers: var(&format!("{name}_TESTERS"))
@@ -86,7 +86,7 @@ impl Flag {
 
     /// `Some(false)` when off for this user; `None` when Ruby's `downcase` and Rust's might
     /// disagree (text that is not ASCII) or an empty email might match an empty entry.
-    fn off_for(&self, email: &str) -> Option<bool> {
+    pub(super) fn off_for(&self, email: &str) -> Option<bool> {
         if self.everyone {
             return Some(false);
         }
@@ -278,7 +278,7 @@ fn route(path: &str) -> Option<i64> {
 }
 
 /// `request.original_fullpath`: the path, and `?` and the query as sent when there is one.
-fn original_fullpath(uri: &Uri) -> String {
+pub(super) fn original_fullpath(uri: &Uri) -> String {
     match uri.query() {
         Some(query) if !query.is_empty() => format!("{}?{query}", uri.path()),
         _ => uri.path().to_string(),

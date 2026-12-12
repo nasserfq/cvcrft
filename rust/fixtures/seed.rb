@@ -10,7 +10,7 @@
 #   rust/rails-server --runner rust/fixtures/seed.rb --inputs FILE  write the signed-in requests
 #
 # Seeding again replaces the same rows and clears the recording's cache, so a recording always
-# starts from the same database. It refuses any database but cvcraft_rust_record. FILE (rust/fixtures/resumes.json) is what ResumesController's
+# starts from the same database. It refuses any database not named cvcraft_rust_record*. FILE (rust/fixtures/resumes.json) is what ResumesController's
 # section endpoints answer, byte for byte; the Rust tests compare their own answer with it
 # (rust/fixtures/cross-check). --inputs writes rust/inputs/resumes.jsonl: session cookies for
 # these users, encrypted with rust/rails-server's dummy SECRET_KEY_BASE and no expiry, so the
@@ -50,6 +50,8 @@ module RustSeed
     arabic: 3_000_000_102, # a draft: Arabic summary and duties, as the builder keeps them before translation
     empty: 3_000_000_103, # no sections
     float: 3_000_000_104, # a float in a json column: Rust leaves it to Rails
+    dates: 3_000_000_105, # the show page's edge cases: odd dates, skill groups, a LinkedIn source
+    parse_date: 3_000_000_106, # a date only Date.parse reads: Rust leaves the show page to Rails
     english: 3_000_000_201 # the English user's
   }.freeze
 
@@ -71,13 +73,15 @@ module RustSeed
 
   def seed!
     database = ActiveRecord::Base.connection.current_database
-    abort "#{database}: seed only the recording's database (cvcraft_rust_record)" unless database == "cvcraft_rust_record"
+    abort "#{database}: seed only a recording database (cvcraft_rust_record*)" unless database.start_with?("cvcraft_rust_record")
 
     resume_ids = RESUMES.values
     user_ids = USERS.values.map { |u| u[:id] } + [ GONE_USER_ID ]
     ActiveRecord::Base.transaction do
+      resume_ids |= Resume.where(user_id: user_ids).ids
       [ WorkExperience, Skill, Education, Certification, Language ].each { |m| m.where(resume_id: resume_ids).delete_all }
-      Resume.where(id: resume_ids).or(Resume.where(user_id: user_ids)).delete_all
+      LinkedinImport.where(resume_id: resume_ids).or(LinkedinImport.where(user_id: user_ids)).delete_all
+      Resume.where(id: resume_ids).delete_all
       User.where(id: user_ids).delete_all
 
       USERS.each do |key, user|
@@ -96,7 +100,10 @@ module RustSeed
         resume(RESUMES[:empty], ar, complete_name: "Empty", created_at: at(5), updated_at: at(5)),
         resume(RESUMES[:float], ar, complete_name: "Float", created_at: at(6), updated_at: at(6)),
         resume(RESUMES[:english], USERS[:en][:id], complete_name: "John Smith", professional_summary_english: "Engineer.",
-               created_at: at(7), updated_at: at(7))
+               created_at: at(7), updated_at: at(7)),
+        resume(RESUMES[:dates], ar, complete_name: "  Nora   Al-Saud\t", email: " ", phone_number: "+966 <1>", city: "",
+               country: "KSA & Co", target_position: "Senior <Dev>", source: "linkedin", created_at: at(8), updated_at: at(9)),
+        resume(RESUMES[:parse_date], ar, complete_name: "Parse Date", created_at: at(8), updated_at: at(8))
       ]))
 
       WorkExperience.insert_all!(uniform([
@@ -116,7 +123,17 @@ module RustSeed
         { id: 3_000_001_004, resume_id: RESUMES[:float], company: "Floats Inc", job_title: "Engineer", start_date: "2021-01",
           created_at: at(14), updated_at: at(14) },
         { id: 3_000_001_005, resume_id: RESUMES[:english], company: "Globex", job_title: "Engineer", start_date: "2018-06",
-          end_date: "2020-01", created_at: at(15), updated_at: at(15) }
+          end_date: "2020-01", created_at: at(15), updated_at: at(15) },
+        # The show page's dates: a month past 12 and a day past the month are nil to the helper.
+        { id: 3_000_001_006, resume_id: RESUMES[:dates], company: "Odd Dates", job_title: "", position: "Legacy <Pos>",
+          start_date: "2020-13", end_date: "06/2021", is_current: false, arabic_description: "  ",
+          english_description: "Line one\nLine 'two'", created_at: at(16), updated_at: at(16) },
+        { id: 3_000_001_007, resume_id: RESUMES[:dates], company: nil, job_title: "Analyst", start_date: " 2018-02-28 ",
+          end_date: "2019", is_current: nil, responsibilities: "  ", created_at: at(17), updated_at: at(17) },
+        { id: 3_000_001_008, resume_id: RESUMES[:dates], company: "No Dates", job_title: "Intern", start_date: nil,
+          end_date: "2019-02-29", is_current: true, created_at: at(18), updated_at: at(18) },
+        { id: 3_000_001_009, resume_id: RESUMES[:parse_date], company: "Parsed", job_title: "Engineer", start_date: "March 2020",
+          created_at: at(19), updated_at: at(19) }
       ]))
       # json columns keep their text as written: spacing, a repeated key, escapes.
       execute "UPDATE work_experiences SET ats_keywords = $$[ \"rails\",  \"<rust> & co\", {\"z\": 1, \"a\": null, \"z\": [2, true]}, \"\\u00e9\\/\" ]$$::json " \
@@ -129,7 +146,18 @@ module RustSeed
         { id: 3_000_002_002, resume_id: RESUMES[:full], category: "Soft", skill_names: nil, name: "Leadership", level: "expert",
           created_at: at(21), updated_at: at(21) },
         { id: 3_000_002_003, resume_id: RESUMES[:arabic], category: "تقنية", skill_names: [ "روبي", "Rails" ],
-          created_at: at(22), updated_at: at(22) }
+          created_at: at(22), updated_at: at(22) },
+        # Grouped by category: "Tools" twice, the locale's "uncategorized" (no heading), none, blank.
+        { id: 3_000_002_004, resume_id: RESUMES[:dates], category: "Tools", skill_names: [ "Git", "<Vim>" ],
+          created_at: at(23), updated_at: at(23) },
+        { id: 3_000_002_005, resume_id: RESUMES[:dates], category: "غير مصنف", skill_names: [ "Excel" ],
+          created_at: at(24), updated_at: at(24) },
+        { id: 3_000_002_006, resume_id: RESUMES[:dates], category: nil, skill_names: [], name: "Legacy",
+          created_at: at(25), updated_at: at(25) },
+        { id: 3_000_002_007, resume_id: RESUMES[:dates], category: "Tools", skill_names: [ "Make" ],
+          created_at: at(26), updated_at: at(26) },
+        { id: 3_000_002_008, resume_id: RESUMES[:dates], category: " ", skill_names: nil, name: nil,
+          created_at: at(27), updated_at: at(27) }
       ]))
       # Blank text reads as nil through the JSON coder.
       execute "UPDATE skills SET skill_names = '  ' WHERE resume_id = #{RESUMES[:full]} AND category = 'Soft'"
@@ -138,16 +166,32 @@ module RustSeed
         { id: 3_000_003_001, resume_id: RESUMES[:full], degree: "BSc Computer Science", institution: "KSU", start_date: "2014-09",
           end_date: "2018-06", gpa: "4.5/5", is_current: false, created_at: at(30), updated_at: at(30) },
         { id: 3_000_003_002, resume_id: RESUMES[:arabic], degree: "بكالوريوس", institution: "جامعة الملك سعود", start_date: "2012",
-          end_date: nil, gpa: nil, is_current: true, created_at: at(31), updated_at: at(31) }
+          end_date: nil, gpa: nil, is_current: true, created_at: at(31), updated_at: at(31) },
+        { id: 3_000_003_003, resume_id: RESUMES[:dates], degree: "MSc", institution: nil, start_date: "2015",
+          end_date: "2019-06-31", gpa: "  ", is_current: false, created_at: at(32), updated_at: at(32) }
       ]))
       Certification.insert_all!(uniform([
         { id: 3_000_004_001, resume_id: RESUMES[:full], name: "AWS SA", organization: "Amazon", date: "2023-04",
-          created_at: at(40), updated_at: at(40) }
+          created_at: at(40), updated_at: at(40) },
+        { id: 3_000_004_002, resume_id: RESUMES[:dates], name: "CKA", organization: nil, date: "2023-04-15",
+          created_at: at(41), updated_at: at(41) },
+        { id: 3_000_004_003, resume_id: RESUMES[:dates], name: "Old", organization: " ", date: "13/2020",
+          created_at: at(42), updated_at: at(42) }
       ]))
       Language.insert_all!(uniform([
         { id: 3_000_005_001, resume_id: RESUMES[:full], language: "Arabic", proficiency: "Native", created_at: at(50), updated_at: at(50) },
         { id: 3_000_005_002, resume_id: RESUMES[:full], language: "English", proficiency: "Fluent", created_at: at(51), updated_at: at(51) },
-        { id: 3_000_005_003, resume_id: RESUMES[:arabic], language: "العربية", proficiency: "اللغة الأم", created_at: at(52), updated_at: at(52) }
+        { id: 3_000_005_003, resume_id: RESUMES[:arabic], language: "العربية", proficiency: "اللغة الأم", created_at: at(52), updated_at: at(52) },
+        { id: 3_000_005_004, resume_id: RESUMES[:dates], language: "French", proficiency: "", created_at: at(53), updated_at: at(53) }
+      ]))
+      # The edit link: the English résumé's own LinkedIn import; for the LinkedIn-sourced one the
+      # user's latest completed import.
+      LinkedinImport.insert_all!(uniform([
+        { id: 3_000_006_001, user_id: USERS[:en][:id], resume_id: RESUMES[:english], status: "completed",
+          created_at: at(60), updated_at: at(60) },
+        { id: 3_000_006_002, user_id: ar, resume_id: nil, status: "completed", created_at: at(61), updated_at: at(61) },
+        { id: 3_000_006_003, user_id: ar, resume_id: nil, status: "completed", created_at: at(62), updated_at: at(62) },
+        { id: 3_000_006_004, user_id: ar, resume_id: nil, status: "failed", created_at: at(63), updated_at: at(63) }
       ]))
     end
     # The recording's own cache: ResumesController keeps each section 10 minutes, home the user
@@ -174,7 +218,7 @@ module RustSeed
   # What each section endpoint answers for each seeded résumé, as ResumesController renders it
   # (`render json: relation.as_json`), and the Rack::ETag of that body.
   def sections
-    RESUMES.except(:float).to_h do |name, id|
+    RESUMES.except(:float, :dates, :parse_date).to_h do |name, id|
       resume = Resume.find(id)
       bodies = SECTIONS.to_h do |endpoint, association|
         relation = resume.public_send(association)
@@ -257,7 +301,54 @@ module RustSeed
       add.("resume-experiences-#{name}", "/resumes/#{full}/experiences", cookie: ar, headers: fetch.merge("User-Agent" => agent))
     end
     edit_cases(add)
+    show_cases(add)
     cases
+  end
+
+  # GET /resumes/:id (rust/app/src/units/resume_show.rs): the résumé page and its JSON.
+  def show_cases(add)
+    ar, en = signed_in(:ar), signed_in(:en, csrf: false)
+    full, arabic, english = RESUMES.values_at(:full, :arabic, :english)
+    page = { "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }
+    json = { "Accept" => "application/json" }
+    show = ->(id) { "/resumes/#{id}" }
+
+    add.("resume-show-ar", show.(full), cookie: ar, headers: page)
+    add.("resume-show-ar-cookie", show.(full), cookie: "#{ar}; locale=ar", headers: page)
+    add.("resume-show-en", show.(english), cookie: "locale=en; #{en}", headers: page) # no CSRF token yet; a LinkedIn import
+    add.("resume-show-en-param", "#{show.(english)}?locale=en", cookie: en, headers: page)
+    add.("resume-show-draft", show.(arabic), cookie: ar, headers: page)
+    add.("resume-show-empty-cv", show.(RESUMES[:empty]), cookie: ar)
+    add.("resume-show-dates", show.(RESUMES[:dates]), cookie: ar, headers: page)
+    add.("resume-show-accept-html", show.(full), cookie: ar, headers: { "Accept" => "text/html" })
+    add.("resume-show-head", show.(full), cookie: ar, method: "HEAD")
+    add.("resume-show-return-to", show.(full), cookie: signed_in(:ar, "user_return_to" => "/resumes"))
+    add.("resume-show-other-user", show.(full), cookie: en, headers: page)
+    add.("resume-show-missing", show.(3_000_000_999), cookie: ar)
+    add.("resume-show-json", "#{show.(full)}.json", cookie: ar)
+    add.("resume-show-json-accept", show.(full), cookie: "#{ar}; locale=ar", headers: json)
+    add.("resume-show-json-en", "#{show.(english)}.json", cookie: "locale=en; #{en}", headers: json)
+    add.("resume-show-json-draft", "#{show.(arabic)}.json", cookie: ar)
+    add.("resume-show-json-head", "#{show.(full)}.json", cookie: ar, method: "HEAD")
+    # Rails keeps these.
+    add.("resume-show-json-other-user", "#{show.(full)}.json", cookie: en)
+    add.("resume-show-json-missing", show.(3_000_000_999), cookie: ar, headers: json)
+    add.("resume-show-parse-date", show.(RESUMES[:parse_date]), cookie: ar, headers: page)
+    add.("resume-show-signed-out", show.(full), headers: page)
+    add.("resume-show-signed-out-json", "#{show.(full)}.json")
+    add.("resume-show-float", show.(RESUMES[:float]), cookie: ar)
+    add.("resume-show-flash", show.(full),
+         cookie: signed_in(:ar, "flash" => { "discard" => [], "flashes" => { "notice" => "Saved" } }))
+    add.("resume-show-stale-salt", show.(full),
+         cookie: session_cookie("warden.user.user.key" => [ [ USERS[:ar][:id] ], "$2a$04$notthesaltanymore0000000" ]))
+    add.("resume-show-id-suffix", show.("#{full}abc"), cookie: ar)
+    add.("resume-show-query", "#{show.(full)}?page=2", cookie: ar)
+    add.("resume-show-format-query", "#{show.(full)}?format=json", cookie: ar)
+    add.("resume-show-xml", "#{show.(full)}.xml", cookie: ar)
+    add.("resume-show-remember-me", show.(full), cookie: "#{ar}; remember_user_token=x")
+    BROWSERS.each do |name, agent|
+      add.("resume-show-#{name}", show.(full), cookie: ar, headers: page.merge("User-Agent" => agent))
+    end
   end
 
   # GET /resumes/:id/edit (rust/app/src/units/resume_edit.rs): the builder's page in the app layout.

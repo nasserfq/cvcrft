@@ -11,6 +11,7 @@ pub mod home;
 pub mod html;
 pub mod pages;
 pub mod resume_edit;
+pub mod resume_show;
 pub mod resumes;
 pub mod robots;
 pub mod seo;
@@ -141,6 +142,19 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_edit::SWITCH),
+        }
+    }
+    if on(resume_show::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match site().and_then(|site| resume_show::ResumeShow::load(root, site, db.clone(), &vars)) {
+            Ok(show) => {
+                let show = Arc::new(show);
+                router = router.route(
+                    resume_show::PATH,
+                    any(move |state, req| resume_show::serve(show.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", resume_show::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

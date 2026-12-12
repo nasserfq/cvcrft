@@ -62,6 +62,10 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/resumes/new.html"),
     ),
     (
+        "resumes/show.html",
+        include_str!("../../templates/resumes/show.html"),
+    ),
+    (
         "seo/cities_index.html",
         include_str!("../../templates/seo/cities_index.html"),
     ),

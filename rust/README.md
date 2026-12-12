@@ -60,11 +60,11 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`253/253 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (27.3% now: the résumé cases include 25 that Rails
-must keep, such as signed-out visits, and six `*-old-safari` cases get Rails' 406).
+`286/286 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (29.0% now: the résumé cases include 39 that Rails
+must keep, such as signed-out visits, and seven `*-old-safari` cases get Rails' 406).
 For the same cases it only goes down. With
-every kill switch set to `original` it is 96.8%, not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 97.2%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -82,6 +82,7 @@ back.
 | Home | `RUST_ANYTHING_UNIT_HOME` | `HomeController#index` (`/`) for anonymous visitors: see HTML pages. A first visit (no query, no session cookie, no locale cookie) gets Rails' Cloudflare edge page (`Cache-Control: max-age=0, public, s-maxage=60`, no `Set-Cookie`, no CSRF tags, a plain language link); `?signed_out=true` goes to Rails. Reads `User.count` through `PgUsers` (kept 10 minutes, as `Rails.cache` does; a failed count sends `/` to Rails for a minute) and the ATS previews in `public/ats_previews` (read at start). No preload `Link` header: Rails sends it only when the head fragment is rendered afresh |
 | Résumés | `RUST_ANYTHING_UNIT_RESUMES` | ResumesController's section endpoints for a signed-in user: `GET /resumes/:id/experiences`, `skills_section`, `educations`, `certifications_section`, `languages_section` (JSON the builder fetches when it opens a résumé). See Résumés |
 | Résumé edit | `RUST_ANYTHING_UNIT_RESUME_EDIT` | `ResumesController#edit` (`GET /resumes/:id/edit`): the builder's page in the app layout with the signed-in header, for a signed-in user. See Résumé edit page |
+| Résumé page | `RUST_ANYTHING_UNIT_RESUME_SHOW` | `ResumesController#show` (`GET /resumes/:id`, `/resumes/:id.json`): the résumé page in the app layout, and its JSON, for a signed-in user. See Résumé page |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
@@ -178,11 +179,10 @@ an edit, so after an edit Rails may answer the older copy for up to 10 minutes; 
 answers what the database holds.
 
 Stays in Rails, and why: `GET /resumes` (runs `ResumeDraftDeduplicator`, which deletes
-drafts), `GET /resumes/new` (creates a draft), `GET /resumes/:id` (its own view, with the AI
-translations; the layout is ready, see Résumé edit page), `GET /resumes/:id/generate_pdf` (PDF,
+drafts), `GET /resumes/new` (creates a draft), `GET /resumes/:id/generate_pdf` (PDF,
 rate limited), and every POST, PATCH and DELETE.
 
-How the recording signs in: `fixtures/seed.rb` gives three users (an Arabic one with four
+How the recording signs in: `fixtures/seed.rb` gives three users (an Arabic one with six
 résumés, an English one, one with none) fixed ids, BCrypt hashes and timestamps, and
 `seed.rb --inputs` writes their `_cvcraft_session` cookies, encrypted with
 `rust/rails-server`'s dummy `SECRET_KEY_BASE` and no expiry, into `inputs/resumes.jsonl`. The cases:
@@ -226,6 +226,34 @@ parameter, a user with no CSRF token yet, a draft, an empty résumé, `?step=2`,
 `user_return_to`, another user's résumé and a missing one (404); and what Rails keeps: signed
 out, a flash, a stale salt, a float, an odd id, another query key, JSON, remember-me, and the
 three browsers.
+
+### Résumé page
+
+Phase 3c: `GET /resumes/:id` (`app/src/units/resume_show.rs`), show.html.erb in the app layout
+(`templates/resumes/show.html`), and its JSON. Who Rust serves is who the edit page serves, plus:
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| HTML as for the edit page; JSON for `/resumes/:id.json` (no `Vary`) or `Accept: application/json` exactly (`Vary: Accept`) | `?format=`, other extensions, any other `Accept` |
+| dates the helper reads itself: blank, `YYYY-MM`, `YYYY-MM-DD` (1583 on), `MM/YYYY`, `YYYY`, one line | any other date text: `parse_date` hands it to `Date.parse` |
+| skill names that are a list of strings, or nil/empty (the legacy `name` then) | anything else in `skill_names` (Ruby prints or raises) |
+| another user's résumé or none, in HTML: Rails' 404 page | the same in JSON: PublicExceptions answers JSON |
+
+The JSON is `as_json(only: [...], methods: [:pdf_url])` after `set_resume` (English summary in the
+summary), timestamps as `xmlschema(3)`. The page computes what the view computes with Ruby:
+experiences by `start_date`, the other sections in the association's order, skills grouped by
+category in first-seen order (no heading for blank or the locale's "uncategorized"),
+`date_range`/`format_date`, `[city, country].compact.join(separator)`, the footer's
+`strftime` in UTC, and the edit link (`linkedin_import_for_edit`: the résumé's own LinkedIn import,
+else for a `linkedin` source the user's latest completed one). The template list in the PDF form
+is `AtsTemplatePdfService.template_catalog`, read at start from the presets
+(`ats_style_catalog.rb`'s list, each file's `def self.key = "..."` and `display_name`); a preset
+written any other way keeps the unit off.
+
+Cases (`resume-show-*`): the edit page's, plus a résumé of odd dates, grouped skills and a LinkedIn
+source (`resume-show-dates`), a LinkedIn import (`resume-show-en`), JSON by extension and by
+`Accept` (and HEAD), and what Rails keeps: a `Date.parse` date, JSON for another user's résumé or a
+missing one, `?format=json`, `.xml`.
 
 ## Browsers
 

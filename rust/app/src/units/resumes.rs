@@ -198,7 +198,7 @@ pub(super) fn association(table: &str) -> Option<Section> {
 
 /// The section an endpoint renders: `@resume.work_experiences.order(start_date: :asc)` for
 /// `experiences`, the plain association (no order) for the others.
-fn section(endpoint: &str) -> Option<Section> {
+pub(super) fn section(endpoint: &str) -> Option<Section> {
     match endpoint {
         "experiences" => Some(Section {
             table: "work_experiences",

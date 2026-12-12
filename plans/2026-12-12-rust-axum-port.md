@@ -138,6 +138,21 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - Production: as 3a, off until `SECRET_KEY_BASE` is a deploy secret; with `BILLING_TESTERS`,
   `COACH_TESTERS` and `SEERA_APPLY_TESTERS` naming one tester, that tester's edits stay with Rails.
 
+## Phase 3c status
+
+- Rust answers the résumé page, `GET /resumes/:id` (`RUST_ANYTHING_UNIT_RESUME_SHOW`,
+  `rust/README.md`, Résumé page): show.html.erb in the app layout, and its JSON
+  (`/resumes/:id.json` or `Accept: application/json`: `as_json(only:, methods: [:pdf_url])`), for the
+  same signed-in users as 3b. The page's Ruby (dates through ResumesHelper, skills grouped by
+  category, the location, the LinkedIn edit link, the ATS template list read from the presets) is
+  ported; a date only `Date.parse` reads, odd skill names, `?format=` or another user's résumé in
+  JSON stay with Rails.
+- Recording: 33 `resume-show-*` cases, two new seeded résumés (odd dates and grouped skills; a
+  `Date.parse` date) and LinkedIn imports. Replay 286/286, fallback 29.0% (83/286);
+  `RUST_ANYTHING_UNIT_RESUME_SHOW=original`: 286/286, 35.7%; every switch `original`: 286/286,
+  97.2% (the rest Thruster cache hits).
+- Left in Rails: `/resumes`, `/resumes/new`, `generate_pdf`, every write.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.
