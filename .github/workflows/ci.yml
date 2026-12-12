@@ -279,7 +279,7 @@ jobs:
           boot() {
             local mode=$1 port=$2
             docker run -d --name "web-$mode" --network host \
-              -e RAILS_ENV=production -e SECRET_KEY_BASE=ci-only-not-secret \
+              -e RAILS_ENV=production -e SECRET_KEY_BASE=ci-only-not-secret -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=ci-only-not-secret \
               -e DATABASE_HOST=localhost -e DATABASE_USER=postgres -e CVCRAFT_DATABASE_PASSWORD=postgres \
               -e DATABASE_NAME="cvcraft_ci_$mode" -e REDIS_URL=redis://localhost:6379/0 \
               -e HTTP_PORT="$port" -e SEERA_FRONT_DOOR="$mode" seera:ci
