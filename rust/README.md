@@ -58,9 +58,9 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`104/104 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (41.3% now). It only goes down. With every kill
-switch set to `original` it is 92.3%, not 100%: the 8 cases recorded with
+`138/138 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (28.3% now). It only goes down. With every kill
+switch set to `original` it is 94.2%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -74,6 +74,7 @@ back.
 | Trailing slash | `RUST_ANYTHING_UNIT_TRAILING_SLASH` | `lib/trailing_slash_redirect.rb`: GET or HEAD `/jobs/` → 301 to `/jobs`, query kept |
 | robots.txt | `RUST_ANYTHING_UNIT_ROBOTS` | `public/robots.txt` as ActionDispatch::Static serves it: `Last-Modified`, 304 for exactly that `If-Modified-Since`, one-year `Cache-Control`, HSTS. Rails keeps `Range` and other methods |
 | Pages | `RUST_ANYTHING_UNIT_PAGES` | `PagesController#privacy`, `#terms` (`/privacy`, `/terms`) for anonymous visitors: see HTML pages |
+| SEO | `RUST_ANYTHING_UNIT_SEO` | `SeoController` (`/cv-templates`, `/cv-templates/:slug`, `/cv-templates/:city_slug/:job_slug`, `/jobs`, `/jobs/:city_slug`) for anonymous visitors, from `config/seo_data.yml` (read at start): see HTML pages. A plain (`[a-z0-9-]`) slug not in the data gets Rails' 404 (`public/404.html` as PublicExceptions sends it, no cookie); any other slug (a `.`, `%`, upper case) goes to Rails |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` might refuse, cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,

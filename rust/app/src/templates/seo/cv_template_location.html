@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="{{ locale }}" dir="{{ dir }}" class="scroll-smooth">
+<head>
+  {%+ include "shared/_theme_boot.html" +%}
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>{{ page_title }}</title>
+  <meta name="description" content="{{ meta_description }}">
+  {%+ include "shared/_seo_links.html" +%}
+  <link rel="icon" href="/icon.png?v=7" type="image/png">
+  
+  
+  <!-- Open Graph -->
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="{{ seo_url() }}">
+  <meta property="og:title" content="{{ page_title }}">
+  <meta property="og:description" content="{{ meta_description }}">
+  <meta property="og:image" content="https://cvcrft.com/og-image.png?v=7">
+  
+  <!-- Twitter -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ page_title }}">
+  <meta name="twitter:description" content="{{ meta_description }}">
+  
+  {{ csrf_meta_tags() }}
+  {{ csp_meta_tag() }}
+  {%+ include "shared/_posthog.html" +%}
+  
+  <!-- JSON-LD -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "name": "{{ page_title }}",
+    "description": "{{ meta_description }}",
+    "url": "https://cvcrft.com/cv-templates/{{ city.slug }}/{{ job.slug }}",
+    "about": {
+      "@type": "Occupation",
+      "name": "{{ job.title_ar if ar else job.title_en }}",
+      "occupationLocation": {
+        "@type": "City",
+        "name": "{{ city.name_ar if ar else city.name_en }}",
+        "containedInPlace": {
+          "@type": "Country",
+          "name": "{{ city.country_ar if ar else city.country_en }}"
+        }
+      }
+    },
+    "mainEntity": {
+      "@type": "HowTo",
+      "name": "{{ (("كيفية إنشاء سيرة ذاتية لـ " ~ job.title_ar ~ " في " ~ city.name_ar) if ar else ("How to Create a " ~ job.title_en ~ " CV in " ~ city.name_en)) }}",
+      "step": [
+        {
+          "@type": "HowToStep",
+          "position": 1,
+          "name": "{{ 'اختر القالب المناسب' if ar else 'Choose the Right Template' }}"
+        },
+        {
+          "@type": "HowToStep",
+          "position": 2,
+          "name": "{{ 'أضف معلوماتك' if ar else 'Add Your Information' }}"
+        },
+        {
+          "@type": "HowToStep",
+          "position": 3,
+          "name": "{{ 'راجع واطبع' if ar else 'Review and Download' }}"
+        }
+      ]
+    },
+    "breadcrumb": {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "{{ 'الرئيسية' if ar else 'Home' }}", "item": "https://cvcrft.com"},
+        {"@type": "ListItem", "position": 2, "name": "{{ 'قوالب السيرة الذاتية' if ar else 'CV Templates' }}", "item": "https://cvcrft.com/cv-templates"},
+        {"@type": "ListItem", "position": 3, "name": "{{ city.name_ar if ar else city.name_en }}", "item": "https://cvcrft.com/jobs/{{ city.slug }}"},
+        {"@type": "ListItem", "position": 4, "name": "{{ job.title_ar if ar else job.title_en }}"}
+      ]
+    }
+  }
+  </script>
+  
+    {{ stylesheet_link_tag("application", {"data-turbo-track": "reload"}) }}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  
+  <style>
+    body { font-feature-settings: "ss01", "ss02"; -webkit-font-smoothing: antialiased; }
+    /* Plain CSS: @apply does not run in an inline style block. */
+    .prose h2 { font-size: 1.25rem; line-height: 1.75rem; font-weight: 700; margin: 2rem 0 1rem; }
+    .prose h3 { font-size: 1.125rem; line-height: 1.75rem; font-weight: 600; margin: 1.5rem 0 0.75rem; }
+    .prose p { margin-bottom: 1rem; line-height: 1.625; color: var(--sr-ink-2); }
+    .prose ul { list-style: disc inside; margin-bottom: 1rem; }
+    .prose li { color: var(--sr-ink-2); }
+    .prose li + li { margin-top: 0.5rem; }
+    .prose strong { color: var(--sr-ink); }
+    .prose li::marker { color: var(--sr-main-text); }
+  </style>
+</head>
+<body class="sr-app antialiased bg-darkBase text-mist font-sans min-h-dvh">
+
+  {%+ include "layouts/_header.html" +%}
+{%+ with fixed=true %}{% include "shared/_ambient.html" %}{% endwith +%}
+
+  <main class="pt-24 pb-16">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+      <!-- Breadcrumb -->
+      <nav class="mb-8" aria-label="Breadcrumb">
+        <ol class="flex items-center gap-2 text-sm text-ink-subtle flex-wrap">
+          <li><a href="/" class="hover:text-primary">{{ 'الرئيسية' if ar else 'Home' }}</a></li>
+          <li>{{ seera_icon("solar:alt-arrow-left-linear", width=16) }}</li>
+          <li><a href="/cv-templates" class="hover:text-primary">{{ 'قوالب السيرة الذاتية' if ar else 'CV Templates' }}</a></li>
+          <li>{{ seera_icon("solar:alt-arrow-left-linear", width=16) }}</li>
+          <li><a href="/jobs/{{ city.slug }}" class="hover:text-primary">{{ city.name_ar if ar else city.name_en }}</a></li>
+          <li>{{ seera_icon("solar:alt-arrow-left-linear", width=16) }}</li>
+          <li class="text-mist font-medium">{{ job.title_ar if ar else job.title_en }}</li>
+        </ol>
+      </nav>
+
+      <!-- Hero with Location Badge -->
+      <header class="mb-12">
+        <div class="flex items-center gap-3 mb-4">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-action/10 text-action rounded-full text-sm font-medium">
+            {{ seera_icon("solar:map-point-bold", width=16) }}
+            {{ city.name_ar if ar else city.name_en }}, {{ city.country_ar if ar else city.country_en }}
+          </span>
+        </div>
+        
+        <div class="flex items-center gap-4 mb-6">
+          <div class="w-16 h-16 bg-gradient-to-br from-primary to-action rounded-2xl flex items-center justify-center shadow-lg shadow-primary/25">
+            {{ seera_icon("solar:user-id-bold", width=32, class="text-white") }}
+          </div>
+          <div>
+            {% set category = job_category %}
+            <p class="text-sm text-primary font-medium mb-1">
+              {{ ((category.name_ar if ar else category.name_en) if category else none) }}
+            </p>
+            <h1 class="text-3xl md:text-4xl font-bold">
+              {{ (("قالب سيرة ذاتية " ~ job.title_ar) if ar else (job.title_en ~ " CV Template")) }}
+            </h1>
+          </div>
+        </div>
+        
+        <p class="text-lg text-ink-muted">
+          {{ (("قالب سيرة ذاتية احترافي لوظائف " ~ job.title_ar ~ " في " ~ city.name_ar ~ ". مُحسّن لسوق العمل في " ~ city.country_ar ~ " وأنظمة ATS.") if ar else ("Professional CV template for " ~ job.title_en ~ " jobs in " ~ city.name_en ~ ". Optimized for the " ~ city.country_en ~ " job market and ATS systems.")) }}
+        </p>
+      </header>
+
+      <!-- Location-specific Tips -->
+      <section class="mb-12 p-6 bg-gradient-to-br from-action/5 to-primary/5 rounded-2xl border border-action/20">
+        <h2 class="text-xl font-bold mb-4 flex items-center gap-2">
+          {{ seera_icon("solar:map-point-wave-bold", width=24, class="text-action") }}
+          {{ (("نصائح للتوظيف في " ~ city.name_ar) if ar else ("Job Tips for " ~ city.name_en)) }}
+        </h2>
+        <ul class="space-y-3 text-ink-muted">
+          {% if ar %}
+            <li class="flex items-start gap-2">
+              {{ seera_icon("solar:check-circle-bold", width=18, class="text-action mt-1") }}
+              <span>تأكد من أن سيرتك الذاتية متوافقة مع متطلبات سوق العمل في {{ city.name_ar }}</span>
+            </li>
+            <li class="flex items-start gap-2">
+              {{ seera_icon("solar:check-circle-bold", width=18, class="text-action mt-1") }}
+              <span>أضف خبراتك المحلية والشهادات المعترف بها في {{ city.country_ar }}</span>
+            </li>
+            <li class="flex items-start gap-2">
+              {{ seera_icon("solar:check-circle-bold", width=18, class="text-action mt-1") }}
+              <span>استخدم الكلمات المفتاحية الشائعة في إعلانات الوظائف المحلية</span>
+            </li>
+          {% else %}
+            <li class="flex items-start gap-2">
+              {{ seera_icon("solar:check-circle-bold", width=18, class="text-action mt-1") }}
+              <span>Ensure your CV meets {{ city.name_en }} job market requirements</span>
+            </li>
+            <li class="flex items-start gap-2">
+              {{ seera_icon("solar:check-circle-bold", width=18, class="text-action mt-1") }}
+              <span>Include local experience and certifications recognized in {{ city.country_en }}</span>
+            </li>
+            <li class="flex items-start gap-2">
+              {{ seera_icon("solar:check-circle-bold", width=18, class="text-action mt-1") }}
+              <span>Use keywords common in local job postings</span>
+            </li>
+          {% endif %}
+        </ul>
+      </section>
+
+      <!-- Skills -->
+      <section class="mb-12 p-6 glass">
+        <h2 class="text-xl font-bold mb-4 flex items-center gap-2">
+          {{ seera_icon("solar:star-bold", width=24, class="text-primary") }}
+          {{ 'المهارات المطلوبة' if ar else 'Required Skills' }}
+        </h2>
+        <div class="flex flex-wrap gap-2">
+          {% for skill in job.skills %}
+            <span class="px-4 py-2 bg-primary/10 text-primary rounded-full text-sm font-medium">{{ skill }}</span>
+          {% endfor %}
+        </div>
+      </section>
+
+      <!-- Content -->
+      <article class="prose max-w-none mb-12">
+        <h2>{{ (("كيف تكتب سيرة ذاتية لـ " ~ job.title_ar ~ " في " ~ city.name_ar ~ "؟") if ar else ("How to Write a " ~ job.title_en ~ " CV for " ~ city.name_en ~ "?")) }}</h2>
+        
+        {% if ar %}
+          <p>
+            سوق العمل في {{ city.name_ar }} يتطلب سيرة ذاتية احترافية ومُحسّنة.
+            كـ {{ job.title_ar }}، يجب أن تبرز مهاراتك في {{ job.skills[:3]|join('، ') }} 
+            لتتناسب مع متطلبات أصحاب العمل في {{ city.country_ar }}.
+          </p>
+          
+          <h3>نصائح خاصة بسوق {{ city.name_ar }}:</h3>
+          <ul>
+            <li>اذكر إتقانك للغات المطلوبة في السوق المحلي</li>
+            <li>استخدم تنسيقاً واضحاً ومتوافقاً مع أنظمة ATS</li>
+          </ul>
+        {% else %}
+          <p>
+            The {{ city.name_en }} job market requires a professional, optimized CV.
+            As a {{ job.title_en }}, you should highlight your skills in {{ job.skills[:3]|join(', ') }} 
+            to match employer requirements in {{ city.country_en }}.
+          </p>
+          
+          <h3>{{ city.name_en }} Market Tips:</h3>
+          <ul>
+            <li>Mention language proficiency relevant to the local market</li>
+            <li>Use a clean format compatible with ATS systems</li>
+          </ul>
+        {% endif %}
+      </article>
+
+      <!-- CTA -->
+      <div class="sr-cta sr-box p-8 mb-12">
+        <h2 class="text-2xl font-bold mb-4">
+          {{ (("أنشئ سيرتك الذاتية لـ " ~ city.name_ar ~ " الآن") if ar else ("Create Your " ~ city.name_en ~ " CV Now")) }}
+        </h2>
+        <p class="text-ink-muted mb-6 max-w-xl mx-auto">
+          {{ (("استخدم أداة سيرة المدعومة بالذكاء الاصطناعي لإنشاء سيرة ذاتية مُحسّنة لسوق " ~ city.name_ar ~ ".") if ar else ("Use our AI-powered tool to create a CV optimized for the " ~ city.name_en ~ " market.")) }}
+        </p>
+        <a href="{{ build_cv_path }}" class="sr-btn sr-dark gap-2 px-8 font-medium text-lg">
+          {{ seera_icon("solar:magic-stick-3-bold", width=24) }}
+          {{ 'ابدأ الآن مجاناً' if ar else 'Start Free Now' }}
+        </a>
+      </div>
+
+      <!-- Same Job in Other Cities -->
+      {% if other_cities %}
+        <section class="mb-12">
+          <h2 class="text-xl font-bold mb-6 flex items-center gap-2">
+            {{ seera_icon("solar:map-bold", width=24, class="text-primary") }}
+            {{ ((job.title_ar ~ " في مدن أخرى") if ar else (job.title_en ~ " in Other Cities")) }}
+          </h2>
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {% for city in other_cities %}
+              <a href="/cv-templates/{{ city.slug }}/{{ job.slug }}" 
+                 class="group p-4 glass rounded-xl sr-lift hover:border-primary/50 text-center">
+                {{ seera_icon("solar:map-point-bold", width=24, class="text-action mb-2") }}
+                <p class="font-medium group-hover:text-primary transition-colors">
+                  {{ city.name_ar if ar else city.name_en }}
+                </p>
+                <p class="text-xs text-ink-subtle">{{ city.country_ar if ar else city.country_en }}</p>
+              </a>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+
+      <!-- Related Jobs in Same City -->
+      {% if related_jobs %}
+        <section>
+          <h2 class="text-xl font-bold mb-6 flex items-center gap-2">
+            {{ seera_icon("solar:link-bold", width=24, class="text-primary") }}
+            {{ (("وظائف أخرى في " ~ city.name_ar) if ar else ("Other Jobs in " ~ city.name_en)) }}
+          </h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {% for job in related_jobs %}
+              <a href="/cv-templates/{{ city.slug }}/{{ job.slug }}" 
+                 class="group p-5 glass sr-lift hover:border-primary/50">
+                <div class="flex items-start justify-between">
+                  <div>
+                    <h3 class="font-semibold group-hover:text-primary transition-colors">
+                      {{ job.title_ar if ar else job.title_en }}
+                    </h3>
+                    <p class="text-sm text-ink-subtle mt-1">{{ job.skills[:3]|join(' • ') }}</p>
+                  </div>
+                  {{ seera_icon("solar:arrow-left-bold", width=18, class="text-ink-subtle group-hover:text-primary group-hover:-translate-x-1 transition-all") }}
+                </div>
+              </a>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+    </div>
+  </main>
+
+  {%+ include "layouts/_footer.html" +%}
+{%+ include "shared/_site_scripts.html" +%}
+</body>
+</html>

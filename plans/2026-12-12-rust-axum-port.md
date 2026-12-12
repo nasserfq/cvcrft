@@ -76,8 +76,12 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   Propshaft's manifest, the session cookie and CSRF tokens through `rails_session`. Signed-in,
   flashed or unreadable sessions, odd queries, other methods and browsers `allow_browser` might
   refuse stay with Rails.
-- Pages (`RUST_ANYTHING_UNIT_PAGES`): `/privacy`, `/terms`. Replay 104/104, fallback 41.3%; every
-  switch `original`: 92.3% (the rest are Thruster cache hits).
+- Pages (`RUST_ANYTHING_UNIT_PAGES`): `/privacy`, `/terms`.
+- SEO (`RUST_ANYTHING_UNIT_SEO`): `/cv-templates`, `/cv-templates/:slug`,
+  `/cv-templates/:city_slug/:job_slug`, `/jobs`, `/jobs/:city_slug`, from `config/seo_data.yml`; an
+  unknown plain slug gets Rails' 404 page from Rust, any other slug goes to Rails.
+- Replay 138/138, fallback 28.3%; every switch `original`: 94.2% (the rest are Thruster cache hits);
+  each switch `original` on its own: 138/138.
 - `rust/fixtures/cross-check` has Rails accept a page Rust rendered: its session cookie and both
   CSRF tokens on it.
 - Production: the page units stay off (`off: SECRET_KEY_BASE is not set`) until

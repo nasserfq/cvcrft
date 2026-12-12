@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="{{ locale }}" dir="{{ dir }}" class="scroll-smooth">
+<head>
+  {%+ include "shared/_theme_boot.html" +%}
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>{{ page_title }}</title>
+  <meta name="description" content="{{ meta_description }}">
+  {%+ include "shared/_seo_links.html" +%}
+  <link rel="icon" href="/icon.png?v=7" type="image/png">
+  
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="{{ seo_url() }}">
+  <meta property="og:title" content="{{ page_title }}">
+  <meta property="og:description" content="{{ meta_description }}">
+  <meta property="og:image" content="https://cvcrft.com/og-image.png?v=7">
+  
+  {{ csrf_meta_tags() }}
+  {{ csp_meta_tag() }}
+  {%+ include "shared/_posthog.html" +%}
+  
+  <!-- JSON-LD -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "name": "{{ page_title }}",
+    "description": "{{ meta_description }}",
+    "url": "https://cvcrft.com/jobs",
+    "mainEntity": {
+      "@type": "ItemList",
+      "numberOfItems": {{ cities|length }},
+      "itemListElement": [
+        {% for city in cities %}
+        {
+          "@type": "ListItem",
+          "position": {{ loop.index }},
+          "url": "https://cvcrft.com/jobs/{{ city.slug }}",
+          "name": "{{ city.name_ar if ar else city.name_en }}"
+        }{{ ',' if not loop.last else '' }}
+        {% endfor %}
+      ]
+    }
+  }
+  </script>
+  
+    {{ stylesheet_link_tag("application", {"data-turbo-track": "reload"}) }}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  
+</head>
+<body class="sr-app antialiased bg-darkBase text-mist font-sans min-h-dvh">
+
+  {%+ include "layouts/_header.html" +%}
+{%+ with fixed=true %}{% include "shared/_ambient.html" %}{% endwith +%}
+
+  <main class="pt-24 pb-16">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+      <!-- Hero -->
+      <div class="text-center mb-16">
+        <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-action/10 text-action text-sm font-medium mb-6">
+          {{ seera_icon("solar:globe-bold", width=16) }}
+          {{ '10 مدن في الشرق الأوسط' if ar else '10 Cities in the Middle East' }}
+        </div>
+        <h1 class="text-4xl md:text-5xl font-bold mb-4">
+          {{ 'اختر' if ar else 'Choose Your' }}
+          <span class="bg-gradient-to-l from-primary to-action bg-clip-text text-transparent">
+            {{ 'مدينتك' if ar else 'City' }}
+          </span>
+        </h1>
+        <p class="text-lg text-ink-muted max-w-2xl mx-auto">
+          {{ (("قوالب سيرة ذاتية مُحسّنة لسوق العمل في كل مدينة. أكثر من " ~ job_count ~ " قالب لكل مدينة.") if ar else ("CV templates optimized for each city's job market. " ~ job_count ~ "+ templates per city.")) }}
+        </p>
+      </div>
+
+      <!-- Cities Grid -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        {% for city in cities %}
+          <a href="/jobs/{{ city.slug }}" 
+             class="group relative p-8 glass sr-box sr-lift hover:border-primary/50">
+            
+            <div class="relative">
+              <div class="w-14 h-14 bg-gradient-to-br from-primary to-action rounded-2xl flex items-center justify-center mb-4 shadow-lg shadow-primary/25">
+                {{ seera_icon("solar:map-point-wave-bold", width=28, class="text-white") }}
+              </div>
+              
+              <h2 class="text-2xl font-bold mb-2 group-hover:text-primary transition-colors">
+                {{ city.name_ar if ar else city.name_en }}
+              </h2>
+              
+              <p class="text-ink-subtle mb-4">
+                {{ city.country_ar if ar else city.country_en }}
+              </p>
+              
+              <div class="flex items-center justify-between">
+                <span class="text-sm text-ink-subtle">
+                  {{ ((job_count ~ " قالب") if ar else (job_count ~ " templates")) }}
+                </span>
+                {{ seera_icon("solar:arrow-left-bold", width=20, class="text-ink-subtle group-hover:text-primary group-hover:-translate-x-1 transition-all") }}
+              </div>
+            </div>
+          </a>
+        {% endfor %}
+      </div>
+
+      <!-- Stats -->
+      <div class="mt-16 grid grid-cols-3 gap-2 sm:gap-6 p-4 sm:p-8 glass">
+        <div class="text-center">
+          <p class="sr-stat-v" data-sr-count="{{ cities|length }}">{{ cities|length }}</p>
+          <p class="text-sm text-ink-subtle">{{ 'مدن' if ar else 'Cities' }}</p>
+        </div>
+        <div class="text-center">
+          <p class="sr-stat-v" data-sr-count="{{ job_count }}">{{ job_count }}</p>
+          <p class="text-sm text-ink-subtle">{{ 'مهنة' if ar else 'Professions' }}</p>
+        </div>
+        <div class="text-center">
+          <p class="sr-stat-v" data-sr-count="{{ cities|length * job_count }}">{{ cities|length * job_count }}</p>
+          <p class="text-sm text-ink-subtle">{{ 'صفحة' if ar else 'Pages' }}</p>
+        </div>
+      </div>
+
+      <!-- CTA -->
+      <div class="mt-16 text-center">
+        <p class="text-ink-muted mb-6">
+          {{ 'لا تجد مدينتك؟ استخدم القوالب العامة:' if ar else "Don't see your city? Use our general templates:" }}
+        </p>
+        <a href="/cv-templates" class="sr-btn sr-outline gap-2 font-medium">
+          {{ seera_icon("solar:document-text-bold", width=20) }}
+          {{ 'عرض جميع القوالب' if ar else 'View All Templates' }}
+        </a>
+      </div>
+    </div>
+  </main>
+
+  {%+ include "layouts/_footer.html" +%}
+{%+ include "shared/_site_scripts.html" +%}
+</body>
+</html>

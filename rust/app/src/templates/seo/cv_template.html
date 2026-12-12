@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="{{ locale }}" dir="{{ dir }}" class="scroll-smooth">
+<head>
+  {%+ include "shared/_theme_boot.html" +%}
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>{{ page_title }}</title>
+  <meta name="description" content="{{ meta_description }}">
+  {%+ include "shared/_seo_links.html" +%}
+  <link rel="icon" href="/icon.png?v=7" type="image/png">
+  
+  
+  <!-- Open Graph -->
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="{{ seo_url() }}">
+  <meta property="og:title" content="{{ page_title }}">
+  <meta property="og:description" content="{{ meta_description }}">
+  <meta property="og:image" content="https://cvcrft.com/og-image.png?v=7">
+  
+  <!-- Twitter -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ page_title }}">
+  <meta name="twitter:description" content="{{ meta_description }}">
+  
+  {{ csrf_meta_tags() }}
+  {{ csp_meta_tag() }}
+  {%+ include "shared/_posthog.html" +%}
+  
+  <!-- JSON-LD -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "name": "{{ page_title }}",
+    "description": "{{ meta_description }}",
+    "url": "https://cvcrft.com/cv-templates/{{ job.slug }}",
+    "mainEntity": {
+      "@type": "HowTo",
+      "name": "{{ (("كيفية إنشاء سيرة ذاتية لـ " ~ job.title_ar) if ar else ("How to Create a " ~ job.title_en ~ " CV")) }}",
+      "description": "{{ meta_description }}",
+      "step": [
+        {
+          "@type": "HowToStep",
+          "position": 1,
+          "name": "{{ 'اختر القالب المناسب' if ar else 'Choose the Right Template' }}",
+          "text": "{{ 'اختر قالب سيرة ذاتية مُحسّن لمجال عملك' if ar else 'Select a CV template optimized for your field' }}"
+        },
+        {
+          "@type": "HowToStep",
+          "position": 2,
+          "name": "{{ 'أضف معلوماتك' if ar else 'Add Your Information' }}",
+          "text": "{{ 'املأ بياناتك الشخصية وخبراتك' if ar else 'Fill in your personal details and experience' }}"
+        },
+        {
+          "@type": "HowToStep",
+          "position": 3,
+          "name": "{{ 'راجع واطبع' if ar else 'Review and Download' }}",
+          "text": "{{ 'راجع سيرتك الذاتية وحملها بصيغة PDF' if ar else 'Review your CV and download it as PDF' }}"
+        }
+      ],
+      "tool": {
+        "@type": "SoftwareApplication",
+        "name": "سيرة",
+        "applicationCategory": "BusinessApplication"
+      }
+    },
+    "breadcrumb": {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "{{ 'الرئيسية' if ar else 'Home' }}",
+          "item": "https://cvcrft.com"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "{{ 'قوالب السيرة الذاتية' if ar else 'CV Templates' }}",
+          "item": "https://cvcrft.com/cv-templates"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "{{ job.title_ar if ar else job.title_en }}",
+          "item": "https://cvcrft.com/cv-templates/{{ job.slug }}"
+        }
+      ]
+    }
+  }
+  </script>
+  
+    {{ stylesheet_link_tag("application", {"data-turbo-track": "reload"}) }}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"></noscript>
+  
+  <style>
+    body { font-feature-settings: "ss01", "ss02"; -webkit-font-smoothing: antialiased; }
+    /* Plain CSS: @apply does not run in an inline style block. */
+    .prose h2 { font-size: 1.25rem; line-height: 1.75rem; font-weight: 700; margin: 2rem 0 1rem; }
+    .prose h3 { font-size: 1.125rem; line-height: 1.75rem; font-weight: 600; margin: 1.5rem 0 0.75rem; }
+    .prose p { margin-bottom: 1rem; line-height: 1.625; color: var(--sr-ink-2); }
+    .prose ul { list-style: disc inside; margin-bottom: 1rem; }
+    .prose li { color: var(--sr-ink-2); }
+    .prose li + li { margin-top: 0.5rem; }
+    .prose strong { color: var(--sr-ink); }
+    .prose li::marker { color: var(--sr-main-text); }
+  </style>
+</head>
+<body class="sr-app antialiased bg-darkBase text-mist font-sans min-h-dvh">
+
+  {%+ include "layouts/_header.html" +%}
+{%+ with fixed=true %}{% include "shared/_ambient.html" %}{% endwith +%}
+
+  <main class="pt-24 pb-16">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+      <!-- Breadcrumb -->
+      <nav class="mb-8" aria-label="Breadcrumb">
+        <ol class="flex items-center gap-2 text-sm text-ink-subtle">
+          <li><a href="/" class="hover:text-primary">{{ 'الرئيسية' if ar else 'Home' }}</a></li>
+          <li>{{ seera_icon("solar:alt-arrow-left-linear", width=16) }}</li>
+          <li><a href="/cv-templates" class="hover:text-primary">{{ 'قوالب السيرة الذاتية' if ar else 'CV Templates' }}</a></li>
+          <li>{{ seera_icon("solar:alt-arrow-left-linear", width=16) }}</li>
+          <li class="text-mist font-medium">{{ job.title_ar if ar else job.title_en }}</li>
+        </ol>
+      </nav>
+
+      <!-- Hero -->
+      <header class="mb-12">
+        <div class="flex items-center gap-4 mb-6">
+          <div class="w-16 h-16 bg-gradient-to-br from-primary to-action rounded-2xl flex items-center justify-center shadow-lg shadow-primary/25">
+            {{ seera_icon("solar:user-id-bold", width=32, class="text-white") }}
+          </div>
+          <div>
+            <p class="text-sm text-primary font-medium mb-1">
+              {% set category = job_category %}
+              {{ ((category.name_ar if ar else category.name_en) if category else none) }}
+            </p>
+            <h1 class="text-3xl md:text-4xl font-bold">
+              {{ (("قالب سيرة ذاتية لـ " ~ job.title_ar) if ar else (job.title_en ~ " CV Template")) }}
+            </h1>
+          </div>
+        </div>
+        
+        <p class="text-lg text-ink-muted">
+          {{ job.description_ar if ar else job.description_en }}
+        </p>
+      </header>
+
+      <!-- Skills -->
+      <section class="mb-12 p-6 glass">
+        <h2 class="text-xl font-bold mb-4 flex items-center gap-2">
+          {{ seera_icon("solar:star-bold", width=24, class="text-primary") }}
+          {{ 'المهارات المطلوبة' if ar else 'Required Skills' }}
+        </h2>
+        <div class="flex flex-wrap gap-2">
+          {% for skill in job.skills %}
+            <span class="px-4 py-2 bg-primary/10 text-primary rounded-full text-sm font-medium">{{ skill }}</span>
+          {% endfor %}
+        </div>
+      </section>
+
+      <!-- Content -->
+      <article class="prose max-w-none mb-12">
+        <h2>{{ (("كيف تكتب سيرة ذاتية احترافية لـ " ~ job.title_ar ~ "؟") if ar else ("How to Write a Professional " ~ job.title_en ~ " CV?")) }}</h2>
+        
+        {% if ar %}
+          <p>
+            إنشاء سيرة ذاتية متميزة لوظيفة {{ job.title_ar }} يتطلب التركيز على المهارات والخبرات التي يبحث عنها أصحاب العمل.
+            مع أداة سيرة، يمكنك إنشاء سيرة ذاتية احترافية مُحسّنة لأنظمة ATS في دقائق معدودة.
+          </p>
+          
+          <h3>النقاط الأساسية لسيرتك الذاتية:</h3>
+          <ul>
+            <li><strong>الملخص المهني:</strong> ابدأ بملخص قوي يبرز خبراتك وإنجازاتك الرئيسية</li>
+            <li><strong>المهارات التقنية:</strong> وضّح مهاراتك في {{ job.skills[:3]|join('، ') }} وغيرها</li>
+            <li><strong>الخبرات العملية:</strong> اذكر إنجازاتك مع أرقام ونتائج ملموسة</li>
+            <li><strong>التعليم والشهادات:</strong> أضف مؤهلاتك الأكاديمية والشهادات المهنية</li>
+          </ul>
+          
+          <h3>نصائح لتحسين فرص القبول:</h3>
+          <ul>
+            <li>استخدم كلمات مفتاحية من الوصف الوظيفي</li>
+            <li>حافظ على تنسيق واضح ومنظم</li>
+            <li>تأكد من خلو السيرة من الأخطاء الإملائية</li>
+            <li>استخدم صيغة PDF للحفاظ على التنسيق</li>
+          </ul>
+        {% else %}
+          <p>
+            Creating a standout CV for a {{ job.title_en }} position requires focusing on the skills and experiences employers are looking for.
+            With our tool, you can create a professional ATS-optimized CV in minutes.
+          </p>
+          
+          <h3>Key Points for Your CV:</h3>
+          <ul>
+            <li><strong>Professional Summary:</strong> Start with a strong summary highlighting your key experiences and achievements</li>
+            <li><strong>Technical Skills:</strong> Showcase your expertise in {{ job.skills[:3]|join(', ') }} and more</li>
+            <li><strong>Work Experience:</strong> List your achievements with quantifiable results</li>
+            <li><strong>Education & Certifications:</strong> Add your academic qualifications and professional certifications</li>
+          </ul>
+          
+          <h3>Tips to Improve Your Chances:</h3>
+          <ul>
+            <li>Use keywords from the job description</li>
+            <li>Keep a clean and organized format</li>
+            <li>Ensure your CV is free of spelling errors</li>
+            <li>Use PDF format to preserve formatting</li>
+          </ul>
+        {% endif %}
+      </article>
+
+      <!-- CTA -->
+      <div class="sr-cta sr-box p-8 mb-12">
+        <h2 class="text-2xl font-bold mb-4">
+          {{ (("أنشئ سيرتك الذاتية كـ " ~ job.title_ar ~ " الآن") if ar else ("Create Your " ~ job.title_en ~ " CV Now")) }}
+        </h2>
+        <p class="text-ink-muted mb-6 max-w-xl mx-auto">
+          {{ 'استخدم أداة سيرة المدعومة بالذكاء الاصطناعي لإنشاء سيرة ذاتية احترافية في دقائق.' if ar else 'Use our AI-powered tool to create a professional CV in minutes.' }}
+        </p>
+        <a href="{{ build_cv_path }}" class="sr-btn sr-dark gap-2 px-8 font-medium text-lg">
+          {{ seera_icon("solar:magic-stick-3-bold", width=24) }}
+          {{ 'ابدأ الآن مجاناً' if ar else 'Start Free Now' }}
+        </a>
+      </div>
+
+      <!-- Related Jobs -->
+      {% if related_jobs %}
+        <section>
+          <h2 class="text-xl font-bold mb-6 flex items-center gap-2">
+            {{ seera_icon("solar:link-bold", width=24, class="text-primary") }}
+            {{ 'قوالب مشابهة' if ar else 'Related Templates' }}
+          </h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {% for job in related_jobs %}
+              <a href="/cv-templates/{{ job.slug }}" 
+                 class="group p-5 glass sr-lift hover:border-primary/50">
+                <div class="flex items-start justify-between mb-3">
+                  <div class="w-10 h-10 bg-gradient-to-br from-primary/20 to-action/20 rounded-xl flex items-center justify-center">
+                    {{ seera_icon("solar:user-id-bold", width=20, class="text-primary") }}
+                  </div>
+                  {{ seera_icon("solar:arrow-left-bold", width=18, class="text-ink-subtle group-hover:text-primary group-hover:-translate-x-1 transition-all") }}
+                </div>
+                <h3 class="font-semibold group-hover:text-primary transition-colors">
+                  {{ job.title_ar if ar else job.title_en }}
+                </h3>
+              </a>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+    </div>
+  </main>
+
+  {%+ include "layouts/_footer.html" +%}
+{%+ include "shared/_site_scripts.html" +%}
+</body>
+</html>

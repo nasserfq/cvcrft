@@ -50,6 +50,26 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/pages/terms.html"),
     ),
     (
+        "seo/cities_index.html",
+        include_str!("../../templates/seo/cities_index.html"),
+    ),
+    (
+        "seo/city_jobs.html",
+        include_str!("../../templates/seo/city_jobs.html"),
+    ),
+    (
+        "seo/cv_template.html",
+        include_str!("../../templates/seo/cv_template.html"),
+    ),
+    (
+        "seo/cv_template_location.html",
+        include_str!("../../templates/seo/cv_template_location.html"),
+    ),
+    (
+        "seo/cv_templates_index.html",
+        include_str!("../../templates/seo/cv_templates_index.html"),
+    ),
+    (
         "shared/_ambient.html",
         include_str!("../../templates/shared/_ambient.html"),
     ),

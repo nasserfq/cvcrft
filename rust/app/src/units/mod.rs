@@ -10,6 +10,7 @@
 pub mod html;
 pub mod pages;
 pub mod robots;
+pub mod seo;
 pub mod sitemap;
 pub mod trailing_slash;
 
@@ -63,8 +64,14 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", sitemap::SWITCH),
         }
     }
+    // The HTML page units share one `Site` (templates, locales, keys), loaded once.
+    let mut site: Option<Result<Arc<Site>, String>> = None;
+    let mut site = move || {
+        site.get_or_insert_with(|| Site::load(root).map(Arc::new))
+            .clone()
+    };
     if on(pages::SWITCH) {
-        match Site::load(root).and_then(|site| pages::Pages::load(root, Arc::new(site))) {
+        match site().and_then(|site| pages::Pages::load(root, site)) {
             Ok(pages) => {
                 let pages = Arc::new(pages);
                 for path in pages::PATHS {
@@ -74,6 +81,18 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 }
             }
             Err(why) => eprintln!("front door: {} off: {why}", pages::SWITCH),
+        }
+    }
+    if on(seo::SWITCH) {
+        match site().and_then(|site| seo::Seo::load(root, site)) {
+            Ok(seo) => {
+                let seo = Arc::new(seo);
+                for path in seo::PATHS {
+                    let seo = seo.clone();
+                    router = router.route(path, any(move |state, req| seo::serve(seo, state, req)));
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", seo::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);
