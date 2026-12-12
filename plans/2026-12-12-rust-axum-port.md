@@ -211,6 +211,23 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   `download_pdf`/`view_pdf`/`preview` (PDF rendering and regeneration) stay too. The background
   jobs (Bedrock/Jev calls) stay in Rails' Sidekiq.
 
+## Phase 6 and 8 status (pages)
+
+- Rust renders the Coach and Seera Apply pages for a signed-in user (`rust/README.md`, Coach and Seera
+  Apply): `GET /coach` and `GET /coach/chats/:id` (`RUST_ANYTHING_UNIT_COACH`), `GET /my-jobs` before
+  the preferences are ready and `GET /my-jobs/setup` (`RUST_ANYTHING_UNIT_MY_JOBS`), in the app layout
+  whose header now prints the coach and jobs links. A user the pack is off for gets Rails' 404 page.
+- Chat messages are decrypted in Rust (`rails_session::ArEncryption`, Active Record encryption with
+  this app's derived keys); anything it cannot read (plain text from before encryption) goes to Rails.
+- Recording: three testers named in `COACH_TESTERS` and `SEERA_APPLY_TESTERS` by `rust/rails-server`
+  (`rust/fixtures/seed_coach.rb`); 37 `coach-*` and `my-jobs-*` cases. Replay 290/290 apart from the
+  shared Solid Cache's user count on `home-*` (re-record); fallback 27.9% (81/290); the two switches
+  `original`: 36.6%; every switch `original`: 290/290, 97.2%.
+- Left in Rails: every write (rate limits and `AiCircuit.busy?` read and write Solid Cache and Redis,
+  not ported), the ready dashboard (tracker, matches), the documents, and `/cable` with
+  `Coach::TurnJob`'s stream (the front door tunnels the WebSocket).
+- Production: as 3b, off until `SECRET_KEY_BASE` is a deploy secret; Billing testers stay with Rails.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

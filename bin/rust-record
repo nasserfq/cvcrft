@@ -29,6 +29,8 @@ rust/rails-server --prepare
 rust/rails-server --runner rust/fixtures/seed.rb
 # The imports and AI tools cases' users and rows (rust/fixtures/seed_ai.rb).
 rust/rails-server --runner rust/fixtures/seed_ai.rb
+# The Coach and Seera Apply testers, their chats and setup.
+rust/rails-server --runner rust/fixtures/seed_coach.rb
 mkdir -p tmp
 cat rust/inputs/*.jsonl > tmp/rust-inputs.jsonl
 

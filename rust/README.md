@@ -11,11 +11,11 @@ answer itself (see Units). Plan:
 | `app/src/units/` | The routes Rust answers, one file per unit, each with its kill switch. |
 | `app/src/rails_session/` | The Rails session in Rust: the `_cvcraft_session` cookie, Devise's remember-me cookie, the Warden user and CSRF tokens, byte-compatible with Rails (see Session). The HTML page units read and write it. |
 | `app/src/units/html/`, `app/src/templates/` | What the HTML page units share (who Rust may serve, session and CSRF tokens, locale, headers, `t`, `seera_icon`, asset paths) and the app's ERB views as minijinja templates (see HTML pages). |
-| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés); it seeds only `cvcraft_rust_record` or a `cvcraft_rust_record_<suffix>` copy (`DATABASE_NAME`), one per checkout. `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). |
+| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés); it seeds only `cvcraft_rust_record` or a `cvcraft_rust_record_<suffix>` copy (`DATABASE_NAME`), one per checkout. `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). `seed_ai.rb`: the imports and AI tools cases' users and rows (see Imports and AI tools). `seed_coach.rb`: the Coach and Seera Apply testers, chats and setup (see Coach and Seera Apply). |
 | `app/src/units/admin/` | The admin panel's read pages: Administrate's views as strings (`page.rs`), the Basic auth and queries (`mod.rs`), the Health page and its Redis client (`health.rs`). See Admin. |
 | `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
-| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `auth.jsonl` the login page and logout (`fixtures/seed.rb --auth-inputs`, see Sign-in), `admin.jsonl` the admin pages (`fixtures/seed.rb --admin-inputs`), `ai.jsonl` the imports and AI tools polling endpoints (written by `fixtures/seed_ai.rb --inputs`). |
+| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `auth.jsonl` the login page and logout (`fixtures/seed.rb --auth-inputs`, see Sign-in), `admin.jsonl` the admin pages (`fixtures/seed.rb --admin-inputs`), `ai.jsonl` the imports and AI tools polling endpoints (written by `fixtures/seed_ai.rb --inputs`), `coach.jsonl` the Coach and Seera Apply pages (`fixtures/seed_coach.rb --inputs`). |
 | `rails-server` | Starts Rails for record, replay and a local front door: production env behind Thruster (or `RUST_RECORD_ENV=test`), feature flags off, no cloud keys. `--front-door` puts the front door between Thruster and Puma. `--prepare` sets up its database and Vite build. `--runner FILE` runs `bin/rails runner FILE` in the same environment. |
 | `front-door` | The build replay tests: `rails-server --front-door`, Thruster → front door → Puma as in the image. |
 | `app-cases/` | The recording. Git-ignored: `bin/rust-record` writes it again. |
@@ -91,6 +91,8 @@ back.
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 | Imports | `RUST_ANYTHING_UNIT_IMPORTS` | `CvImportsController#status`, `#show` and `LinkedinImportsController#status` as JSON for a signed-in user. See Imports and AI tools |
 | AI tools | `RUST_ANYTHING_UNIT_AI_TOOLS` | `CvAnalysesController#status`, `Api::TranslationsController#translation_status`, `CvGenerationsController#status`, `#count`, `#stats` as JSON for a signed-in user. See Imports and AI tools |
+| Coach | `RUST_ANYTHING_UNIT_COACH` | `Coach::ChatsController#index` and `#show` (`GET /coach`, `GET /coach/chats/:id`) for a signed-in user, messages decrypted (Active Record encryption). See Coach and Seera Apply |
+| Seera Apply | `RUST_ANYTHING_UNIT_MY_JOBS` | `JobApplications::DashboardController#show` before the preferences are ready, and `ProfilesController#edit` (`GET /my-jobs`, `GET /my-jobs/setup`) for a signed-in user. See Coach and Seera Apply |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -513,3 +515,53 @@ translations and generations in every status, with Arabic and HTML-special text,
 repeated key in a `json` column and a builder-export generation. `seed_ai.rb --inputs` writes the
 70 cases of `inputs/ai.jsonl` (signed in, each status, each format, another user's and missing
 rows, signed out, a flash, odd ids, HEAD).
+
+## Coach and Seera Apply
+
+Phases 6 and 8, the pages: `app/src/units/coach.rs` (`RUST_ANYTHING_UNIT_COACH`) and
+`app/src/units/my_jobs.rs` (`RUST_ANYTHING_UNIT_MY_JOBS`), sharing `app/src/units/app_page.rs` (the
+app layout with the signed-in header, the feature flags, Rails' 404). Who Rust serves is who the
+résumé edit page serves (see Résumé edit page), except that Coach and Seera Apply may be on:
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| a user Billing is off for (`BILLING_ENABLED`, `BILLING_TESTERS`); the header prints the coach and jobs links for whoever `Coach.enabled_for?` and `JobApplications.enabled_for?` let in | Billing on for the user: the header's credit chip is not ported |
+| the pack's flag off for the user: Rails' 404 page (`require_coach!`, `require_seera_apply!` raise `RoutingError`) | an email that is not ASCII (the flags compare `downcase`d emails) |
+| `GET /coach`: both ways to start, the résumé picker (`PublicApi.list`, newest first; `title.presence \|\| complete_name`, then `'—'`; the UTC date) | two résumés updated at the same microsecond (their order is the database's) |
+| `GET /coach/chats/:id`, one of the user's chats: the `#coach-chat-root` data (`messages`, `draft`, `proposals` as `to_json` prints them, `turn_running?` against the front door's clock), another's or none: the 404 page | a message Rust cannot decrypt (plain text saved before `encrypts :content`, which `support_unencrypted_data` still reads, or keys Rust does not derive), a float in a `jsonb` column, an id that is not plain digits |
+| `GET /my-jobs`: no finished CV, or preferences not `ready?` (the form, with the saved titles and cities) | ready preferences: the tracker, the matches and their tabs |
+| `GET /my-jobs/setup`: the saved profile, or a new one with the newest finished CV's phone when it fits `PHONE_FORMAT` | a select value outside `VISA_STATUSES` or `NOTICE_PERIODS`, a phone with a NUL byte |
+
+Messages: `encrypts :content` is read with `rails_session::ArEncryption`
+(`app/src/rails_session/encryption.rs`): the initializer's keys (`primary_key` and
+`key_derivation_salt` from the app's key generator, hex), the AES key from them with PBKDF2-HMAC-SHA256
+at 65536 rounds, `{"p","h":{"iv","at","c"}}` messages, Zlib for the ones over 140 bytes. Its tests
+read text Rails encrypted with the recording's dummy key; it also writes that format, for the coach's
+message POST once ported (compared by hand: Rails' `Encryptor#decrypt` reads what it writes, short
+and deflated). If production's credentials held `active_record_encryption` keys,
+nothing would decrypt and Rails would keep every chat page.
+
+`Profile::VISA_STATUSES`, `NOTICE_PERIODS`, `JobApplications::CONSENT_VERSION` and `CITIES` are read
+from the pack's Ruby at start; a unit that cannot read them stays off.
+
+Recording: `rust/rails-server` names three seeded testers in `COACH_TESTERS` and
+`SEERA_APPLY_TESTERS` (Billing stays off, and every other user sees both off as before).
+`fixtures/seed_coach.rb` gives them résumés, four chats (every kind of message, a long one Zlib
+compresses, HTML-special and Arabic text, a draft and a proposal; an import whose turn ended; a message
+in plain text; the English tester's), a not-ready preference each way and a consented profile.
+37 cases in `inputs/coach.jsonl` (`coach-*`, `my-jobs-*`): Arabic and English, with and without the
+locale cookie or parameter, HEAD, Chrome, another user's chat and a missing one, a user who is no
+tester (404); and what Rails keeps: signed out, a flash, plain text, an odd id, JSON, another query
+key, Safari 15.
+
+Stays in Rails, and why:
+
+- Every write: `POST /coach/chats` (a chat, or an import that parses a PDF and starts a model turn),
+  `POST /coach/chats/:id/message` (single flight under the chat's row lock, `Coach.charge!` into the
+  credit ledger, `Coach::TurnJob`), `accept`, `reject`, `send_to_seera`, and Seera Apply's `PATCH`
+  routes. Each is behind `rate_limit_per_user` (counters in Solid Cache) or `AiCircuit.busy?` (Solid
+  Cache and the Sidekiq queue's length in Redis), which Rust does not read or write yet; porting them
+  means writing those cache rows and Sidekiq's job JSON exactly.
+- The documents (`GET /my-jobs/applications/:id/cv`, `proof`).
+- `/cable` (Action Cable, `Coach::ChatChannel`) and `Coach::TurnJob`'s Bedrock stream: the front door
+  tunnels the WebSocket to Rails, and Rails broadcasts each chunk.

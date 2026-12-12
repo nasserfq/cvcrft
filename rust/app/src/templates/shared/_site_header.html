@@ -9,10 +9,13 @@
 #}
 {#
   user_signed_in, user_email and the two logout_*_token come from the signed-in pages
-  (units/resume_edit). Rust serves those only to a user Coach, JobApplications and Billing are
-  off for, so the coach and jobs links and the credit chip (header_credit_balance) are not here.
+  (units/resume_edit, units/coach, units/my_jobs). coach_enabled and jobs_enabled are
+  Coach.enabled_for? and JobApplications.enabled_for? for the user. Rust serves these pages only
+  to a user Billing is off for, so the credit chip (header_credit_balance) is not here.
 #}
 {% set build_href = new_resume_path if user_signed_in else build_cv_path %}
+{% set coach_on = coach_enabled is defined and coach_enabled %}
+{% set jobs_on = jobs_enabled is defined and jobs_enabled %}
 {% set anchor_base = '' if home else root_path %}
 {% set home_href = '#top' if home else root_path %}
 <div id="sr-nav" class="sr-nav">
@@ -24,6 +27,12 @@
     <nav aria-label="{{ t('nav.features') }}" class="sr-nav-links hidden lg:flex">
       {% if user_signed_in %}
         {{ link_to(t('nav.my_cv'), resumes_path, {"aria-current": current_page(resumes_path)}) }}
+        {% if coach_on %}
+          {{ link_to(t('nav.coach'), coach_root_path, {"aria-current": current_page(coach_root_path)}) }}
+        {% endif %}
+        {% if jobs_on %}
+          {{ link_to(t('nav.jobs'), my_jobs_root_path, {"aria-current": current_page(my_jobs_root_path)}) }}
+        {% endif %}
       {% endif %}
       <a href="{{ anchor_base }}#features">{{ t('nav.features') }}</a>
       <a href="{{ anchor_base }}#how-it-works">{{ t('nav.how_it_works') }}</a>
@@ -67,9 +76,17 @@
   <button id="closeMobileMenu" type="button" class="sr-btn sr-icon-btn sr-only focus:not-sr-only focus:absolute focus:top-[calc(84px+env(safe-area-inset-top))] focus:end-6" aria-label="Close">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
   </button>
-  {% set menu_i = 1 if user_signed_in else 0 %}
+  {% set coach_i = 1 %}
+  {% set jobs_i = 2 if coach_on else 1 %}
+  {% set menu_i = ((1 + (1 if coach_on else 0) + (1 if jobs_on else 0)) if user_signed_in else 0) %}
   {% if user_signed_in %}
     {{ link_to(t('nav.my_cv'), resumes_path, {"class": "sr-menu-i", "style": "--i:0", "aria-current": current_page(resumes_path)}) }}
+    {% if coach_on %}
+      {{ link_to(t('nav.coach'), coach_root_path, {"class": "sr-menu-i", "style": "--i:" ~ coach_i, "aria-current": current_page(coach_root_path)}) }}
+    {% endif %}
+    {% if jobs_on %}
+      {{ link_to(t('nav.jobs'), my_jobs_root_path, {"class": "sr-menu-i", "style": "--i:" ~ jobs_i, "aria-current": current_page(my_jobs_root_path)}) }}
+    {% endif %}
   {% endif %}
   <a href="{{ anchor_base }}#features" class="sr-menu-i" style="--i:{{ menu_i }}">{{ t('nav.features') }}</a>
   <a href="{{ anchor_base }}#how-it-works" class="sr-menu-i" style="--i:{{ menu_i + 1 }}">{{ t('nav.how_it_works') }}</a>
