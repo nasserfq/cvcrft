@@ -58,9 +58,9 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`138/138 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (28.3% now). It only goes down. With every kill
-switch set to `original` it is 94.2%, not 100%: the 8 cases recorded with
+`157/157 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (24.8% now). It only goes down. With every kill
+switch set to `original` it is 94.9%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -75,6 +75,7 @@ back.
 | robots.txt | `RUST_ANYTHING_UNIT_ROBOTS` | `public/robots.txt` as ActionDispatch::Static serves it: `Last-Modified`, 304 for exactly that `If-Modified-Since`, one-year `Cache-Control`, HSTS. Rails keeps `Range` and other methods |
 | Pages | `RUST_ANYTHING_UNIT_PAGES` | `PagesController#privacy`, `#terms` (`/privacy`, `/terms`) for anonymous visitors: see HTML pages |
 | SEO | `RUST_ANYTHING_UNIT_SEO` | `SeoController` (`/cv-templates`, `/cv-templates/:slug`, `/cv-templates/:city_slug/:job_slug`, `/jobs`, `/jobs/:city_slug`) for anonymous visitors, from `config/seo_data.yml` (read at start): see HTML pages. A plain (`[a-z0-9-]`) slug not in the data gets Rails' 404 (`public/404.html` as PublicExceptions sends it, no cookie); any other slug (a `.`, `%`, upper case) goes to Rails |
+| Home | `RUST_ANYTHING_UNIT_HOME` | `HomeController#index` (`/`) for anonymous visitors: see HTML pages. A first visit (no query, no session cookie, no locale cookie) gets Rails' Cloudflare edge page (`Cache-Control: max-age=0, public, s-maxage=60`, no `Set-Cookie`, no CSRF tags, a plain language link); `?signed_out=true` goes to Rails. Reads `User.count` through `PgUsers` (kept 10 minutes, as `Rails.cache` does; a failed count sends `/` to Rails for a minute) and the ATS previews in `public/ats_previews` (read at start). No preload `Link` header: Rails sends it only when the head fragment is rendered afresh |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` might refuse, cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
@@ -107,6 +108,10 @@ Rails:
 | no session, or one holding only `session_id` and `_csrf_token` | a signed-in or flashed session, one Rust cannot read (other key, legacy format), `remember_user_token` |
 | a page that renders | a template error (logged as `front door: <switch>: ...`) |
 
+Home also needs the database (`users_count`): the front door connects as config/database.yml's
+production block does, read-only, at most 4 connections. Its count and Rails' cached one can
+differ for up to 10 minutes (20 with Rails' fragment cache).
+
 The templates are the app's ERB views turned into [minijinja](https://docs.rs/minijinja)
 under `app/src/templates/`, same paths (`shared/_ambient.html` is
 `shared/_ambient.html.erb`), built into the binary and parsed once at start.
@@ -133,7 +138,8 @@ forgery protection on `PATCH /locale/en`.
 
 The recording normalizes the session cookie, both tokens, cookie dates, request
 ids and the stylesheet digest. A page's ETag hashes a body with random tokens,
-so it never matches an `If-None-Match` (Rails' neither), and a gzipped page
+so it never matches an `If-None-Match` (Rails' neither), except home's first-visit page, which
+holds no token (`home-if-none-match` gets a 304 from both), and a gzipped page
 cannot be compared (its tokens are inside the gzip): the sitemap cases show that
 Thruster gzips what Rust answers.
 

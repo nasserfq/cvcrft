@@ -116,6 +116,13 @@ impl PgUsers {
             );
         Self { pool }
     }
+
+    /// `User.count`: every row of `users` (the model has no default scope).
+    pub async fn count(&self) -> Result<i64, sqlx::Error> {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM \"users\"")
+            .fetch_one(&self.pool)
+            .await
+    }
 }
 
 /// config/database.yml's production block.

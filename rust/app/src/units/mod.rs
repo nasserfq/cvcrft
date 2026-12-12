@@ -7,6 +7,7 @@
 //! read once at start. Re-add them if `wire` rewrites this file. CI replays with every
 //! `RUST_ANYTHING_UNIT_*` name found in `src/` set to `original`.
 
+pub mod home;
 pub mod html;
 pub mod pages;
 pub mod robots;
@@ -93,6 +94,21 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 }
             }
             Err(why) => eprintln!("front door: {} off: {why}", seo::SWITCH),
+        }
+    }
+    if on(home::SWITCH) {
+        let users = crate::rails_session::PgUsers::from_env();
+        match site()
+            .and_then(|site| home::Home::load(root, site, users, |name| std::env::var(name).ok()))
+        {
+            Ok(home) => {
+                let home = Arc::new(home);
+                router = router.route(
+                    home::PATH,
+                    any(move |state, req| home::serve(home.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", home::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);
