@@ -138,6 +138,29 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - Production: as 3a, off until `SECRET_KEY_BASE` is a deploy secret; with `BILLING_TESTERS`,
   `COACH_TESTERS` and `SEERA_APPLY_TESTERS` naming one tester, that tester's edits stay with Rails.
 
+## Phase 9 status
+
+- Rust answers the admin panel's read pages behind the same HTTP Basic auth (`rust/README.md`,
+  Admin): `ADMIN_USERNAME`/`ADMIN_PASSWORD` read at start, SHA-256 compared in constant time, Rails'
+  401 for none or wrong ones; credentials Rails might read otherwise go to Rails.
+- Users (`RUST_ANYTHING_UNIT_ADMIN_USERS`): `/admin`, `/admin/users` (pages and column orders as
+  Administrate and kaminari write them), `/admin/users/:id` with its five association tables. The
+  known N+1 is gone in Rust: one grouped count each for résumés and CV generations per page instead
+  of two counts per user; the HTML is the same.
+- Résumés (`RUST_ANYTHING_UNIT_ADMIN_RESUMES`): `/admin/resumes`, `/admin/resumes/:id` with its seven
+  association tables; the list's users in one query.
+- Health (`RUST_ANYTHING_UNIT_ADMIN_HEALTH`): `/admin/health` (HTML, not JSON): Postgres, Redis
+  `PING`, the AI work SLIs as `ServiceLevels` counts them, Sidekiq's counts over RESP. Anything down
+  or slow, a `rediss://` URL, or queue sizes whose order Ruby's unstable sort decides go to Rails.
+- Rails keeps: search, `per_page`, a show page's table params, flashes, JSON, `new`, `edit`, every
+  write (`regenerate_all_pdfs` included), the other resources, the email load test, `/sidekiq`.
+- Recording: `rust/fixtures/seed.rb` adds 22 users (a second page), a titled résumé, CV generations,
+  translations and the Health page's analyses; 44 `admin-*` cases in `rust/inputs/admin.jsonl`.
+  Replay 297/297, fallback 26.9% (80/297); each admin switch `original`: 297/297 (users 35.4%,
+  résumés 29.0%, health 27.6%); every switch `original`: 297/297, 97.3%; Thruster -> Puma: 297/297.
+- Production: off until `SECRET_KEY_BASE` is a deploy secret (the pages write the session and CSRF
+  tokens), as the other page units; then admins on any browser get Rust's pages.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.
