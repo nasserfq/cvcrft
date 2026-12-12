@@ -69,6 +69,21 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - No route moved. Before one reads the session in production, `SECRET_KEY_BASE` becomes its own
   deploy secret (`rust/README.md`, Production secret).
 
+## Phase 1c status
+
+- Rust renders the public HTML pages for anonymous visitors (`rust/README.md`, HTML pages): the
+  app's ERB views as minijinja templates, text from `config/locales`, the stylesheet from
+  Propshaft's manifest, the session cookie and CSRF tokens through `rails_session`. Signed-in,
+  flashed or unreadable sessions, odd queries, other methods and browsers `allow_browser` might
+  refuse stay with Rails.
+- Pages (`RUST_ANYTHING_UNIT_PAGES`): `/privacy`, `/terms`. Replay 104/104, fallback 41.3%; every
+  switch `original`: 92.3% (the rest are Thruster cache hits).
+- `rust/fixtures/cross-check` has Rails accept a page Rust rendered: its session cookie and both
+  CSRF tokens on it.
+- Production: the page units stay off (`off: SECRET_KEY_BASE is not set`) until
+  `SECRET_KEY_BASE` is a deploy secret and the key generator digest is confirmed (`rust/README.md`,
+  Session).
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

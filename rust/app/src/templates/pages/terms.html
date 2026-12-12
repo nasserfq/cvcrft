@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    {%+ include "shared/_theme_boot.html" +%}
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>الشروط والأحكام — سيرة</title>
+    <meta name="description" content="الشروط والأحكام لاستخدام موقع سيرة - منشئ السيرة الذاتية بالذكاء الاصطناعي" />
+    <link rel="canonical" href="https://cvcrft.com/terms" />
+    {{ csrf_meta_tags() }}
+    {{ csp_meta_tag() }}
+    {%+ with banner=false %}{% include "shared/_posthog.html" %}{% endwith +%}
+    <link rel="icon" href="/icon.png?v=7" type="image/png">
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" /></noscript>
+    {{ stylesheet_link_tag("application", {"data-turbo-track": "reload"}) }}
+  </head>
+  <body class="sr-app sr-app-long relative antialiased bg-darkBase text-mist font-sans min-h-dvh flex flex-col">
+    {%+ include "shared/_consent_banner.html" +%}
+
+    <!-- Header -->
+    {%+ include "layouts/_header.html" +%}
+{# The ambient scrolls with the page here: pinned under the long glass card it would be re-blurred on every scroll frame. #}
+{%+ include "shared/_ambient.html" +%}
+
+    <!-- Main Content -->
+    <main class="flex-1 pt-24 pb-12 sm:pt-28 sm:pb-16">
+      <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+        <!-- Page Header -->
+        <div class="text-center mb-12">
+          <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 dark:bg-primary/20 text-primary text-sm font-medium mb-6">
+            {{ seera_icon("solar:document-text-bold", width=16) }}
+            اتفاقية الاستخدام
+          </div>
+          <h1 class="text-3xl sm:text-4xl lg:text-5xl font-bold text-mist mb-4">
+            الشروط <span class="bg-gradient-to-l from-primary to-action bg-clip-text text-transparent">والأحكام</span>
+          </h1>
+          <p class="text-ink-muted">
+            آخر تحديث: {{ privacy_last_updated }}
+          </p>
+        </div>
+
+        <!-- Terms Content -->
+        <div class="glass p-6 sm:p-8 lg:p-10 space-y-8">
+          
+          <!-- Introduction -->
+          <section>
+            <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+              <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">1</span>
+              مقدمة
+            </h2>
+            <p class="text-ink-muted leading-8">
+              مرحبًا بك في "سيرة". باستخدامك لموقعنا وخدماتنا، فإنك توافق على الالتزام بهذه الشروط والأحكام. يرجى قراءتها بعناية قبل استخدام الخدمة.
+            </p>
+            <p class="text-ink-muted leading-8 mt-4">
+              {{ t("pdpl_pages.terms.privacy_link_html", locale="ar", link=link_to(t("pdpl_pages.terms.privacy_link_text", locale="ar"), privacy_path, {"class": "text-primary hover:text-primaryHover transition-colors"})) }}
+            </p>
+          </section>
+
+          <!-- Service Description -->
+          <section>
+            <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+              <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">2</span>
+              وصف الخدمة
+            </h2>
+            <p class="text-ink-muted leading-8 mb-4">"سيرة" هي منصة لإنشاء السير الذاتية باستخدام الذكاء الاصطناعي، وتقدم الخدمات التالية:</p>
+            <ul class="space-y-4 text-ink-muted">
+              <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+                {{ seera_icon("solar:document-add-bold", width=20, class="text-action flex-shrink-0 mt-0.5") }}
+                <span>إنشاء سير ذاتية احترافية بتنسيقات متعددة</span>
+              </li>
+              <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+                {{ seera_icon("solar:magic-stick-3-bold", width=20, class="text-action flex-shrink-0 mt-0.5") }}
+                <span>تحسين المحتوى باستخدام الذكاء الاصطناعي</span>
+              </li>
+              <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+                {{ seera_icon("solar:import-bold", width=20, class="text-action flex-shrink-0 mt-0.5") }}
+                <span>استيراد البيانات من LinkedIn</span>
+              </li>
+              <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+                {{ seera_icon("solar:chart-bold", width=20, class="text-action flex-shrink-0 mt-0.5") }}
+                <span>تحليل التوافق مع أنظمة ATS</span>
+              </li>
+            </ul>
+          </section>
+
+          <!-- User Responsibilities -->
+          <section>
+            <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+              <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">3</span>
+              مسؤوليات المستخدم
+            </h2>
+            <p class="text-ink-muted leading-8 mb-4">بصفتك مستخدمًا للخدمة، فإنك توافق على:</p>
+            <ul class="space-y-4 text-ink-muted">
+              <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+                <span class="mt-1 w-2 h-2 rounded-full bg-action flex-shrink-0"></span>
+                <span>تقديم معلومات صحيحة ودقيقة في سيرتك الذاتية</span>
+              </li>
+              <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+                <span class="mt-1 w-2 h-2 rounded-full bg-action flex-shrink-0"></span>
+                <span>الحفاظ على سرية بيانات حسابك وعدم مشاركتها</span>
+              </li>
+              <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+                <span class="mt-1 w-2 h-2 rounded-full bg-action flex-shrink-0"></span>
+                <span>عدم استخدام الخدمة لأي أغراض غير قانونية</span>
+              </li>
+              <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+                <span class="mt-1 w-2 h-2 rounded-full bg-action flex-shrink-0"></span>
+                <span>احترام حقوق الملكية الفكرية</span>
+              </li>
+            </ul>
+          </section>
+
+          <!-- Intellectual Property -->
+          <section>
+            <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+              <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">4</span>
+              الملكية الفكرية
+            </h2>
+            <div class="space-y-4">
+              <div class="p-5 rounded-xl bg-primary/5 dark:bg-primary/10 border border-primary/20">
+                <p class="text-ink-muted leading-8">
+                  <strong class="text-mist">محتواك:</strong> تحتفظ بملكية كاملة لجميع المعلومات والمحتوى الذي تدخله في سيرتك الذاتية.
+                </p>
+              </div>
+              <div class="p-5 rounded-xl bg-action/5 dark:bg-action/10 border border-action/20">
+                <p class="text-ink-muted leading-8">
+                  <strong class="text-mist">خدمتنا:</strong> جميع عناصر الموقع من تصميم وشعارات وقوالب هي ملك لـ "سيرة" ومحمية بحقوق الملكية الفكرية.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <!-- Limitation of Liability -->
+          <section>
+            <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+              <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">5</span>
+              حدود المسؤولية
+            </h2>
+            <p class="text-ink-muted leading-8 mb-4">نسعى لتقديم أفضل خدمة ممكنة، ولكن:</p>
+            <ul class="space-y-4 text-ink-muted">
+              <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+                {{ seera_icon("solar:info-circle-bold", width=20, class="text-primary flex-shrink-0 mt-0.5") }}
+                <span>الخدمة مقدمة "كما هي" دون ضمانات صريحة أو ضمنية</span>
+              </li>
+              <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+                {{ seera_icon("solar:info-circle-bold", width=20, class="text-primary flex-shrink-0 mt-0.5") }}
+                <span>لا نتحمل مسؤولية نتائج استخدام السيرة الذاتية في التقدم للوظائف</span>
+              </li>
+              <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+                {{ seera_icon("solar:info-circle-bold", width=20, class="text-primary flex-shrink-0 mt-0.5") }}
+                <span>قد تتعرض الخدمة لانقطاعات مؤقتة للصيانة أو أسباب تقنية</span>
+              </li>
+            </ul>
+          </section>
+
+          <!-- Account Termination -->
+          <section>
+            <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+              <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">6</span>
+              إنهاء الحساب
+            </h2>
+            <p class="text-ink-muted leading-8">
+              يمكنك إنهاء حسابك في أي وقت من خلال إعدادات الحساب. كما نحتفظ بحق تعليق أو إنهاء الحسابات التي تنتهك هذه الشروط أو تُستخدم بشكل غير قانوني.
+            </p>
+          </section>
+
+          <!-- Changes to Terms -->
+          <section>
+            <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+              <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">7</span>
+              تعديل الشروط
+            </h2>
+            <p class="text-ink-muted leading-8">
+              نحتفظ بحق تعديل هذه الشروط في أي وقت. سنقوم بإخطارك بأي تغييرات جوهرية عبر البريد الإلكتروني أو من خلال إشعار على الموقع. استمرارك في استخدام الخدمة بعد التعديلات يعني موافقتك عليها.
+            </p>
+          </section>
+
+          <!-- Contact -->
+          <section>
+            <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+              <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">8</span>
+              التواصل معنا
+            </h2>
+            <p class="text-ink-muted leading-8 mb-4">
+              إذا كانت لديك أي أسئلة حول هذه الشروط، يسعدنا التواصل معك:
+            </p>
+            <div class="p-5 rounded-xl bg-bg-2 border border-line">
+              <div class="flex items-center gap-3 text-ink-muted">
+                {{ seera_icon("solar:mailbox-bold", width=24, class="text-primary") }}
+                <span>nasser@cvcrft.com</span>
+              </div>
+            </div>
+          </section>
+
+        </div>
+
+        <!-- Back to Home -->
+        <div class="mt-8 text-center">
+          <a href="/" class="inline-flex items-center gap-2 text-primary hover:text-primaryHover transition-colors">
+            {{ seera_icon("solar:arrow-right-bold", width=20) }}
+            العودة للصفحة الرئيسية
+          </a>
+        </div>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    {%+ include "layouts/_footer.html" +%}
+  {%+ include "shared/_site_scripts.html" +%}
+</body>
+</html>

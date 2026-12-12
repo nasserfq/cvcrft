@@ -1,0 +1,28 @@
+{# The consent banner for shared/posthog. Body markup: place it right after <body>, not in <head>.
+    Always rendered, hidden: the script shows it only without a consent cookie, so cached pages work. #}
+<div id="consent-banner" hidden role="dialog" aria-live="polite"
+     aria-label="{{ t('consent.title') }}"
+     class="fixed bottom-0 inset-x-0 z-[9999] p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+  <div class="mx-auto max-w-3xl bg-surface/80 backdrop-blur-xl text-mist
+              border border-line rounded-[20px]
+              shadow-glass
+              p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4">
+    <div class="flex-1">
+      <p class="font-semibold text-base mb-1">{{ t("consent.title") }}</p>
+      <p class="text-sm leading-relaxed">
+        {{ t("consent.body") }}
+        <a href="{{ privacy_path }}" class="underline font-semibold">{{ t("consent.privacy_link") }}</a>
+      </p>
+    </div>
+    <div class="flex gap-3 shrink-0">
+      <button type="button" onclick="window.analyticsConsent.decline()"
+              class="sr-btn sr-outline sr-sm min-h-11 px-4">
+        {{ t("consent.decline") }}
+      </button>
+      <button type="button" onclick="window.analyticsConsent.accept()"
+              class="sr-btn sr-primary sr-sm min-h-11 px-5">
+        {{ t("consent.accept") }}
+      </button>
+    </div>
+  </div>
+</div>

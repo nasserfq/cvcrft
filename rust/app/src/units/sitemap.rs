@@ -71,9 +71,9 @@ impl Sitemap {
         let started = Instant::now();
         let (method, headers) = (req.method(), req.headers());
         if !(method == Method::GET || method == Method::HEAD)
-            || has_body(headers)
+            || headers::has_body(headers)
             || headers::upgrades(headers)
-            || !browser_allowed(headers)
+            || !headers::browser_allowed(headers)
         {
             return None;
         }
@@ -227,41 +227,6 @@ fn render(jobs: &[String], cities: &[String]) -> String {
     }
     xml.push_str("</urlset>\n");
     xml
-}
-
-fn has_body(headers: &HeaderMap) -> bool {
-    headers.contains_key(header::TRANSFER_ENCODING)
-        || headers
-            .get(header::CONTENT_LENGTH)
-            .is_some_and(|length| length.as_bytes() != b"0")
-}
-
-/// True when ApplicationController's `allow_browser` lets the request through for sure: no
-/// `User-Agent`, a link-preview crawler (`LINK_PREVIEW_CRAWLER`), or one in which the useragent
-/// gem cannot find any browser the version list guards (Safari, Chrome, Firefox, Opera, IE).
-/// Anything else may be a browser too old, which Rails turns away with 406.
-fn browser_allowed(headers: &HeaderMap) -> bool {
-    let mut agents = headers.get_all(header::USER_AGENT).iter();
-    let agent = match (agents.next(), agents.next()) {
-        (None, _) => return true,
-        (Some(_), Some(_)) => return false,
-        (Some(agent), None) => agent.as_bytes().to_ascii_lowercase(),
-    };
-    if agent.iter().all(|b| b" \t\n\x0b\x0c\r".contains(b)) {
-        return true;
-    }
-    let has = |word: &[u8]| agent.windows(word.len()).any(|w| w == word);
-    if has(b"facebookexternalhit") || has(b"facebot") {
-        return true;
-    }
-    const GUARDED: [&[u8]; 9] = [
-        b"chrome", b"crios", b"safari", b"webkit", b"firefox", b"opera", b"opr", b"msie",
-        b"trident",
-    ];
-    !GUARDED.iter().any(|word| has(word))
-        && !agent
-            .split(|b| !b.is_ascii_alphanumeric())
-            .any(|token| token == b"ie")
 }
 
 /// `cookies[:locale]`, when every cookie sent is one the sitemap's controller reads without
@@ -500,9 +465,9 @@ mod tests {
                 header::USER_AGENT,
                 HeaderValue::from_str(agent).expect("a header"),
             );
-            browser_allowed(&headers)
+            headers::browser_allowed(&headers)
         };
-        assert!(browser_allowed(&HeaderMap::new()));
+        assert!(headers::browser_allowed(&HeaderMap::new()));
         assert!(allowed(""));
         assert!(allowed(
             "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"

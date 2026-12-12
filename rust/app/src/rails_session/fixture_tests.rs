@@ -4,7 +4,8 @@
 //!   production mode and a dummy `SECRET_KEY_BASE`, read here. Cookies are read at the time they
 //!   were made, so the committed file never expires.
 //! - Rust to Rails: with `RAILS_SESSION_FIXTURES_OUT` set, `writes_fixtures_for_rails` writes
-//!   sessions, a remember-me cookie and CSRF tokens there for `verify.rb`.
+//!   sessions, a remember-me cookie, CSRF tokens and a page the pages unit rendered there for
+//!   `verify.rb`.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -361,6 +362,16 @@ fn writes_fixtures_for_rails() {
         })
         .collect();
 
+    // A whole page the pages unit renders for a new visitor: Rails must take its session
+    // cookie and both tokens it carries (the meta tag's and the language switch form's).
+    let secret = rails["secret_key_base"].as_str().expect("secret_key_base");
+    let (page_cookies, page) = crate::units::pages::render_for_fixtures(secret, "/privacy");
+    let page_session = page_cookies
+        .iter()
+        .find(|line| line.starts_with(SESSION_COOKIE))
+        .expect("the page writes the session")
+        .clone();
+
     let fixtures = json!({
         "written_at": message::iso8601_ms(now),
         "secret_key_base": rails["secret_key_base"],
@@ -373,6 +384,12 @@ fn writes_fixtures_for_rails() {
             "signed_in_token": real.form_authenticity_token(),
             "anonymous": keys.session_set_cookie(&anonymous, now),
             "anonymous_token": anonymous_real.form_authenticity_token_for("/locale/en", "patch", "/"),
+            "page": {
+                "path": "/privacy",
+                "set_cookie": page_session,
+                "meta_token": crate::units::pages::attribute_after(&page, "name=\"csrf-token\" content=\""),
+                "form_token": crate::units::pages::attribute_after(&page, "name=\"authenticity_token\" value=\""),
+            },
         },
     });
     let text = serde_json::to_string_pretty(&fixtures).expect("JSON") + "\n";
