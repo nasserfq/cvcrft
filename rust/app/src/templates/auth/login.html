@@ -1,0 +1,349 @@
+{# packs/accounts/app/views/auth/login.html.erb (AuthController#login, layout false). The social buttons
+   (`button_to`) are built in units/login.rs; `auth/_consent.html` is the view's `consent_block` capture. #}
+<!DOCTYPE html>
+<html lang="{{ locale }}" dir="{{ dir }}" class="scroll-smooth">
+<head>
+    {%+ include "shared/_theme_boot.html" +%}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{{ t('auth.page_title') }} — {{ t('site.name') }}</title>
+    <meta name="description" content="{{ t('auth.page_description') }}" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/icon.png?v=7" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=7" />
+    {{ csrf_meta_tags() }}
+    {{ csp_meta_tag() }}
+    {%+ include "shared/_posthog.html" +%}
+
+    {# Same stylesheet, icons and fonts as the landing page (home/index). #}
+    {{ stylesheet_link_tag("application", {"data-turbo-track": "reload"}) }}
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" /></noscript>
+
+    <style>
+        /* The six-digit code: spaced mono digits, centred in either direction. */
+        #otp_code { letter-spacing: 0.5em; text-indent: 0.5em; }
+        /* Email and code steps share one grid cell and cross-slide (the script below swaps them). */
+        .lg-steps { display: grid; }
+        .lg-steps > * { grid-area: 1 / 1; transition: opacity .6s var(--sr-ease), transform .6s var(--sr-ease), visibility 0s; }
+        .lg-steps > .lg-off { opacity: 0; transform: translateX(-24px); visibility: hidden; pointer-events: none; transition: opacity .6s var(--sr-ease), transform .6s var(--sr-ease), visibility 0s linear .6s; }
+        .lg-steps > .lg-off.lg-next { transform: translateX(24px); }
+        [dir="rtl"] .lg-steps > .lg-off { transform: translateX(24px); }
+        [dir="rtl"] .lg-steps > .lg-off.lg-next { transform: translateX(-24px); }
+        .lg-in { animation: lg-in .7s var(--sr-ease-out) both .2s; }
+        [dir="rtl"] .lg-in { animation-name: lg-in-rtl; }
+        @keyframes lg-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+        @keyframes lg-in-rtl { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+        .lg-or { display: flex; align-items: center; gap: 12px; color: var(--sr-ink-3); font-size: 14px; }
+        .lg-or::before, .lg-or::after { content: ""; flex: 1; height: 1px; background: var(--sr-line); }
+        .lg-link { color: var(--sr-main-text); }
+        @media (prefers-reduced-motion: reduce) {
+            .lg-steps > *, .lg-steps > .lg-off { transition: none; transform: none; }
+            .lg-in { animation: none; }
+        }
+    </style>
+</head>
+<body class="bg-darkBase text-mist overflow-x-hidden">
+    {% set primary_class = "btn-loading sr-btn sr-primary w-full justify-center gap-2.5 font-semibold text-[16px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed" %}
+    {% set field_class = "sr-input w-full text-base" %}
+    {% set ok_box = "border-color: color-mix(in srgb, var(--sr-ok) 35%, transparent); background: color-mix(in srgb, var(--sr-ok) 8%, transparent)" %}
+    {% set err_box = "border-color: color-mix(in srgb, var(--sr-err) 40%, transparent); background: color-mix(in srgb, var(--sr-err) 8%, transparent)" %}
+
+    <div class="sr-page relative overflow-clip min-h-dvh leading-relaxed">
+
+      {%+ include "shared/_ambient.html" +%}
+
+      <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pb-10">
+
+        {%+ include "shared/_site_header.html" +%}
+
+        <main id="main" class="flex justify-center pt-6 pb-20 md:pt-10 md:pb-[100px]">
+          <div class="w-full max-w-[460px] flex flex-col gap-5">
+            <!-- One card holds the heading and both steps -->
+            <div class="glass sr-fade relative overflow-hidden p-6 sm:p-8" style="--sr-fd: .1s">
+              <header class="flex flex-col items-center text-center gap-3 mb-6">
+                <span class="sr-brand-mark" style="width: 56px; height: 56px; border-radius: 18px" aria-hidden="true">
+                  {%+ with size=30 %}{% include "shared/_logo_mark.html" %}{% endwith +%}
+                </span>
+                <span class="sr-badge"><span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>{{ t('auth.secure_login') }}</span>
+                <h1 class="m-0 font-semibold text-[28px] sm:text-[30px]" style="line-height: 1.2; letter-spacing: -0.02em">
+                  {% set words = t('auth.welcome') | words %}
+                  {%+ for word in words %}<span class="sr-w" style="--i: {{ loop.index0 }}">{{ word }} </span>{% endfor +%}
+                  <span class="sr-w" style="--i: {{ words | length }}; color: var(--sr-main-text)">{{ t('site.name') }}</span>
+                </h1>
+                <p class="m-0 text-[15px] max-w-[42ch]" style="color: var(--sr-ink-3)">
+                  {{ t('auth.otp_instruction') }}
+                </p>
+              </header>
+
+              <!-- Flash Messages -->
+              {% if flash_notice is not none and not otp_step %}
+                <div role="status" class="glass-soft flex items-center gap-3 rounded-2xl px-4 py-3.5 mb-5" style="{{ ok_box }}">
+                  {{ seera_icon("solar:check-circle-linear", width=20, style="color: var(--sr-ok)") }}
+                  <p class="m-0 text-[15px]">{{ flash_notice }}</p>
+                </div>
+              {% endif %}
+              {% if flash_alert is not none %}
+                <div role="alert" class="glass-soft flex items-center gap-3 rounded-2xl px-4 py-3.5 mb-5" style="{{ err_box }}">
+                  {{ seera_icon("solar:danger-circle-linear", width=20, style="color: var(--sr-err)") }}
+                  <p class="m-0 text-[15px]">{{ flash_alert }}</p>
+                </div>
+              {% endif %}
+
+              {# The PDPL consent box covers both the email code and social sign-in. It sits under
+                  all the buttons, at the end of the email form. #}
+
+              <div class="lg-steps">
+                <!-- Email step: kept in the page on the OTP step (hidden) so "Change email" needs no reload -->
+                <div id="email-step" class="{{ 'hidden lg-off' if otp_step else '' }}">
+                  <div class="flex flex-col gap-5">
+                    {% if social_providers %}
+                      <!-- Social sign-in: POST forms (OmniAuth); the script below adds the consent -->
+                      <div class="flex flex-col gap-2.5">
+                        {% for provider in social_providers %}
+                          {{ provider.form }}
+                        {%- endfor %}
+                      </div>
+
+                      <div class="lg-or" role="separator">{{ t("social_auth.or_email") }}</div>
+                    {% endif %}
+
+                    <form id="email-form" class="flex flex-col gap-5" action="/auth/send_otp" method="post">
+                      <input type="hidden" name="authenticity_token" id="authenticity_token" value="{{ email_form_token }}" autocomplete="off" />
+                      <input type="hidden" name="return_to" id="return_to"{% if return_to is not none %} value="{{ return_to }}"{% endif %} autocomplete="off" />
+                      <div class="flex flex-col gap-1.5">
+                        <label for="email" class="text-sm font-semibold">{{ t('auth.email') }}</label>
+                        <input
+                          id="email"
+                          name="email"
+                          type="email"
+                          autocomplete="email"
+                          required
+                          dir="ltr"
+                          value="{{ email }}"
+                          class="{{ field_class }}"
+                          placeholder="{{ t('auth.email_placeholder') }}"
+                        />
+                      </div>
+                      <button type="submit" class="{{ primary_class }}">
+                        {{ seera_icon("solar:letter-linear", width=20, class="btn-icon") }}
+                        <svg class="btn-spinner hidden animate-spin w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                        <span class="btn-text">{{ t('auth.send_code') }}</span>
+                      </button>
+                      {%+ include "auth/_consent.html" +%}
+                    </form>
+                  </div>
+                </div>
+
+                <!-- OTP step -->
+                {% if otp_step %}
+                  <div id="otp-step" class="lg-in flex flex-col gap-5">
+                    <form class="flex flex-col gap-5" action="/auth/verify_otp" method="post">
+                      <input type="hidden" name="authenticity_token" id="authenticity_token" value="{{ otp_form_token }}" autocomplete="off" />
+                      <input type="hidden" name="email"{% if email is not none %} value="{{ email }}"{% endif %} autocomplete="off" />
+                      <input type="hidden" name="return_to"{% if return_to is not none %} value="{{ return_to }}"{% endif %} autocomplete="off" />
+                      <input type="hidden" name="privacy_consent" value="1" autocomplete="off" />
+
+                      <!-- Code sent -->
+                      <div role="status" class="glass-soft flex items-center gap-3.5 rounded-[20px] p-4" style="{{ ok_box }}">
+                        <span class="sr-float flex-none w-11 h-11 rounded-[14px] flex items-center justify-center" style="color: var(--sr-ok); background: var(--sr-surface); border: 1px solid var(--sr-line)">
+                          {{ seera_icon("solar:letter-linear", width=22) }}
+                        </span>
+                        <div class="min-w-0">
+                          <p class="m-0 text-[15px] font-semibold">{{ t('auth.code_sent') }}</p>
+                          <p class="m-0 text-sm break-all" style="color: var(--sr-ink-2)">{{ t('auth.code_sent_to', email=email) }}</p>
+                        </div>
+                      </div>
+
+                      <div class="flex flex-col gap-1.5">
+                        <label for="otp_code" class="text-sm font-semibold">{{ t('auth.verification_code') }}</label>
+                        <input
+                          id="otp_code"
+                          name="otp_code"
+                          type="text"
+                          inputmode="numeric"
+                          autocomplete="one-time-code"
+                          pattern="[0-9]{6}"
+                          maxlength="6"
+                          required
+                          dir="ltr"
+                          class="sr-input sr-mono w-full min-h-[60px] text-center text-2xl font-semibold"
+                          placeholder="000000"
+                        />
+                      </div>
+
+                      <button type="submit" class="{{ primary_class }}">
+                        {{ seera_icon("solar:login-2-linear", width=20, class="btn-icon") }}
+                        <svg class="btn-spinner hidden animate-spin w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                        <span class="btn-text">{{ t('auth.login_title') }}</span>
+                      </button>
+                    </form>
+
+                    <!-- Resend / change email. Resend re-POSTs send_otp like the email form; the controller's rate limits still apply. -->
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <button
+                        id="change-email"
+                        type="button"
+                        class="sr-btn sr-ghost sr-sm gap-2 cursor-pointer"
+                      >
+                        {{ seera_icon("solar:pen-linear", width=18) }}
+                        <span>{{ t('ux_next.login.change_email') }}</span>
+                      </button>
+                      <form id="resend-otp-form" action="/auth/send_otp" method="post">
+                        <input type="hidden" name="authenticity_token" value="{{ resend_form_token }}" autocomplete="off" />
+                        <input type="hidden" name="email"{% if email is not none %} value="{{ email }}"{% endif %} autocomplete="off" />
+                        <input type="hidden" name="return_to"{% if return_to is not none %} value="{{ return_to }}"{% endif %} autocomplete="off" />
+                        <input type="hidden" name="privacy_consent" value="1" autocomplete="off" />
+                        <button
+                          id="resend-otp"
+                          type="submit"
+                          data-label="{{ t('ux_next.login.resend_code') }}"
+                          data-countdown-label="{{ t('ux_next.login.resend_in', seconds='%{seconds}') }}"
+                          class="sr-btn sr-outline sr-sm gap-2 font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {{ seera_icon("solar:refresh-linear", width=18) }}
+                          <span class="resend-text" aria-live="polite">{{ t('ux_next.login.resend_code') }}</span>
+                        </button>
+                      </form>
+                    </div>
+                  </div>
+                {% endif %}
+              </div>
+            </div>
+
+            <!-- Terms -->
+            <p class="sr-fade m-0 text-center text-[13px] leading-6" style="--sr-fd: .3s; color: var(--sr-ink-3)">
+              {{ t('auth.terms_agreement') }}
+              <a href="{{ terms_path }}" class="lg-link underline underline-offset-4">{{ t('auth.terms_of_service') }}</a>
+              {{ t('auth.and') }}
+              <a href="{{ privacy_path }}" class="lg-link underline underline-offset-4">{{ t('auth.privacy_policy') }}</a>
+            </p>
+          </div>
+        </main>
+
+        {%+ include "shared/_site_footer.html" +%}
+      </div>
+    </div>
+
+    <script>
+        // Button loading animation
+        document.addEventListener('DOMContentLoaded', () => {
+            // Reset button loading state on page load
+            document.querySelectorAll('.btn-loading').forEach(btn => {
+                btn.disabled = false;
+                const icon = btn.querySelector('.btn-icon');
+                const spinner = btn.querySelector('.btn-spinner');
+                if (icon) icon.style.display = '';
+                if (spinner) spinner.classList.add('hidden');
+            });
+
+            // Handle form submission
+            document.querySelectorAll('.btn-loading').forEach(btn => {
+                const originalText = btn.querySelector('.btn-text')?.textContent;
+                btn.dataset.originalText = originalText;
+
+                const form = btn.closest('form');
+                if (form) {
+                    form.addEventListener('submit', function(e) {
+                        setTimeout(() => {
+                            btn.classList.add('opacity-75');
+
+                            const icon = btn.querySelector('.btn-icon');
+                            const spinner = btn.querySelector('.btn-spinner');
+
+                            if (icon) icon.style.display = 'none';
+                            if (spinner) spinner.classList.remove('hidden');
+                        }, 0);
+                    });
+                }
+            });
+        });
+
+        // OTP step: 30s cooldown on "Resend code", and "Change email" without a reload.
+        (() => {
+            const RESEND_COOLDOWN = 30;
+            const KEY = 'otpSentAt';
+            const store = {
+                get() { try { return Number(sessionStorage.getItem(KEY)) || 0; } catch (e) { return 0; } },
+                set(v) { try { sessionStorage.setItem(KEY, String(v)); } catch (e) {} }
+            };
+
+            // A code goes out on either form's submit; start the clock then.
+            document.querySelectorAll('form[action="/auth/send_otp"]').forEach(form => {
+                form.addEventListener('submit', () => store.set(Date.now()));
+            });
+
+            const resend = document.getElementById('resend-otp');
+            if (resend) {
+                const text = resend.querySelector('.resend-text');
+                // Arriving here straight after a send (e.g. no sessionStorage) still gets the cooldown.
+                if ({{ 'true' if notice_present else 'false' }} && Date.now() - store.get() > RESEND_COOLDOWN * 1000) store.set(Date.now());
+                let timer;
+                const tick = () => {
+                    const left = Math.ceil(RESEND_COOLDOWN - (Date.now() - store.get()) / 1000);
+                    if (left > 0) {
+                        resend.disabled = true;
+                        text.textContent = resend.dataset.countdownLabel.replace('%{seconds}', left);
+                    } else {
+                        resend.disabled = false;
+                        text.textContent = resend.dataset.label;
+                        clearInterval(timer);
+                    }
+                };
+                tick();
+                timer = setInterval(tick, 1000);
+                resend.closest('form').addEventListener('submit', () => { resend.disabled = true; });
+            }
+
+            const change = document.getElementById('change-email');
+            if (change) {
+                // Cross-slide: the code step leaves forward, the email step comes back in its place.
+                change.addEventListener('click', () => {
+                    const otp = document.getElementById('otp-step');
+                    const emailStep = document.getElementById('email-step');
+                    if (emailStep) {
+                        emailStep.classList.add('lg-off');
+                        emailStep.classList.remove('hidden');
+                        void emailStep.offsetWidth;
+                        emailStep.classList.remove('lg-off');
+                    }
+                    if (otp) {
+                        otp.classList.remove('lg-in');
+                        otp.classList.add('lg-off', 'lg-next');
+                        otp.setAttribute('inert', '');
+                        setTimeout(() => otp.classList.add('hidden'), 600);
+                    }
+                    const email = document.getElementById('email');
+                    if (email) { email.focus({ preventScroll: true }); email.select(); }
+                });
+            }
+        })();
+
+        // Social sign-in: the same consent box as the email form. The server checks it too.
+        document.querySelectorAll('form[data-social-form]').forEach(form => {
+            form.addEventListener('submit', e => {
+                const consent = document.getElementById('privacy_consent');
+                if (consent && !consent.checked) { e.preventDefault(); consent.reportValidity(); consent.focus(); return; }
+                form.querySelector('input[name="privacy_consent"]').value = '1';
+            });
+        });
+
+        // Reset on pageshow (back/forward navigation)
+        window.addEventListener('pageshow', () => {
+            document.querySelectorAll('.btn-loading').forEach(btn => {
+                btn.disabled = false;
+                btn.classList.remove('opacity-75');
+                const icon = btn.querySelector('.btn-icon');
+                const spinner = btn.querySelector('.btn-spinner');
+                const text = btn.querySelector('.btn-text');
+                if (icon) icon.style.display = '';
+                if (spinner) spinner.classList.add('hidden');
+                if (text && btn.dataset.originalText) text.textContent = btn.dataset.originalText;
+            });
+        });
+    </script>
+{%+ include "shared/_site_scripts.html" +%}
+</body>
+</html>

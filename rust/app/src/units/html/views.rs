@@ -26,6 +26,14 @@ use super::i18n::{I18n, Translation};
 /// Every template, by its path under `src/templates/`.
 const TEMPLATES: &[(&str, &str)] = &[
     (
+        "auth/_consent.html",
+        include_str!("../../templates/auth/_consent.html"),
+    ),
+    (
+        "auth/login.html",
+        include_str!("../../templates/auth/login.html"),
+    ),
+    (
         "home/index.html",
         include_str!("../../templates/home/index.html"),
     ),
@@ -211,12 +219,14 @@ impl Views {
                     .get::<Option<Value>>("width")?
                     .unwrap_or(Value::from(24));
                 let class: Option<String> = kwargs.get("class")?;
+                let style: Option<String> = kwargs.get("style")?;
                 kwargs.assert_all_used()?;
                 Ok(Value::from_safe_string(seera_icon(
                     &icons,
                     &name,
                     &to_s(&width)?,
                     class.as_deref(),
+                    style.as_deref(),
                 )))
             },
         );
@@ -532,11 +542,14 @@ fn load_icons(root: &Path) -> Result<HashMap<String, Icon>, String> {
 }
 
 /// `IconHelper#seera_icon`: the icon as an inline `<svg>`, empty for an unknown name (production).
+/// `IconHelper#seera_icon`: `tag.svg` with its attributes in the helper's order, a `style:` (the
+/// helper's `**attrs`) last.
 fn seera_icon(
     icons: &HashMap<String, Icon>,
     name: &str,
     width: &str,
     class: Option<&str>,
+    style: Option<&str>,
 ) -> String {
     let Some(icon) = icons.get(name) else {
         return String::new();
@@ -546,9 +559,12 @@ fn seera_icon(
         None => ICON_BASE_CLASS.to_string(),
     };
     let width = html_escape(width);
+    let style = style.map_or_else(String::new, |style| {
+        format!(" style=\"{}\"", html_escape(style))
+    });
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{width}\" \
-         viewBox=\"0 0 {} {}\" class=\"{}\" aria-hidden=\"true\" focusable=\"false\">{}</svg>",
+         viewBox=\"0 0 {} {}\" class=\"{}\" aria-hidden=\"true\" focusable=\"false\"{style}>{}</svg>",
         icon.width,
         icon.height,
         html_escape(&class),

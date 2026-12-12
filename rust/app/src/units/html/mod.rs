@@ -113,6 +113,8 @@ pub struct Visit {
     /// The flash this answer leaves in the session for the next request (`flash[:notice]` before a
     /// redirect).
     flash: Option<(&'static str, String)>,
+    /// The query parameters a unit let through (`harmless`), as `params` reads them.
+    params: Vec<(String, Option<String>)>,
 }
 
 /// The format `respond_to` picks for a request (`request.format`).
@@ -134,6 +136,16 @@ pub enum Accepts {
     PathJson,
 }
 
+/// The requests a unit reads: a page (GET or HEAD, no body), a write (POST, PATCH, PUT or DELETE,
+/// in the formats the unit accepts) or a form whose answer is a redirect (POST or DELETE, any
+/// `Accept`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Verb {
+    Read,
+    Write,
+    Form,
+}
+
 /// Which sessions a unit serves.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sessions {
@@ -142,15 +154,101 @@ enum Sessions {
     /// A Warden user, and besides it only `session_id`, `_csrf_token` and `user_return_to` (no
     /// flash). The user is checked against the database before the answer (`sign_in`).
     SignedIn,
+    /// No Warden user: what `Anonymous` allows, a `user_return_to` and a flash of `notice` and
+    /// `alert` texts (the login page, which shows them).
+    Flashed,
+}
+
+/// A flash the login page shows: `flash[:notice]` and `flash[:alert]` after
+/// `Flash::FlashHash.from_session_value` dropped the discarded ones.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Flash {
+    pub notice: Option<String>,
+    pub alert: Option<String>,
+}
+
+impl Flash {
+    /// The session's `flash` as Rails 8.1 stores it (`{"discard": [...], "flashes": {...}}`),
+    /// or `None` when it holds anything but `notice` and `alert` texts.
+    fn from_session(value: &Json) -> Option<Self> {
+        let value = value.as_object()?;
+        if value.keys().any(|key| key != "discard" && key != "flashes") {
+            return None;
+        }
+        let discard = match value.get("discard") {
+            None | Some(Json::Null) => Vec::new(),
+            Some(list) => list
+                .as_array()?
+                .iter()
+                .map(|key| key.as_str())
+                .collect::<Option<Vec<_>>>()?,
+        };
+        let mut flash = Self::default();
+        for (key, text) in value.get("flashes")?.as_object()? {
+            let text = text.as_str()?.to_string();
+            let kept = !discard.contains(&key.as_str());
+            match key.as_str() {
+                "notice" => flash.notice = kept.then_some(text),
+                "alert" => flash.alert = kept.then_some(text),
+                _ => return None,
+            }
+        }
+        Some(flash)
+    }
 }
 
 impl Visit {
     /// The visit, or `None` when Rails should answer it.
     pub fn read(req: &Request, keys: &Keys) -> Option<Self> {
-        let (mut visit, _) =
-            Self::read_as(req, keys, Sessions::Anonymous, &[], Accepts::Html, false)?;
+        let (mut visit, _) = Self::read_as(
+            req,
+            keys,
+            Sessions::Anonymous,
+            &[],
+            Accepts::Html,
+            Verb::Read,
+        )?;
         visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
         Some(visit)
+    }
+
+    /// The login page's visit: as `read`, also with a `user_return_to` and a flash in the
+    /// session (`Sessions::Flashed`), and the query keys in `harmless`, which `param` reads. The
+    /// flash is taken out of the session, as `commit_flash` does once the page has read it.
+    pub fn read_flashed(req: &Request, keys: &Keys, harmless: &[&str]) -> Option<(Self, Flash)> {
+        let (mut visit, _) = Self::read_as(
+            req,
+            keys,
+            Sessions::Flashed,
+            harmless,
+            Accepts::Html,
+            Verb::Read,
+        )?;
+        let flash = match visit.session.shift_remove("flash") {
+            Some(value) => Flash::from_session(&value)?,
+            None => Flash::default(),
+        };
+        visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
+        Some((visit, flash))
+    }
+
+    /// A form a signed-in user posts (`button_to ... method: :delete`): as `read_signed_in`, but a
+    /// POST or DELETE whose body the unit has read and checked itself, with any `Accept` (the
+    /// answer is a redirect).
+    pub fn read_signed_in_form(req: &Request, keys: &Keys) -> Option<(Self, WardenUser)> {
+        let (mut visit, user) = Self::read_as(
+            req,
+            keys,
+            Sessions::SignedIn,
+            &[],
+            Accepts::Html,
+            Verb::Form,
+        )?;
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, user?))
     }
 
     /// A signed-in visit and the user its session names, still unchecked: the user must be found
@@ -178,7 +276,7 @@ impl Visit {
         harmless: &[&str],
         accepts: Accepts,
     ) -> Option<(Self, WardenUser)> {
-        Self::signed_in_as(req, keys, harmless, accepts, false)
+        Self::signed_in_as(req, keys, harmless, accepts, Verb::Read)
     }
 
     /// A signed-in write (POST, PATCH, PUT or DELETE, with a body or none), read as
@@ -189,7 +287,7 @@ impl Visit {
         keys: &Keys,
         accepts: Accepts,
     ) -> Option<(Self, WardenUser)> {
-        Self::signed_in_as(req, keys, &[], accepts, true)
+        Self::signed_in_as(req, keys, &[], accepts, Verb::Write)
     }
 
     fn signed_in_as(
@@ -197,10 +295,10 @@ impl Visit {
         keys: &Keys,
         harmless: &[&str],
         accepts: Accepts,
-        write: bool,
+        verb: Verb,
     ) -> Option<(Self, WardenUser)> {
         let (mut visit, user) =
-            Self::read_as(req, keys, Sessions::SignedIn, harmless, accepts, write)?;
+            Self::read_as(req, keys, Sessions::SignedIn, harmless, accepts, verb)?;
         visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
             Some(token) => Some(RealToken::decode(token.as_str()?)?),
             None => None,
@@ -214,15 +312,19 @@ impl Visit {
         sessions: Sessions,
         harmless: &[&str],
         accepts: Accepts,
-        write: bool,
+        verb: Verb,
     ) -> Option<(Self, Option<WardenUser>)> {
         let started = Instant::now();
         let now = SystemTime::now();
         let (method, headers) = (req.method(), req.headers());
-        let method_ok = if write {
-            [Method::POST, Method::PATCH, Method::PUT, Method::DELETE].contains(method)
-        } else {
-            (method == Method::GET || method == Method::HEAD) && !headers::has_body(headers)
+        let method_ok = match verb {
+            Verb::Write => {
+                [Method::POST, Method::PATCH, Method::PUT, Method::DELETE].contains(method)
+            }
+            Verb::Form => method == Method::POST || method == Method::DELETE,
+            Verb::Read => {
+                (method == Method::GET || method == Method::HEAD) && !headers::has_body(headers)
+            }
         };
         if !method_ok
             || headers::upgrades(headers)
@@ -231,7 +333,11 @@ impl Visit {
         {
             return None;
         }
-        let (format, vary_accept) = negotiate(headers, accepts)?;
+        // A form's answer is a redirect, which reads no format and sends no `Vary`.
+        let (format, vary_accept) = match verb {
+            Verb::Form => (Format::Html, false),
+            _ => negotiate(headers, accepts)?,
+        };
         let query = Query::read(req.uri().query(), harmless)?;
         let cookies = Cookies::read(headers)?;
         if cookies.get("remember_user_token").is_some() {
@@ -250,6 +356,7 @@ impl Visit {
         };
         let user = match sessions {
             Sessions::Anonymous if anonymous(&session) => None,
+            Sessions::Flashed if flashed(&session) => None,
             Sessions::SignedIn if signed_in(&session) => Some(WardenUser::from_session(&session)?),
             _ => return None,
         };
@@ -291,8 +398,9 @@ impl Visit {
             first_visit,
             skip_session: false,
             format,
-            write,
+            write: verb != Verb::Read,
             flash: None,
+            params: query.params,
         };
         Some((visit, user))
     }
@@ -360,6 +468,31 @@ impl Visit {
     /// as `ActionDispatch::Flash` stores it, for the next request.
     pub fn set_flash(&mut self, name: &'static str, text: String) {
         self.flash = Some((name, text));
+    }
+
+    /// `params[name]` for a key the unit let through: `None` when absent, `Some(None)` for a key
+    /// with no `=` (nil to Rails), the last one when it repeats.
+    pub fn param(&self, name: &str) -> Option<Option<&str>> {
+        self.params
+            .iter()
+            .rev()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_deref())
+    }
+
+    /// A new masked copy of the session's token, as each `form_authenticity_token` call prints
+    /// one. `None` before the token is read or made.
+    pub fn masked_token(&self) -> Option<String> {
+        self.real_token
+            .as_ref()
+            .map(RealToken::form_authenticity_token)
+    }
+
+    /// `sign_out(:user)` on the session: Warden's `logout(:user)` deletes the user's key and its
+    /// `warden.user.user.session`, and keeps everything else (session id and CSRF token too).
+    pub fn sign_out(&mut self) {
+        self.session.shift_remove("warden.user.user.session");
+        self.session.shift_remove(WARDEN_USER_KEY);
     }
 
     /// `request.session_options[:skip] = true`: the answer carries no session cookie.
@@ -461,17 +594,7 @@ impl Visit {
         if let Some(link) = link {
             out.insert(header::LINK, HeaderValue::from_str(&link).ok()?);
         }
-        if let Some(cookie) = &self.set_locale {
-            out.append(header::SET_COOKIE, HeaderValue::from_str(cookie).ok()?);
-        }
-        if let Some(session) = self.session_to_write().filter(|_| !self.skip_session) {
-            let cookie = site.keys.session_set_cookie(&session, self.now);
-            out.append(header::SET_COOKIE, HeaderValue::from_str(&cookie).ok()?);
-        }
-        site.rails.controller_headers(status, out);
-        out.insert("x-request-id", self.request_id);
-        out.insert("x-runtime", headers::runtime(self.started));
-        Some(response)
+        self.finish(site, status, response)
     }
 
     /// `redirect_to location` (302, `Cache-Control: no-cache`, an empty HTML body), with the
@@ -576,6 +699,16 @@ fn signed_in(session: &Map<String, Json>) -> bool {
             "user_return_to" => value.is_string(),
             _ => plain_session_entry(key, value),
         })
+}
+
+/// A session the login page may serve: what `anonymous` allows, a `user_return_to` (kept as it
+/// is) and a `flash` (`Flash::from_session` checks it).
+fn flashed(session: &Map<String, Json>) -> bool {
+    session.iter().all(|(key, value)| match key.as_str() {
+        "user_return_to" => value.is_string(),
+        "flash" => true,
+        _ => plain_session_entry(key, value),
+    })
 }
 
 fn plain_session_entry(key: &str, value: &Json) -> bool {
@@ -745,6 +878,8 @@ struct Query {
     locale: Option<String>,
     /// `request.query_parameters.empty?`.
     empty: bool,
+    /// The keys in the unit's `harmless` list, decoded, in order.
+    params: Vec<(String, Option<String>)>,
 }
 
 impl Query {
@@ -756,6 +891,7 @@ impl Query {
             return Some(Self {
                 locale: None,
                 empty: true,
+                params: Vec::new(),
             });
         };
         if query.contains([' ', ';', '#']) {
@@ -763,6 +899,7 @@ impl Query {
         }
         let mut locale = None;
         let mut empty = true;
+        let mut params = Vec::new();
         for part in query.split('&').filter(|part| !part.is_empty()) {
             let (key, value) = match part.split_once('=') {
                 Some((key, value)) => (key, Some(value)),
@@ -773,6 +910,9 @@ impl Query {
                 Some(value) => Some(String::from_utf8(headers::form_decode(value)?).ok()?),
                 None => None,
             };
+            if harmless.contains(&key.as_str()) {
+                params.push((key.clone(), value.clone()));
+            }
             let harmless = HARMLESS_QUERY.contains(&key.as_str())
                 || harmless.contains(&key.as_str())
                 || key.strip_prefix("utm_").is_some_and(|rest| {
@@ -791,6 +931,7 @@ impl Query {
         Some(Self {
             locale: locale.flatten(),
             empty,
+            params,
         })
     }
 }
