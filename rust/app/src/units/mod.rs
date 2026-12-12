@@ -13,6 +13,7 @@ pub mod home;
 pub mod html;
 pub mod login;
 pub mod logout;
+pub mod moyasar_callback;
 pub mod pages;
 pub mod resume_edit;
 pub mod resumes;
@@ -195,6 +196,18 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", credits::SWITCH),
+        }
+    }
+    if on(moyasar_callback::SWITCH) {
+        match ledger.clone() {
+            Ok(ledger) => {
+                let shadow = Arc::new(moyasar_callback::Shadow::new(ledger));
+                router = router.route(
+                    moyasar_callback::PATH,
+                    any(move |state, req| moyasar_callback::serve(shadow.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", moyasar_callback::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

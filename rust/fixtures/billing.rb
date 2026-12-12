@@ -167,6 +167,36 @@ module RustBilling
     add.("credits-resume-edit-not-mine", edit.(:en), cookie: "locale=en; #{signed_in(:edit)}", headers: page)
     add.("credits-resume-edit-first", edit.(:edit), cookie: "locale=en; #{signed_in(:edit)}", headers: page) # grants the bonus
     add.("credits-resume-edit-again", edit.(:edit), cookie: "locale=en; #{signed_in(:edit)}", headers: page)
+
+    callback_cases(add)
     cases
+  end
+
+  # Moyasar's callback (Rails answers; Rust checks it in shadow, units/moyasar_callback.rs): each
+  # purchase's invoice gets its rust/fixtures/moyasar/ answer from the HTTP effect sink.
+  def callback_cases(add)
+    path = "/credits/moyasar/callback"
+    json = { "Content-Type" => "application/json", "Accept" => "*/*", "User-Agent" => "Moyasar" }
+    post = ->(name, body, headers: json, query: "") { add.(name, "#{path}#{query}", method: "POST", headers: headers, body: body) }
+    post.("callback-paid", '{"id":"inv_rust_paid","status":"paid"}')
+    post.("callback-paid-again", '{"id":"inv_rust_paid","status":"paid"}')
+    post.("callback-expired", '{"id":"inv_rust_expired","status":"expired"}')
+    post.("callback-expired-again", "", headers: json.except("Content-Type"), query: "?id=inv_rust_expired")
+    post.("callback-amount", '{"id":"inv_rust_amount"}')
+    post.("callback-initiated", '{"id":"inv_rust_initiated"}')
+    post.("callback-done", '{"id":"inv_rust_done"}')
+    post.("callback-down", '{"id":"inv_rust_down"}')
+    post.("callback-currency", '{"id":"inv_rust_currency"}')
+    post.("callback-other-id", '{"id":"inv_rust_other_id"}')
+    post.("callback-failed-other", '{"id":"inv_rust_failed_other"}')
+    post.("callback-lower", '{"id":"inv_rust_lower"}')
+    post.("callback-webhook-numeric", '{"type":"payment_paid","data":{"invoice_id":4242,"id":"pay_rust_1"}}')
+    post.("callback-form", "id=inv_rust_big&status=paid",
+          headers: json.merge("Content-Type" => "application/x-www-form-urlencoded"))
+    post.("callback-no-invoice-id", '{"id":""}')
+    post.("callback-unknown", '{"id":"inv_nobody"}')
+    post.("callback-array", '{"id":["inv_rust_initiated"],"data":"x"}')
+    post.("callback-empty", "{}")
+    add.("callback-get", path, headers: { "Accept" => "*/*" })
   end
 end

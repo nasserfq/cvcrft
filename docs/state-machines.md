@@ -245,6 +245,10 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   id/amount/currency, then under `with_lock` grants credits (key `purchase:<id>`) and sets paid.
 - failed: `fail!` when Moyasar says expired/failed/canceled; only from pending.
 - Terminal: paid, failed. No sweeper: a pending row changes only when settle! sees a final invoice.
+- The Rust front door checks every Moyasar callback against these rules in shadow
+  (`rust/app/src/units/moyasar_callback.rs`): Rails settles, Rust re-reads the purchase and its
+  `purchase:<id>` entry and logs `moyasar shadow: DIFF` on a transition not listed here. Change both
+  together. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
 
 ## Credit wallet and ledger
 

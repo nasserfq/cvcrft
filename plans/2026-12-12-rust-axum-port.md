@@ -175,14 +175,22 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - One wallet write in Rust: the signup bonus (`units/billing.rs`, `Ledger`), as `Credits.record!` makes it
   (user row `FOR UPDATE`, key lookup, `update_column`, ledger row, one transaction), so Rails and Rust
   writers serialize on the same lock and the unique key. `docs/state-machines.md` says so.
+- Moyasar callback in SHADOW mode (`RUST_ANYTHING_UNIT_MOYASAR_SHADOW`): Rails answers and settles;
+  Rust reads the invoice ids as Rails does, re-reads the purchase and its ledger entry after Rails
+  answers, checks the transition against `settle!`'s rules and logs `moyasar shadow: ok|DIFF`. Taking
+  the answer needs Moyasar's invoice fetch from Rust (an outbound call to record and match) first.
 - Rails keeps: signed out, sessions without `session_id`, flashes, Coach or Seera Apply testers, a
-  locale to save, other query keys, JSON, `POST /credits/purchase`, `GET /credits/complete`, the Moyasar
-  callback, coupon redemption.
-- Recording: 23 `credits-*` cases in `rust/inputs/billing.jsonl` (`seed.rb --billing-inputs`), with the
+  locale to save, other query keys, JSON, `GET /credits/complete`, and the rate-limited writes:
+  `POST /credits/purchase` and coupon redemption (Solid Cache `rate_limit` counters, which the OTP
+  port is adding to Rust; then coupons, `emails:` digests and `unlimited_coach` can follow).
+- Rails change: `Billing::MoyasarClient` reads `MOYASAR_API_URL` (default Moyasar's API; unset in
+  production) so the recording can answer from its HTTP sink.
+- Recording: 23 `credits-*` and 19 `callback-*` cases in `rust/inputs/billing.jsonl` (`seed.rb --billing-inputs`), with the
   database reset before each server start (`fixtures/reset.sh`) and the testers' users, ledger and
   purchases dumped after every case (`fixtures/dump.sh`), so replay compares wallet writes row for row;
-  replay 325/325, fallback 28.6% (93/325); `RUST_ANYTHING_UNIT_CREDITS=original`: 325/325, 32.3%; every
-  switch `original`: 325/325, 97.5%; Thruster -> Puma: 325/325.
+  replay 344/344, fallback 32.6% (112/344, the 19 callbacks included: Rails answers them);
+  `RUST_ANYTHING_UNIT_CREDITS=original`: 36.0%; `RUST_ANYTHING_UNIT_MOYASAR_SHADOW=original`: 344/344;
+  every switch `original`: 97.7%. The shadow logged `ok` for all 19 callbacks (checked by hand).
 - Production: as the other page units, off until `SECRET_KEY_BASE` is a deploy secret; the unit needs a
   writable database connection (the read-only `PgUsers` pool is not used for the wallet).
 

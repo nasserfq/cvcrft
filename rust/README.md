@@ -60,11 +60,11 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`325/325 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (28.6% now: the résumé, sign-in and billing cases include those Rails
-must keep, such as signed-out visits, and nine `*-old-safari` cases get Rails' 406).
+`344/344 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (32.6% now: the résumé, sign-in and billing cases include those Rails
+must keep, the 19 Moyasar callbacks Rails answers while Rust checks them in shadow, such as signed-out visits, and nine `*-old-safari` cases get Rails' 406).
 For the same cases it only goes down. With
-every kill switch set to `original` it is 97.5%, not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 97.7%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -86,6 +86,7 @@ back.
 | Logout | `RUST_ANYTHING_UNIT_LOGOUT` | `AuthController#logout` (`DELETE /auth/logout`, or the header's POST with `_method=delete`) for a signed-in user: Warden's `logout(:user)` on the session, then the redirect to `/?signed_out=true`. See Sign-in |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 | Credits | `RUST_ANYTHING_UNIT_CREDITS` | `CreditsController#index` (`GET /credits`) for a signed-in user: Rails' 404 when billing is off for them, else the credits page with its signup-bonus write (see Billing) |
+| Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -314,8 +315,22 @@ time billing looks at a user.
 | `GET /credits` with billing on: balance (after the bonus), the two packs (prices, per-credit price, `data-delay`), the newest 20 ledger entries (`created_at DESC, id DESC`, `%Y-%m-%d %H:%M` UTC), the purchase forms' per-form tokens, the chip | a flash (`complete` and `purchase` leave one), a reason outside `CreditLedgerEntry::REASONS`, Coach or Seera Apply on, a locale Rails would save, another query key, JSON (406), the browsers `allow_browser` refuses |
 | the résumé edit page with billing on: the chip (`header_credit_balance`: the balance when positive, else `Billing::Credits.balance`, which may grant the bonus; only after the résumé is found) and `data-billing-enabled="true"` | as the edit page above |
 
-`POST /credits/purchase`, `GET /credits/complete`, the Moyasar callback and coupon redemption
-(ProfilesController) stay in Rails.
+Moyasar's callback, `POST /credits/moyasar/callback` (`app/src/units/moyasar_callback.rs`,
+`RUST_ANYTHING_UNIT_MOYASAR_SHADOW`), runs in **shadow mode**: Rails answers every call and does
+every write; Rust reads the invoice ids as `callback_invoice_ids` does (`id`, `data[invoice_id]`,
+`data[id]`; JSON, form or query; anything else is skipped), reads the purchases they name and their
+`purchase:<id>` ledger entries, lets Rails answer, then reads them again and checks the change
+against `Checkout#settle!`'s rules (paid stays paid; `503` changes nothing; pending or failed to
+paid with `paid_at` and exactly one entry of the purchase's credits, reason and metadata;
+pending to failed with no entry; nothing else). It logs one line per call after the response
+has gone out: `front door: moyasar shadow: ok ...` or `... DIFF ...` (grep the container log for
+`DIFF`). Rust does not answer it because `settle!` reads the invoice from Moyasar's API, which Rust
+does not call yet; a second fetch from the shadow would be a second outbound call.
+
+Stay in Rails: `POST /credits/purchase` and coupon redemption (`POST /profile/redeem_coupon`), both
+behind `rate_limit` counters in Solid Cache (`cvcraft_production_cache`), which Rust does not write
+yet (the OTP port is adding that effect; reuse it), and `purchase` creates the Moyasar invoice;
+`GET /credits/complete` (the invoice fetch, the flash).
 
 Recording: `rust/fixtures/billing.rb` (`RustBilling`, loaded by `seed.rb`; `seed.rb
 --billing-inputs rust/inputs/billing.jsonl`) seeds five billing testers (`rails-server` names them
@@ -324,7 +339,15 @@ reset the database before every server start (`fixtures/reset.sh`, `--db-reset`)
 testers' balances, ledger and purchases after every case (`fixtures/dump.sh`, `--db-dump`), so a
 replay compares Rust's wallet writes with Rails' row for row. `rails-server` blanks
 `POSTHOG_API_KEY` (unset, the initializer falls back on a built-in key and posthog-ruby sends from
-a background thread, which lands in a random case's HTTP effects).
+a background thread, which lands in a random case's HTTP effects). Moyasar is the HTTP effect sink:
+`bin/rust-record` sets `MOYASAR_API_URL` (`--effect-env`, read by `Billing::MoyasarClient`; unset in
+production) and answers each fixture invoice with its `rust/fixtures/moyasar/<invoice>.json`
+(`--effect-response`), `rails-server` a dummy `MOYASAR_SECRET_KEY`. The 19 `callback-*` cases
+settle every branch (paid, expired, amount, currency or id mismatch, lowercase currency, numeric
+webhook id, form body, query id, Moyasar down, already paid, unknown, blank, array). The shadow's
+log is not part of a replay; check it by hand: start `rust/front-door PORT` with `MOYASAR_API_URL`
+at a server answering those files, post the `callback-*` cases, and expect only `ok` lines (all 19
+were).
 
 ## Browsers
 

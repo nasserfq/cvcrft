@@ -57,6 +57,8 @@ export SECRET_KEY_BASE="${SECRET_KEY_BASE:-rust-record-not-a-secret}"
 export BILLING_ENABLED=false COACH_ENABLED=false SEERA_APPLY_ENABLED=false
 # Billing is on for the users rust/fixtures/billing.rb seeds (and no one else).
 export BILLING_TESTERS="rust-billing-new@example.test,rust-billing-en@example.test,rust-billing-zero@example.test,rust-billing-switch@example.test,rust-billing-edit@example.test"
+# A dummy key (Moyasar is the recording's HTTP sink, MOYASAR_API_URL): without one the client raises.
+export MOYASAR_SECRET_KEY=sk_test_rust_record_not_a_secret
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE \
   SENTRY_DSN AZURE_OPENAI_API_KEY JEV_API_KEY
 # Blank, not unset: config/initializers/posthog.rb falls back on a built-in key when it is unset,
