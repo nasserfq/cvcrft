@@ -8,8 +8,11 @@
 //! `RUST_ANYTHING_UNIT_*` name found in `src/` set to `original`.
 
 pub mod admin;
+pub mod ai_tools;
 pub mod home;
 pub mod html;
+pub mod imports;
+pub mod json_api;
 pub mod login;
 pub mod logout;
 pub mod pages;
@@ -214,6 +217,36 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                     }
                 }
             }
+        }
+    }
+    if on(imports::SWITCH) {
+        match site() {
+            Ok(site) => {
+                let imports = Arc::new(imports::Imports::new(site, db.clone()));
+                for path in imports::PATHS {
+                    let imports = imports.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| imports::serve(imports, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", imports::SWITCH),
+        }
+    }
+    if on(ai_tools::SWITCH) {
+        match site().and_then(|site| ai_tools::AiTools::load(root, site, db.clone())) {
+            Ok(tools) => {
+                let tools = Arc::new(tools);
+                for path in ai_tools::PATHS {
+                    let tools = tools.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| ai_tools::serve(tools, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", ai_tools::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

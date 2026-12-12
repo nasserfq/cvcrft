@@ -187,6 +187,30 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - Production: off until `SECRET_KEY_BASE` is a deploy secret (the pages write the session and CSRF
   tokens), as the other page units; then admins on any browser get Rust's pages.
 
+## Phase 4a status
+
+- Rust answers the imports and AI tools polling endpoints for a signed-in user (`rust/README.md`,
+  Imports and AI tools), read-only: `RUST_ANYTHING_UNIT_IMPORTS` (`GET /cv-import/:id/status`,
+  `GET /cv-import/:id`, `GET /linkedin-import/:id/status.json`) and `RUST_ANYTHING_UNIT_AI_TOOLS`
+  (`GET /cv-analysis/:id/status`, `GET /api/translation_status/:job_id`,
+  `GET /cv_generations/:id/status.json`, `/cv_generations/count`, `/cv_generations/stats.json`).
+  Formats as each action's `respond_to` picks them; another user's CV import and a missing
+  translation get Rails' JSON 404 from Rust, the redirects and PublicExceptions' 404 stay in Rails.
+- `translation_status` counts the free translations left as `UserUsageLimits` does; a user with a
+  redeemed coupon (CouponRedemptionStore's Redis sets, read with the `redis` crate) stays in Rails.
+- Recording: `rust/fixtures/seed_ai.rb` seeds three users and rows in every status;
+  70 cases in `rust/inputs/ai.jsonl`. Replay 323/323, fallback 26.6% (86/323, 17 of them the new
+  cases Rails keeps); each new switch `original`: 323/323; every switch `original`: 323/323, 97.5%.
+- Left in Rails, and why: every POST that starts AI work (`/cv-import`, `/linkedin-import`,
+  `/cv-analysis`, both translations, `/cv_generations` and its retry/regenerate/resume_draft):
+  they extract PDF text with pdf-reader (no Rust crate is known to give identical text), encrypt
+  it with Active Record encryption, throttle through Solid Cache (`rate_limit`), check
+  `AiCircuit.busy?`, charge through `Billing::UsageGate` (coupons, credits ledger) and send
+  PostHog events; porting them exactly is Phase 4b. The HTML pages (`/cv-analysis`,
+  `/linkedin-import`, `/cv_generations` and their show pages), `translation_limit` (billing quote),
+  `download_pdf`/`view_pdf`/`preview` (PDF rendering and regeneration) stay too. The background
+  jobs (Bedrock/Jev calls) stay in Rails' Sidekiq.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

@@ -69,7 +69,7 @@ module RustSeed
   # one; a résumé with a title and ATS score; six CV generations (a second page in the user's
   # table, 5 a page) and two translations for the Arabic user. The Health page's rows are made
   # an hour before seeding, with fixed durations (its windows count back from now).
-  ADMIN_USERS = (11..32).map { |n| 3_000_000_000 + n }.freeze
+  ADMIN_USERS = (611..632).map { |n| 3_000_000_000 + n }.freeze
   ADMIN_RESUME = 3_000_000_301
   CV_GENERATIONS = (1..6).map { |n| 3_000_006_000 + n }.freeze
   AI_TRANSLATIONS = [ 3_000_007_001, 3_000_007_002 ].freeze
