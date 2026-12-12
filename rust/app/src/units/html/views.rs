@@ -26,6 +26,26 @@ use super::i18n::{I18n, Translation};
 /// Every template, by its path under `src/templates/`.
 const TEMPLATES: &[(&str, &str)] = &[
     (
+        "coach/chats/index.html",
+        include_str!("../../templates/coach/chats/index.html"),
+    ),
+    (
+        "coach/chats/show.html",
+        include_str!("../../templates/coach/chats/show.html"),
+    ),
+    (
+        "job_applications/dashboard/_preferences.html",
+        include_str!("../../templates/job_applications/dashboard/_preferences.html"),
+    ),
+    (
+        "job_applications/dashboard/show.html",
+        include_str!("../../templates/job_applications/dashboard/show.html"),
+    ),
+    (
+        "job_applications/profiles/edit.html",
+        include_str!("../../templates/job_applications/profiles/edit.html"),
+    ),
+    (
         "home/index.html",
         include_str!("../../templates/home/index.html"),
     ),
@@ -131,8 +151,13 @@ const ICON_BASE_CLASS: &str = "inline-block align-middle";
 
 /// The route helpers the pages print, as `bin/rails routes` has them. A visitor who is not
 /// signed in is sent to the login page first (`build_cv_path`).
-const PATHS: [(&str, &str); 10] = [
+const PATHS: [(&str, &str); 15] = [
     ("root_path", "/"),
+    ("coach_root_path", "/coach"),
+    ("coach_chats_path", "/coach/chats"),
+    ("my_jobs_root_path", "/my-jobs"),
+    ("my_jobs_setup_path", "/my-jobs/setup"),
+    ("my_jobs_preferences_path", "/my-jobs/preferences"),
     ("privacy_path", "/privacy"),
     ("terms_path", "/terms"),
     ("cv_templates_path", "/cv-templates"),
@@ -207,13 +232,15 @@ impl Views {
                     .get::<Option<Value>>("width")?
                     .unwrap_or(Value::from(24));
                 let class: Option<String> = kwargs.get("class")?;
+                let style: Option<String> = kwargs.get("style")?;
                 kwargs.assert_all_used()?;
-                Ok(Value::from_safe_string(seera_icon(
-                    &icons,
-                    &name,
-                    &to_s(&width)?,
-                    class.as_deref(),
-                )))
+                let mut svg = seera_icon(&icons, &name, &to_s(&width)?, class.as_deref());
+                // `**attrs` come after `focusable`.
+                if let (Some(style), Some(at)) = (style, svg.find(" focusable=\"false\">")) {
+                    let at = at + " focusable=\"false\"".len();
+                    svg.insert_str(at, &format!(" style=\"{}\"", html_escape(&style)));
+                }
+                Ok(Value::from_safe_string(svg))
             },
         );
         let link = stylesheet.clone();

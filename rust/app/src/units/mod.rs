@@ -7,8 +7,11 @@
 //! read once at start. Re-add them if `wire` rewrites this file. CI replays with every
 //! `RUST_ANYTHING_UNIT_*` name found in `src/` set to `original`.
 
+pub mod app_page;
+pub mod coach;
 pub mod home;
 pub mod html;
+pub mod my_jobs;
 pub mod pages;
 pub mod resume_edit;
 pub mod resumes;
@@ -141,6 +144,36 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_edit::SWITCH),
+        }
+    }
+    if on(coach::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match site().and_then(|site| coach::Coach::load(root, site, db.clone(), &vars)) {
+            Ok(coach) => {
+                let coach = Arc::new(coach);
+                for path in coach::PATHS {
+                    let coach = coach.clone();
+                    router =
+                        router.route(path, any(move |state, req| coach::serve(coach, state, req)));
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", coach::SWITCH),
+        }
+    }
+    if on(my_jobs::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match site().and_then(|site| my_jobs::MyJobs::load(root, site, db.clone(), &vars)) {
+            Ok(jobs) => {
+                let jobs = Arc::new(jobs);
+                for path in my_jobs::PATHS {
+                    let jobs = jobs.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| my_jobs::serve(jobs, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", my_jobs::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

@@ -20,6 +20,7 @@
 //! - Payloads are JSON (`cookies_serializer = :json`).
 
 mod csrf;
+mod encryption;
 mod message;
 mod warden;
 
@@ -35,6 +36,7 @@ pub use csrf::{
     NullOrigin, RealToken, SESSION_KEY as CSRF_SESSION_KEY, generate_csrf_token,
     valid_request_origin, verified_request,
 };
+pub use encryption::ArEncryption;
 pub use message::as_json_encode;
 pub use warden::{
     PgUsers, SessionUser, USER_KEY as WARDEN_USER_KEY, UserLookup, WardenUser,

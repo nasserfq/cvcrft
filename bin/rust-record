@@ -27,6 +27,8 @@ npm run --silent build:css
 rust/rails-server --prepare
 # The signed-in cases' users and résumés, with fixed ids and timestamps.
 rust/rails-server --runner rust/fixtures/seed.rb
+# The Coach and Seera Apply testers, their chats and setup.
+rust/rails-server --runner rust/fixtures/seed_coach.rb
 mkdir -p tmp
 cat rust/inputs/*.jsonl > tmp/rust-inputs.jsonl
 

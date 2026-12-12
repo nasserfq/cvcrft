@@ -1,0 +1,69 @@
+{#
+  packs/job_applications/app/views/job_applications/profiles/edit.html.erb for a signed-in user
+  Seera Apply is on for, as `edit` renders it: the saved profile, or a new one with the phone of
+  the newest finished CV when it fits. No errors on a GET, so no alert and every aria-invalid is
+  false. profile holds the six fields (none when nil, the salary as an integer), consented is
+  Profile#consented?; setup_token is the form's
+  per-form CSRF token (PATCH /my-jobs/setup). The selects' options come from the model's
+  lists; visa_options and notice_options are what `f.select` prints for them (the prompt when the
+  value is blank; units/my_jobs leaves a value outside the list to Rails).
+#}
+
+<div dir="{{ dir }}" class="sr-page relative leading-relaxed">
+  <div class="relative mx-auto max-w-[640px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-6">
+    <a class="sr-btn sr-ghost sr-sm self-start gap-2" href="{{ my_jobs_root_path }}">
+      {{ seera_icon("solar:arrow-right-bold" if dir == "rtl" else "solar:arrow-left-bold", width=18) }}
+      <span>{{ t('seera_apply.title') }}</span>
+</a>
+
+    <section class="glass sr-up p-7 sm:p-10 flex flex-col gap-6">
+      <h1 class="m-0 font-semibold" style="font-size: clamp(26px, 4vw, 36px); line-height: 1.25; letter-spacing: -0.02em">{{ t('seera_apply.setup.title') }}</h1>
+
+      <form class="flex flex-col gap-5" data-turbo="false" action="{{ my_jobs_setup_path }}" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off" /><input type="hidden" name="authenticity_token" value="{{ setup_token }}" autocomplete="off" />
+        <label class="flex flex-col gap-2 text-[14px]">
+          <span class="font-semibold">{{ t('seera_apply.setup.nationality') }}</span>
+          <input maxlength="60" required="required" autocomplete="off" class="sr-input text-[16px] " aria-invalid="false" size="60" type="text"{% if profile.nationality is not none %} value="{{ profile.nationality }}"{% endif %} name="profile[nationality]" id="profile_nationality" />
+        </label>
+
+        <label class="flex flex-col gap-2 text-[14px]">
+          <span class="font-semibold">{{ t('seera_apply.setup.visa_status') }}</span>
+          <select required="required" class="sr-input text-[16px] " aria-invalid="false" name="profile[visa_status]" id="profile_visa_status">{{ visa_options }}</select>
+        </label>
+
+        <label class="flex flex-col gap-2 text-[14px]">
+          <span class="font-semibold">{{ t('seera_apply.setup.notice_period') }}</span>
+          <select required="required" class="sr-input text-[16px] " aria-invalid="false" name="profile[notice_period]" id="profile_notice_period">{{ notice_options }}</select>
+        </label>
+
+        <label class="flex flex-col gap-2 text-[14px]">
+          <span class="font-semibold">{{ t('seera_apply.setup.expected_salary_sar') }}</span>
+          <input min="1" max="9999999" step="1" inputmode="numeric" dir="ltr" class="sr-input text-[16px] sr-mono " aria-invalid="false" type="number"{% if profile.expected_salary_sar is not none %} value="{{ profile.expected_salary_sar }}"{% endif %} name="profile[expected_salary_sar]" id="profile_expected_salary_sar" />
+        </label>
+
+        <label class="flex flex-col gap-2 text-[14px]">
+          <span class="font-semibold">{{ t('seera_apply.setup.phone') }}</span>
+          <input required="required" pattern="\+?[0-9 ]{8,16}" maxlength="16" autocomplete="tel" dir="ltr" class="sr-input text-[16px] sr-mono " aria-invalid="false" size="16" type="tel"{% if profile.phone is not none %} value="{{ profile.phone }}"{% endif %} name="profile[phone]" id="profile_phone" />
+        </label>
+
+        <label class="flex flex-col gap-2 text-[14px]">
+          <span class="font-semibold">{{ t('seera_apply.setup.linkedin_url') }}</span>
+          <input required="required" maxlength="300" placeholder="https://www.linkedin.com/in/" dir="ltr" class="sr-input text-[16px] " aria-invalid="false" size="300" type="url"{% if profile.linkedin_url is not none %} value="{{ profile.linkedin_url }}"{% endif %} name="profile[linkedin_url]" id="profile_linkedin_url" />
+        </label>
+
+        <div class="glass-soft rounded-2xl p-5 flex flex-col gap-3" data-testid="consent">
+          <label class="flex items-start gap-3 text-[15px] font-semibold cursor-pointer">
+            <input type="checkbox" name="consent" id="consent" value="1" required="required" class="w-5 h-5 mt-0.5 shrink-0" aria-invalid="false"{% if consented %} checked="checked"{% endif %} />
+            <span>{{ t('seera_apply.setup.consent') }}</span>
+          </label>
+          <p class="m-0 text-[14px]" style="color: rgb(var(--sr-ink-rgb) / 0.7)">
+            {{ t('seera_apply.setup.data_line') }}
+            <a class="underline underline-offset-4" style="color: var(--sr-main-text)" href="{{ privacy_path }}#seera-apply">{{ t('seera_apply.setup.privacy') }}</a>
+          </p>
+        </div>
+
+        <div>
+          <button name="button" type="submit" class="sr-btn sr-primary justify-center font-semibold text-[15px] cursor-pointer">{{ t('seera_apply.setup.save') if consented else t('seera_apply.setup.turn_on') }}</button>
+        </div>
+</form>    </section>
+  </div>
+</div>
