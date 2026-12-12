@@ -45,3 +45,41 @@
 {"name": "trailing-slash-post", "method": "POST", "path": "/jobs/"}
 {"name": "trailing-slash-patch-locale", "method": "PATCH", "path": "/locale/en/"}
 {"name": "no-trailing-slash-query", "method": "GET", "path": "/jobs?locale=en&page=2"}
+{"name": "robots-second", "method": "GET", "path": "/robots.txt"}
+{"name": "robots-head", "method": "HEAD", "path": "/robots.txt"}
+{"name": "robots-head-second", "method": "HEAD", "path": "/robots.txt"}
+{"name": "robots-gzip", "method": "GET", "path": "/robots.txt", "headers": {"Accept-Encoding": "gzip, deflate, br"}}
+{"name": "robots-head-gzip", "method": "HEAD", "path": "/robots.txt", "headers": {"Accept-Encoding": "gzip"}}
+{"name": "robots-identity", "method": "GET", "path": "/robots.txt", "headers": {"Accept-Encoding": "identity"}}
+{"name": "robots-if-none-match", "method": "GET", "path": "/robots.txt?etag", "headers": {"If-None-Match": "W/\"b0321572197ba322e27296e0da2c4986\""}}
+{"name": "robots-if-modified-since-old", "method": "GET", "path": "/robots.txt?since", "headers": {"If-Modified-Since": "Thu, 01 Jan 2015 00:00:00 GMT"}}
+{"name": "robots-locale-en", "method": "GET", "path": "/robots.txt?locale=en"}
+{"name": "robots-query-reordered", "method": "GET", "path": "/robots.txt?b=2&a=1"}
+{"name": "robots-query-sorted", "method": "GET", "path": "/robots.txt?a=1&b=2"}
+{"name": "robots-bad-query", "method": "GET", "path": "/robots.txt?locale=%zz"}
+{"name": "robots-other-host", "method": "GET", "path": "/robots.txt", "headers": {"Host": "www.cvcrft.example"}}
+{"name": "robots-range", "method": "GET", "path": "/robots.txt?range", "headers": {"Range": "bytes=0-9"}}
+{"name": "robots-post", "method": "POST", "path": "/robots.txt"}
+{"name": "sitemap-head", "method": "HEAD", "path": "/sitemap.xml"}
+{"name": "sitemap-if-none-match", "method": "GET", "path": "/sitemap.xml", "headers": {"If-None-Match": "W/\"b0321572197ba322e27296e0da2c4986\""}}
+{"name": "sitemap-head-if-none-match", "method": "HEAD", "path": "/sitemap.xml", "headers": {"If-None-Match": "W/\"b0321572197ba322e27296e0da2c4986\""}}
+{"name": "sitemap-if-none-match-other", "method": "GET", "path": "/sitemap.xml", "headers": {"If-None-Match": "W/\"0000\""}}
+{"name": "sitemap-gzip", "method": "GET", "path": "/sitemap.xml", "headers": {"Accept-Encoding": "gzip, deflate, br"}}
+{"name": "sitemap-head-gzip", "method": "HEAD", "path": "/sitemap.xml", "headers": {"Accept-Encoding": "gzip"}}
+{"name": "sitemap-identity", "method": "GET", "path": "/sitemap.xml", "headers": {"Accept-Encoding": "identity"}}
+{"name": "sitemap-locale-en", "method": "GET", "path": "/sitemap.xml?locale=en"}
+{"name": "sitemap-locale-en-cookie-en", "method": "GET", "path": "/sitemap.xml?locale=en", "headers": {"Cookie": "locale=en"}}
+{"name": "sitemap-locale-cookie-en", "method": "GET", "path": "/sitemap.xml", "headers": {"Cookie": "locale=en"}}
+{"name": "sitemap-locale-invalid", "method": "GET", "path": "/sitemap.xml?locale=fr"}
+{"name": "sitemap-locale-repeated", "method": "GET", "path": "/sitemap.xml?locale=en&locale=ar", "headers": {"Cookie": "locale=fr"}}
+{"name": "sitemap-locale-blank", "method": "GET", "path": "/sitemap.xml?locale=+"}
+{"name": "sitemap-locale-array", "method": "GET", "path": "/sitemap.xml?locale[]=en"}
+{"name": "sitemap-bad-query", "method": "GET", "path": "/sitemap.xml?locale=%zz"}
+{"name": "sitemap-other-param", "method": "GET", "path": "/sitemap.xml?utm_source=x"}
+{"name": "sitemap-request-id", "method": "GET", "path": "/sitemap.xml", "headers": {"X-Request-Id": "crawler/42!"}}
+{"name": "sitemap-googlebot", "method": "GET", "path": "/sitemap.xml", "headers": {"User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"}}
+{"name": "sitemap-old-browser", "method": "GET", "path": "/sitemap.xml", "headers": {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/80.0.3987.149 Safari/537.36"}}
+{"name": "sitemap-session-cookie", "method": "GET", "path": "/sitemap.xml", "headers": {"Cookie": "_cvcraft_session=not-a-session"}}
+{"name": "sitemap-post", "method": "POST", "path": "/sitemap.xml"}
+{"name": "trailing-slash-gzip", "method": "GET", "path": "/jobs/", "headers": {"Accept-Encoding": "gzip"}}
+{"name": "trailing-slash-range", "method": "GET", "path": "/jobs/", "headers": {"Range": "bytes=0-9"}}

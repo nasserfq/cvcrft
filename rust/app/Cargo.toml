@@ -14,7 +14,10 @@ axum = "0.8"
 hyper = { version = "1", features = ["http1"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 reqwest = { version = "0.12.4", default-features = false }
+sha2 = "0.10"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "time"] }
+uuid = { version = "1", features = ["v4"] }
+yaml-rust2 = "0.13"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -11,7 +11,8 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
-const ROOT: &str = match option_env!("RUST_ANYTHING_REPO") {
+/// The Rails repository: where the original starts, and where units read its files.
+pub const ROOT: &str = match option_env!("RUST_ANYTHING_REPO") {
     Some(root) => root,
     None => concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
 };

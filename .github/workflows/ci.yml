@@ -195,6 +195,7 @@ jobs:
         working-directory: rust/app
         run: cargo test
 
+      # Rails as in production (RAILS_ENV=production behind Thruster): see rust/rails-server.
       - name: Record the Rails app
         run: bin/rust-record
 
@@ -277,6 +278,11 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/terms/)
           [ "$code" = 301 ] || { echo "trailing slash: $code"; docker logs web-on; exit 1; }
           curl -fsS -o /dev/null http://localhost:8080/
+          # Every unit found its files in the image (a unit that cannot logs "off:").
+          if docker logs web-on 2>&1 | grep 'front door: .* off:'; then exit 1; fi
+          curl -fsS -o /dev/null http://localhost:8080/robots.txt
+          curl -fsS -D - -o /dev/null http://localhost:8080/robots.txt | grep -qi '^x-cache: hit'
+          curl -fsS -D - -o /dev/null http://localhost:8080/sitemap.xml | grep -qi '^strict-transport-security:'
           # Graceful stop: Puma must exit before Docker's 10 s timeout.
           start=$(date +%s); docker stop web-on > /dev/null; echo "stopped in $(( $(date +%s) - start ))s"
           [ "$(docker inspect -f '{{.State.ExitCode}}' web-on)" != 137 ] || { echo "killed, not stopped"; docker logs web-on; exit 1; }

@@ -54,3 +54,4 @@
 # Ignore Docker-related files
 /.dockerignore
 /Dockerfile*
+/public/vite-rust-record

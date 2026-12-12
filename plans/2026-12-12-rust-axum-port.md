@@ -44,6 +44,16 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   stay in Rails for now (reasons in `rust/README.md`, Units).
 - CI replays twice: as built (fallback under 100%) and with every switch `original` (100%).
 
+## Phase 1b status
+
+- The recording runs Rails as in production (`RAILS_ENV=production` behind Thruster, SSL and
+  CSRF on; `rust/rails-server`), so it holds HSTS, security headers, `X-Cache` and gzip. This
+  showed the Phase 1a redirect lacked Thruster's `Vary` and `X-Cache`; fixed.
+- Rust answers `robots.txt` (`RUST_ANYTHING_UNIT_ROBOTS`, from Thruster's cache once it holds
+  the file) and `sitemap.xml` (`RUST_ANYTHING_UNIT_SITEMAP`, from `config/seo_data.yml`).
+  Shared headers: `rust/app/src/headers.rs`. Replay 85/85, fallback 56.5%.
+- Gzip stays with Thruster: its bytes cannot be reproduced. Next: HTML pages after Phase 2.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.
