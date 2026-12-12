@@ -50,7 +50,7 @@ pub const PATHS: [&str; 5] = [
 
 /// How a column's value reaches the JSON, as Active Record types it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     /// `bigint`, `integer`.
     Integer,
     /// `character varying`, `text`.
@@ -67,10 +67,10 @@ enum Kind {
 
 /// One section: its table, the association's query (each row as `row_to_json`, columns in table
 /// order), and the columns db/schema.rb gives it.
-struct Section {
-    table: &'static str,
-    sql: &'static str,
-    columns: &'static [(&'static str, Kind)],
+pub(super) struct Section {
+    pub(super) table: &'static str,
+    pub(super) sql: &'static str,
+    pub(super) columns: &'static [(&'static str, Kind)],
 }
 
 const TIMESTAMPS: [(&str, Kind); 2] = [
@@ -138,18 +138,17 @@ const LANGUAGES: &[(&str, Kind)] = &[
     TIMESTAMPS[1],
 ];
 
-/// The section an endpoint renders: `@resume.work_experiences.order(start_date: :asc)` for
-/// `experiences`, the plain association (no order) for the others.
-fn section(endpoint: &str) -> Option<Section> {
-    let (table, sql, columns) = match endpoint {
-        "experiences" => (
+/// `@resume.<association>` with no order, as the edit page loads it (`ASSOCIATIONS`) and the
+/// section endpoints other than `experiences` render it.
+fn plain(table: &str) -> Option<Section> {
+    let (table, sql, columns) = match table {
+        "work_experiences" => (
             "work_experiences",
             "SELECT row_to_json(\"work_experiences\")::text FROM \"work_experiences\" \
-             WHERE \"work_experiences\".\"resume_id\" = $1 \
-             ORDER BY \"work_experiences\".\"start_date\" ASC",
+             WHERE \"work_experiences\".\"resume_id\" = $1",
             WORK_EXPERIENCES,
         ),
-        "skills_section" => (
+        "skills" => (
             "skills",
             "SELECT row_to_json(\"skills\")::text FROM \"skills\" \
              WHERE \"skills\".\"resume_id\" = $1",
@@ -161,13 +160,13 @@ fn section(endpoint: &str) -> Option<Section> {
              WHERE \"educations\".\"resume_id\" = $1",
             EDUCATIONS,
         ),
-        "certifications_section" => (
+        "certifications" => (
             "certifications",
             "SELECT row_to_json(\"certifications\")::text FROM \"certifications\" \
              WHERE \"certifications\".\"resume_id\" = $1",
             CERTIFICATIONS,
         ),
-        "languages_section" => (
+        "languages" => (
             "languages",
             "SELECT row_to_json(\"languages\")::text FROM \"languages\" \
              WHERE \"languages\".\"resume_id\" = $1",
@@ -180,6 +179,52 @@ fn section(endpoint: &str) -> Option<Section> {
         sql,
         columns,
     })
+}
+
+/// The edit page's associations, in the order new.html.erb prints them: the table and the
+/// `window.resumeData` key it fills.
+pub(super) const ASSOCIATIONS: [(&str, &str); 5] = [
+    ("work_experiences", "work_experience"),
+    ("skills", "skills"),
+    ("educations", "education"),
+    ("certifications", "certifications"),
+    ("languages", "languages"),
+];
+
+/// An association of the edit page (`ASSOCIATIONS`).
+pub(super) fn association(table: &str) -> Option<Section> {
+    plain(table)
+}
+
+/// The section an endpoint renders: `@resume.work_experiences.order(start_date: :asc)` for
+/// `experiences`, the plain association (no order) for the others.
+fn section(endpoint: &str) -> Option<Section> {
+    match endpoint {
+        "experiences" => Some(Section {
+            table: "work_experiences",
+            sql: "SELECT row_to_json(\"work_experiences\")::text FROM \"work_experiences\" \
+                  WHERE \"work_experiences\".\"resume_id\" = $1 \
+                  ORDER BY \"work_experiences\".\"start_date\" ASC",
+            columns: WORK_EXPERIENCES,
+        }),
+        "skills_section" => plain("skills"),
+        "educations" => plain("educations"),
+        "certifications_section" => plain("certifications"),
+        "languages_section" => plain("languages"),
+        _ => None,
+    }
+}
+
+/// A section's rows, each as `row_to_json` writes it.
+pub(super) async fn rows(
+    db: &PgUsers,
+    section: &Section,
+    resume_id: i64,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar::<_, String>(section.sql)
+        .bind(resume_id)
+        .fetch_all(db.pool())
+        .await
 }
 
 pub struct Resumes {
@@ -224,8 +269,7 @@ impl Resumes {
                 visit.started(),
             ));
         }
-        let rows = self
-            .rows(&section, id)
+        let rows = rows(&self.db, &section, id)
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: reading {}: {why}", section.table))
             .ok()?;
@@ -250,14 +294,6 @@ impl Resumes {
         .fetch_optional(self.db.pool())
         .await
         .map(|row| row.is_some())
-    }
-
-    /// The section's rows, each as `row_to_json` writes it.
-    async fn rows(&self, section: &Section, resume_id: i64) -> Result<Vec<String>, sqlx::Error> {
-        sqlx::query_scalar::<_, String>(section.sql)
-            .bind(resume_id)
-            .fetch_all(self.db.pool())
-            .await
     }
 }
 
@@ -294,7 +330,7 @@ fn route(path: &str) -> Option<(i64, Section)> {
 
 /// `render json: rows.as_json`: the rows in order, each as Active Record serializes it, encoded as
 /// `ActiveSupport::JSON.encode` does.
-fn rows_as_json(rows: &[String], columns: &[(&str, Kind)]) -> Result<String, String> {
+pub(super) fn rows_as_json(rows: &[String], columns: &[(&str, Kind)]) -> Result<String, String> {
     let rows = rows
         .iter()
         .map(|row| row_as_json(row, columns))
@@ -303,7 +339,7 @@ fn rows_as_json(rows: &[String], columns: &[(&str, Kind)]) -> Result<String, Str
 }
 
 /// One record's `as_json`, from its `row_to_json`.
-fn row_as_json(row: &str, columns: &[(&str, Kind)]) -> Result<Json, String> {
+pub(super) fn row_as_json(row: &str, columns: &[(&str, Kind)]) -> Result<Json, String> {
     let Json::Object(fields) =
         serde_json::from_str::<Json>(row).map_err(|e| format!("row: {e}"))?
     else {
@@ -323,7 +359,7 @@ fn row_as_json(row: &str, columns: &[(&str, Kind)]) -> Result<Json, String> {
 }
 
 /// A column's value as `as_json` prints it, from `row_to_json`'s.
-fn attribute(kind: Kind, value: Json) -> Result<Json, String> {
+pub(super) fn attribute(kind: Kind, value: Json) -> Result<Json, String> {
     match (kind, value) {
         (_, Json::Null) => Ok(Json::Null),
         (Kind::Integer, value @ Json::Number(_)) if value.is_i64() => Ok(value),
@@ -365,6 +401,12 @@ fn without_floats(value: Json) -> Result<Json, String> {
 /// (`2026-11-01T09:30:15.123456`, the fraction trimmed of zeros or absent): milliseconds,
 /// truncated, and `Z`. `None` for anything else (`infinity`, a year past 9999).
 fn xmlschema_ms(text: &str) -> Option<String> {
+    xmlschema(text, 3)
+}
+
+/// `Time#xmlschema(digits)` (`iso8601`) of a UTC time from `row_to_json`'s `timestamp` text: the
+/// fraction to `places` digits, truncated, and `Z`.
+pub(super) fn xmlschema(text: &str, places: usize) -> Option<String> {
     let b = text.as_bytes();
     let digits = |range: std::ops::Range<usize>| {
         b.get(range)
@@ -396,8 +438,12 @@ fn xmlschema_ms(text: &str) -> Option<String> {
             digits
         }
     };
-    let millis: String = fraction.chars().chain("000".chars()).take(3).collect();
-    Some(format!("{}.{millis}Z", &text[..19]))
+    let fraction: String = fraction
+        .chars()
+        .chain(std::iter::repeat('0'))
+        .take(places)
+        .collect();
+    Some(format!("{}.{fraction}Z", &text[..19]))
 }
 
 #[cfg(test)]
@@ -531,7 +577,7 @@ mod tests {
             let id = resume["id"].as_i64().expect("an id");
             for (endpoint, expected) in resume["sections"].as_object().expect("sections") {
                 let section = section(endpoint).expect("a section");
-                let rows = resumes.rows(&section, id).await.expect("rows");
+                let rows = rows(&resumes.db, &section, id).await.expect("rows");
                 let body = rows_as_json(&rows, section.columns).expect("JSON");
                 assert_eq!(
                     body,

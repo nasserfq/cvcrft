@@ -1,0 +1,411 @@
+//! `GET /resumes/:id/edit`: ResumesController#edit for a signed-in user, the résumé builder's page.
+//! `edit` renders `new` (packs/resume_builder/app/views/resumes/new.html.erb) in the app layout
+//! (app/views/layouts/application.html.erb) with its signed-in header, after `set_resume`
+//! (`current_user.resumes.find`, the English summary in place of the summary when present).
+//!
+//! Who Rust serves, as `units::resumes` does (`Visit::read_signed_in`, `PgUsers::session_user`,
+//! `Visit::sign_in`), plus:
+//! - a `step` query key, which the redirect from `new` adds and nothing on the server reads;
+//! - only a user Coach, JobApplications and Billing are off for (`*_ENABLED`, `*_TESTERS`, read at
+//!   start): the header's coach and jobs links and credit chip, and the form's
+//!   `data-billing-enabled`, stay with Rails;
+//! - a host Rails prints as Rust does (`html::base_url`, for `og:url` and `og:image`).
+//!
+//! The page as Rails renders it: the résumé `to_json(only: [...])` in the `only` order, each
+//! association's rows `to_json` (no order) when it has any, `updated_at.iso8601(6)`, the import
+//! map and Vite tags (`html::assets`), Sentry's meta tags when `SENTRY_DSN` is set, the session's
+//! CSRF token (made when it has none) with per-form tokens for the language switch and the two
+//! logout forms, and the `Link` header the view's then the layout's tags send.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::{Request, State};
+use axum::http::Uri;
+use axum::response::Response;
+use minijinja::Value;
+use serde_json::{Map, Value as Json};
+
+use super::html::assets::{self, Sentry, Vite, ViteTag};
+use super::html::views::{self, ruby_strip};
+use super::html::{self, Site, Visit};
+use super::resumes::{self, Kind};
+use crate::original::{self, Original};
+use crate::rails_session::{self, PgUsers, WardenUser};
+
+/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_EDIT=original` leaves the edit page to Rails.
+pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_EDIT";
+
+/// `edit_resume_path`, as `config/routes.rb`'s `resources :resumes` names it.
+pub const PATH: &str = "/resumes/{id}/edit";
+
+/// Query keys the edit page carries that its action and view read nowhere.
+const HARMLESS_QUERY: [&str; 1] = ["step"];
+
+/// `@resume.to_json(only: [...])`: these columns, in this order (`only` comes first in
+/// `serializable_hash`), then `updated_at` for `window.resumeData.updated_at`.
+const RESUME_SQL: &str = "SELECT row_to_json(r)::text FROM (SELECT \"id\", \"complete_name\", \
+     \"email\", \"phone_number\", \"city\", \"country\", \"professional_summary\", \
+     \"professional_summary_english\", \"is_draft\", \"draft_data\", \"updated_at\" \
+     FROM \"resumes\" WHERE \"resumes\".\"user_id\" = $1 AND \"resumes\".\"id\" = $2 LIMIT 1) r";
+
+const RESUME_COLUMNS: [(&str, Kind); 11] = [
+    ("id", Kind::Integer),
+    ("complete_name", Kind::Text),
+    ("email", Kind::Text),
+    ("phone_number", Kind::Text),
+    ("city", Kind::Text),
+    ("country", Kind::Text),
+    ("professional_summary", Kind::Text),
+    ("professional_summary_english", Kind::Text),
+    ("is_draft", Kind::Boolean),
+    ("draft_data", Kind::Json),
+    ("updated_at", Kind::Text),
+];
+
+/// A feature flag as `Coach.enabled_for?`, `JobApplications.enabled_for?` and
+/// `Billing.enabled_for?` read it: on for everyone when `<NAME>_ENABLED` is `true`, else for the
+/// emails in `<NAME>_TESTERS` (comma-separated, stripped, any case).
+struct Flag {
+    everyone: bool,
+    testers: Vec<String>,
+}
+
+impl Flag {
+    fn load(var: &impl Fn(&str) -> Option<String>, name: &str) -> Self {
+        Self {
+            everyone: var(&format!("{name}_ENABLED")).as_deref() == Some("true"),
+            testers: var(&format!("{name}_TESTERS"))
+                .unwrap_or_default()
+                .split(',')
+                .map(|email| ruby_strip(email).to_string())
+                .collect(),
+        }
+    }
+
+    /// `Some(false)` when off for this user; `None` when Ruby's `downcase` and Rust's might
+    /// disagree (text that is not ASCII) or an empty email might match an empty entry.
+    fn off_for(&self, email: &str) -> Option<bool> {
+        if self.everyone {
+            return Some(false);
+        }
+        if email.is_empty() || !email.is_ascii() || self.testers.iter().any(|t| !t.is_ascii()) {
+            return None;
+        }
+        let email = email.to_ascii_lowercase();
+        Some(!self.testers.iter().any(|t| t.to_ascii_lowercase() == email))
+    }
+}
+
+pub struct ResumeEdit {
+    site: Arc<Site>,
+    db: PgUsers,
+    /// public/404.html, Rails' answer to `RecordNotFound`.
+    not_found: Bytes,
+    flags: [Flag; 3],
+    importmap: String,
+    resume_form: ViteTag,
+    sentry: Option<Sentry>,
+}
+
+impl ResumeEdit {
+    /// public/404.html, config/importmap.rb with Propshaft's manifest, Vite's manifest and the
+    /// feature flags and Sentry settings in `vars` (the environment).
+    pub fn load(
+        root: &Path,
+        site: Arc<Site>,
+        db: PgUsers,
+        vars: &[(String, String)],
+    ) -> Result<Self, String> {
+        let var = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
+        let path = root.join("public/404.html");
+        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let importmap = assets::importmap_tags(root, &views::load_manifest(root)?)?;
+        let vite = Vite::load(root, vars)?;
+        Ok(Self {
+            site,
+            db,
+            not_found: Bytes::from(not_found),
+            flags: [
+                Flag::load(&var, "COACH"),
+                Flag::load(&var, "SEERA_APPLY"),
+                Flag::load(&var, "BILLING"),
+            ],
+            importmap,
+            resume_form: vite.javascript_tag("entrypoints/resume_form.jsx")?,
+            sentry: Sentry::load(&vite, var)?,
+        })
+    }
+
+    /// The page, Rails' 404, or `None` when Rails should answer.
+    async fn answer(
+        &self,
+        mut visit: Visit,
+        user: WardenUser,
+        base_url: String,
+        fullpath: String,
+    ) -> Option<Response> {
+        let id = route(&visit.path)?;
+        let user = self
+            .db
+            .session_user(&user)
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
+            .ok()??;
+        for flag in &self.flags {
+            if flag.off_for(&user.email) != Some(true) {
+                return None;
+            }
+        }
+        visit.sign_in(&user.locale)?;
+        let row = sqlx::query_scalar::<_, String>(RESUME_SQL)
+            .bind(user.id)
+            .bind(id)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: finding the résumé: {why}"))
+            .ok()?;
+        let Some(row) = row else {
+            return Some(html::not_found(
+                &self.not_found,
+                visit.head(),
+                Some(visit.request_id()),
+                visit.started(),
+            ));
+        };
+        let (resume_json, updated_at_json) = resume_as_json(&row)
+            .map_err(|why| eprintln!("front door: {SWITCH}: résumé {id}: {why}"))
+            .ok()?;
+        let mut associations = Vec::new();
+        for (table, key) in resumes::ASSOCIATIONS {
+            let section = resumes::association(table)?;
+            let rows = resumes::rows(&self.db, &section, id)
+                .await
+                .map_err(|why| eprintln!("front door: {SWITCH}: reading {table}: {why}"))
+                .ok()?;
+            if rows.is_empty() {
+                continue;
+            }
+            let json = resumes::rows_as_json(&rows, section.columns)
+                .map_err(|why| eprintln!("front door: {SWITCH}: {table} of résumé {id}: {why}"))
+                .ok()?;
+            associations.push(Value::from(vec![
+                Value::from(key),
+                Value::from_safe_string(json),
+            ]));
+        }
+
+        visit.print_tokens()?;
+        let views = &self.site.views;
+        let title = views.text(visit.locale, "resume.new_title").ok()?;
+        let content = views
+            .render(
+                "resumes/new.html",
+                visit.context(minijinja::context! {
+                    billing_enabled => false,
+                    resume_form_tag => Value::from_safe_string(self.resume_form.html.clone()),
+                    resume_json => Value::from_safe_string(resume_json),
+                    updated_at_json => Value::from_safe_string(updated_at_json),
+                    associations => associations,
+                }),
+            )
+            .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
+            .ok()?;
+        let sentry = self.sentry.as_ref().map(|sentry| {
+            minijinja::context! {
+                dsn => sentry.dsn.clone(),
+                route => "ResumesController#edit",
+                release => sentry.release.clone(),
+                monitoring_tag => Value::from_safe_string(sentry.monitoring.html.clone()),
+            }
+        });
+        let body = views
+            .render(
+                "layouts/application.html",
+                visit.context(minijinja::context! {
+                    content => Value::from_safe_string(content),
+                    title => title,
+                    body_class => "sr-app-long",
+                    ambient_scrolls => true,
+                    original_url => format!("{base_url}{fullpath}"),
+                    base_url => base_url,
+                    javascript_importmap_tags => Value::from_safe_string(self.importmap.clone()),
+                    sentry => sentry,
+                    user_signed_in => true,
+                    user_email => user.email,
+                    logout_nav_token => visit.form_token("/auth/logout", "delete"),
+                    logout_menu_token => visit.form_token("/auth/logout", "delete"),
+                }),
+            )
+            .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
+            .ok()?;
+        // The view's tags send theirs first, then the layout's (stylesheet, monitoring).
+        let mut links = vec![self.resume_form.link.as_str(), views.preload_link.as_str()];
+        if let Some(sentry) = &self.sentry {
+            links.push(&sentry.monitoring.link);
+        }
+        let link = html::preload_links(&links);
+        visit.respond_with_links(&self.site, body, link)
+    }
+}
+
+pub async fn serve(
+    edit: Arc<ResumeEdit>,
+    State(original): State<Original>,
+    req: Request,
+) -> Response {
+    // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
+    let read = Visit::read_signed_in_with(&req, edit.site.keys(), &HARMLESS_QUERY);
+    let base_url = html::base_url(req.headers());
+    if let (Some((visit, user)), Some(base_url)) = (read, base_url) {
+        let fullpath = original_fullpath(req.uri());
+        if let Some(response) = edit.answer(visit, user, base_url, fullpath).await {
+            return response;
+        }
+    }
+    original::proxy(State(original), req).await
+}
+
+/// The résumé id in `/resumes/:id/edit`, plain digits only, as `units::resumes` reads it.
+fn route(path: &str) -> Option<i64> {
+    let id = path.strip_prefix("/resumes/")?.strip_suffix("/edit")?;
+    let plain = !id.is_empty()
+        && id.len() <= 18
+        && id.bytes().all(|b| b.is_ascii_digit())
+        && !id.starts_with('0');
+    if plain { id.parse().ok() } else { None }
+}
+
+/// `request.original_fullpath`: the path, and `?` and the query as sent when there is one.
+fn original_fullpath(uri: &Uri) -> String {
+    match uri.query() {
+        Some(query) if !query.is_empty() => format!("{}?{query}", uri.path()),
+        _ => uri.path().to_string(),
+    }
+}
+
+/// `@resume.to_json(only: [...])` after `set_resume`, and `@resume.updated_at&.iso8601(6).to_json`,
+/// from the row `RESUME_SQL` reads.
+fn resume_as_json(row: &str) -> Result<(String, String), String> {
+    let Json::Object(fields) =
+        serde_json::from_str::<Json>(row).map_err(|e| format!("row: {e}"))?
+    else {
+        return Err("a row that is not an object".into());
+    };
+    let names: Vec<&str> = fields.keys().map(String::as_str).collect();
+    let expected: Vec<&str> = RESUME_COLUMNS.iter().map(|(name, _)| *name).collect();
+    if names != expected {
+        return Err(format!("columns {names:?}"));
+    }
+    let mut out = Map::with_capacity(fields.len());
+    let mut updated_at = Json::Null;
+    for ((name, kind), (_, value)) in RESUME_COLUMNS.iter().zip(fields) {
+        if *name == "updated_at" {
+            updated_at = value;
+            continue;
+        }
+        let value = resumes::attribute(*kind, value).map_err(|why| format!("{name}: {why}"))?;
+        out.insert((*name).to_string(), value);
+    }
+    // `set_resume`: "Always use AI-generated summary", when it is `present?`.
+    if let Some(Json::String(english)) = out.get("professional_summary_english")
+        && !english.chars().all(char::is_whitespace)
+    {
+        let english = english.clone();
+        out.insert("professional_summary".into(), Json::String(english));
+    }
+    let updated_at = match updated_at {
+        Json::Null => "null".to_string(),
+        Json::String(text) => rails_session::as_json_encode(&Json::String(
+            resumes::xmlschema(&text, 6).ok_or_else(|| format!("updated_at {text}"))?,
+        )),
+        other => return Err(format!("updated_at {other}")),
+    };
+    Ok((
+        rails_session::as_json_encode(&Json::Object(out)),
+        updated_at,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_plain_ids_only() {
+        assert_eq!(route("/resumes/12/edit"), Some(12));
+        for path in [
+            "/resumes/12abc/edit",
+            "/resumes/012/edit",
+            "/resumes//edit",
+            "/resumes/12/edit.json",
+            "/resumes/12/experiences",
+            "/resumes/9999999999999999999/edit",
+        ] {
+            assert_eq!(route(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn fullpath_keeps_the_query_as_sent() {
+        let uri: Uri = "/resumes/1/edit?step=2&locale=en".parse().expect("a URI");
+        assert_eq!(original_fullpath(&uri), "/resumes/1/edit?step=2&locale=en");
+        let uri: Uri = "/resumes/1/edit?".parse().expect("a URI");
+        assert_eq!(original_fullpath(&uri), "/resumes/1/edit");
+    }
+
+    #[test]
+    fn resume_as_set_resume_and_to_json_print_it() {
+        let row = r#"{"id":7,"complete_name":"Sara <Dev> & Co","email":null,"phone_number":null,"city":null,"country":null,"professional_summary":"ملخص","professional_summary_english":"Builds \"fast\" apps.\u2028","is_draft":false,"draft_data":{ "step" : 2 },"updated_at":"2026-11-01T09:32:15.1234"}"#;
+        assert_eq!(
+            resume_as_json(row),
+            Ok((
+                r#"{"id":7,"complete_name":"Sara \u003cDev\u003e \u0026 Co","email":null,"phone_number":null,"city":null,"country":null,"professional_summary":"Builds \"fast\" apps.\u2028","professional_summary_english":"Builds \"fast\" apps.\u2028","is_draft":false,"draft_data":{"step":2}}"#.to_string(),
+                r#""2026-11-01T09:32:15.123400Z""#.to_string()
+            ))
+        );
+        // A blank English summary leaves the summary as it is.
+        let row = r#"{"id":7,"complete_name":null,"email":null,"phone_number":null,"city":null,"country":null,"professional_summary":"ملخص","professional_summary_english":" 　","is_draft":true,"draft_data":null,"updated_at":"2026-11-01T09:32:15"}"#;
+        let (json, updated_at) = resume_as_json(row).expect("JSON");
+        assert!(json.contains(r#""professional_summary":"ملخص""#), "{json}");
+        assert_eq!(updated_at, r#""2026-11-01T09:32:15.000000Z""#);
+        for refused in [
+            r#"{"id":7}"#,
+            r#"{"id":7,"complete_name":null,"email":null,"phone_number":null,"city":null,"country":null,"professional_summary":null,"professional_summary_english":null,"is_draft":false,"draft_data":{"x":0.5},"updated_at":"2026-11-01T09:32:15"}"#,
+        ] {
+            assert!(resume_as_json(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn feature_flags_as_enabled_for_reads_them() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        let flag = Flag::load(
+            &env(&[
+                ("COACH_ENABLED", "false"),
+                ("COACH_TESTERS", " A@x.test , b@x.test"),
+            ]),
+            "COACH",
+        );
+        assert_eq!(flag.off_for("a@X.test"), Some(false));
+        assert_eq!(flag.off_for("c@x.test"), Some(true));
+        assert_eq!(flag.off_for(""), None);
+        assert_eq!(flag.off_for("é@x.test"), None);
+        assert_eq!(
+            Flag::load(&env(&[]), "COACH").off_for("a@x.test"),
+            Some(true)
+        );
+        let everyone = Flag::load(&env(&[("BILLING_ENABLED", "true")]), "BILLING");
+        assert_eq!(everyone.off_for("a@x.test"), Some(false));
+        let not_quite = Flag::load(&env(&[("BILLING_ENABLED", "TRUE")]), "BILLING");
+        assert_eq!(not_quite.off_for("a@x.test"), Some(true));
+    }
+}

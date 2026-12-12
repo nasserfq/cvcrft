@@ -14,7 +14,7 @@ answer itself (see Units). Plan:
 | `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés). `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). |
 | `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
-| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections (written by `fixtures/seed.rb --inputs`). |
+| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`). |
 | `rails-server` | Starts Rails for record, replay and a local front door: production env behind Thruster (or `RUST_RECORD_ENV=test`), feature flags off, no cloud keys. `--front-door` puts the front door between Thruster and Puma. `--prepare` sets up its database and Vite build. `--runner FILE` runs `bin/rails runner FILE` in the same environment. |
 | `front-door` | The build replay tests: `rails-server --front-door`, Thruster → front door → Puma as in the image. |
 | `app-cases/` | The recording. Git-ignored: `bin/rust-record` writes it again. |
@@ -60,11 +60,11 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`230/230 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (26.1% now: the résumé cases include 17 that Rails
-must keep, such as signed-out visits, and five `*-old-safari` cases get Rails' 406).
+`253/253 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (27.3% now: the résumé cases include 25 that Rails
+must keep, such as signed-out visits, and six `*-old-safari` cases get Rails' 406).
 For the same cases it only goes down. With
-every kill switch set to `original` it is 96.5%, not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 96.8%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -81,6 +81,7 @@ back.
 | SEO | `RUST_ANYTHING_UNIT_SEO` | `SeoController` (`/cv-templates`, `/cv-templates/:slug`, `/cv-templates/:city_slug/:job_slug`, `/jobs`, `/jobs/:city_slug`) for anonymous visitors, from `config/seo_data.yml` (read at start): see HTML pages. A plain (`[a-z0-9-]`) slug not in the data gets Rails' 404 (`public/404.html` as PublicExceptions sends it, no cookie); any other slug (a `.`, `%`, upper case) goes to Rails |
 | Home | `RUST_ANYTHING_UNIT_HOME` | `HomeController#index` (`/`) for anonymous visitors: see HTML pages. A first visit (no query, no session cookie, no locale cookie) gets Rails' Cloudflare edge page (`Cache-Control: max-age=0, public, s-maxage=60`, no `Set-Cookie`, no CSRF tags, a plain language link); `?signed_out=true` goes to Rails. Reads `User.count` through `PgUsers` (kept 10 minutes, as `Rails.cache` does; a failed count sends `/` to Rails for a minute) and the ATS previews in `public/ats_previews` (read at start). No preload `Link` header: Rails sends it only when the head fragment is rendered afresh |
 | Résumés | `RUST_ANYTHING_UNIT_RESUMES` | ResumesController's section endpoints for a signed-in user: `GET /resumes/:id/experiences`, `skills_section`, `educations`, `certifications_section`, `languages_section` (JSON the builder fetches when it opens a résumé). See Résumés |
+| Résumé edit | `RUST_ANYTHING_UNIT_RESUME_EDIT` | `ResumesController#edit` (`GET /resumes/:id/edit`): the builder's page in the app layout with the signed-in header, for a signed-in user. See Résumé edit page |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
@@ -94,9 +95,9 @@ Thruster sits in front of the front door, so it gzips, caches and adds
 make what Rails makes, and gzip requests are answered by Rust too.
 
 Not ported yet, and why: `PATCH /locale/:locale` (saves a signed-in user's
-locale), the HTML pages for signed-in visitors (the app layout and its signed-in
-header are not ported yet; see Résumés for the résumé builder's) and every route
-after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
+locale), the HTML pages for signed-in visitors other than the résumé edit page (the
+app layout and its signed-in header are ported for it; each page's view is next) and
+every route after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
 keeps checking Rails through the front door.
 
 ## HTML pages
@@ -177,10 +178,9 @@ an edit, so after an edit Rails may answer the older copy for up to 10 minutes; 
 answers what the database holds.
 
 Stays in Rails, and why: `GET /resumes` (runs `ResumeDraftDeduplicator`, which deletes
-drafts), `GET /resumes/new` (creates a draft), `GET /resumes/:id/edit` and `GET /resumes/:id`
-(HTML in the app layout: the signed-in header with its credit chip and logout forms, `og:url`
-from the request's host, Sentry's meta tags in production, the Vite entry; next), `GET
-/resumes/:id/generate_pdf` (PDF, rate limited), and every POST, PATCH and DELETE.
+drafts), `GET /resumes/new` (creates a draft), `GET /resumes/:id` (its own view, with the AI
+translations; the layout is ready, see Résumé edit page), `GET /resumes/:id/generate_pdf` (PDF,
+rate limited), and every POST, PATCH and DELETE.
 
 How the recording signs in: `fixtures/seed.rb` gives three users (an Arabic one with four
 résumés, an English one, one with none) fixed ids, BCrypt hashes and timestamps, and
@@ -192,6 +192,40 @@ and 401 for JSON), a stale salt, a gone user, a flash, `user_return_to`, HEAD, a
 and a float, and three browsers (Chrome 131, iOS Safari 17.5, and Safari 15.6, which Rails
 turns away with 406). The recording normalizes timestamps, so `fixtures/cross-check` also compares every
 seeded section byte for byte with what Rails rendered (`fixtures/resumes.json`).
+
+### Résumé edit page
+
+Phase 3b: `GET /resumes/:id/edit` (`app/src/units/resume_edit.rs`), which `edit` renders as
+`new.html.erb` in the app layout. Who Rust serves is who the sections serve (above), plus:
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| a `step` query key (the redirect from `/resumes/new` adds it; nothing on the server reads it) | any other key but `locale`, `utm_*`, `gclid`, `fbclid`, `ref` |
+| a user Coach, Seera Apply and Billing are off for (`*_ENABLED` not `true`, the email not in `*_TESTERS`, read at start) | a tester or everyone once a flag is on: the header's coach and jobs links and credit chip (`header_credit_balance`) and the form's `data-billing-enabled` are not ported; an email that is not ASCII |
+| a host of letters, digits, dots and dashes in the last `X-Forwarded-Host` entry or `Host` (`request.base_url` for `og:url` and `og:image`, 443 left out) | none, two of a header, IPv6 or anything to escape |
+| the résumé and its rows as `to_json` prints them | a float in `draft_data` or a section's `json` column, as for the sections |
+
+The page, as Rails renders it: `templates/layouts/application.html` (the app layout) and
+`templates/resumes/new.html`, with the signed-in branches of `shared/_site_header.html` (my
+résumés link, profile button, both logout forms with their per-form CSRF tokens). The résumé is
+`to_json(only: [...])`, keys in the `only` order (Rails 8 puts `only` first), after `set_resume`
+puts a present English summary in the summary; `updated_at` is `iso8601(6)`; each association
+(no order) appears only when it has rows. `units/html/assets.rs` builds at start what the gems
+print: `javascript_importmap_tags` from `config/importmap.rb` (only `pin` with `to:` and
+`pin_all_from` with `under:`) and Propshaft's manifest, and `vite_javascript_tag` from Vite's
+`.vite/manifest*.json` under `VITE_RUBY_PUBLIC_OUTPUT_DIR` or config/vite.json's output folder
+(production only; another `VITE_RUBY_*` setting or an entry with CSS keeps the unit off). The
+`Link` header lists the Vite entry, then the stylesheet, then the monitoring entry, within Rails'
+1000 bytes. With `SENTRY_DSN` set, the layout prints its meta tags (route
+`ResumesController#edit`, release `SENTRY_RELEASE` or `KAMAL_VERSION`) and the monitoring entry,
+as production does. The recording runs without `SENTRY_DSN` (`rails-server` unsets it), so that
+branch was compared by hand with a dummy DSN and release: byte for byte with Rails.
+
+Cases (`resume-edit-*`): Arabic and English users with and without the locale cookie or
+parameter, a user with no CSRF token yet, a draft, an empty résumé, `?step=2`, HEAD, a
+`user_return_to`, another user's résumé and a missing one (404); and what Rails keeps: signed
+out, a flash, a stale salt, a float, an odd id, another query key, JSON, remember-me, and the
+three browsers.
 
 ## Browsers
 

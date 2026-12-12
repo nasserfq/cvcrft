@@ -13,6 +13,7 @@
 //! with a new `_csrf_token` and `session_id` the first time. Rust writes the same cookie with
 //! `rails_session`, from the same `SECRET_KEY_BASE`.
 
+pub mod assets;
 pub mod i18n;
 pub mod views;
 
@@ -120,7 +121,7 @@ enum Sessions {
 impl Visit {
     /// The visit, or `None` when Rails should answer it.
     pub fn read(req: &Request, keys: &Keys) -> Option<Self> {
-        let (mut visit, _) = Self::read_as(req, keys, Sessions::Anonymous)?;
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Anonymous, &[])?;
         visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
         Some(visit)
     }
@@ -130,7 +131,17 @@ impl Visit {
     /// answering. `None` when Rails should answer: no user in the session, a flash or any other
     /// key, or anything `read` refuses.
     pub fn read_signed_in(req: &Request, keys: &Keys) -> Option<(Self, WardenUser)> {
-        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn)?;
+        Self::read_signed_in_with(req, keys, &[])
+    }
+
+    /// As `read_signed_in`, also taking the query keys in `harmless`, which the unit's action and
+    /// view read nowhere (the edit page's `step`).
+    pub fn read_signed_in_with(
+        req: &Request,
+        keys: &Keys,
+        harmless: &[&str],
+    ) -> Option<(Self, WardenUser)> {
+        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn, harmless)?;
         visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
             Some(token) => Some(RealToken::decode(token.as_str()?)?),
             None => None,
@@ -142,6 +153,7 @@ impl Visit {
         req: &Request,
         keys: &Keys,
         sessions: Sessions,
+        harmless: &[&str],
     ) -> Option<(Self, Option<WardenUser>)> {
         let started = Instant::now();
         let now = SystemTime::now();
@@ -155,7 +167,7 @@ impl Visit {
             return None;
         }
         let vary_accept = html_accept(headers)?;
-        let query = Query::read(req.uri().query())?;
+        let query = Query::read(req.uri().query(), harmless)?;
         let cookies = Cookies::read(headers)?;
         if cookies.get("remember_user_token").is_some() {
             return None;
@@ -256,6 +268,21 @@ impl Visit {
         self.request_id.clone()
     }
 
+    /// A signed-in page prints CSRF tokens: the session's, made and stored when it has none, as
+    /// `csrf_meta_tags` does (`real_csrf_token`). `None` when the stored one cannot be read.
+    pub fn print_tokens(&mut self) -> Option<()> {
+        self.real_token = Some(RealToken::from_session(&mut self.session)?);
+        Some(())
+    }
+
+    /// The masked per-form token a form for `action` and `method` prints (`form_with`,
+    /// `button_to`). `None` before `print_tokens`.
+    pub fn form_token(&self, action: &str, method: &str) -> Option<String> {
+        self.real_token
+            .as_ref()
+            .map(|token| token.form_authenticity_token_for(action, method, &self.path))
+    }
+
     /// `request.session_options[:skip] = true`: the answer carries no session cookie.
     pub fn skip_session(&mut self) {
         self.skip_session = true;
@@ -293,14 +320,21 @@ impl Visit {
         cache_control: &'static str,
         preload_link: bool,
     ) -> Option<Response> {
-        self.respond_as(site, body, HTML, cache_control, preload_link)
+        let link = preload_link.then(|| site.views.preload_link.clone());
+        self.respond_as(site, body, HTML, cache_control, link)
+    }
+
+    /// A page whose `Link` header lists more than the stylesheet (`preload_links`), with Rails'
+    /// default `Cache-Control`.
+    pub fn respond_with_links(self, site: &Site, body: String, link: String) -> Option<Response> {
+        self.respond_as(site, body, HTML, PRIVATE, Some(link))
     }
 
     /// `render json:` of an encoded body (`rails_session::as_json_encode`), with what `respond`
     /// adds around a page except the stylesheet's `Link`, which only a page's
     /// `stylesheet_link_tag` sends.
     pub fn respond_json(self, site: &Site, body: String) -> Option<Response> {
-        self.respond_as(site, body, JSON, PRIVATE, false)
+        self.respond_as(site, body, JSON, PRIVATE, None)
     }
 
     fn respond_as(
@@ -309,7 +343,7 @@ impl Visit {
         body: String,
         content_type: &'static str,
         cache_control: &'static str,
-        preload_link: bool,
+        link: Option<String>,
     ) -> Option<Response> {
         let digest = Sha256::digest(body.as_bytes());
         let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
@@ -341,11 +375,8 @@ impl Visit {
         if self.vary_accept {
             out.insert(header::VARY, HeaderValue::from_static("Accept"));
         }
-        if preload_link {
-            out.insert(
-                header::LINK,
-                HeaderValue::from_str(&site.views.preload_link).ok()?,
-            );
+        if let Some(link) = link {
+            out.insert(header::LINK, HeaderValue::from_str(&link).ok()?);
         }
         if let Some(cookie) = &self.set_locale {
             out.append(header::SET_COOKIE, HeaderValue::from_str(cookie).ok()?);
@@ -467,6 +498,73 @@ fn html_accept(headers: &HeaderMap) -> Option<bool> {
     }
 }
 
+/// `request.base_url` in production (`assume_ssl`): `https://` and the host and port of the last
+/// `X-Forwarded-Host` entry when there is one, else of `Host`, the port left out when it is 443.
+/// `None` when Rails might print it otherwise: no host, two such headers, a host that is not
+/// plain letters, digits, dots and dashes (IPv6, `_`, anything to escape), a port past 5 digits.
+pub fn base_url(headers: &HeaderMap) -> Option<String> {
+    let one = |name: header::HeaderName| -> Option<Option<String>> {
+        let mut values = headers.get_all(name).iter();
+        match (values.next(), values.next()) {
+            (None, _) => Some(None),
+            (Some(_), Some(_)) => None,
+            (Some(value), None) => Some(Some(value.to_str().ok()?.to_string())),
+        }
+    };
+    let forwarded = one(header::HeaderName::from_static("x-forwarded-host"))?;
+    let raw = match forwarded.filter(|f| !is_blank(f) && f.is_ascii()) {
+        // `split(/,\s?/).last`: Ruby's split drops trailing empty parts.
+        Some(forwarded) => forwarded
+            .split(',')
+            .map(|part| {
+                part.strip_prefix([' ', '\t', '\n', '\x0b', '\x0c', '\r'])
+                    .unwrap_or(part)
+            })
+            .rfind(|part| !part.is_empty())?
+            .to_string(),
+        None => one(header::HOST)??,
+    };
+    let (host, port) = match raw.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+            (host, Some(port))
+        }
+        _ => (raw.as_str(), None),
+    };
+    let plain = !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+    if !plain {
+        return None;
+    }
+    let port = match port {
+        None => String::new(),
+        Some(port) if port.len() > 5 => return None,
+        Some(port) => match port.parse::<u32>().ok()? {
+            443 => String::new(),
+            port => format!(":{port}"),
+        },
+    };
+    Some(format!("https://{host}{port}"))
+}
+
+/// The `Link` header `send_preload_links_header` builds from `links`, in order: each added while
+/// the header stays within 1000 bytes (`MAX_HEADER_SIZE`), the first that would not fit and all
+/// after it left out.
+pub fn preload_links(links: &[&str]) -> String {
+    let mut header = String::new();
+    for link in links {
+        if header.len() + link.len() > 1000 {
+            break;
+        }
+        if !header.is_empty() {
+            header.push(',');
+        }
+        header.push_str(link);
+    }
+    header
+}
+
 /// The query as ActionDispatch reads the parts the pages use.
 struct Query {
     /// `params[:locale]`: the last one wins; `locale` without `=` is nil.
@@ -479,7 +577,7 @@ impl Query {
     /// `None` when Rails might read it differently or read a key the page cares about: a key
     /// other than `locale`, `utm_*` and [`HARMLESS_QUERY`], a bracketed or empty key, a bad `%`,
     /// text that is not UTF-8, a `;`, a non-ASCII `locale`.
-    fn read(query: Option<&str>) -> Option<Self> {
+    fn read(query: Option<&str>, harmless: &[&str]) -> Option<Self> {
         let Some(query) = query else {
             return Some(Self {
                 locale: None,
@@ -502,6 +600,7 @@ impl Query {
                 None => None,
             };
             let harmless = HARMLESS_QUERY.contains(&key.as_str())
+                || harmless.contains(&key.as_str())
                 || key.strip_prefix("utm_").is_some_and(|rest| {
                     !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase())
                 });
@@ -632,7 +731,7 @@ mod tests {
 
     #[test]
     fn reads_the_query_as_rails_would_or_not_at_all() {
-        let locale = |q: &str| Query::read(Some(q)).map(|q| q.locale);
+        let locale = |q: &str| Query::read(Some(q), &[]).map(|q| q.locale);
         assert_eq!(locale("locale=en"), Some(Some("en".into())));
         assert_eq!(locale("locale=en&locale=ar"), Some(Some("ar".into())));
         assert_eq!(locale("utm_source=x&locale=en"), Some(Some("en".into())));
@@ -642,9 +741,9 @@ mod tests {
         assert_eq!(locale("signed_out=true"), None);
         assert_eq!(locale("locale[]=en"), None);
         assert_eq!(locale("locale=%zz"), None);
-        assert!(Query::read(None).expect("no query").empty);
-        assert!(Query::read(Some("")).expect("empty").empty);
-        assert!(!Query::read(Some("utm_source=x")).expect("a key").empty);
+        assert!(Query::read(None, &[]).expect("no query").empty);
+        assert!(Query::read(Some(""), &[]).expect("empty").empty);
+        assert!(!Query::read(Some("utm_source=x"), &[]).expect("a key").empty);
     }
 
     #[test]

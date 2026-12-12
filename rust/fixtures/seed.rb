@@ -256,7 +256,43 @@ module RustSeed
     BROWSERS.each do |name, agent|
       add.("resume-experiences-#{name}", "/resumes/#{full}/experiences", cookie: ar, headers: fetch.merge("User-Agent" => agent))
     end
+    edit_cases(add)
     cases
+  end
+
+  # GET /resumes/:id/edit (rust/app/src/units/resume_edit.rs): the builder's page in the app layout.
+  def edit_cases(add)
+    ar, en = signed_in(:ar), signed_in(:en, csrf: false)
+    full, arabic, english = RESUMES.values_at(:full, :arabic, :english)
+    page = { "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }
+    edit = ->(id) { "/resumes/#{id}/edit" }
+
+    add.("resume-edit-ar", edit.(full), cookie: ar, headers: page)
+    add.("resume-edit-ar-cookie", edit.(full), cookie: "#{ar}; locale=ar", headers: page)
+    add.("resume-edit-en", edit.(english), cookie: "locale=en; #{en}", headers: page) # no CSRF token yet
+    add.("resume-edit-en-param", "#{edit.(english)}?locale=en", cookie: en, headers: page)
+    add.("resume-edit-draft", edit.(arabic), cookie: ar, headers: page)
+    add.("resume-edit-empty-cv", edit.(RESUMES[:empty]), cookie: ar)
+    add.("resume-edit-step", "#{edit.(full)}?step=2", cookie: "#{ar}; locale=ar", headers: page)
+    add.("resume-edit-accept-html", edit.(full), cookie: ar, headers: { "Accept" => "text/html" })
+    add.("resume-edit-head", edit.(full), cookie: ar, method: "HEAD")
+    add.("resume-edit-return-to", edit.(full), cookie: signed_in(:ar, "user_return_to" => "/resumes"))
+    add.("resume-edit-other-user", edit.(full), cookie: en, headers: page)
+    add.("resume-edit-missing", edit.(3_000_000_999), cookie: ar)
+    # Rails keeps these.
+    add.("resume-edit-signed-out", edit.(full), headers: page)
+    add.("resume-edit-float", edit.(RESUMES[:float]), cookie: ar)
+    add.("resume-edit-flash", edit.(full),
+         cookie: signed_in(:ar, "flash" => { "discard" => [], "flashes" => { "alert" => "Not yet" } }))
+    add.("resume-edit-stale-salt", edit.(full),
+         cookie: session_cookie("warden.user.user.key" => [ [ USERS[:ar][:id] ], "$2a$04$notthesaltanymore0000000" ]))
+    add.("resume-edit-id-suffix", edit.("#{full}abc"), cookie: ar)
+    add.("resume-edit-query", "#{edit.(full)}?page=2", cookie: ar)
+    add.("resume-edit-json", edit.(full), cookie: ar, headers: { "Accept" => "application/json" })
+    add.("resume-edit-remember-me", edit.(full), cookie: "#{ar}; remember_user_token=x")
+    BROWSERS.each do |name, agent|
+      add.("resume-edit-#{name}", edit.(full), cookie: ar, headers: page.merge("User-Agent" => agent))
+    end
   end
 end
 
