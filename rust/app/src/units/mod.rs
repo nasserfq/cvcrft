@@ -10,6 +10,7 @@
 pub mod home;
 pub mod html;
 pub mod login;
+pub mod logout;
 pub mod pages;
 pub mod resume_edit;
 pub mod resumes;
@@ -128,6 +129,18 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", home::SWITCH),
+        }
+    }
+    if on(logout::SWITCH) {
+        match site() {
+            Ok(site) => {
+                let logout = Arc::new(logout::Logout::new(site, db.clone()));
+                router = router.route(
+                    logout::PATH,
+                    any(move |state, req| logout::serve(logout.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", logout::SWITCH),
         }
     }
     if on(resumes::SWITCH) {

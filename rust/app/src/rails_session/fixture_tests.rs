@@ -373,7 +373,8 @@ fn writes_fixtures_for_rails() {
         .clone();
 
     // The login page for a visitor Rails left a flash and a return path for: Rails must read
-    // the session without the flash and take the forms' tokens.
+    // the session without the flash and take the forms' tokens. Then logout: Rails must find the
+    // session signed out, with its CSRF token still good.
     let flashed = {
         let mut session = anonymous.clone();
         session.insert("user_return_to".into(), json!("/resumes"));
@@ -400,6 +401,18 @@ fn writes_fixtures_for_rails() {
     let otp_form = &login_page[login_page
         .find("action=\"/auth/verify_otp\"")
         .expect("the code form")..];
+    let signed_in_cookie = {
+        let raw = keys.write_encrypted(SESSION_COOKIE, &Value::Object(signed_in.clone()), None);
+        format!("{SESSION_COOKIE}={}", super::escape(&raw))
+    };
+    let (logout_location, logout_cookies) =
+        crate::units::logout::sign_out_for_fixtures(secret, &signed_in_cookie, "ar");
+    let logout_session = logout_cookies
+        .iter()
+        .find(|line| line.starts_with(SESSION_COOKIE))
+        .expect("logout writes the session")
+        .clone();
+
     let fixtures = json!({
         "written_at": message::iso8601_ms(now),
         "secret_key_base": rails["secret_key_base"],
@@ -423,6 +436,11 @@ fn writes_fixtures_for_rails() {
                 "email_form_token": crate::units::pages::attribute_after(email_form, "name=\"authenticity_token\" id=\"authenticity_token\" value=\""),
                 "otp_form_token": crate::units::pages::attribute_after(otp_form, "name=\"authenticity_token\" id=\"authenticity_token\" value=\""),
                 "shows_flash": login_page.contains("Rust fixture alert"),
+            },
+            "logout": {
+                "location": logout_location,
+                "set_cookie": logout_session,
+                "token": real.form_authenticity_token_for("/locale/en", "patch", "/"),
             },
         },
     });

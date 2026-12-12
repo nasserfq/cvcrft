@@ -39,7 +39,7 @@ rust/rails-server --runner rust/fixtures/user_agents.rb rust/fixtures/user_agent
   cd rust/app
   RAILS_SESSION_FIXTURES_OUT="$PWD/../fixtures/rust.json" \
   RAILS_SESSION_TEST_DATABASE_URL="${DATABASE_URL%/}/${DATABASE_NAME:-cvcraft_rust_record}" \
-    cargo test -- rails_session units::resumes allow_browser units::login
+    cargo test -- rails_session units::resumes allow_browser units::login units::logout
 )
 
 rust/rails-server --runner rust/fixtures/verify.rb rust/fixtures/rust.json

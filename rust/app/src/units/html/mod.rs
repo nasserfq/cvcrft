@@ -182,6 +182,18 @@ impl Visit {
         Some((visit, flash))
     }
 
+    /// A form a signed-in user posts (`button_to ... method: :delete`): as `read_signed_in`, but a
+    /// POST or DELETE whose body the unit has read and checked itself, with any `Accept` (the
+    /// answer is a redirect).
+    pub fn read_signed_in_form(req: &Request, keys: &Keys) -> Option<(Self, WardenUser)> {
+        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn, &[], true)?;
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, user?))
+    }
+
     /// A signed-in visit and the user its session names, still unchecked: the user must be found
     /// (`rails_session::PgUsers::session_user`) and the locale settled with `sign_in` before
     /// answering. `None` when Rails should answer: no user in the session, a flash or any other
@@ -363,6 +375,25 @@ impl Visit {
         self.real_token
             .as_ref()
             .map(RealToken::form_authenticity_token)
+    }
+
+    /// `sign_out(:user)` on the session: Warden's `logout(:user)` deletes the user's key and its
+    /// `warden.user.user.session`, and keeps everything else (session id and CSRF token too).
+    pub fn sign_out(&mut self) {
+        self.session.shift_remove("warden.user.user.session");
+        self.session.shift_remove(WARDEN_USER_KEY);
+    }
+
+    /// `redirect_to` to an absolute `location`: 302, `Cache-Control: no-cache`, an empty HTML
+    /// body, the locale and session cookies and the controller's headers, as Rails sends it.
+    pub fn redirect(self, site: &Site, location: &str) -> Option<Response> {
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = StatusCode::FOUND;
+        let out = response.headers_mut();
+        out.insert(header::CONTENT_TYPE, HeaderValue::from_static(HTML));
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        out.insert(header::LOCATION, HeaderValue::from_str(location).ok()?);
+        self.cookies_and_headers(site, StatusCode::FOUND, response)
     }
 
     /// `request.session_options[:skip] = true`: the answer carries no session cookie.
