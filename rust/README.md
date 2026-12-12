@@ -70,11 +70,11 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`410/410 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (32.2% now: the résumé and sign-in cases include those Rails
+`433/433 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (34.4% now: the résumé and sign-in cases include those Rails
 must keep, such as signed-out visits and the writes listed under Résumé writes, and eight
 `*-old-safari` cases get Rails' 406). For the same cases it only goes down. With
-every kill switch set to `original` it is 98.0%, not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 98.2%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -97,6 +97,7 @@ back.
 | Résumé writes | `RUST_ANYTHING_UNIT_RESUME_WRITES` | `ResumesController#destroy` (`DELETE /resumes/:id`, or a form's `POST` with `_method=delete`). See Résumé writes |
 | Résumé items | `RUST_ANYTHING_UNIT_RESUME_ITEMS` | `WorkExperiencesController#update`, `#destroy` and `SkillsController#create`, `#update`, `#destroy` (`/resumes/:resume_id/work_experiences/:id`, `/resumes/:resume_id/skills[/:id]`): the résumé page's item forms. See Résumé items |
 | Résumé list and new | `RUST_ANYTHING_UNIT_RESUME_INDEX` | `ResumesController#index` in JSON (`GET /resumes.json`, or `/resumes` with `Accept: application/json`) and `#new` (`GET /resumes/new`: the empty starter draft's redirect, or a new draft and the builder's page). See Résumé list and new |
+| Résumé update and create | `RUST_ANYTHING_UNIT_RESUME_UPDATE` | `ResumesController#update` (`PATCH`/`PUT /resumes/:id`: the builder's final submit in JSON, the form in HTML) and `#create` (`POST /resumes`), with the sections as nested attributes. See Résumé update and create |
 | Login | `RUST_ANYTHING_UNIT_LOGIN` | `AuthController#login` (`GET /login`): the email step and the code step (`otp_sent=true`), with the flash and the social buttons, for a visitor who is not signed in. See Sign-in |
 | Logout | `RUST_ANYTHING_UNIT_LOGOUT` | `AuthController#logout` (`DELETE /auth/logout`, or the header's POST with `_method=delete`) for a signed-in user: Warden's `logout(:user)` on the session, then the redirect to `/?signed_out=true`. See Sign-in |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
@@ -342,11 +343,46 @@ draft it has nothing to group, so Rust serves only those users.
 | new, GET: otherwise a draft (`is_draft`, the email's local part as the name, the email, column defaults, `created_at` = `updated_at`, `save(validate: false)`: the model has no callbacks), and new.html.erb rendered for it as the edit page is (route `ResumesController#new`) | the feature-flag testers, as for the edit page |
 
 The draft is inserted in a transaction that commits only once the page is rendered, so a page
-Rust cannot render leaves no row and Rails answers instead. Cases (`write-58`…`write-69`,
-`write-73`): the JSON index (English, `Accept`, empty), a first `new` (creates), again (the
+Rust cannot render leaves no row and Rails answers instead. Cases (`write-58`…`write-69`): the JSON index (English, `Accept`, empty), a first `new` (creates), again (the
 starter redirect), the English user (no draft, then a draft past step 1: another draft, then two:
-Rails), and Rails reading the Rust-made draft's edit page; what Rails keeps: the HTML index,
+Rails), and Rails reading the Rust-made draft's edit page (`write-96`); what Rails keeps: the HTML index,
 two drafts, a flash.
+### Résumé update and create
+
+Phase 3g: `app/src/units/resume_update.rs`, on `units/writes.rs` (ResumesController's JSON CSRF
+skip applies). `/resumes/:id` writes are read once and dispatched: DELETE to Résumé writes,
+PATCH and PUT here; `POST /resumes` is create. Every write runs in one transaction, the résumé
+row locked first.
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| update in JSON (`finish_resume`): the stored section rows deleted, `resume_params` assigned after `set_resume`, `is_draft` false, then `as_json` with `updated_at` as `iso8601(6)` and the PDF links | a draft's finish or a create with `analytics_consent=granted` (`track_event` sends to PostHog) |
+| update in HTML: the sections' rows added, the redirect to the résumé with `ux_i18n.resumes.updated` | anything the models refuse: Rails answers 422 (JSON) or renders the form, and Rust writes nothing |
+| create: the résumé (column defaults, `created_at` = `updated_at`) and its rows; 201 with `as_json` and the PDF links, or the redirect with `ux_i18n.resumes.created` | a JSON body without `resume` (ParamsWrapper wraps it), no `resume` hash or an empty one (400), another user's résumé or none |
+| `resume_params`: the seven text fields as text or nil; `*_attributes` as a list of hashes or a hash of digit keys (`fields_for`), each row's permitted keys only (`id` and `_destroy` are not: every row is new); `reject_if: :all_blank` | a permitted key holding a type Rust does not cast as Active Record does (text fields: a number, `true`), `responsibilities` with any byte outside printable ASCII |
+
+Casts: `is_current` as `ActiveModel::Type::Boolean` (`""` nil, `FALSE_VALUES` false, else true),
+unassigned as the column default (`false` for experiences, nil for educations); `skill_names` as
+the JSON coder writes it; `responsibilities` (`responsibilities: []` into a `text` column) as
+Ruby's `Array#to_s` prints it (`"` and `\` escaped, `#` before `{`, `$`, `@` escaped). The
+validations are the models': `Resume` (`writes::resume_valid`, and the English summary's
+`ArabicText::PATTERN` when it changed), `WorkExperience` (`resume_items::experience_valid`, the
+pattern on `responsibilities`), and the presence checks of the other four.
+
+A found record's `as_json` does not list its attributes in column order: Active Record keeps
+them in the order they were first written or checked, then adds the rest. Recorded from Rails,
+`finish_resume` prints `user_id` (set by `find` through `current_user.resumes`), the summary when
+`set_resume` wrote it, the permitted fields in the order sent, `is_draft`, the English summary
+(`professional_summary_english_changed?`), `id`, then the other columns in table order. A created
+record lists every column in table order.
+
+Cases (`write-70`…`write-92`): the builder's submit for a draft with every section (rows
+replaced), again (a retry: nothing changed on the row), a `PUT` with digit-key hashes and `"0"`,
+the HTML form (a blank education row dropped), create in JSON and as a form, then Rails reading
+the sections, the edited résumé and the created one; what Rails keeps: an education row the model
+refuses (`"false"` is not blank), a bad email, a start in the future, non-ASCII duties, an Arabic
+English summary, consent, another user's résumé, a wrapped body, no token, an invalid create.
+
 ## Sign-in
 
 Phase 7: the pages around sign-in move; signing in itself stays in Rails.

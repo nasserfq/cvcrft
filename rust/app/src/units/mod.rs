@@ -17,6 +17,7 @@ pub mod resume_edit;
 pub mod resume_index;
 pub mod resume_items;
 pub mod resume_show;
+pub mod resume_update;
 pub mod resume_writes;
 pub mod resumes;
 pub mod robots;
@@ -199,17 +200,31 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", resume_writes::SWITCH),
         }
     }
-    if show.is_some() || resume_writes.is_some() {
+    let mut resume_update = None;
+    if on(resume_update::SWITCH) {
+        match site() {
+            Ok(site) => {
+                resume_update = Some(Arc::new(resume_update::ResumeUpdate::load(
+                    site,
+                    db.clone(),
+                    writer.clone(),
+                )))
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", resume_update::SWITCH),
+        }
+    }
+    if show.is_some() || resume_writes.is_some() || resume_update.is_some() {
+        let update = resume_update.clone();
         router = router.route(
             resume_show::PATH,
             any(move |state, req: axum::extract::Request| {
                 let read = matches!(*req.method(), Method::GET | Method::HEAD);
-                let (show, writes) = (show.clone(), resume_writes.clone());
+                let (show, writes, update) = (show.clone(), resume_writes.clone(), update.clone());
                 async move {
-                    match (read, show, writes) {
-                        (true, Some(show), _) => resume_show::serve(show, state, req).await,
-                        (false, _, Some(writes)) => resume_writes::serve(writes, state, req).await,
-                        _ => original::proxy(state, req).await,
+                    match (read, show) {
+                        (true, Some(show)) => resume_show::serve(show, state, req).await,
+                        (true, None) => original::proxy(state, req).await,
+                        (false, _) => resume_update::serve(update, writes, state, req).await,
                     }
                 }
             }),
@@ -249,23 +264,38 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", resume_items::SWITCH),
         }
     }
+    let mut index = None;
     if on(resume_index::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
         match site().and_then(|site| {
             resume_index::ResumeIndex::load(root, site, db.clone(), writer.clone(), &vars)
         }) {
-            Ok(index) => {
-                let index = Arc::new(index);
-                for path in resume_index::PATHS {
-                    let index = index.clone();
-                    router = router.route(
-                        path,
-                        any(move |state, req| resume_index::serve(index, state, req)),
-                    );
-                }
-            }
+            Ok(loaded) => index = Some(Arc::new(loaded)),
             Err(why) => eprintln!("front door: {} off: {why}", resume_index::SWITCH),
         }
+    }
+    // `/resumes`: the list (GET) and create (POST) are separate units on one path.
+    for path in resume_index::PATHS {
+        let (index, update) = (index.clone(), resume_update.clone());
+        if index.is_none() && (path != "/resumes" || update.is_none()) {
+            continue;
+        }
+        router = router.route(
+            path,
+            any(move |state, req: axum::extract::Request| {
+                let create = path == "/resumes" && req.method() == Method::POST;
+                let (index, update) = (index.clone(), update.clone());
+                async move {
+                    match (create, index) {
+                        (true, _) if update.is_some() => {
+                            resume_update::serve(update, None, state, req).await
+                        }
+                        (false, Some(index)) => resume_index::serve(index, state, req).await,
+                        _ => original::proxy(state, req).await,
+                    }
+                }
+            }),
+        );
     }
     let mut router = router.fallback(original::proxy);
     if on(trailing_slash::SWITCH) {

@@ -13,15 +13,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Request, State};
-use axum::http::{Method, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::Method;
+use axum::response::Response;
 use sqlx::PgPool;
 
-use super::html::{self, Accepts, Format, Site};
+use super::html::{self, Format, Site};
 use super::resume_show;
-use super::writes::{self, Csrf, Write};
-use crate::original::{self, Original};
+use super::writes::Write;
 use crate::rails_session::PgUsers;
 
 /// Kill switch: `RUST_ANYTHING_UNIT_RESUME_WRITES=original` leaves the résumé's writes to Rails.
@@ -59,7 +57,11 @@ impl ResumeWrites {
         })
     }
 
-    async fn answer(&self, mut write: Write, path: &str) -> Option<Response> {
+    pub(super) fn site(&self) -> &Site {
+        &self.site
+    }
+
+    pub(super) async fn answer(&self, mut write: Write, path: &str) -> Option<Response> {
         let (id, false) = resume_show::route(path)? else {
             return None;
         };
@@ -173,31 +175,6 @@ async fn destroy_locked(
         .execute(&mut *tx)
         .await?;
     Ok(Destroyed::Yes)
-}
-
-pub async fn serve(
-    writes: Arc<ResumeWrites>,
-    State(original): State<Original>,
-    req: Request,
-) -> Response {
-    let path = req.uri().path().to_string();
-    let (write, sent) = match writes::read(
-        req,
-        writes.site.keys(),
-        Accepts::HtmlOrJson,
-        Csrf::SkippedForJson,
-    )
-    .await
-    {
-        Ok(read) => read,
-        Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
-    };
-    if let Some(write) = write
-        && let Some(response) = writes.answer(write, &path).await
-    {
-        return response;
-    }
-    original::proxy(State(original), sent.into_request()).await
 }
 
 #[cfg(test)]

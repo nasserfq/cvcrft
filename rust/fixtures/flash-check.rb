@@ -47,7 +47,7 @@ def run(command)
     rescue SystemCallError, Net::ReadTimeout
       sleep 0.5
     end
-    cases = File.readlines(File.join(ROOT, "rust/inputs/resumes.jsonl")).map { |line| JSON.parse(line) }
+    cases = File.readlines(File.join(ROOT, "rust/inputs/resumes.jsonl"), encoding: "UTF-8").map { |line| JSON.parse(line) }
     cases.select { |c| c["name"].start_with?(PREFIX) }.sort_by { |c| c["name"] }.map do |c|
       http = Net::HTTP.new("127.0.0.1", port)
       request = Net::HTTPGenericRequest.new(c["method"], !c["body"].nil?, c["method"] != "HEAD", c["path"], c.fetch("headers", {}))

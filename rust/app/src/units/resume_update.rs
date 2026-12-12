@@ -1,0 +1,1085 @@
+//! ResumesController's `update` (`PATCH`/`PUT /resumes/:id`, or a form's `POST` with
+//! `_method=patch`) and `create` (`POST /resumes`), for a signed-in user, with the sections as
+//! nested attributes (`resume_params`).
+//!
+//! - update, JSON (`finish_resume`, the builder's final submit): every stored section row is
+//!   deleted (`mark_for_destruction`), `resume_params` assigned, `is_draft` set false, then the
+//!   résumé's `as_json` with `updated_at` as `iso8601(6)` and the PDF links.
+//! - update, HTML: `@resume.update(resume_params)` (the sections' rows are added to the stored
+//!   ones), then `redirect_to @resume` with the notice.
+//! - create: `current_user.resumes.build(resume_params)` and `save`: 201 with its `as_json` and
+//!   the PDF links, or the redirect to it with the notice.
+//!
+//! Both run after `set_resume` (update): a `present?` English summary is put in the summary, and
+//! saved with the rest when it differs. Rust serves a request only when Rails is sure to save:
+//! every model validation is ported (`Resume`, and each new section row's); anything they refuse
+//! (Rails answers 422 or renders the form), a value Rust does not cast as Active Record does, or a
+//! `track_event` that would reach PostHog (`analytics_consent=granted`, for create and a draft's
+//! finish) goes to Rails, and nothing is written. Another user's résumé or none goes to Rails too.
+//!
+//! What `resume_params` permits, as Rust reads it: the résumé's seven text fields as text or nil;
+//! each `*_attributes` as a list of hashes, or a hash of digit keys (`fields_for`), in order; in
+//! each hash the permitted keys only (`id` and `_destroy` are not, so every row is new). Text
+//! fields take text or nil; `is_current` true, false, nil, an integer or text (cast as
+//! `ActiveModel::Type::Boolean`); `skill_names` a list of text (`serialize ..., coder: JSON`);
+//! `responsibilities` a list of printable ASCII text, which the `text` column stores as Ruby's
+//! `Array#to_s` prints it. `reject_if: :all_blank` drops an education, certification or language
+//! row whose permitted values are all `blank?`.
+
+use std::sync::Arc;
+
+use axum::extract::{Request, State};
+use axum::http::{Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde_json::{Map, Value as Json};
+use sqlx::PgPool;
+
+use super::html::{Accepts, Format, Site};
+use super::resume_items::{self, Column};
+use super::resume_show;
+use super::resume_writes::ResumeWrites;
+use super::resumes::{self, Kind};
+use super::writes::{self, Csrf, Stamp, Write};
+use crate::original::{self, Original};
+use crate::rails_session::{self, PgUsers};
+
+/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_UPDATE=original` leaves `update` and `create` to Rails.
+pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_UPDATE";
+
+/// The résumé's own fields `resume_params` permits.
+const RESUME_FIELDS: [&str; 7] = [
+    "complete_name",
+    "email",
+    "phone_number",
+    "city",
+    "country",
+    "professional_summary",
+    "professional_summary_english",
+];
+
+/// The résumé row as `as_json` prints it (every column, in table order) and what the model
+/// validates.
+const ROW_SQL: &str = "SELECT row_to_json(r)::text FROM (SELECT * FROM \"resumes\" \
+     WHERE \"resumes\".\"user_id\" = $1 AND \"resumes\".\"id\" = $2 LIMIT 1) r";
+
+const LOCK_SQL: &str = "SELECT \"resumes\".\"id\" FROM \"resumes\" WHERE \"resumes\".\"user_id\" \
+     = $1 AND \"resumes\".\"id\" = $2 LIMIT 1 FOR UPDATE";
+
+/// How `as_json` types each column of `resumes` (db/schema.rb). A column not listed keeps the
+/// unit's JSON with Rails.
+const RESUME_KINDS: [(&str, Kind); 19] = [
+    ("id", Kind::Integer),
+    ("user_id", Kind::Integer),
+    ("title", Kind::Text),
+    ("target_position", Kind::Text),
+    ("summary", Kind::Text),
+    ("ats_score", Kind::Integer),
+    ("ats_keywords", Kind::Json),
+    ("created_at", Kind::Timestamp),
+    ("updated_at", Kind::Timestamp),
+    ("professional_summary", Kind::Text),
+    ("complete_name", Kind::Text),
+    ("email", Kind::Text),
+    ("phone_number", Kind::Text),
+    ("city", Kind::Text),
+    ("country", Kind::Text),
+    ("professional_summary_english", Kind::Text),
+    ("is_draft", Kind::Boolean),
+    ("draft_data", Kind::Json),
+    ("source", Kind::Text),
+];
+
+/// A permitted key of a section row and how Active Record casts it into its column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cast {
+    /// `string`/`text`: text or nil as given.
+    Text,
+    /// `boolean`.
+    Boolean,
+    /// `skill_names`: `serialize :skill_names, coder: JSON`.
+    JsonList,
+    /// `responsibilities: []` into a `text` column: `Array#to_s`.
+    InspectList,
+}
+
+/// One section `accepts_nested_attributes_for` builds, in the model's order (the order Rails
+/// saves them in).
+struct Nested {
+    key: &'static str,
+    table: &'static str,
+    fields: &'static [(&'static str, Cast)],
+    all_blank: bool,
+    /// `is_current`'s column default when the row does not assign it.
+    current_default: Option<bool>,
+}
+
+const NESTED: [Nested; 5] = [
+    Nested {
+        key: "work_experiences_attributes",
+        table: "work_experiences",
+        fields: &[
+            ("job_title", Cast::Text),
+            ("company", Cast::Text),
+            ("start_date", Cast::Text),
+            ("end_date", Cast::Text),
+            ("is_current", Cast::Boolean),
+            ("responsibilities", Cast::InspectList),
+        ],
+        all_blank: false,
+        current_default: Some(false),
+    },
+    Nested {
+        key: "skills_attributes",
+        table: "skills",
+        fields: &[("category", Cast::Text), ("skill_names", Cast::JsonList)],
+        all_blank: false,
+        current_default: None,
+    },
+    Nested {
+        key: "educations_attributes",
+        table: "educations",
+        fields: &[
+            ("degree", Cast::Text),
+            ("institution", Cast::Text),
+            ("start_date", Cast::Text),
+            ("end_date", Cast::Text),
+            ("gpa", Cast::Text),
+            ("is_current", Cast::Boolean),
+        ],
+        all_blank: true,
+        current_default: None,
+    },
+    Nested {
+        key: "certifications_attributes",
+        table: "certifications",
+        fields: &[
+            ("name", Cast::Text),
+            ("organization", Cast::Text),
+            ("date", Cast::Text),
+        ],
+        all_blank: true,
+        current_default: None,
+    },
+    Nested {
+        key: "languages_attributes",
+        table: "languages",
+        fields: &[("language", Cast::Text), ("proficiency", Cast::Text)],
+        all_blank: true,
+        current_default: None,
+    },
+];
+
+/// A cast value for a section row's column.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Cell {
+    Text(Option<String>),
+    Boolean(Option<bool>),
+}
+
+/// A new section row: its table's index in `NESTED` and its columns (unassigned ones absent).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NewRow {
+    section: usize,
+    cells: Vec<(&'static str, Cell)>,
+}
+
+impl NewRow {
+    fn text(&self, name: &str) -> Option<&str> {
+        self.cells.iter().find_map(|(n, cell)| match cell {
+            Cell::Text(text) if *n == name => text.as_deref(),
+            _ => None,
+        })
+    }
+
+    fn boolean(&self, name: &str) -> Option<Option<bool>> {
+        self.cells.iter().find_map(|(n, cell)| match cell {
+            Cell::Boolean(value) if *n == name => Some(*value),
+            _ => None,
+        })
+    }
+}
+
+/// `resume_params`, as Rust reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Params {
+    fields: Vec<(&'static str, Option<String>)>,
+    rows: Vec<NewRow>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Create,
+    Update(i64),
+}
+
+pub struct ResumeUpdate {
+    site: Arc<Site>,
+    db: PgUsers,
+    writer: PgPool,
+}
+
+impl ResumeUpdate {
+    pub fn load(site: Arc<Site>, db: PgUsers, writer: PgPool) -> Self {
+        Self { site, db, writer }
+    }
+
+    pub(super) fn site(&self) -> &Site {
+        &self.site
+    }
+
+    async fn answer(&self, mut write: Write, action: Action) -> Option<Response> {
+        let finish = matches!(action, Action::Update(_)) && write.visit.format == Format::Json;
+        if write.analytics_consent && (finish || action == Action::Create) {
+            return None;
+        }
+        let params = resume_params(&write.params)?;
+        let user = self
+            .db
+            .session_user(&write.user)
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
+            .ok()??;
+        write.visit.sign_in(&user.locale)?;
+        let now = Stamp::now();
+        let mut tx = self
+            .writer
+            .begin()
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
+            .ok()?;
+        let saved = save(&mut tx, user.id, action, finish, &params, now).await;
+        let Saved { id, row, leading } = match saved {
+            Ok(Some(saved)) => saved,
+            Ok(None) => {
+                let _ = tx.rollback().await;
+                return None;
+            }
+            Err(why) => {
+                eprintln!("front door: {SWITCH}: saving a résumé: {why}");
+                let _ = tx.rollback().await;
+                return None;
+            }
+        };
+        let body = match write.visit.format {
+            Format::Json => Some(
+                created_json(&row, id, finish, &leading)
+                    .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
+                    .ok()?,
+            ),
+            Format::Html => None,
+        };
+        if let Err(why) = tx.commit().await {
+            eprintln!("front door: {SWITCH}: saving résumé {id}: {why}");
+            return None;
+        }
+        let Write {
+            mut visit,
+            base_url,
+            ..
+        } = write;
+        match body {
+            Some(body) => {
+                let status = match action {
+                    Action::Create => StatusCode::CREATED,
+                    Action::Update(_) => StatusCode::OK,
+                };
+                visit.respond_json_status(&self.site, body, status)
+            }
+            None => {
+                let key = match action {
+                    Action::Create => "ux_i18n.resumes.created",
+                    Action::Update(_) => "ux_i18n.resumes.updated",
+                };
+                let text = self.site.views.text(visit.locale, key).ok()?;
+                visit.set_flash("notice", text);
+                visit.redirect(&self.site, &format!("{base_url}/resumes/{id}"))
+            }
+        }
+    }
+}
+
+/// The save, in the caller's transaction: `Ok(None)` when Rails should answer (the caller rolls
+/// back). Returns the résumé's id and its row as saved.
+async fn save(
+    tx: &mut sqlx::PgConnection,
+    user_id: i64,
+    action: Action,
+    finish: bool,
+    params: &Params,
+    now: Stamp,
+) -> Result<Option<Saved>, String> {
+    let this_month = &now.iso8601(0)[..7];
+    if !params.rows.iter().all(|row| row_valid(row, this_month)) {
+        return Ok(None);
+    }
+    let mut leading = Vec::new();
+    let id = match action {
+        Action::Update(id) => {
+            let locked = sqlx::query_scalar::<_, i64>(LOCK_SQL)
+                .bind(user_id)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?;
+            if locked.is_none() {
+                return Ok(None);
+            }
+            let row = read_row(tx, user_id, id).await?.ok_or("the locked row")?;
+            let Some(assigned) = assign(&row, params, finish) else {
+                return Ok(None);
+            };
+            if assigned.changed {
+                update_row(tx, id, &assigned, now).await?;
+            }
+            leading = leading_keys(params, assigned.from_english, finish);
+            if finish {
+                for section in &NESTED {
+                    let sql = format!(
+                        "DELETE FROM \"{0}\" WHERE \"{0}\".\"resume_id\" = $1",
+                        section.table
+                    );
+                    sqlx::query(sqlx::AssertSqlSafe(sql))
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            id
+        }
+        Action::Create => {
+            let mut row = Map::new();
+            row.insert("user_id".into(), Json::from(user_id));
+            for (name, value) in &params.fields {
+                row.insert(
+                    (*name).into(),
+                    value.clone().map_or(Json::Null, Json::String),
+                );
+            }
+            if writes::resume_valid(&row) != Some(true) || arabic(&params.fields, None) {
+                return Ok(None);
+            }
+            insert_resume(tx, user_id, &params.fields, now).await?
+        }
+    };
+    for row in &params.rows {
+        insert_row(tx, id, row, now).await?;
+    }
+    let row = read_row(tx, user_id, id).await?.ok_or("the saved row")?;
+    Ok(Some(Saved { id, row, leading }))
+}
+
+/// What `save` leaves: the résumé's id, its row, and the attributes `as_json` prints first.
+struct Saved {
+    id: i64,
+    row: String,
+    leading: Vec<&'static str>,
+}
+
+/// The attributes a found record's `as_json` prints before the rest (in column order): Active
+/// Record keeps a loaded row's attributes in the order they were first written or checked, and
+/// adds the others when it serializes them. `find` through `current_user.resumes` sets `user_id`;
+/// `set_resume` writes the summary; `assign_attributes` the permitted fields in the order given;
+/// `finish_resume` `is_draft`; the Arabic check reads `professional_summary_english_changed?`;
+/// then `save` reads `id`.
+fn leading_keys(params: &Params, from_english: bool, finish: bool) -> Vec<&'static str> {
+    let mut keys = vec!["user_id"];
+    if from_english {
+        keys.push("professional_summary");
+    }
+    let push = |keys: &mut Vec<&'static str>, key: &'static str| {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    };
+    for (name, _) in &params.fields {
+        push(&mut keys, name);
+    }
+    if finish {
+        push(&mut keys, "is_draft");
+    }
+    push(&mut keys, "professional_summary_english");
+    push(&mut keys, "id");
+    keys
+}
+
+async fn read_row(
+    tx: &mut sqlx::PgConnection,
+    user_id: i64,
+    id: i64,
+) -> Result<Option<String>, String> {
+    sqlx::query_scalar::<_, String>(ROW_SQL)
+        .bind(user_id)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The résumé's fields after `set_resume` and the assignment, and whether any changed.
+struct Assigned {
+    fields: Vec<(&'static str, Option<String>)>,
+    is_draft: bool,
+    changed: bool,
+    /// `set_resume` wrote the English summary into the summary.
+    from_english: bool,
+}
+
+/// `set_resume`, then `assign_attributes(resume_params)` (and `is_draft = false` for
+/// `finish_resume`) on the stored row: `None` when the model would refuse it or Rust cannot read
+/// the row.
+fn assign(row: &str, params: &Params, finish: bool) -> Option<Assigned> {
+    let Json::Object(mut stored) = serde_json::from_str::<Json>(row).ok()? else {
+        return None;
+    };
+    let text = |row: &Map<String, Json>, name: &str| -> Option<Option<String>> {
+        match row.get(name) {
+            None | Some(Json::Null) => Some(None),
+            Some(Json::String(text)) => Some(Some(text.clone())),
+            Some(_) => None,
+        }
+    };
+    let mut before = Vec::with_capacity(RESUME_FIELDS.len());
+    for name in RESUME_FIELDS {
+        before.push((name, text(&stored, name)?));
+    }
+    let was_draft = match stored.get("is_draft") {
+        Some(Json::Bool(draft)) => *draft,
+        _ => return None,
+    };
+    let mut after = before.clone();
+    // `set_resume`: the English summary, when `present?`, in place of the summary.
+    let english = after[6].1.clone();
+    let from_english = resume_show::present(english.as_deref()).is_some();
+    if from_english {
+        after[5].1 = english;
+    }
+    for (name, value) in &params.fields {
+        if let Some(slot) = after.iter_mut().find(|(n, _)| n == name) {
+            slot.1 = value.clone();
+        }
+    }
+    let is_draft = if finish { false } else { was_draft };
+    let changed = after != before || is_draft != was_draft;
+    for (name, value) in &after {
+        stored.insert(
+            (*name).into(),
+            value.clone().map_or(Json::Null, Json::String),
+        );
+    }
+    let english_before = before[6].1.as_deref();
+    if writes::resume_valid(&stored) != Some(true) || arabic(&after, english_before) {
+        return None;
+    }
+    Some(Assigned {
+        fields: after,
+        is_draft,
+        changed,
+        from_english,
+    })
+}
+
+/// The English summary's `format: { without: ArabicText::PATTERN }`, checked when it changed.
+fn arabic(fields: &[(&str, Option<String>)], stored: Option<&str>) -> bool {
+    fields.iter().any(|(name, value)| {
+        *name == "professional_summary_english"
+            && value.as_deref() != stored
+            && value.as_deref().is_some_and(has_arabic)
+    })
+}
+
+/// `ArabicText::PATTERN`: `/[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/`.
+fn has_arabic(text: &str) -> bool {
+    text.chars().any(|c| {
+        matches!(c,
+            '\u{0600}'..='\u{06FF}'
+            | '\u{0750}'..='\u{077F}'
+            | '\u{08A0}'..='\u{08FF}'
+            | '\u{FB50}'..='\u{FDFF}'
+            | '\u{FE70}'..='\u{FEFF}')
+    })
+}
+
+async fn update_row(
+    tx: &mut sqlx::PgConnection,
+    id: i64,
+    assigned: &Assigned,
+    now: Stamp,
+) -> Result<(), String> {
+    let fields = &assigned.fields;
+    let sets: Vec<String> = fields
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _))| format!("\"{name}\" = ${}", i + 1))
+        .collect();
+    let n = fields.len();
+    let sql = format!(
+        "UPDATE \"resumes\" SET {}, \"is_draft\" = ${}, \"updated_at\" = ${}::timestamp \
+         WHERE \"resumes\".\"id\" = ${}",
+        sets.join(", "),
+        n + 1,
+        n + 2,
+        n + 3
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+    for (_, value) in fields {
+        query = query.bind(value.clone());
+    }
+    query
+        .bind(assigned.is_draft)
+        .bind(now.column())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+async fn insert_resume(
+    tx: &mut sqlx::PgConnection,
+    user_id: i64,
+    fields: &[(&'static str, Option<String>)],
+    now: Stamp,
+) -> Result<i64, String> {
+    let names: Vec<String> = fields
+        .iter()
+        .map(|(name, _)| format!("\"{name}\""))
+        .collect();
+    let n = fields.len();
+    let binds: Vec<String> = (1..=n).map(|i| format!("${i}")).collect();
+    let (columns, values) = if n == 0 {
+        (String::new(), String::new())
+    } else {
+        (
+            format!(", {}", names.join(", ")),
+            format!(", {}", binds.join(", ")),
+        )
+    };
+    let sql = format!(
+        "INSERT INTO \"resumes\" (\"user_id\", \"created_at\", \"updated_at\"{columns}) \
+         VALUES (${}, ${}::timestamp, ${}::timestamp{values}) RETURNING \"id\"",
+        n + 1,
+        n + 2,
+        n + 2
+    );
+    let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
+    for (_, value) in fields {
+        query = query.bind(value.clone());
+    }
+    query
+        .bind(user_id)
+        .bind(now.column())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+async fn insert_row(
+    tx: &mut sqlx::PgConnection,
+    resume_id: i64,
+    row: &NewRow,
+    now: Stamp,
+) -> Result<(), String> {
+    let section = &NESTED[row.section];
+    let mut cells: Vec<(&str, Cell)> = row.cells.clone();
+    if let Some(default) = section.current_default
+        && row.boolean("is_current").is_none()
+    {
+        cells.push(("is_current", Cell::Boolean(Some(default))));
+    }
+    let mut columns = vec!["\"resume_id\"".to_string()];
+    let mut values = vec!["$1".to_string()];
+    for (i, (name, _)) in cells.iter().enumerate() {
+        columns.push(format!("\"{name}\""));
+        values.push(format!("${}", i + 2));
+    }
+    let stamp = format!("${}::timestamp", cells.len() + 2);
+    let sql = format!(
+        "INSERT INTO \"{}\" ({}, \"created_at\", \"updated_at\") VALUES ({}, {stamp}, {stamp})",
+        section.table,
+        columns.join(", "),
+        values.join(", "),
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(resume_id);
+    for (_, cell) in &cells {
+        query = match cell {
+            Cell::Text(text) => query.bind(text.clone()),
+            Cell::Boolean(value) => query.bind(*value),
+        };
+    }
+    query
+        .bind(now.column())
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// A new section row's model validations.
+fn row_valid(row: &NewRow, this_month: &str) -> bool {
+    let present = |name: &str| !writes::blank(row.text(name));
+    match NESTED[row.section].table {
+        "work_experiences" => {
+            let columns: Vec<(&str, Column)> = ["company", "job_title", "start_date", "end_date"]
+                .into_iter()
+                .map(|name| {
+                    (
+                        name,
+                        Column {
+                            stored: None,
+                            assigned: row.text(name).map(str::to_string),
+                        },
+                    )
+                })
+                .collect();
+            resume_items::experience_valid(&columns, this_month)
+                && !row.text("responsibilities").is_some_and(has_arabic)
+        }
+        "skills" => {
+            // `presence: true` on the decoded list: none or empty is blank.
+            let names = row.text("skill_names").is_some_and(|names| names != "[]");
+            present("category") && names
+        }
+        "educations" => present("degree") && present("institution") && present("start_date"),
+        "certifications" => present("name") && present("organization"),
+        "languages" => present("language") && present("proficiency"),
+        _ => false,
+    }
+}
+
+/// `params.require(:resume).permit(...)`, as Rust reads it: `None` when Rails answers otherwise
+/// (no `resume` hash, a JSON body ParamsWrapper wraps) or Rust leaves it.
+fn resume_params(params: &Map<String, Json>) -> Option<Params> {
+    // A JSON body without `resume` is wrapped by ParamsWrapper; a form without it is a 400.
+    let Some(Json::Object(given)) = params.get("resume") else {
+        return None;
+    };
+    if given.is_empty() {
+        return None;
+    }
+    let mut out = Params::default();
+    for (key, value) in given {
+        if let Some(name) = RESUME_FIELDS.iter().find(|name| **name == key) {
+            out.fields.push((name, text_value(value)?));
+        } else if let Some(section) = NESTED.iter().position(|n| n.key == key) {
+            for item in collection(value)? {
+                if let Some(row) = permit_row(section, item)? {
+                    out.rows.push(row);
+                }
+            }
+        }
+    }
+    // Rails saves the sections in the model's order, each in the order given.
+    out.rows.sort_by_key(|row| row.section);
+    Some(out)
+}
+
+/// A permitted text value: text without NUL (Postgres refuses it), or nil.
+fn text_value(value: &Json) -> Option<Option<String>> {
+    match value {
+        Json::Null => Some(None),
+        Json::String(text) if !text.contains('\0') => Some(Some(text.clone())),
+        _ => None,
+    }
+}
+
+/// The rows a `*_attributes` value holds, in order: a list of hashes, or a hash of digit keys
+/// (`fields_for`), whose `values` Rails takes in order.
+fn collection(value: &Json) -> Option<Vec<&Map<String, Json>>> {
+    match value {
+        Json::Array(items) => items
+            .iter()
+            .map(|item| match item {
+                Json::Object(fields) => Some(fields),
+                _ => None,
+            })
+            .collect(),
+        Json::Object(fields) if !fields.is_empty() => fields
+            .iter()
+            .map(|(key, item)| match item {
+                Json::Object(row)
+                    if !key.is_empty()
+                        && key.len() <= 18
+                        && key.bytes().all(|b| b.is_ascii_digit()) =>
+                {
+                    Some(row)
+                }
+                _ => None,
+            })
+            .collect(),
+        _ => None,
+    }
+}
+
+/// One row's permitted values, cast; `Ok(None)` when `reject_if: :all_blank` drops it.
+fn permit_row(section: usize, given: &Map<String, Json>) -> Option<Option<NewRow>> {
+    let nested = &NESTED[section];
+    let mut cells = Vec::new();
+    let mut all_blank = true;
+    for (key, value) in given {
+        let Some((name, cast)) = nested.fields.iter().find(|(name, _)| *name == key) else {
+            continue;
+        };
+        all_blank &= ruby_blank(value);
+        let cell = match cast {
+            Cast::Text => Cell::Text(text_value(value)?),
+            Cast::Boolean => Cell::Boolean(boolean(value)?),
+            Cast::JsonList => Cell::Text(Some(serde_json::to_string(&text_list(value)?).ok()?)),
+            Cast::InspectList => Cell::Text(Some(inspect(&text_list(value)?)?)),
+        };
+        cells.push((*name, cell));
+    }
+    if nested.all_blank && all_blank {
+        return Some(None);
+    }
+    Some(Some(NewRow { section, cells }))
+}
+
+/// A list of text, as `key: []` permits it.
+fn text_list(value: &Json) -> Option<Vec<String>> {
+    let Json::Array(items) = value else {
+        return None;
+    };
+    items
+        .iter()
+        .map(|item| match item {
+            Json::String(text) if !text.contains('\0') => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `ActiveModel::Type::Boolean#cast`: `""` is nil, `FALSE_VALUES` false, anything else true.
+fn boolean(value: &Json) -> Option<Option<bool>> {
+    const FALSE_VALUES: [&str; 8] = ["0", "f", "F", "false", "FALSE", "off", "OFF", ""];
+    match value {
+        Json::Null => Some(None),
+        Json::Bool(value) => Some(Some(*value)),
+        Json::Number(n) => Some(Some(n.as_i64()? != 0)),
+        Json::String(text) if text.is_empty() => Some(None),
+        Json::String(text) => Some(Some(!FALSE_VALUES.contains(&text.as_str()))),
+        _ => None,
+    }
+}
+
+/// Ruby's `blank?` on a permitted value.
+fn ruby_blank(value: &Json) -> bool {
+    match value {
+        Json::Null | Json::Bool(false) => true,
+        Json::Bool(true) | Json::Number(_) => false,
+        Json::String(text) => writes::blank(Some(text)),
+        Json::Array(items) => items.is_empty(),
+        Json::Object(fields) => fields.is_empty(),
+    }
+}
+
+/// `Array#to_s` (`inspect`) of a list of text, for printable ASCII only (`None` otherwise: Ruby's
+/// escapes for the rest depend on the encoding): `"` and `\` escaped, `#` before `{`, `$` or `@`
+/// escaped, items joined with `", "`.
+fn inspect(items: &[String]) -> Option<String> {
+    let mut out = String::from("[");
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push('"');
+        let bytes = item.as_bytes();
+        for (j, &b) in bytes.iter().enumerate() {
+            match b {
+                b'"' => out.push_str("\\\""),
+                b'\\' => out.push_str("\\\\"),
+                b'#' if matches!(bytes.get(j + 1), Some(b'{' | b'$' | b'@')) => out.push_str("\\#"),
+                0x20..=0x7e => out.push(b as char),
+                _ => return None,
+            }
+        }
+        out.push('"');
+    }
+    out.push(']');
+    Some(out)
+}
+
+/// `@resume.as_json.merge(...)`: every column, `updated_at` as `iso8601(6)` for `finish_resume`
+/// (create keeps `as_json`'s), then the PDF links; the `leading` attributes first.
+fn created_json(row: &str, id: i64, finish: bool, leading: &[&str]) -> Result<String, String> {
+    let Json::Object(mut row) =
+        serde_json::from_str::<Json>(row).map_err(|e| format!("row: {e}"))?
+    else {
+        return Err("a row that is not an object".into());
+    };
+    let mut fields = Map::with_capacity(row.len());
+    for key in leading {
+        let value = row
+            .shift_remove(*key)
+            .ok_or_else(|| format!("no column {key}"))?;
+        fields.insert((*key).to_string(), value);
+    }
+    fields.extend(row);
+    let mut out = Map::with_capacity(fields.len() + 3);
+    for (name, value) in fields {
+        let kind = RESUME_KINDS
+            .iter()
+            .find(|(column, _)| *column == name)
+            .map(|(_, kind)| *kind)
+            .ok_or_else(|| format!("unknown column {name}"))?;
+        let value = if finish && name == "updated_at" {
+            let text = value.as_str().ok_or("updated_at")?;
+            Json::String(Stamp::from_row(text).ok_or("updated_at")?.iso8601(6))
+        } else {
+            resumes::attribute(kind, value).map_err(|why| format!("{name}: {why}"))?
+        };
+        out.insert(name, value);
+    }
+    out.insert(
+        "download_url".into(),
+        Json::String(format!("/api/export_pdf?resume_id={id}")),
+    );
+    out.insert(
+        "view_url".into(),
+        Json::String(format!(
+            "/api/export_pdf?resume_id={id}&view_in_browser=true"
+        )),
+    );
+    out.insert("pdf_available".into(), Json::Bool(true));
+    Ok(rails_session::as_json_encode(&Json::Object(out)))
+}
+
+/// A write to `/resumes/:id` (DELETE to `units::resume_writes`, PATCH and PUT here) or to
+/// `/resumes` (POST: create), read once. Either unit may be off (`None`): its requests go to
+/// Rails.
+pub async fn serve(
+    update: Option<Arc<ResumeUpdate>>,
+    destroy: Option<Arc<ResumeWrites>>,
+    State(original): State<Original>,
+    req: Request,
+) -> Response {
+    let path = req.uri().path().to_string();
+    let site = match (&update, &destroy) {
+        (Some(update), _) => update.site(),
+        (None, Some(destroy)) => destroy.site(),
+        (None, None) => return original::proxy(State(original), req).await,
+    };
+    let (write, sent) =
+        match writes::read(req, site.keys(), Accepts::HtmlOrJson, Csrf::SkippedForJson).await {
+            Ok(read) => read,
+            Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
+        };
+    if let Some(write) = write {
+        let answer = if path == "/resumes" {
+            match (&update, &write.method) {
+                (Some(update), &Method::POST) => update.answer(write, Action::Create).await,
+                _ => None,
+            }
+        } else {
+            match (&write.method, &update, &destroy) {
+                (&Method::DELETE, _, Some(destroy)) => destroy.answer(write, &path).await,
+                (&Method::PATCH | &Method::PUT, Some(update), _) => match resume_show::route(&path)
+                {
+                    Some((id, false)) => update.answer(write, Action::Update(id)).await,
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        if let Some(response) = answer {
+            return response;
+        }
+    }
+    original::proxy(State(original), sent.into_request()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::path::Path;
+
+    fn params(value: Json) -> Option<Params> {
+        let Json::Object(map) = json!({ "resume": value }) else {
+            unreachable!()
+        };
+        resume_params(&map)
+    }
+
+    #[test]
+    fn prints_lists_as_array_to_s_does() {
+        let list =
+            |items: &[&str]| inspect(&items.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(list(&[]), Some("[]".into()));
+        assert_eq!(
+            list(&["a\"b\\c", "#x", "#{y", "#$a", "#@a", "#"]),
+            Some(r##"["a\"b\\c", "#x", "\#{y", "\#$a", "\#@a", "#"]"##.into())
+        );
+        assert_eq!(
+            list(&["", " ", "~`!@$%^&*()_+-=[]{}|;:',.<>/?"]),
+            Some(r#"["", " ", "~`!@$%^&*()_+-=[]{}|;:',.<>/?"]"#.into())
+        );
+        assert_eq!(list(&["caf\u{e9}"]), None);
+        assert_eq!(list(&["a\nb"]), None);
+    }
+
+    #[test]
+    fn casts_booleans_as_active_model_does() {
+        assert_eq!(boolean(&json!("")), Some(None));
+        assert_eq!(boolean(&json!(null)), Some(None));
+        for f in ["0", "f", "F", "false", "FALSE", "off", "OFF"] {
+            assert_eq!(boolean(&json!(f)), Some(Some(false)), "{f}");
+        }
+        for t in ["1", "true", "no", " ", "False"] {
+            assert_eq!(boolean(&json!(t)), Some(Some(true)), "{t}");
+        }
+        assert_eq!(boolean(&json!(0)), Some(Some(false)));
+        assert_eq!(boolean(&json!(2)), Some(Some(true)));
+        assert_eq!(boolean(&json!([])), None);
+    }
+
+    #[test]
+    fn permits_as_resume_params_does() {
+        let read = params(json!({
+            "complete_name": "Sara",
+            "title": "dropped",
+            "work_experiences_attributes": [
+                {"job_title": "Dev", "company": "Co", "start_date": "2020-01", "is_current": false,
+                 "responsibilities": ["Led \"x\""], "id": 5, "_destroy": "1"}
+            ],
+            "educations_attributes": [
+                {"degree": "", "institution": " ", "start_date": "", "is_current": false},
+                {"degree": "BSc", "institution": "U", "start_date": "2010"}
+            ],
+            "skills_attributes": {"1": {"category": "Tech", "skill_names": ["Go", "Rust"]}},
+        }))
+        .expect("read");
+        assert_eq!(read.fields, vec![("complete_name", Some("Sara".into()))]);
+        let tables: Vec<&str> = read.rows.iter().map(|r| NESTED[r.section].table).collect();
+        assert_eq!(tables, ["work_experiences", "skills", "educations"]);
+        assert_eq!(
+            read.rows[0].text("responsibilities"),
+            Some(r#"["Led \"x\""]"#)
+        );
+        assert_eq!(read.rows[0].boolean("is_current"), Some(Some(false)));
+        assert_eq!(read.rows[1].text("skill_names"), Some(r#"["Go","Rust"]"#));
+        assert_eq!(read.rows[2].text("degree"), Some("BSc"));
+        // Left to Rails: no hash, an empty one, a list for a text field, a mixed hash.
+        assert_eq!(params(json!("x")), None);
+        assert_eq!(params(json!({})), None);
+        assert_eq!(params(json!({"city": ["x"]})), None);
+        assert_eq!(params(json!({"languages_attributes": {"a": {}}})), None);
+        assert_eq!(params(json!({"languages_attributes": [1]})), None);
+    }
+
+    #[test]
+    fn validates_new_rows_as_the_models_do() {
+        let row = |value: Json| {
+            params(value)
+                .expect("read")
+                .rows
+                .into_iter()
+                .next()
+                .expect("a row")
+        };
+        let valid = |value: Json| row_valid(&row(value), "2026-12");
+        assert!(valid(json!({"work_experiences_attributes": [
+            {"job_title": "Dev", "company": "Co", "start_date": "2020-01"}]})));
+        assert!(!valid(json!({"work_experiences_attributes": [
+            {"job_title": "Dev", "company": "Co", "start_date": "2027-01"}]})));
+        assert!(!valid(json!({"work_experiences_attributes": [
+            {"job_title": "D", "company": "Co", "start_date": "2020-01"}]})));
+        assert!(valid(
+            json!({"skills_attributes": [{"category": "T", "skill_names": [""]}]})
+        ));
+        assert!(!valid(
+            json!({"skills_attributes": [{"category": "T", "skill_names": []}]})
+        ));
+        assert!(!valid(
+            json!({"skills_attributes": [{"category": " ", "skill_names": ["Go"]}]})
+        ));
+        assert!(!valid(
+            json!({"educations_attributes": [{"degree": "BSc"}]})
+        ));
+        assert!(valid(
+            json!({"certifications_attributes": [{"name": "A", "organization": "B"}]})
+        ));
+        assert!(!valid(
+            json!({"languages_attributes": [{"language": "Arabic"}]})
+        ));
+    }
+
+    #[test]
+    fn assigns_after_set_resume() {
+        let row = json!({
+            "id": 1, "user_id": 2, "title": null, "target_position": null, "summary": null,
+            "ats_score": null, "complete_name": "Sara", "email": "s@x.test", "phone_number": null,
+            "city": null, "country": null, "professional_summary": "ملخص",
+            "professional_summary_english": "Summary", "is_draft": true,
+        })
+        .to_string();
+        let none = Params::default();
+        let kept = assign(&row, &none, false).expect("valid");
+        assert!(
+            kept.changed,
+            "set_resume puts the English summary in the summary"
+        );
+        assert_eq!(kept.fields[5].1.as_deref(), Some("Summary"));
+        assert!(kept.is_draft);
+        let finished = assign(&row, &none, true).expect("valid");
+        assert!(!finished.is_draft);
+        let arabic = params(json!({"professional_summary_english": "ملخص"})).expect("read");
+        assert!(assign(&row, &arabic, false).is_none());
+        let bad = params(json!({"email": "nope"})).expect("read");
+        assert!(assign(&row, &bad, false).is_none());
+    }
+
+    #[test]
+    fn orders_a_found_record_as_active_record_does() {
+        // Recorded from Rails: a PUT with only `city`, after `set_resume` wrote the summary.
+        let put = params(json!({"city": null})).expect("read");
+        assert_eq!(
+            leading_keys(&put, true, true),
+            [
+                "user_id",
+                "professional_summary",
+                "city",
+                "is_draft",
+                "professional_summary_english",
+                "id"
+            ]
+        );
+        let full = params(json!({"complete_name": "A", "professional_summary": "B",
+                                 "professional_summary_english": "C"}))
+        .expect("read");
+        assert_eq!(
+            leading_keys(&full, false, true),
+            [
+                "user_id",
+                "complete_name",
+                "professional_summary",
+                "professional_summary_english",
+                "is_draft",
+                "id"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_kinds_follow_the_schema() {
+        let schema = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../db/schema.rb"),
+        )
+        .expect("db/schema.rb");
+        let table = schema
+            .split("create_table \"resumes\"")
+            .nth(1)
+            .and_then(|rest| rest.split("\n  end").next())
+            .expect("the resumes table");
+        let columns: Vec<&str> = table
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("t."))
+            .filter(|line| !line.starts_with("index"))
+            .filter_map(|line| line.split('"').nth(1))
+            .collect();
+        let mut expected: Vec<&str> = vec!["id"];
+        expected.extend(columns);
+        let kinds: Vec<&str> = RESUME_KINDS.iter().map(|(name, _)| *name).collect();
+        assert_eq!(kinds, expected);
+    }
+}

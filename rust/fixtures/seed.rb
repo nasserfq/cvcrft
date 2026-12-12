@@ -58,6 +58,8 @@ module RustSeed
     translated: 3_000_000_110, # has an AI translation: Rust leaves its delete to Rails
     no_token: 3_000_000_111, # deleted by JSON with no CSRF token, as ResumesController allows
     items: 3_000_000_112, # its experiences and skills are edited and deleted (write cases)
+    finish: 3_000_000_113, # a draft with sections the builder's final submit replaces (update cases)
+    edited: 3_000_000_114, # updated by the HTML form: set_resume saves its English summary too
     english: 3_000_000_201 # the English user's
   }.freeze
 
@@ -130,7 +132,11 @@ module RustSeed
         resume(RESUMES[:doomed_json], ar, complete_name: "Doomed JSON", created_at: at(11), updated_at: at(11)),
         resume(RESUMES[:translated], ar, complete_name: "Translated", created_at: at(11), updated_at: at(11)),
         resume(RESUMES[:no_token], ar, complete_name: "No Token", created_at: at(11), updated_at: at(11)),
-        resume(RESUMES[:items], ar, complete_name: "Items", email: "items@example.test", created_at: at(11), updated_at: at(11))
+        resume(RESUMES[:items], ar, complete_name: "Items", email: "items@example.test", created_at: at(11), updated_at: at(11)),
+        resume(RESUMES[:finish], ar, complete_name: "Finish Me", email: "finish@example.test", is_draft: true,
+               draft_data: { "current_step" => "5" }, created_at: at(12), updated_at: at(12)),
+        resume(RESUMES[:edited], ar, complete_name: "Edited", email: "edited@example.test", professional_summary: "ملخص",
+               professional_summary_english: "Edits & ships.", created_at: at(12), updated_at: at(12))
       ]))
 
       WorkExperience.insert_all!(uniform([
@@ -169,6 +175,8 @@ module RustSeed
         { id: 3_000_001_012, resume_id: RESUMES[:items], company: "Old Co", job_title: "Intern", start_date: "2019-01",
           created_at: at(19), updated_at: at(19) },
         { id: 3_000_001_013, resume_id: RESUMES[:items], company: "Legacy Co", job_title: nil, start_date: "2018-01",
+          created_at: at(19), updated_at: at(19) },
+        { id: 3_000_001_014, resume_id: RESUMES[:finish], company: "Replaced Co", job_title: "Engineer", start_date: "2018-01",
           created_at: at(19), updated_at: at(19) }
       ]))
       # json columns keep their text as written: spacing, a repeated key, escapes.
@@ -205,6 +213,8 @@ module RustSeed
         { id: 3_000_002_012, resume_id: RESUMES[:items], category: "Empty", skill_names: nil,
           created_at: at(29), updated_at: at(29) },
         { id: 3_000_002_013, resume_id: RESUMES[:items], category: "Numbers", skill_names: [ "One" ],
+          created_at: at(29), updated_at: at(29) },
+        { id: 3_000_002_014, resume_id: RESUMES[:finish], category: "Replaced", skill_names: [ "Old" ],
           created_at: at(29), updated_at: at(29) }
       ]))
       execute "UPDATE skills SET skill_names = '[\"Git\", \"<Vim> & \\u00e9\"]' WHERE id = 3000002010"
@@ -219,7 +229,9 @@ module RustSeed
           end_date: nil, gpa: nil, is_current: true, created_at: at(31), updated_at: at(31) },
         { id: 3_000_003_003, resume_id: RESUMES[:dates], degree: "MSc", institution: nil, start_date: "2015",
           end_date: "2019-06-31", gpa: "  ", is_current: false, created_at: at(32), updated_at: at(32) },
-        { id: 3_000_003_004, resume_id: RESUMES[:doomed], degree: "Gone", created_at: at(33), updated_at: at(33) }
+        { id: 3_000_003_004, resume_id: RESUMES[:doomed], degree: "Gone", created_at: at(33), updated_at: at(33) },
+        { id: 3_000_003_005, resume_id: RESUMES[:finish], degree: "Replaced", institution: "Old U", start_date: "2010",
+          created_at: at(33), updated_at: at(33) }
       ]))
       Certification.insert_all!(uniform([
         { id: 3_000_004_001, resume_id: RESUMES[:full], name: "AWS SA", organization: "Amazon", date: "2023-04",
@@ -228,14 +240,16 @@ module RustSeed
           created_at: at(41), updated_at: at(41) },
         { id: 3_000_004_003, resume_id: RESUMES[:dates], name: "Old", organization: " ", date: "13/2020",
           created_at: at(42), updated_at: at(42) },
-        { id: 3_000_004_004, resume_id: RESUMES[:doomed], name: "Gone", created_at: at(43), updated_at: at(43) }
+        { id: 3_000_004_004, resume_id: RESUMES[:doomed], name: "Gone", created_at: at(43), updated_at: at(43) },
+        { id: 3_000_004_005, resume_id: RESUMES[:finish], name: "Replaced", organization: "Old", created_at: at(43), updated_at: at(43) }
       ]))
       Language.insert_all!(uniform([
         { id: 3_000_005_001, resume_id: RESUMES[:full], language: "Arabic", proficiency: "Native", created_at: at(50), updated_at: at(50) },
         { id: 3_000_005_002, resume_id: RESUMES[:full], language: "English", proficiency: "Fluent", created_at: at(51), updated_at: at(51) },
         { id: 3_000_005_003, resume_id: RESUMES[:arabic], language: "العربية", proficiency: "اللغة الأم", created_at: at(52), updated_at: at(52) },
         { id: 3_000_005_004, resume_id: RESUMES[:dates], language: "French", proficiency: "", created_at: at(53), updated_at: at(53) },
-        { id: 3_000_005_005, resume_id: RESUMES[:doomed], language: "Gone", created_at: at(54), updated_at: at(54) }
+        { id: 3_000_005_005, resume_id: RESUMES[:doomed], language: "Gone", created_at: at(54), updated_at: at(54) },
+        { id: 3_000_005_006, resume_id: RESUMES[:finish], language: "Old", proficiency: "Basic", created_at: at(54), updated_at: at(54) }
       ]))
       # The edit link: the English résumé's own LinkedIn import; for the LinkedIn-sourced one the
       # user's latest completed import.
@@ -486,6 +500,7 @@ module RustSeed
 
     item_cases(write, ar, page, json)
     index_cases(write, page)
+    update_cases(write, ar, page, json)
 
     # Rails reads what the writes left (a flash keeps these pages with Rails): the edit pages and
     # the résumé page of the written résumés, the JSON of a deleted one, the list.
@@ -529,6 +544,90 @@ module RustSeed
     get.("new-en-two-drafts", "/resumes/new", en)
     # Rails keeps HEAD (it would create a draft too) and a session with a flash.
     get.("new-flash", "/resumes/new", signed_in(:empty, "flash" => { "discard" => [], "flashes" => { "alert" => "Kept" } }))
+  end
+
+  # The builder's final submit (MultiStepResumeForm: JSON with X-CSRF-Token), the HTML form's
+  # update and create (rust/app/src/units/resume_update.rs), and what Rails keeps.
+  def update_cases(write, ar, page, json)
+    finish, edited, english = RESUMES.values_at(:finish, :edited, :english)
+    resume = ->(id) { "/resumes/#{id}" }
+    send_json = json.().merge("Content-Type" => "application/json")
+    submit = lambda do |**fields|
+      JSON.generate(resume: {
+        complete_name: "Finished <Dev>", email: "finish@example.test", phone_number: "", city: "Riyadh", country: "KSA",
+        professional_summary: "ملخص", professional_summary_english: "Ships \"fast\" & safe.",
+        educations_attributes: [ { degree: "BSc", institution: "KSU", start_date: "2014-09", end_date: "", gpa: "", is_current: false },
+                                 { degree: "", institution: "", start_date: "", end_date: "", gpa: "", is_current: false } ],
+        work_experiences_attributes: [ { job_title: "Engineer", company: "Acme", start_date: "2020-01", end_date: "",
+                                         is_current: true, responsibilities: [ "Led \"v2\" #{1}", 'Wrote #{code} \\o/' ] } ],
+        skills_attributes: [ { category: "Tech", skill_names: [ "Ruby", "<Rust> & é" ] } ],
+        certifications_attributes: [ { name: "AWS", organization: "Amazon", date: "" } ],
+        languages_attributes: [ { language: "Arabic", proficiency: "Native" } ]
+      }.merge(fields))
+    end
+    form = lambda do |path, method, fields|
+      URI.encode_www_form({ _method: method, authenticity_token: token(:ar, action: path, method: method) }.merge(fields).compact)
+    end
+    write.("update-finish", resume.(finish), cookie: ar, method: "PATCH", headers: send_json, body: submit.())
+    write.("update-finish-again", resume.(finish), cookie: ar, method: "PATCH", headers: send_json, body: submit.())
+    write.("update-finish-put", resume.(finish), cookie: ar, method: "PUT", headers: send_json,
+                                                 body: JSON.generate(resume: {
+                                                   city: nil, languages_attributes: { "1" => { language: "English", proficiency: "Fluent" },
+                                                                                      "0" => { language: " ", proficiency: "" } },
+                                                   work_experiences_attributes: { "0" => { job_title: "Dev", company: "Co",
+                                                                                           start_date: "2019-05", is_current: "0" } }
+                                                 }))
+    write.("update-html", resume.(edited), cookie: ar, headers: page,
+                                           body: form.(resume.(edited), "patch",
+                                                       "resume[city]" => "Jeddah",
+                                                       "resume[skills_attributes][0][category]" => "Tools",
+                                                       "resume[skills_attributes][0][skill_names][]" => "Git",
+                                                       "resume[educations_attributes][0][degree]" => "",
+                                                       "resume[educations_attributes][0][is_current]" => ""))
+    # "false" is not blank, so the education row is kept, and the model refuses it: Rails renders the form (422).
+    write.("update-html-row-invalid", resume.(edited), cookie: ar, headers: page,
+                                           body: form.(resume.(edited), "patch",
+                                                       "resume[city]" => "Jeddah",
+                                                       "resume[skills_attributes][0][category]" => "Tools",
+                                                       "resume[skills_attributes][0][skill_names][]" => "Git",
+                                                       "resume[educations_attributes][0][degree]" => "",
+                                                       "resume[educations_attributes][0][is_current]" => "false"))
+    write.("create-json", "/resumes", cookie: ar, headers: send_json, body: submit.(complete_name: "Created JSON"))
+    write.("create-html", "/resumes", cookie: ar, headers: page,
+                                      body: URI.encode_www_form("authenticity_token" => token(:ar, action: "/resumes", method: "post"),
+                                                                "resume[complete_name]" => "Created Form",
+                                                                "resume[email]" => "form@example.test",
+                                                                "resume[languages_attributes][0][language]" => "English",
+                                                                "resume[languages_attributes][0][proficiency]" => "Fluent"))
+    # Rails keeps these: what the models refuse (422, or the form again), text Ruby prints its own
+    # way, PostHog consent, another user's résumé, a body ParamsWrapper wraps, a form with no token.
+    write.("update-invalid", resume.(edited), cookie: ar, method: "PATCH", headers: send_json,
+                                              body: JSON.generate(resume: { email: "not an email" }))
+    write.("update-future-start", resume.(edited), cookie: ar, method: "PATCH", headers: send_json,
+                                                   body: JSON.generate(resume: { work_experiences_attributes: [
+                                                     { job_title: "Dev", company: "Co", start_date: "2099-01" } ] }))
+    write.("update-unicode-duties", resume.(edited), cookie: ar, method: "PATCH", headers: send_json,
+                                                     body: JSON.generate(resume: { work_experiences_attributes: [
+                                                       { job_title: "Dev", company: "Co", start_date: "2019-01", responsibilities: [ "Café" ] } ] }))
+    write.("update-arabic-summary", resume.(edited), cookie: ar, method: "PATCH", headers: send_json,
+                                                     body: JSON.generate(resume: { professional_summary_english: "ملخص" }))
+    write.("update-consent", resume.(edited), cookie: "#{ar}; analytics_consent=granted", method: "PATCH", headers: send_json,
+                                              body: JSON.generate(resume: { city: "Dammam" }))
+    write.("update-other-user", resume.(english), cookie: ar, method: "PATCH", headers: send_json,
+                                                  body: JSON.generate(resume: { city: "Dammam" }))
+    write.("update-wrapped", resume.(edited), cookie: ar, method: "PATCH", headers: send_json,
+                                              body: JSON.generate(city: "Dammam"))
+    write.("update-html-no-token", resume.(edited), cookie: ar, headers: page,
+                                                    body: URI.encode_www_form(_method: "patch", "resume[city]" => "Dammam"))
+    write.("create-invalid", "/resumes", cookie: ar, headers: send_json, body: JSON.generate(resume: { complete_name: "X" }))
+    # Rails reads what Rust wrote (a flash keeps these with Rails).
+    flashed = signed_in(:ar, "flash" => { "discard" => [], "flashes" => { "notice" => "Read back" } })
+    %w[experiences skills_section educations certifications_section languages_section].each do |section|
+      write.("update-read-#{section}", "#{resume.(finish)}/#{section}", cookie: flashed, method: "GET")
+    end
+    # JSON: the page prints the minute of updated_at, which the recording cannot normalize.
+    write.("update-read-edited", "#{resume.(edited)}.json", cookie: flashed, method: "GET")
+    write.("update-read-created", "#{resume.(3_000_000_504)}.json", cookie: flashed, method: "GET")
   end
 
   # The résumé page's item forms (rust/app/src/units/resume_items.rs): button_to and form_with

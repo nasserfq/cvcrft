@@ -162,9 +162,9 @@ fn permitted(
 
 /// One column: what the row holds and what the form assigns.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Column {
-    stored: Option<String>,
-    assigned: Option<String>,
+pub(super) struct Column {
+    pub(super) stored: Option<String>,
+    pub(super) assigned: Option<String>,
 }
 
 impl Column {
@@ -204,7 +204,7 @@ fn has_year_month(text: &str) -> bool {
 
 /// `WorkExperience#valid?` for the row's values after the assignment; `this_month` is
 /// `Date.current.strftime("%Y-%m")` (UTC).
-fn experience_valid(columns: &[(&str, Column)], this_month: &str) -> bool {
+pub(super) fn experience_valid(columns: &[(&str, Column)], this_month: &str) -> bool {
     let value = |name: &str| {
         columns
             .iter()

@@ -231,6 +231,22 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   another's Rails cache mid-recording (home's `Link` header then differs; record again).
 - Production: as the other page units, off until `SECRET_KEY_BASE` is a deploy secret.
 
+## Phase 3g status
+
+- Rust answers `update` (`PATCH`/`PUT /resumes/:id`, JSON `finish_resume` and the HTML form) and
+  `create` (`POST /resumes`) with nested section attributes (`RUST_ANYTHING_UNIT_RESUME_UPDATE`,
+  `rust/README.md`, Résumé update and create): `resume_params` permitted and cast as Active Record
+  does, every model validation ported, rows replaced (finish) or added, in one transaction, and
+  `as_json` in the attribute order Active Record keeps for a found record.
+- Left in Rails: what the models refuse (422 / the form), PostHog consent on finish of a draft and
+  create, non-ASCII `responsibilities` (Ruby's `inspect`), odd types, a wrapped JSON body, another
+  user's résumé, every CSRF failure. Also left: `optimize_ats` (an AI call), `generate_pdf` (a Prawn
+  PDF cannot be matched byte for byte), and the HTML `/resumes` page.
+- Recording: two seeded résumés, 23 new `write-*` cases. Replay 433/433, fallback 34.4%
+  (149/433); `RUST_ANYTHING_UNIT_RESUME_UPDATE=original`: 433/433, 35.8% (Rust serves 6 cases);
+  every switch `original`: 433/433, 98.2%. `fixtures/flash-check.rb`: 98 write cases, the same
+  status and flash.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

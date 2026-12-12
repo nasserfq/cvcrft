@@ -164,6 +164,11 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `RUST_ANYTHING_UNIT_RESUME_INDEX`) for a user with at most one draft: the empty starter redirect or a
   new draft with the same columns. A change to `new`, `empty_starter_draft?`, `current_draft_step` or
   `ResumeDraftDeduplicator` must change it too, or set the switch to `original`.
+- draft → finished (`finish_resume`) and the HTML `update`/`create` are served by the front door too
+  (`rust/app/src/units/resume_update.rs`, switch `RUST_ANYTHING_UNIT_RESUME_UPDATE`), with the same
+  validations, sections replaced in one transaction, and Rails for anything the models refuse. A change
+  to `finish_resume`, `resume_params` or the section models' validations must change it too, or set the
+  switch to `original`.
 
 ## Coach turn and send_to_seera
 
