@@ -268,7 +268,7 @@ pub(super) fn unwrap(
 /// `ActiveSupport::JSON.encode`: compact JSON with `<`, `>`, `&`, U+2028 and U+2029 escaped
 /// (`escape_html_entities_in_json` is on by default). Those characters only occur inside strings
 /// in serde_json's output, so replacing them everywhere is exact.
-pub(super) fn as_json_encode(value: &Value) -> String {
+pub fn as_json_encode(value: &Value) -> String {
     let json = serde_json::to_string(value).expect("a serde_json::Value always serializes");
     let mut out = String::with_capacity(json.len());
     for c in json.chars() {

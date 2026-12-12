@@ -11,9 +11,9 @@ answer itself (see Units). Plan:
 | `app/src/units/` | The routes Rust answers, one file per unit, each with its kill switch. |
 | `app/src/rails_session/` | The Rails session in Rust: the `_cvcraft_session` cookie, Devise's remember-me cookie, the Warden user and CSRF tokens, byte-compatible with Rails (see Session). The HTML page units read and write it. |
 | `app/src/units/html/`, `app/src/templates/` | What the HTML page units share (who Rust may serve, session and CSRF tokens, locale, headers, `t`, `seera_icon`, asset paths) and the app's ERB views as minijinja templates (see HTML pages). |
-| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). |
+| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés). |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
-| `inputs/public.jsonl` | The requests recorded: Phase 1 public routes. |
+| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections (written by `fixtures/seed.rb --inputs`). |
 | `rails-server` | Starts Rails for record, replay and a local front door: production env behind Thruster (or `RUST_RECORD_ENV=test`), feature flags off, no cloud keys. `--front-door` puts the front door between Thruster and Puma. `--prepare` sets up its database and Vite build. `--runner FILE` runs `bin/rails runner FILE` in the same environment. |
 | `front-door` | The build replay tests: `rails-server --front-door`, Thruster → front door → Puma as in the image. |
 | `app-cases/` | The recording. Git-ignored: `bin/rust-record` writes it again. |
@@ -27,8 +27,9 @@ Node, cargo and `npm i -g rust-anything@5.3.1`.
 DATABASE_URL=postgres://postgres:postgres@localhost:5432 bin/rust-record
 ```
 
-Builds the CSS, runs `rust/rails-server --prepare`, then runs each request in
-`inputs/public.jsonl` against Rails twice and saves the answers in
+Builds the CSS, runs `rust/rails-server --prepare`, seeds the signed-in users and
+résumés (`fixtures/seed.rb`), then runs each request in `inputs/*.jsonl` against
+Rails twice and saves the answers in
 `app-cases/http/`. Takes about 30 seconds. Outgoing HTTP and mail go to local
 sinks (`--effects http,smtp`), so nothing leaves the machine.
 
@@ -58,9 +59,10 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`157/157 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (24.8% now). It only goes down. With every kill
-switch set to `original` it is 94.9%, not 100%: the 8 cases recorded with
+`212/212 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (26.4% now: the résumé cases include 17 that Rails
+must keep, such as signed-out visits). For the same cases it only goes down. With
+every kill switch set to `original` it is 96.2%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -76,6 +78,7 @@ back.
 | Pages | `RUST_ANYTHING_UNIT_PAGES` | `PagesController#privacy`, `#terms` (`/privacy`, `/terms`) for anonymous visitors: see HTML pages |
 | SEO | `RUST_ANYTHING_UNIT_SEO` | `SeoController` (`/cv-templates`, `/cv-templates/:slug`, `/cv-templates/:city_slug/:job_slug`, `/jobs`, `/jobs/:city_slug`) for anonymous visitors, from `config/seo_data.yml` (read at start): see HTML pages. A plain (`[a-z0-9-]`) slug not in the data gets Rails' 404 (`public/404.html` as PublicExceptions sends it, no cookie); any other slug (a `.`, `%`, upper case) goes to Rails |
 | Home | `RUST_ANYTHING_UNIT_HOME` | `HomeController#index` (`/`) for anonymous visitors: see HTML pages. A first visit (no query, no session cookie, no locale cookie) gets Rails' Cloudflare edge page (`Cache-Control: max-age=0, public, s-maxage=60`, no `Set-Cookie`, no CSRF tags, a plain language link); `?signed_out=true` goes to Rails. Reads `User.count` through `PgUsers` (kept 10 minutes, as `Rails.cache` does; a failed count sends `/` to Rails for a minute) and the ATS previews in `public/ats_previews` (read at start). No preload `Link` header: Rails sends it only when the head fragment is rendered afresh |
+| Résumés | `RUST_ANYTHING_UNIT_RESUMES` | ResumesController's section endpoints for a signed-in user: `GET /resumes/:id/experiences`, `skills_section`, `educations`, `certifications_section`, `languages_section` (JSON the builder fetches when it opens a résumé). See Résumés |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` might refuse, cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
@@ -89,8 +92,9 @@ Thruster sits in front of the front door, so it gzips, caches and adds
 make what Rails makes, and gzip requests are answered by Rust too.
 
 Not ported yet, and why: `PATCH /locale/:locale` (saves a signed-in user's
-locale), the HTML pages for signed-in visitors (they render per user) and every
-route after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
+locale), the HTML pages for signed-in visitors (the app layout and its signed-in
+header are not ported yet; see Résumés for the résumé builder's) and every route
+after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
 keeps checking Rails through the front door.
 
 ## HTML pages
@@ -142,6 +146,49 @@ so it never matches an `If-None-Match` (Rails' neither), except home's first-vis
 holds no token (`home-if-none-match` gets a 304 from both), and a gzipped page
 cannot be compared (its tokens are inside the gzip): the sitemap cases show that
 Thruster gzips what Rust answers.
+
+## Résumés
+
+Phase 3a: the résumé builder's read-only GETs that need no page layout. Rust answers
+`GET /resumes/:id/<section>` (`app/src/units/resumes.rs`) as `ResumesController` does for
+a signed-in user, and leaves everything else to Rails:
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| a session with a Warden user (`[[id], salt]`) Rust can read, besides it only `session_id`, `_csrf_token` and `user_return_to` | no user (Rails redirects to `/login?return_to=…` and stores `user_return_to` and the flash in the session, or answers 401 to JSON and XHR), a flash, any other key, `remember_user_token` |
+| a user found in `users` whose salt still matches (`PgUsers::session_user`) | a stale session or a missing user (Warden signs it out) |
+| the locale Rails picks (`locale` param, cookie, `users.locale`, Arabic) when it equals the user's saved one; the `locale` cookie set whenever it differs, as Rails does for a signed-in user | a locale that differs from `users.locale`: Rails saves it on the user (`update_column`) |
+| an id of plain digits: the user's résumé (`current_user.resumes.find`) or Rails' 404 page (another user's, none) | any other id (`12abc` is résumé 12 to Rails), `.json`, other query keys, methods, `Accept`, browsers, as for the HTML pages |
+| the section's rows as `render json: rows.as_json` prints them | a row with a float in a `json` column or in `skills.skill_names`, an unknown column or type |
+
+The rows: the association's own query (`ORDER BY start_date ASC` for experiences, none for the
+others), read as `row_to_json`, so the keys come in the table's column order as `as_json` lists
+them; timestamps as `xmlschema(3)` (milliseconds, truncated, `Z`), `json` columns decoded and
+encoded again (spacing dropped, a repeated key keeps its first place and last value),
+`skill_names` through `Coders::JSON` (blank is `null`), and `ActiveSupport::JSON.encode`'s
+escapes (`<`, `>`, `&`, U+2028, U+2029). Arabic text (summaries and duties before translation)
+passes as UTF-8. The answer carries the session cookie (rewritten as Rails does, with no new CSRF
+token), the locale cookie, ETag and 304, `Vary: Accept` and Rails' headers.
+
+Rails keeps each section in `Rails.cache` (Solid Cache) for 10 minutes and nothing clears it on
+an edit, so after an edit Rails may answer the older copy for up to 10 minutes; Rust always
+answers what the database holds.
+
+Stays in Rails, and why: `GET /resumes` (runs `ResumeDraftDeduplicator`, which deletes
+drafts), `GET /resumes/new` (creates a draft), `GET /resumes/:id/edit` and `GET /resumes/:id`
+(HTML in the app layout: the signed-in header with its credit chip and logout forms, `og:url`
+from the request's host, Sentry's meta tags in production, the Vite entry; next), `GET
+/resumes/:id/generate_pdf` (PDF, rate limited), and every POST, PATCH and DELETE.
+
+How the recording signs in: `fixtures/seed.rb` gives three users (an Arabic one with four
+résumés, an English one, one with none) fixed ids, BCrypt hashes and timestamps, and
+`seed.rb --inputs` writes their `_cvcraft_session` cookies, encrypted with
+`rust/rails-server`'s dummy `SECRET_KEY_BASE` and no expiry, into `inputs/resumes.jsonl`. The cases:
+each section in Arabic and English, with and without the locale cookie, Arabic text, an empty
+résumé, another user's résumé and a missing one (404), an empty account, signed out (redirect,
+and 401 for JSON), a stale salt, a gone user, a flash, `user_return_to`, HEAD, a 304, odd ids,
+and a float. The recording normalizes timestamps, so `fixtures/cross-check` also compares every
+seeded section byte for byte with what Rails rendered (`fixtures/resumes.json`).
 
 ## Session
 
@@ -203,7 +250,7 @@ signed out and the Active Record encryption keys derived from it no longer read
 the encrypted columns), then add it to the "Load separate secrets" lists (env and the
 `for name in` loop) in `.github/workflows/deploy.yml` and `rollback.yml`, to
 `.kamal/secrets` (`SECRET_KEY_BASE=$SECRET_KEY_BASE`) and to `env.secret` in
-`config/deploy.yml`. Not done yet: until it is, the page units log `off: SECRET_KEY_BASE is not set` and Rails answers their routes.
+`config/deploy.yml`. Not done yet: until it is, the page units and the résumés unit log `off: SECRET_KEY_BASE is not set` and Rails answers their routes.
 
 ## Production
 

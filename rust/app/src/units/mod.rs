@@ -10,6 +10,7 @@
 pub mod home;
 pub mod html;
 pub mod pages;
+pub mod resumes;
 pub mod robots;
 pub mod seo;
 pub mod sitemap;
@@ -96,8 +97,10 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", seo::SWITCH),
         }
     }
+    // One read-only pool for every unit that reads the database (it connects on first use).
+    let db = crate::rails_session::PgUsers::from_env();
     if on(home::SWITCH) {
-        let users = crate::rails_session::PgUsers::from_env();
+        let users = db.clone();
         match site()
             .and_then(|site| home::Home::load(root, site, users, |name| std::env::var(name).ok()))
         {
@@ -109,6 +112,21 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", home::SWITCH),
+        }
+    }
+    if on(resumes::SWITCH) {
+        match site().and_then(|site| resumes::Resumes::load(root, site, db.clone())) {
+            Ok(resumes) => {
+                let resumes = Arc::new(resumes);
+                for path in resumes::PATHS {
+                    let resumes = resumes.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| resumes::serve(resumes, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", resumes::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

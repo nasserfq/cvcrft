@@ -91,6 +91,30 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   `SECRET_KEY_BASE` is a deploy secret and the key generator digest is confirmed (`rust/README.md`,
   Session).
 
+## Phase 3a status
+
+- Rust answers the résumé builder's section endpoints for a signed-in user
+  (`RUST_ANYTHING_UNIT_RESUMES`): `GET /resumes/:id/experiences`, `skills_section`, `educations`,
+  `certifications_section`, `languages_section`, the JSON the builder fetches when it opens a
+  résumé (`rust/README.md`, Résumés). Auth as Rails: the session's Warden user checked against
+  `users` (salt), only the user's own résumés (another's or none: Rails' 404 page), the locale as
+  `switch_locale` picks it; Rails keeps signed-out visits (redirect with flash and return path),
+  stale sessions, flashes, a locale Rails would save on the user, odd ids and floats in JSON.
+- Rows read with sqlx (read-only pool shared with home), as `row_to_json` in table column order,
+  printed as Active Record's `as_json` and ActiveSupport's encoder print them.
+- Recording: `rust/fixtures/seed.rb` seeds three users and five résumés (Arabic, English, empty,
+  another user's) with fixed ids; their session cookies (dummy key, no expiry) are in
+  `rust/inputs/resumes.jsonl`. 55 signed-in cases; replay 212/212, fallback 26.4%; every switch
+  `original`: 96.2% (204/212, the rest Thruster cache hits); each switch `original` on its own:
+  212/212. `rust/fixtures/cross-check` compares every seeded section with Rails byte for byte.
+- Left in Rails: `GET /resumes` (deletes duplicate drafts), `/resumes/new` (creates a draft),
+  `/resumes/:id/edit` and `/resumes/:id` (need the app layout and its signed-in header; next,
+  3b), `generate_pdf` (PDF), every write.
+- Production: Rust serves these only to user agents `allow_browser` does not guard (as for the
+  public pages), so real browsers stay with Rails until `allow_browser`'s version check is
+  ported; and only once `SECRET_KEY_BASE` is a deploy secret. Rails caches each section for 10
+  minutes without clearing it on edits; Rust answers fresh rows.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.
