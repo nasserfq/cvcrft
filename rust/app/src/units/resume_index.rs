@@ -29,7 +29,7 @@ use axum::response::Response;
 use serde_json::{Map, Value as Json};
 use sqlx::PgPool;
 
-use super::html::{self, Accepts, Format, Site, Visit};
+use super::html::{self, Format, Site, Visit};
 use super::resume_edit::{self, Page, ResumeEdit};
 use super::resume_show::present;
 use super::resumes::{self, Kind};
@@ -403,16 +403,23 @@ pub async fn serve(
     req: Request,
 ) -> Response {
     let path = req.uri().path();
-    let (new, accepts) = match path {
-        "/resumes/new" if req.method() == Method::GET => (true, Accepts::Html),
-        "/resumes" => (false, Accepts::HtmlOrJson),
-        "/resumes.json" => (false, Accepts::PathJson),
+    let keys = index.site.keys();
+    // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
+    let read = match path {
+        "/resumes/new" if req.method() == Method::GET => {
+            Visit::read_signed_in(&req, keys).map(|read| (true, read))
+        }
+        "/resumes" => Visit::read_signed_in_json(&req, keys, false).map(|read| (false, read)),
+        "/resumes.json" => Visit::read_signed_in_json(&req, keys, true).map(|read| (false, read)),
         _ => return original::proxy(State(original), req).await,
     };
-    // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    let read = Visit::read_signed_in_as(&req, index.site.keys(), &[], accepts);
+    // `respond_to` lists `format.html` first: `*/*` is the HTML list, which Rails answers.
+    let read = read.map(|(new, (mut visit, user))| {
+        visit.html_first();
+        (new, (visit, user))
+    });
     let base_url = html::base_url(req.headers());
-    if let (Some((visit, user)), Some(base_url)) = (read, base_url)
+    if let (Some((new, (visit, user))), Some(base_url)) = (read, base_url)
         && (new || visit.format == Format::Json)
     {
         let fullpath = resume_edit::original_fullpath(req.uri());

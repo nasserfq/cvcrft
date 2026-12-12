@@ -120,7 +120,7 @@ impl ResumeWrites {
             return None;
         }
         match visit.format {
-            Format::Html => {
+            Format::Html | Format::Any => {
                 let text = self
                     .site
                     .views

@@ -38,6 +38,8 @@ const HTML: &str = "text/html; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
 /// Rails' default `Cache-Control` for an answer that sets none.
 const PRIVATE: &str = "max-age=0, private, must-revalidate";
+/// Rack::ETag's `Cache-Control` for an answer it does not tag (a status other than 200 or 201).
+const NO_CACHE: &str = "no-cache";
 
 /// Query keys a page may carry that Rails reads nowhere on these pages (campaign tags), besides
 /// `locale`. Any other key, `format` and the route's own names included, goes to Rails.
@@ -117,32 +119,29 @@ pub struct Visit {
     params: Vec<(String, Option<String>)>,
 }
 
-/// The format `respond_to` picks for a request (`request.format`).
+/// `request.format` as `respond_to` and `formats` read it: the path's `.json`
+/// (`params[:format]`), else `Accept`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Html,
     Json,
+    /// `*/*`: `respond_to` picks its first format.
+    Any,
 }
 
-/// The formats a unit answers in Rust; any other request goes to Rails.
+/// The requests a unit lets through: the method, and what `Accept` (and the path's format) may
+/// be. Any other request goes to Rails.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Accepts {
-    /// HTML only, read from `Accept` (`html_accept`).
+enum Accepts {
+    /// A page (GET or HEAD, no body): an HTML `Accept` only (`html_accept`).
     Html,
-    /// HTML, or JSON when `Accept` is exactly `application/json` (with `Vary: Accept`).
-    HtmlOrJson,
-    /// JSON from the path's `.json` extension (`params[:format]`): `Accept` is not read and no
-    /// `Vary` is sent.
-    PathJson,
-}
-
-/// The requests a unit reads: a page (GET or HEAD, no body), a write (POST, PATCH, PUT or DELETE,
-/// in the formats the unit accepts) or a form whose answer is a redirect (POST or DELETE, any
-/// `Accept`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Verb {
-    Read,
+    /// A JSON endpoint (GET or HEAD, no body); `true` when the path ended in `.json`
+    /// (`Accept` unread, no `Vary`), else the format `json_accept` reads.
+    Json(bool),
+    /// A write (POST, PATCH, PUT or DELETE, with a body or none) in the format `json_accept`
+    /// reads, as `Json(false)`.
     Write,
+    /// A form posted with POST or DELETE whose answer is a redirect: no format read, no `Vary`.
     Form,
 }
 
@@ -154,6 +153,8 @@ enum Sessions {
     /// A Warden user, and besides it only `session_id`, `_csrf_token` and `user_return_to` (no
     /// flash). The user is checked against the database before the answer (`sign_in`).
     SignedIn,
+    /// The admin panel: `Anonymous`, or a session `SignedIn` would take, Warden user unchecked.
+    Admin,
     /// No Warden user: what `Anonymous` allows, a `user_return_to` and a flash of `notice` and
     /// `alert` texts (the login page, which shows them).
     Flashed,
@@ -200,14 +201,19 @@ impl Flash {
 impl Visit {
     /// The visit, or `None` when Rails should answer it.
     pub fn read(req: &Request, keys: &Keys) -> Option<Self> {
-        let (mut visit, _) = Self::read_as(
-            req,
-            keys,
-            Sessions::Anonymous,
-            &[],
-            Accepts::Html,
-            Verb::Read,
-        )?;
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Anonymous, &[], Accepts::Html)?;
+        visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
+        Some(visit)
+    }
+
+    /// An admin page's visit (`Administrate::ApplicationController`, which has none of
+    /// ApplicationController's callbacks: no `allow_browser`, no `switch_locale`, so English and
+    /// no locale cookie). The query is the unit's to read (`None` here only for one Rails could
+    /// not parse as UTF-8). The session may also hold a Warden user and a return path, which the
+    /// panel never reads and the cookie store writes back as they are; a flash or any other key
+    /// goes to Rails. The page prints CSRF tokens, made as `read` makes them.
+    pub fn read_admin(req: &Request, keys: &Keys) -> Option<Self> {
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Admin, &[], Accepts::Html)?;
         visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
         Some(visit)
     }
@@ -216,14 +222,7 @@ impl Visit {
     /// session (`Sessions::Flashed`), and the query keys in `harmless`, which `param` reads. The
     /// flash is taken out of the session, as `commit_flash` does once the page has read it.
     pub fn read_flashed(req: &Request, keys: &Keys, harmless: &[&str]) -> Option<(Self, Flash)> {
-        let (mut visit, _) = Self::read_as(
-            req,
-            keys,
-            Sessions::Flashed,
-            harmless,
-            Accepts::Html,
-            Verb::Read,
-        )?;
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Flashed, harmless, Accepts::Html)?;
         let flash = match visit.session.shift_remove("flash") {
             Some(value) => Flash::from_session(&value)?,
             None => Flash::default(),
@@ -236,14 +235,7 @@ impl Visit {
     /// POST or DELETE whose body the unit has read and checked itself, with any `Accept` (the
     /// answer is a redirect).
     pub fn read_signed_in_form(req: &Request, keys: &Keys) -> Option<(Self, WardenUser)> {
-        let (mut visit, user) = Self::read_as(
-            req,
-            keys,
-            Sessions::SignedIn,
-            &[],
-            Accepts::Html,
-            Verb::Form,
-        )?;
+        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Form)?;
         visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
             Some(token) => Some(RealToken::decode(token.as_str()?)?),
             None => None,
@@ -266,44 +258,52 @@ impl Visit {
         keys: &Keys,
         harmless: &[&str],
     ) -> Option<(Self, WardenUser)> {
-        Self::read_signed_in_as(req, keys, harmless, Accepts::Html)
-    }
-
-    /// As `read_signed_in_with`, in the formats `accepts` names (`Visit::format` says which).
-    pub fn read_signed_in_as(
-        req: &Request,
-        keys: &Keys,
-        harmless: &[&str],
-        accepts: Accepts,
-    ) -> Option<(Self, WardenUser)> {
-        Self::signed_in_as(req, keys, harmless, accepts, Verb::Read)
-    }
-
-    /// A signed-in write (POST, PATCH, PUT or DELETE, with a body or none), read as
-    /// `read_signed_in_as` reads a GET. The unit still checks its CSRF token (`verified`) before
-    /// writing anything: a request that fails it goes to Rails, which refuses it.
-    pub fn read_signed_in_write(
-        req: &Request,
-        keys: &Keys,
-        accepts: Accepts,
-    ) -> Option<(Self, WardenUser)> {
-        Self::signed_in_as(req, keys, &[], accepts, Verb::Write)
-    }
-
-    fn signed_in_as(
-        req: &Request,
-        keys: &Keys,
-        harmless: &[&str],
-        accepts: Accepts,
-        verb: Verb,
-    ) -> Option<(Self, WardenUser)> {
         let (mut visit, user) =
-            Self::read_as(req, keys, Sessions::SignedIn, harmless, accepts, verb)?;
+            Self::read_as(req, keys, Sessions::SignedIn, harmless, Accepts::Html)?;
         visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
             Some(token) => Some(RealToken::decode(token.as_str()?)?),
             None => None,
         };
         Some((visit, user?))
+    }
+
+    /// A signed-in visit to a JSON endpoint (`render json:`), with the format Rails negotiates:
+    /// `json_path` when the route's path ended in `.json` (`params[:format]`, `Accept` unread),
+    /// else from `Accept` (`json_accept`). The session's CSRF token is left as it is: a JSON
+    /// answer prints none. `None` when Rails should answer, as `read_signed_in`.
+    pub fn read_signed_in_json(
+        req: &Request,
+        keys: &Keys,
+        json_path: bool,
+    ) -> Option<(Self, WardenUser)> {
+        let (mut visit, user) =
+            Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Json(json_path))?;
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, user?))
+    }
+
+    /// A signed-in write (POST, PATCH, PUT or DELETE, with a body or none), read as
+    /// `read_signed_in_json(.., false)` reads a GET, `*/*` as HTML (every write's `respond_to`
+    /// lists `format.html` first). The unit still checks its CSRF token (`verified`) before
+    /// writing anything: a request that fails it goes to Rails, which refuses it.
+    pub fn read_signed_in_write(req: &Request, keys: &Keys) -> Option<(Self, WardenUser)> {
+        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Write)?;
+        visit.html_first();
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, user?))
+    }
+
+    /// `respond_to` with `format.html` listed first: `*/*` (`Format::Any`) is answered as HTML.
+    pub fn html_first(&mut self) {
+        if self.format == Format::Any {
+            self.format = Format::Html;
+        }
     }
 
     fn read_as(
@@ -312,33 +312,42 @@ impl Visit {
         sessions: Sessions,
         harmless: &[&str],
         accepts: Accepts,
-        verb: Verb,
     ) -> Option<(Self, Option<WardenUser>)> {
         let started = Instant::now();
         let now = SystemTime::now();
         let (method, headers) = (req.method(), req.headers());
-        let method_ok = match verb {
-            Verb::Write => {
+        let method_ok = match accepts {
+            Accepts::Write => {
                 [Method::POST, Method::PATCH, Method::PUT, Method::DELETE].contains(method)
             }
-            Verb::Form => method == Method::POST || method == Method::DELETE,
-            Verb::Read => {
+            Accepts::Form => method == Method::POST || method == Method::DELETE,
+            Accepts::Html | Accepts::Json(_) => {
                 (method == Method::GET || method == Method::HEAD) && !headers::has_body(headers)
             }
         };
         if !method_ok
             || headers::upgrades(headers)
-            || !headers::browser_allowed(headers)
+            || (sessions != Sessions::Admin && !headers::browser_allowed(headers))
             || headers.contains_key("x-requested-with")
         {
             return None;
         }
-        // A form's answer is a redirect, which reads no format and sends no `Vary`.
-        let (format, vary_accept) = match verb {
-            Verb::Form => (Format::Html, false),
-            _ => negotiate(headers, accepts)?,
+        let (format, vary_accept) = match accepts {
+            Accepts::Html => (Format::Html, html_accept(headers)?),
+            Accepts::Json(true) => (Format::Json, false),
+            Accepts::Json(false) | Accepts::Write => json_accept(headers)?,
+            // A form's answer is a redirect, which reads no format and sends no `Vary`.
+            Accepts::Form => (Format::Html, false),
         };
-        let query = Query::read(req.uri().query(), harmless)?;
+        let query = if sessions == Sessions::Admin {
+            Query {
+                locale: None,
+                empty: req.uri().query().is_none_or(str::is_empty),
+                params: Vec::new(),
+            }
+        } else {
+            Query::read(req.uri().query(), harmless)?
+        };
         let cookies = Cookies::read(headers)?;
         if cookies.get("remember_user_token").is_some() {
             return None;
@@ -358,6 +367,7 @@ impl Visit {
             Sessions::Anonymous if anonymous(&session) => None,
             Sessions::Flashed if flashed(&session) => None,
             Sessions::SignedIn if signed_in(&session) => Some(WardenUser::from_session(&session)?),
+            Sessions::Admin if anonymous(&session) || signed_in(&session) => None,
             _ => return None,
         };
         let cookie_locale = cookies.get("locale").cloned().flatten();
@@ -368,14 +378,19 @@ impl Visit {
                 query.empty && cookies.get(SESSION_COOKIE).is_none() && locale.is_none_or(is_blank),
             ),
         };
-        let locale = locale_for(query.locale.as_deref(), cookie_locale.as_deref(), None);
-        let set_locale = set_locale_cookie(
-            cookie_locale.as_deref(),
-            query.locale.as_deref(),
-            locale,
-            false,
-            now,
-        );
+        let (locale, set_locale) = if sessions == Sessions::Admin {
+            ("en", None)
+        } else {
+            let locale = locale_for(query.locale.as_deref(), cookie_locale.as_deref(), None);
+            let set_locale = set_locale_cookie(
+                cookie_locale.as_deref(),
+                query.locale.as_deref(),
+                locale,
+                false,
+                now,
+            );
+            (locale, set_locale)
+        };
         let mut none_match = headers.get_all(header::IF_NONE_MATCH).iter();
         let if_none_match = match (none_match.next(), none_match.next()) {
             (Some(_), Some(_)) => return None,
@@ -398,7 +413,7 @@ impl Visit {
             first_visit,
             skip_session: false,
             format,
-            write: verb != Verb::Read,
+            write: matches!(accepts, Accepts::Write | Accepts::Form),
             flash: None,
             params: query.params,
         };
@@ -486,6 +501,11 @@ impl Visit {
         self.real_token
             .as_ref()
             .map(RealToken::form_authenticity_token)
+    }
+
+    /// When the request was read, as the wall clock had it.
+    pub fn now(&self) -> SystemTime {
+        self.now
     }
 
     /// `sign_out(:user)` on the session: Warden's `logout(:user)` deletes the user's key and its
@@ -605,13 +625,13 @@ impl Visit {
         *response.status_mut() = StatusCode::FOUND;
         let out = response.headers_mut();
         out.insert(header::CONTENT_TYPE, HeaderValue::from_static(HTML));
-        out.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
         out.insert(header::LOCATION, HeaderValue::from_str(location).ok()?);
         self.finish(site, StatusCode::FOUND, response)
     }
 
     /// `render json: body, status:`: with an ETag for 200 and 201 (Rack::ETag), `no-cache` and
-    /// none for any other status.
+    /// none (so no 304 either) for any other status; no body for a HEAD.
     pub fn respond_json_status(
         self,
         site: &Site,
@@ -621,11 +641,15 @@ impl Visit {
         if status == StatusCode::OK || status == StatusCode::CREATED {
             return self.respond_as(site, body, JSON, PRIVATE, None, status);
         }
-        let mut response = Response::new(Body::from(body));
+        let mut response = Response::new(if self.head {
+            Body::empty()
+        } else {
+            Body::from(body)
+        });
         *response.status_mut() = status;
         let out = response.headers_mut();
         out.insert(header::CONTENT_TYPE, HeaderValue::from_static(JSON));
-        out.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
         if self.vary_accept {
             out.insert(header::VARY, HeaderValue::from_static("Accept"));
         }
@@ -638,7 +662,7 @@ impl Visit {
         *response.status_mut() = StatusCode::NO_CONTENT;
         response
             .headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
         self.finish(site, StatusCode::NO_CONTENT, response)
     }
 
@@ -752,27 +776,6 @@ pub fn not_found(
     response
 }
 
-/// `request.format` among what the unit `accepts`, and whether Rails sends `Vary: Accept` for it.
-/// `None` when the unit leaves the request to Rails.
-fn negotiate(headers: &HeaderMap, accepts: Accepts) -> Option<(Format, bool)> {
-    match accepts {
-        Accepts::PathJson => Some((Format::Json, false)),
-        Accepts::Html => Some((Format::Html, html_accept(headers)?)),
-        Accepts::HtmlOrJson => match html_accept(headers) {
-            Some(vary) => Some((Format::Html, vary)),
-            None => {
-                let mut accepts = headers.get_all(header::ACCEPT).iter();
-                match (accepts.next(), accepts.next()) {
-                    (Some(accept), None) if accept.as_bytes() == b"application/json" => {
-                        Some((Format::Json, true))
-                    }
-                    _ => None,
-                }
-            }
-        },
-    }
-}
-
 /// `request.format` is HTML: `Some(vary)` when it is, `vary` true when Rails read it from
 /// `Accept` (`should_apply_vary_header?`: exactly `text/html` or `*/*`), false for no `Accept` or
 /// a browser's (`BROWSER_LIKE_ACCEPTS`, which Rails reads as HTML without a `Vary`). `None` for
@@ -802,6 +805,36 @@ fn html_accept(headers: &HeaderMap) -> Option<bool> {
         Some(true)
     } else {
         None
+    }
+}
+
+/// `request.format` from `Accept` for a path without a format, and whether Rails answers
+/// `Vary: Accept` (`should_apply_vary_header?`): none or a browser's is HTML with no `Vary`;
+/// exactly `application/json`, `*/*` or `text/html` is that format with a `Vary`. `None` for any
+/// other `Accept`.
+fn json_accept(headers: &HeaderMap) -> Option<(Format, bool)> {
+    match html_accept(headers) {
+        Some(false) => Some((Format::Html, false)),
+        Some(true) => {
+            let accept = headers.get(header::ACCEPT)?.as_bytes();
+            Some((
+                if accept == b"*/*" {
+                    Format::Any
+                } else {
+                    Format::Html
+                },
+                true,
+            ))
+        }
+        None => {
+            let mut accepts = headers.get_all(header::ACCEPT).iter();
+            match (accepts.next(), accepts.next()) {
+                (Some(accept), None) if accept.as_bytes() == b"application/json" => {
+                    Some((Format::Json, true))
+                }
+                _ => None,
+            }
+        }
     }
 }
 
@@ -1042,6 +1075,35 @@ mod tests {
         assert_eq!(vary("application/json"), None);
         assert_eq!(vary("application/json, text/html"), None);
         assert_eq!(vary("text/plain"), None);
+    }
+
+    #[test]
+    fn json_endpoint_formats_as_rails_negotiates_them() {
+        let browser = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+        assert_eq!(json_accept(&headers(&[])), Some((Format::Html, false)));
+        assert_eq!(
+            json_accept(&headers(&[("accept", browser)])),
+            Some((Format::Html, false))
+        );
+        assert_eq!(
+            json_accept(&headers(&[("accept", "application/json")])),
+            Some((Format::Json, true))
+        );
+        assert_eq!(
+            json_accept(&headers(&[("accept", "*/*")])),
+            Some((Format::Any, true))
+        );
+        assert_eq!(
+            json_accept(&headers(&[("accept", "text/html")])),
+            Some((Format::Html, true))
+        );
+        for other in [
+            "application/json, text/plain",
+            "text/plain",
+            "application/xml",
+        ] {
+            assert_eq!(json_accept(&headers(&[("accept", other)])), None, "{other}");
+        }
     }
 
     #[test]

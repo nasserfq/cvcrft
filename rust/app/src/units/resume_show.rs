@@ -24,7 +24,7 @@ use axum::response::Response;
 use minijinja::Value;
 use serde_json::{Map, Value as Json};
 
-use super::html::{self, Accepts, Format, Site, Visit, views};
+use super::html::{self, Format, Site, Visit, views};
 use super::resume_edit::{self, Flag};
 use super::resumes::{self, Kind};
 use crate::original::{self, Original};
@@ -393,15 +393,12 @@ pub async fn serve(
     req: Request,
 ) -> Response {
     if let Some((id, json_extension)) = route(req.uri().path()) {
-        let accepts = if json_extension {
-            Accepts::PathJson
-        } else {
-            Accepts::HtmlOrJson
-        };
         // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-        let read = Visit::read_signed_in_as(&req, show.site.keys(), &[], accepts);
+        let read = Visit::read_signed_in_json(&req, show.site.keys(), json_extension);
         let base_url = html::base_url(req.headers());
-        if let (Some((visit, user)), Some(base_url)) = (read, base_url) {
+        if let (Some((mut visit, user)), Some(base_url)) = (read, base_url) {
+            // `respond_to` lists `format.html` first: `*/*` is answered as HTML.
+            visit.html_first();
             let fullpath = resume_edit::original_fullpath(req.uri());
             if let Some(response) = show.answer(visit, user, id, base_url, fullpath).await {
                 return response;

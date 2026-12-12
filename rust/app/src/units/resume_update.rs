@@ -34,7 +34,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json};
 use sqlx::PgPool;
 
-use super::html::{Accepts, Format, Site};
+use super::html::{Format, Site};
 use super::resume_items::{self, Column};
 use super::resume_show;
 use super::resume_writes::ResumeWrites;
@@ -266,7 +266,7 @@ impl ResumeUpdate {
                     .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
                     .ok()?,
             ),
-            Format::Html => None,
+            Format::Html | Format::Any => None,
         };
         if let Err(why) = tx.commit().await {
             eprintln!("front door: {SWITCH}: saving résumé {id}: {why}");
@@ -859,11 +859,10 @@ pub async fn serve(
         (None, Some(destroy)) => destroy.site(),
         (None, None) => return original::proxy(State(original), req).await,
     };
-    let (write, sent) =
-        match writes::read(req, site.keys(), Accepts::HtmlOrJson, Csrf::SkippedForJson).await {
-            Ok(read) => read,
-            Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
-        };
+    let (write, sent) = match writes::read(req, site.keys(), Csrf::SkippedForJson).await {
+        Ok(read) => read,
+        Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
+    };
     if let Some(write) = write {
         let answer = if path == "/resumes" {
             match (&update, &write.method) {

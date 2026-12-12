@@ -22,7 +22,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method, header};
 use serde_json::{Map, Value as Json};
 
-use super::html::{self, Accepts, Visit};
+use super::html::{self, Visit};
 use crate::headers;
 use crate::rails_session::{self, Keys, WardenUser};
 
@@ -69,10 +69,9 @@ pub enum Csrf {
 pub async fn read(
     req: Request,
     keys: &Keys,
-    accepts: Accepts,
     csrf: Csrf,
 ) -> Result<(Option<Write>, Sent), &'static str> {
-    let read = Visit::read_signed_in_write(&req, keys, accepts);
+    let read = Visit::read_signed_in_write(&req, keys);
     let (parts, body) = req.into_parts();
     let body = axum::body::to_bytes(body, MAX_BODY)
         .await
@@ -543,8 +542,7 @@ pub fn redirect_for_fixtures(
         .header(header::COOKIE, session_cookie)
         .body(Body::empty())
         .expect("a request");
-    let (mut visit, _) =
-        Visit::read_signed_in_write(&req, site.keys(), Accepts::HtmlOrJson).expect("signed in");
+    let (mut visit, _) = Visit::read_signed_in_write(&req, site.keys()).expect("signed in");
     visit.set_flash(flash, text.to_string());
     let response = visit
         .redirect(&site, "https://seera.test/resumes")
@@ -596,10 +594,7 @@ mod tests {
         let req = builder
             .body(Body::from(body.to_string()))
             .expect("a request");
-        read(req, &keys, Accepts::HtmlOrJson, csrf)
-            .await
-            .expect("a body")
-            .0
+        read(req, &keys, csrf).await.expect("a body").0
     }
 
     #[tokio::test]

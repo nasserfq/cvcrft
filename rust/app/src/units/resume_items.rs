@@ -35,7 +35,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json};
 use sqlx::PgPool;
 
-use super::html::{self, Accepts, Format, Site};
+use super::html::{self, Format, Site};
 use super::resume_show::plain_id;
 use super::writes::{self, Csrf, Stamp, Write, blank};
 use crate::original::{self, Original};
@@ -561,11 +561,10 @@ pub async fn serve(
     req: Request,
 ) -> Response {
     let path = req.uri().path().to_string();
-    let (write, sent) =
-        match writes::read(req, items.site.keys(), Accepts::HtmlOrJson, Csrf::Always).await {
-            Ok(read) => read,
-            Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
-        };
+    let (write, sent) = match writes::read(req, items.site.keys(), Csrf::Always).await {
+        Ok(read) => read,
+        Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
+    };
     if let Some(write) = write
         && let Some(response) = items.answer(write, &path).await
     {

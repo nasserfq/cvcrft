@@ -27,7 +27,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json};
 use sqlx::PgPool;
 
-use super::html::{self, Accepts, Format, Site};
+use super::html::{self, Format, Site};
 use super::resume_show::plain_id;
 use super::resumes::Kind;
 use super::writes::{self, Csrf, Stamp, Write};
@@ -135,7 +135,7 @@ impl ResumeDrafts {
         let locale = visit.locale;
         if !is_draft {
             return match visit.format {
-                Format::Html => {
+                Format::Html | Format::Any => {
                     let text = views
                         .text(locale, "ux_i18n.resumes.draft_not_resumable_flash")
                         .ok()?;
@@ -161,7 +161,7 @@ impl ResumeDrafts {
         };
         let edit_path = format!("/resumes/{id}/edit?step={}", writes::cgi_escape(&step_text));
         match visit.format {
-            Format::Html => {
+            Format::Html | Format::Any => {
                 let text = views
                     .text_with(
                         locale,
@@ -238,7 +238,7 @@ impl ResumeDrafts {
                 visit.respond_json_status(&self.site, body, StatusCode::CONFLICT)
             }
             Saved::Saved => match visit.format {
-                Format::Html => {
+                Format::Html | Format::Any => {
                     let text = views
                         .text(visit.locale, "ux_i18n.resumes.draft_saved_flash")
                         .ok()?;
@@ -431,14 +431,7 @@ pub async fn serve(
     req: Request,
 ) -> Response {
     let path = req.uri().path().to_string();
-    let (write, sent) = match writes::read(
-        req,
-        drafts.site.keys(),
-        Accepts::HtmlOrJson,
-        Csrf::SkippedForJson,
-    )
-    .await
-    {
+    let (write, sent) = match writes::read(req, drafts.site.keys(), Csrf::SkippedForJson).await {
         Ok(read) => read,
         Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
     };
