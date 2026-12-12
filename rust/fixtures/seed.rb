@@ -52,6 +52,11 @@ module RustSeed
     float: 3_000_000_104, # a float in a json column: Rust leaves it to Rails
     dates: 3_000_000_105, # the show page's edge cases: odd dates, skill groups, a LinkedIn source
     parse_date: 3_000_000_106, # a date only Date.parse reads: Rust leaves the show page to Rails
+    draft: 3_000_000_107, # a valid draft the write cases save, reopen and read back
+    doomed: 3_000_000_108, # deleted by a form (write cases), with its sections
+    doomed_json: 3_000_000_109, # deleted by DELETE from JSON; lets go of a LinkedIn import
+    translated: 3_000_000_110, # has an AI translation: Rust leaves its delete to Rails
+    no_token: 3_000_000_111, # deleted by JSON with no CSRF token, as ResumesController allows
     english: 3_000_000_201 # the English user's
   }.freeze
 
@@ -64,6 +69,14 @@ module RustSeed
   }.freeze
 
   T0 = Time.utc(2026, 11, 1, 9, 30, 15.123456r)
+
+  # Where the tables' sequences restart on every seed, so the rows the write cases create get
+  # the same ids in every run (record twice, replay).
+  NEXT_IDS = {
+    "resumes" => 3_000_000_500, "work_experiences" => 3_000_001_500, "skills" => 3_000_002_500,
+    "educations" => 3_000_003_500, "certifications" => 3_000_004_500, "languages" => 3_000_005_500,
+    "linkedin_imports" => 3_000_006_500, "ai_translations" => 3_000_007_500
+  }.freeze
 
   module_function
 
@@ -81,6 +94,7 @@ module RustSeed
       resume_ids |= Resume.where(user_id: user_ids).ids
       [ WorkExperience, Skill, Education, Certification, Language ].each { |m| m.where(resume_id: resume_ids).delete_all }
       LinkedinImport.where(resume_id: resume_ids).or(LinkedinImport.where(user_id: user_ids)).delete_all
+      AiTranslation.where(resume_id: resume_ids).or(AiTranslation.where(user_id: user_ids)).delete_all
       Resume.where(id: resume_ids).delete_all
       User.where(id: user_ids).delete_all
 
@@ -103,7 +117,13 @@ module RustSeed
                created_at: at(7), updated_at: at(7)),
         resume(RESUMES[:dates], ar, complete_name: "  Nora   Al-Saud\t", email: " ", phone_number: "+966 <1>", city: "",
                country: "KSA & Co", target_position: "Senior <Dev>", source: "linkedin", created_at: at(8), updated_at: at(9)),
-        resume(RESUMES[:parse_date], ar, complete_name: "Parse Date", created_at: at(8), updated_at: at(8))
+        resume(RESUMES[:parse_date], ar, complete_name: "Parse Date", created_at: at(8), updated_at: at(8)),
+        resume(RESUMES[:draft], ar, complete_name: "Draft Two", email: "draft@example.test", is_draft: true,
+               draft_data: { "current_step" => "2", "saved_at" => "2026-11-01T09:00:00Z" }, created_at: at(9), updated_at: at(10)),
+        resume(RESUMES[:doomed], ar, complete_name: "Doomed", created_at: at(11), updated_at: at(11)),
+        resume(RESUMES[:doomed_json], ar, complete_name: "Doomed JSON", created_at: at(11), updated_at: at(11)),
+        resume(RESUMES[:translated], ar, complete_name: "Translated", created_at: at(11), updated_at: at(11)),
+        resume(RESUMES[:no_token], ar, complete_name: "No Token", created_at: at(11), updated_at: at(11))
       ]))
 
       WorkExperience.insert_all!(uniform([
@@ -133,6 +153,8 @@ module RustSeed
         { id: 3_000_001_008, resume_id: RESUMES[:dates], company: "No Dates", job_title: "Intern", start_date: nil,
           end_date: "2019-02-29", is_current: true, created_at: at(18), updated_at: at(18) },
         { id: 3_000_001_009, resume_id: RESUMES[:parse_date], company: "Parsed", job_title: "Engineer", start_date: "March 2020",
+          created_at: at(19), updated_at: at(19) },
+        { id: 3_000_001_010, resume_id: RESUMES[:doomed], company: "Gone", job_title: "Engineer", start_date: "2020-01",
           created_at: at(19), updated_at: at(19) }
       ]))
       # json columns keep their text as written: spacing, a repeated key, escapes.
@@ -157,7 +179,9 @@ module RustSeed
         { id: 3_000_002_007, resume_id: RESUMES[:dates], category: "Tools", skill_names: [ "Make" ],
           created_at: at(26), updated_at: at(26) },
         { id: 3_000_002_008, resume_id: RESUMES[:dates], category: " ", skill_names: nil, name: nil,
-          created_at: at(27), updated_at: at(27) }
+          created_at: at(27), updated_at: at(27) },
+        { id: 3_000_002_009, resume_id: RESUMES[:doomed], category: "Tools", skill_names: [ "Git" ],
+          created_at: at(28), updated_at: at(28) }
       ]))
       # Blank text reads as nil through the JSON coder.
       execute "UPDATE skills SET skill_names = '  ' WHERE resume_id = #{RESUMES[:full]} AND category = 'Soft'"
@@ -168,7 +192,8 @@ module RustSeed
         { id: 3_000_003_002, resume_id: RESUMES[:arabic], degree: "بكالوريوس", institution: "جامعة الملك سعود", start_date: "2012",
           end_date: nil, gpa: nil, is_current: true, created_at: at(31), updated_at: at(31) },
         { id: 3_000_003_003, resume_id: RESUMES[:dates], degree: "MSc", institution: nil, start_date: "2015",
-          end_date: "2019-06-31", gpa: "  ", is_current: false, created_at: at(32), updated_at: at(32) }
+          end_date: "2019-06-31", gpa: "  ", is_current: false, created_at: at(32), updated_at: at(32) },
+        { id: 3_000_003_004, resume_id: RESUMES[:doomed], degree: "Gone", created_at: at(33), updated_at: at(33) }
       ]))
       Certification.insert_all!(uniform([
         { id: 3_000_004_001, resume_id: RESUMES[:full], name: "AWS SA", organization: "Amazon", date: "2023-04",
@@ -176,13 +201,15 @@ module RustSeed
         { id: 3_000_004_002, resume_id: RESUMES[:dates], name: "CKA", organization: nil, date: "2023-04-15",
           created_at: at(41), updated_at: at(41) },
         { id: 3_000_004_003, resume_id: RESUMES[:dates], name: "Old", organization: " ", date: "13/2020",
-          created_at: at(42), updated_at: at(42) }
+          created_at: at(42), updated_at: at(42) },
+        { id: 3_000_004_004, resume_id: RESUMES[:doomed], name: "Gone", created_at: at(43), updated_at: at(43) }
       ]))
       Language.insert_all!(uniform([
         { id: 3_000_005_001, resume_id: RESUMES[:full], language: "Arabic", proficiency: "Native", created_at: at(50), updated_at: at(50) },
         { id: 3_000_005_002, resume_id: RESUMES[:full], language: "English", proficiency: "Fluent", created_at: at(51), updated_at: at(51) },
         { id: 3_000_005_003, resume_id: RESUMES[:arabic], language: "العربية", proficiency: "اللغة الأم", created_at: at(52), updated_at: at(52) },
-        { id: 3_000_005_004, resume_id: RESUMES[:dates], language: "French", proficiency: "", created_at: at(53), updated_at: at(53) }
+        { id: 3_000_005_004, resume_id: RESUMES[:dates], language: "French", proficiency: "", created_at: at(53), updated_at: at(53) },
+        { id: 3_000_005_005, resume_id: RESUMES[:doomed], language: "Gone", created_at: at(54), updated_at: at(54) }
       ]))
       # The edit link: the English résumé's own LinkedIn import; for the LinkedIn-sourced one the
       # user's latest completed import.
@@ -191,12 +218,30 @@ module RustSeed
           created_at: at(60), updated_at: at(60) },
         { id: 3_000_006_002, user_id: ar, resume_id: nil, status: "completed", created_at: at(61), updated_at: at(61) },
         { id: 3_000_006_003, user_id: ar, resume_id: nil, status: "completed", created_at: at(62), updated_at: at(62) },
-        { id: 3_000_006_004, user_id: ar, resume_id: nil, status: "failed", created_at: at(63), updated_at: at(63) }
+        { id: 3_000_006_004, user_id: ar, resume_id: nil, status: "failed", created_at: at(63), updated_at: at(63) },
+        # Let go of (nullify) when the write cases delete the résumé.
+        { id: 3_000_006_005, user_id: ar, resume_id: RESUMES[:doomed_json], status: "completed",
+          created_at: at(64), updated_at: at(64) }
       ]))
+      # A résumé with an AI translation: Rails deletes it (the translation is a model of its own).
+      AiTranslation.insert!({ id: 3_000_007_001, user_id: ar, resume_id: RESUMES[:translated], arabic_text: "نص للترجمة",
+                              ai_model: "test", status: "completed", created_at: at(70), updated_at: at(70) })
+      NEXT_IDS.each { |table, id| execute "SELECT setval('#{table}_id_seq', #{id}, false)" }
     end
     # The recording's own cache: ResumesController keeps each section 10 minutes, home the user
     # count (which the seeded users change) and its fragments.
     Rails.cache.clear
+    warm_home
+  end
+
+  # Renders the landing once per locale, so every recorded visit finds its fragments cached, as
+  # rust/app/src/units/home.rs assumes: Rails sends the stylesheet's preload Link only with a
+  # fresh head fragment, which would otherwise go to whichever visit comes first after a seed.
+  def warm_home
+    [ "/", "/?locale=ar", "/?locale=en" ].each do |path|
+      status, = Rails.application.call(Rack::MockRequest.env_for("https://localhost#{path}", "HTTP_ACCEPT" => "text/html"))
+      abort "warming #{path}: #{status}" unless status == 200
+    end
   end
 
   # insert_all! takes rows with the same keys: the missing ones are nil.
@@ -208,7 +253,7 @@ module RustSeed
   def resume(id, user_id, **attrs)
     { id: id, user_id: user_id, title: nil, target_position: nil, summary: nil, ats_score: nil,
       professional_summary: nil, complete_name: nil, email: nil, phone_number: nil, city: nil, country: nil,
-      professional_summary_english: nil, is_draft: false, source: "manual" }.merge(attrs)
+      professional_summary_english: nil, is_draft: false, source: "manual", draft_data: nil }.merge(attrs)
   end
 
   def execute(sql)
@@ -218,7 +263,7 @@ module RustSeed
   # What each section endpoint answers for each seeded résumé, as ResumesController renders it
   # (`render json: relation.as_json`), and the Rack::ETag of that body.
   def sections
-    RESUMES.except(:float, :dates, :parse_date).to_h do |name, id|
+    RESUMES.slice(:full, :arabic, :empty, :english).to_h do |name, id|
       resume = Resume.find(id)
       bodies = SECTIONS.to_h do |endpoint, association|
         relation = resume.public_send(association)
@@ -253,9 +298,10 @@ module RustSeed
     ar, en, empty = signed_in(:ar), signed_in(:en, csrf: false), signed_in(:empty)
     full, arabic, english = RESUMES.values_at(:full, :arabic, :english)
     cases = []
-    add = lambda do |name, path, cookie: nil, method: "GET", headers: {}|
+    add = lambda do |name, path, cookie: nil, method: "GET", headers: {}, body: nil|
       headers = headers.merge("Cookie" => cookie) if cookie
-      cases << { "name" => name, "method" => method, "path" => path }.merge(headers.empty? ? {} : { "headers" => headers })
+      cases << { "name" => name, "method" => method, "path" => path }
+               .merge(headers.empty? ? {} : { "headers" => headers }, body ? { "body" => body } : {})
     end
     fetch = { "Accept" => "*/*" } # what the builder's fetch() sends
 
@@ -302,7 +348,116 @@ module RustSeed
     end
     edit_cases(add)
     show_cases(add)
+    write_cases(add)
     cases
+  end
+
+  # The session token of signed_in(user), masked as a page prints it: the global one
+  # (csrf_meta_tags, X-CSRF-Token) or a form's for its action and method (button_to).
+  def token(user, action: nil, method: nil)
+    real = Digest::SHA256.digest("rust-record-#{user}")
+    identifier = action ? "#{action}##{method.downcase}" : "!real_csrf_token"
+    raw = OpenSSL::HMAC.digest("SHA256", real, identifier)
+    pad = SecureRandom.random_bytes(32)
+    Base64.urlsafe_encode64(pad + pad.bytes.zip(raw.bytes).map { |a, b| (a ^ b).chr }.join, padding: false)
+  end
+
+  # The builder's autosave body (MultiStepResumeForm runSave): URLSearchParams of the draft fields.
+  def draft_body(**fields)
+    URI.encode_www_form({
+      complete_name: "Draft Two", email: "draft@example.test", phone_number: "+966 50 <1>", city: "Jeddah",
+      country: "Saudi Arabia", professional_summary: "ملخص المسودة", professional_summary_english: "",
+      education: JSON.generate([ { degree: "BSc", institution: "KAU & Co" } ]), work_experience: "[]", skills: "[]",
+      certifications: "[]", languages: "[]", current_step: "3", saved_at: "2026-12-12T10:00:00.000Z"
+    }.merge(fields))
+  end
+
+  # The writes (rust/app/src/units/resume_drafts.rs, resume_writes.rs). The recording runs its
+  # cases sorted by name, on one database per run (bin/rust-record resets it before each start),
+  # and dumps the seeded users' rows after each (fixtures/db-dump.sh): `write-NN-` sorts them after
+  # every read, in the order below, each on what the ones before it left. The last ones are pages
+  # Rails renders from what the writes left: Rails reads what Rust wrote.
+  def write_cases(add)
+    ar, en = signed_in(:ar), signed_in(:en, csrf: false)
+    draft, arabic, full, english = RESUMES.values_at(:draft, :arabic, :full, :english)
+    number = 0
+    write = ->(name, path, **options) { add.(format("write-%02d-%s", number += 1, name), path, **{ method: "POST" }.merge(options)) }
+    page = { "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+             "Content-Type" => "application/x-www-form-urlencoded" }
+    json = ->(user = :ar) { { "Accept" => "application/json", "X-CSRF-Token" => token(user) } }
+    autosave = json.().merge("Content-Type" => "application/x-www-form-urlencoded")
+    form = ->(path, method, **extra) { URI.encode_www_form(extra.merge(authenticity_token: token(:ar, action: path, method: method))) }
+    reopen = ->(id) { "/resumes/#{id}/resume_draft" }
+    save = ->(id) { "/resumes/#{id}/save_draft" }
+    resume = ->(id) { "/resumes/#{id}" }
+    seeded = at(10).iso8601(6)
+
+    # resume_draft: no write, a redirect with the flash or JSON.
+    write.("draft-reopen", reopen.(draft), cookie: ar, headers: page, body: form.(reopen.(draft), "post"))
+    write.("draft-reopen-json", reopen.(draft), cookie: "#{ar}; locale=ar", headers: json.())
+    write.("draft-reopen-no-step", reopen.(arabic), cookie: ar, headers: json.())
+    write.("draft-not-draft", reopen.(full), cookie: ar, headers: page, body: form.(reopen.(full), "post"))
+    write.("draft-not-draft-json", reopen.(full), cookie: ar, headers: json.())
+    write.("draft-other-user", reopen.(english), cookie: ar, headers: json.().merge(page))
+    write.("draft-missing-json", reopen.(3_000_000_999), cookie: ar, headers: json.())
+    # JSON skips the CSRF check in ResumesController (writes.rs, Csrf::SkippedForJson).
+    write.("draft-other-origin-json", reopen.(draft), cookie: ar, headers: json.().merge("Origin" => "https://evil.example"))
+    write.("draft-no-token-json", reopen.(draft), cookie: ar, headers: { "Accept" => "application/json" })
+    # Rails keeps these: a form with no token, another form's token, another origin, signed out.
+    write.("draft-no-token", reopen.(draft), cookie: ar, headers: page, body: "")
+    write.("draft-wrong-form-token", reopen.(draft), cookie: ar, headers: page, body: form.(save.(draft), "post"))
+    write.("draft-other-origin", reopen.(draft), cookie: ar, headers: page.merge("Origin" => "https://evil.example"),
+                                                 body: form.(reopen.(draft), "post"))
+    write.("draft-no-session-token", reopen.(english), cookie: en, headers: page, body: form.(reopen.(english), "post"))
+    write.("draft-signed-out", reopen.(draft), headers: json.())
+
+    # save_draft: the builder's autosave, under the row's lock.
+    write.("save-draft", save.(draft), cookie: ar, headers: autosave, body: draft_body(base_updated_at: seeded))
+    write.("save-draft-stale", save.(draft), cookie: ar, headers: autosave,
+                                             body: draft_body(base_updated_at: seeded, saved_at: "2026-12-12T10:00:05.000Z"))
+    write.("save-draft-unchanged", save.(draft), cookie: ar, headers: autosave, body: draft_body)
+    write.("save-draft-reopen", reopen.(draft), cookie: ar, headers: json.())
+    write.("save-draft-json-body", save.(draft), cookie: ar, headers: json.().merge("Content-Type" => "application/json"),
+                                                 body: JSON.generate(complete_name: "Draft JSON", email: "draft@example.test",
+                                                                     current_step: "4", saved_at: "2026-12-12T10:00:10.000Z"))
+    # The seeded updated_at with an offset: older than the row now, so 409.
+    write.("save-draft-stale-offset", save.(draft), cookie: ar, headers: autosave,
+                                                    body: draft_body(base_updated_at: "2026-11-01T12:40:15.123456+03:00"))
+    write.("save-draft-html", save.(full), cookie: ar, headers: page,
+                                           body: form.(save.(full), "post", complete_name: "Sara", email: "sara@example.test",
+                                                                            current_step: "2", saved_at: "2026-12-12T10:00:15.000Z"))
+    # Rails keeps these: a résumé the model refuses (no email), a list, a base_updated_at Ruby
+    # reads its own way, another user's résumé, a new draft.
+    write.("save-draft-invalid", save.(arabic), cookie: ar, headers: autosave, body: draft_body)
+    write.("save-draft-list", save.(draft), cookie: ar, headers: autosave,
+                                            body: URI.encode_www_form("complete_name" => "Draft Two", "email" => "draft@example.test",
+                                                                      "skills[]" => "Ruby", "saved_at" => "2026-12-12T10:00:20.000Z"))
+    write.("save-draft-odd-base", save.(draft), cookie: ar, headers: autosave,
+                                                body: draft_body(base_updated_at: "yesterday", saved_at: "2026-12-12T10:00:25.000Z"))
+    write.("save-draft-other-user", save.(english), cookie: ar, headers: autosave, body: draft_body)
+    write.("save-draft-new", save.("new"), cookie: ar, headers: autosave, body: draft_body(complete_name: "New Draft"))
+
+    # destroy: a form's POST with _method=delete (button_to), and DELETE from JSON.
+    doomed = resume.(RESUMES[:doomed])
+    delete_form = URI.encode_www_form(_method: "delete", authenticity_token: token(:ar, action: doomed, method: "delete"))
+    write.("destroy", doomed, cookie: ar, headers: page, body: delete_form)
+    write.("destroy-again", doomed, cookie: ar, headers: page, body: delete_form)
+    write.("destroy-json", resume.(RESUMES[:doomed_json]), cookie: ar, method: "DELETE", headers: json.())
+    write.("destroy-no-token-json", resume.(RESUMES[:no_token]), cookie: ar, method: "DELETE",
+                                                                 headers: { "Accept" => "application/json" })
+    write.("destroy-other-user", resume.(english), cookie: ar, method: "DELETE",
+                                                   headers: page.except("Content-Type").merge("X-CSRF-Token" => token(:ar)))
+    # Rails keeps these: a résumé with an AI translation, JSON for a missing one, a form with no token.
+    write.("destroy-ai-translation", resume.(RESUMES[:translated]), cookie: ar, method: "DELETE", headers: json.())
+    write.("destroy-missing-json", resume.(3_000_000_999), cookie: ar, method: "DELETE", headers: json.())
+    write.("destroy-no-token", resume.(full), cookie: ar, headers: page, body: URI.encode_www_form(_method: "delete"))
+
+    # Rails reads what the writes left: the edit pages of the written résumés, the JSON of a
+    # deleted one, the list.
+    write.("read-draft-edit", "/resumes/#{draft}/edit", cookie: ar, method: "GET")
+    write.("read-full-edit", "/resumes/#{full}/edit", cookie: ar, method: "GET")
+    write.("read-deleted", "#{doomed}.json", cookie: ar, method: "GET", headers: { "Accept" => "application/json" })
+    write.("read-list", "/resumes.json", cookie: ar, method: "GET")
   end
 
   # GET /resumes/:id (rust/app/src/units/resume_show.rs): the résumé page and its JSON.

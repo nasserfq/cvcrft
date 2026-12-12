@@ -9,6 +9,10 @@
 #
 #   DATABASE_URL=postgres://postgres:postgres@localhost:5432 bin/rust-record
 #
+# The write cases change the database: --db-reset seeds it again before every start
+# of Rails (record runs the cases twice, replay once, each in order), and --db-dump
+# prints the seeded users' rows after every request, which replay compares too.
+#
 # Rails runs as in production (RAILS_ENV=production behind Thruster, SSL
 # assumed, CSRF on), so the recording holds what a visitor gets today, HSTS,
 # security headers, X-Cache and gzip included. RUST_RECORD_ENV=test records the
@@ -38,6 +42,8 @@ exec rust-anything app record . \
   --inputs tmp/rust-inputs.jsonl \
   --no-traps \
   --effects http,smtp \
+  --db-reset rust/fixtures/db-reset.sh \
+  --db-dump rust/fixtures/db-dump.sh \
   --normalize timestamps \
   --normalize uuids \
   --normalize 'csrf=name="csrf-token" content="[^"]*"' \

@@ -10,18 +10,22 @@
 pub mod home;
 pub mod html;
 pub mod pages;
+pub mod resume_drafts;
 pub mod resume_edit;
 pub mod resume_show;
+pub mod resume_writes;
 pub mod resumes;
 pub mod robots;
 pub mod seo;
 pub mod sitemap;
 pub mod trailing_slash;
+pub mod writes;
 
 use std::path::Path;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::http::Method;
 use axum::routing::any;
 
 use crate::headers::Rails;
@@ -144,17 +148,58 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", resume_edit::SWITCH),
         }
     }
+    // `/resumes/:id`: show (GET, HEAD) and the writes (DELETE, PATCH, PUT, a form's POST) are
+    // separate units on one path.
+    let mut show = None;
     if on(resume_show::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
         match site().and_then(|site| resume_show::ResumeShow::load(root, site, db.clone(), &vars)) {
-            Ok(show) => {
-                let show = Arc::new(show);
-                router = router.route(
-                    resume_show::PATH,
-                    any(move |state, req| resume_show::serve(show.clone(), state, req)),
-                );
-            }
+            Ok(loaded) => show = Some(Arc::new(loaded)),
             Err(why) => eprintln!("front door: {} off: {why}", resume_show::SWITCH),
+        }
+    }
+    // One writable pool for every unit that writes (it connects on first use).
+    let writer = crate::rails_session::PgUsers::writer_from_env();
+    let mut resume_writes = None;
+    if on(resume_writes::SWITCH) {
+        match site().and_then(|site| {
+            resume_writes::ResumeWrites::load(root, site, db.clone(), writer.clone())
+        }) {
+            Ok(loaded) => resume_writes = Some(Arc::new(loaded)),
+            Err(why) => eprintln!("front door: {} off: {why}", resume_writes::SWITCH),
+        }
+    }
+    if show.is_some() || resume_writes.is_some() {
+        router = router.route(
+            resume_show::PATH,
+            any(move |state, req: axum::extract::Request| {
+                let read = matches!(*req.method(), Method::GET | Method::HEAD);
+                let (show, writes) = (show.clone(), resume_writes.clone());
+                async move {
+                    match (read, show, writes) {
+                        (true, Some(show), _) => resume_show::serve(show, state, req).await,
+                        (false, _, Some(writes)) => resume_writes::serve(writes, state, req).await,
+                        _ => original::proxy(state, req).await,
+                    }
+                }
+            }),
+        );
+    }
+    if on(resume_drafts::SWITCH) {
+        match site().and_then(|site| {
+            resume_drafts::ResumeDrafts::load(root, site, db.clone(), writer.clone())
+        }) {
+            Ok(drafts) => {
+                let drafts = Arc::new(drafts);
+                for path in resume_drafts::PATHS {
+                    let drafts = drafts.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| resume_drafts::serve(drafts, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", resume_drafts::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

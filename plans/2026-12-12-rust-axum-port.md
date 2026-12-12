@@ -153,6 +153,27 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   97.2% (the rest Thruster cache hits).
 - Left in Rails: `/resumes`, `/resumes/new`, `generate_pdf`, every write.
 
+## Phase 3d status
+
+- Rust answers the builder's draft endpoints and résumé deletion (`RUST_ANYTHING_UNIT_RESUME_DRAFTS`,
+  `RUST_ANYTHING_UNIT_RESUME_WRITES`, `rust/README.md`, Résumé writes): `save_draft` (lock, 409 when
+  stale, validations ported, `draft_data` and `updated_at` written as Active Record writes them),
+  `resume_draft` (redirect with the flash, or JSON), `destroy` (sections deleted, imports let go of,
+  in one transaction). `units/writes.rs` reads a write as Rails does: Rack's nested form keys and
+  `_method`, a JSON body, `verified_request?`, and ResumesController's CSRF skip for every JSON
+  request (its `only:` + `if:` skip is an OR).
+- Left in Rails: a résumé with AI translations or generated CVs, the analytics consent cookie,
+  another user's résumé in JSON, `save_draft` for `new`, a résumé the validations refuse, and
+  every CSRF failure.
+- Recording: `--db-reset` seeds before each run, `--db-dump` checks the rows after every request,
+  cases run sorted by name (`write-NN-*` last); four seeded résumés for the deletes; the server-side
+  PostHog client is off while recording (its retried exception reports landed in random cases).
+  38 `write-*` cases. Replay 324/324, fallback 30.6% (99/324); both switches `original`: 324/324,
+  36.7% (Rust serves 20 write cases); every switch `original`: 324/324, 97.5%.
+  `fixtures/cross-check`: Rails reads a Rust redirect's flash and shows it (58 checks).
+- Left in Rails: `/resumes`, `/resumes/new`, `generate_pdf` (a Prawn PDF cannot be matched byte
+  for byte), `update`, `create`, the section items' writes.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

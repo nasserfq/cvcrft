@@ -28,11 +28,21 @@ Node, cargo and `npm i -g rust-anything@5.3.1`.
 DATABASE_URL=postgres://postgres:postgres@localhost:5432 bin/rust-record
 ```
 
-Builds the CSS, runs `rust/rails-server --prepare`, seeds the signed-in users and
-résumés (`fixtures/seed.rb`), then runs each request in `inputs/*.jsonl` against
-Rails twice and saves the answers in
-`app-cases/http/`. Takes about 30 seconds. Outgoing HTTP and mail go to local
+Builds the CSS, runs `rust/rails-server --prepare`, then runs each request in
+`inputs/*.jsonl` against Rails twice and saves the answers in
+`app-cases/http/`. Takes about a minute and a half. Outgoing HTTP and mail go to local
 sinks (`--effects http,smtp`), so nothing leaves the machine.
+
+The cases run one at a time, sorted by name, on a database seeded afresh before each run
+(`--db-reset fixtures/db-reset.sh`, which runs `fixtures/seed.rb`: the signed-in users and
+résumés, the sequences the new rows take their ids from, and an empty `Rails.cache` with the
+landing's fragments rendered again). After every request `--db-dump fixtures/db-dump.sh` prints
+the seeded users' rows (`fixtures/db-dump.sql`: timestamps a request wrote print as `written`,
+`json` columns as stored text), and replay compares it: a write must leave the rows Rails
+leaves. The write cases are named `write-NN-…`, so they run after every read, in that order.
+`rails-server` blanks `POSTHOG_API_KEY`, which turns the server-side PostHog client off: it
+reports every exception Rails rescues from a background thread, with retries, so its requests
+would land in whichever case happened to be running.
 
 Rails runs as in the image: `RAILS_ENV=production`, SSL assumed and forced,
 CSRF on, Puma behind Thruster (`bin/thrust bin/rails server`, as with
@@ -60,11 +70,11 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`286/286 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (29.0% now: the résumé cases include 39 that Rails
-must keep, such as signed-out visits, and seven `*-old-safari` cases get Rails' 406).
-For the same cases it only goes down. With
-every kill switch set to `original` it is 97.2%, not 100%: the 8 cases recorded with
+`324/324 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (30.6% now: the résumé cases include those Rails
+must keep, such as signed-out visits and the writes listed under Résumé writes, and seven
+`*-old-safari` cases get Rails' 406). For the same cases it only goes down. With
+every kill switch set to `original` it is 97.5%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -83,6 +93,8 @@ back.
 | Résumés | `RUST_ANYTHING_UNIT_RESUMES` | ResumesController's section endpoints for a signed-in user: `GET /resumes/:id/experiences`, `skills_section`, `educations`, `certifications_section`, `languages_section` (JSON the builder fetches when it opens a résumé). See Résumés |
 | Résumé edit | `RUST_ANYTHING_UNIT_RESUME_EDIT` | `ResumesController#edit` (`GET /resumes/:id/edit`): the builder's page in the app layout with the signed-in header, for a signed-in user. See Résumé edit page |
 | Résumé page | `RUST_ANYTHING_UNIT_RESUME_SHOW` | `ResumesController#show` (`GET /resumes/:id`, `/resumes/:id.json`): the résumé page in the app layout, and its JSON, for a signed-in user. See Résumé page |
+| Résumé drafts | `RUST_ANYTHING_UNIT_RESUME_DRAFTS` | `ResumesController#save_draft` (`POST /resumes/:id/save_draft`, the builder's autosave) and `#resume_draft` (`POST /resumes/:id/resume_draft`). See Résumé writes |
+| Résumé writes | `RUST_ANYTHING_UNIT_RESUME_WRITES` | `ResumesController#destroy` (`DELETE /resumes/:id`, or a form's `POST` with `_method=delete`). See Résumé writes |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
@@ -96,7 +108,7 @@ Thruster sits in front of the front door, so it gzips, caches and adds
 make what Rails makes, and gzip requests are answered by Rust too.
 
 Not ported yet, and why: `PATCH /locale/:locale` (saves a signed-in user's
-locale), the HTML pages for signed-in visitors other than the résumé edit page (the
+locale), the HTML pages for signed-in visitors other than the résumé edit page and résumé page (the
 app layout and its signed-in header are ported for it; each page's view is next) and
 every route after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
 keeps checking Rails through the front door.
@@ -179,10 +191,10 @@ an edit, so after an edit Rails may answer the older copy for up to 10 minutes; 
 answers what the database holds.
 
 Stays in Rails, and why: `GET /resumes` (runs `ResumeDraftDeduplicator`, which deletes
-drafts), `GET /resumes/new` (creates a draft), `GET /resumes/:id/generate_pdf` (PDF,
-rate limited), and every POST, PATCH and DELETE.
+drafts), `GET /resumes/new` (creates a draft), `GET /resumes/:id/generate_pdf` (a Prawn PDF:
+Rust cannot print the same bytes, and it is rate limited), and the writes Résumé writes lists.
 
-How the recording signs in: `fixtures/seed.rb` gives three users (an Arabic one with six
+How the recording signs in: `fixtures/seed.rb` gives three users (an Arabic one with eleven
 résumés, an English one, one with none) fixed ids, BCrypt hashes and timestamps, and
 `seed.rb --inputs` writes their `_cvcraft_session` cookies, encrypted with
 `rust/rails-server`'s dummy `SECRET_KEY_BASE` and no expiry, into `inputs/resumes.jsonl`. The cases:
@@ -254,6 +266,38 @@ Cases (`resume-show-*`): the edit page's, plus a résumé of odd dates, grouped 
 source (`resume-show-dates`), a LinkedIn import (`resume-show-en`), JSON by extension and by
 `Accept` (and HEAD), and what Rails keeps: a `Date.parse` date, JSON for another user's résumé or a
 missing one, `?format=json`, `.xml`.
+
+### Résumé writes
+
+Phase 3d: the first writes, `app/src/units/resume_drafts.rs` (`save_draft`, `resume_draft`) and
+`resume_writes.rs` (`destroy`), on `units/writes.rs`, which reads a write as Rails does:
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| a signed-in session as for the pages above; a body of `application/x-www-form-urlencoded` (Rack's nested keys) or a JSON object, or none; `_method` in a form's body (DELETE, PATCH, PUT) | a `locale` or `format` parameter, `X-HTTP-Method-Override`, a body Rust cannot read as Rack does |
+| `verified_request?`: an `Origin` that is none or `request.base_url`, and `authenticity_token` or `X-CSRF-Token` valid for the session's token, global or for the form's path and method | a request that fails it (422) |
+| a JSON request (`.json` is not served; `Accept: application/json` exactly) with no token or any `Origin`: ResumesController's `skip_before_action :verify_authenticity_token, only: [:create], if: -> { request.format.json? }` skips the check for every JSON request, since Rails merges `only` and `if` into one `unless` list that any condition fulfils | |
+| `save_draft` on a résumé of the user's that the model's validations accept, `base_updated_at` absent or `Time.iso8601`'s strict form | `new` (may create a résumé), another user's or none (its `rescue` answers 422), a résumé the validations refuse (422), a list or hash in a draft field, any other `base_updated_at` |
+| `resume_draft`: the redirect to the builder at the draft's step, or the JSON; not a draft: the redirect to `/resumes` with the alert, or JSON 422; none or another user's in HTML: the 404 page | the same in JSON (PublicExceptions) |
+| `destroy` of a résumé with no AI translations or generated CVs, without `analytics_consent=granted` (`track_event` sends nothing) | one with them (their models have callbacks), the consent cookie (PostHog), `.json`, JSON for none or another user's |
+
+`save_draft` locks the row (`SELECT … FOR UPDATE`, as `with_lock`), answers 409 with the row's
+`updated_at` when it is newer than `base_updated_at`, then writes `draft_data` (only when its value
+changed, as dirty tracking does: Rails 8.1 stores it without HTML escapes) and `updated_at`
+(UTC, truncated to microseconds), in one transaction. `destroy` deletes the five sections, lets go
+of LinkedIn and CV imports (`dependent: :nullify`, no timestamp), then the row, under its lock in
+one transaction; a test reads the model so a new `dependent:` association fails it. HTML answers
+are redirects with `notice`/`alert` in the session's flash (`{"discard": [], "flashes": {...}}`),
+which Rails shows on the next page: `fixtures/cross-check` has Rails read a Rust redirect's
+session and render `/resumes` with its alert.
+
+Cases (`write-NN-*`, run after every read, each on what the ones before it left, with the rows
+dumped after each): reopening a draft (HTML, JSON, no step, not a draft, another user's, missing),
+JSON with no token or another origin, then autosaves (saved, stale, unchanged, a JSON body, a
+stale offset, the HTML form) and deletes (a form with sections and the ones Rails keeps), and
+last Rails' pages over what was written. What Rails keeps is recorded too: a form with no token,
+another form's token, another origin, no session token, signed out, an invalid résumé, a list,
+an odd `base_updated_at`, another user's, a new draft, an AI translation, a missing résumé in JSON.
 
 ## Browsers
 

@@ -317,6 +317,19 @@ impl Views {
         }
     }
 
+    /// `I18n.t(key, locale:, **values)` for a text, as the controller calls it.
+    pub fn text_with(
+        &self,
+        locale: &str,
+        key: &str,
+        values: &[(&str, String)],
+    ) -> Result<String, String> {
+        match self.i18n.translate(locale, key, values)? {
+            Translation::Text(text) => Ok(text),
+            Translation::List(_) => Err(format!("{locale}.{key} is a list")),
+        }
+    }
+
     /// Renders a template with its context.
     pub fn render(&self, name: &str, context: Value) -> Result<String, String> {
         self.env

@@ -57,6 +57,10 @@ export SECRET_KEY_BASE="${SECRET_KEY_BASE:-rust-record-not-a-secret}"
 export BILLING_ENABLED=false COACH_ENABLED=false SEERA_APPLY_ENABLED=false
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE \
   POSTHOG_API_KEY SENTRY_DSN AZURE_OPENAI_API_KEY JEV_API_KEY
+# A blank key turns the server-side PostHog client off (posthog-ruby trims it, then disables
+# itself). Left on, it reports every exception Rails rescues (404, 422) from a background thread
+# with retries, so its CONNECTs land in whichever recorded case happens to be running.
+export POSTHOG_API_KEY=" "
 
 case "${RUST_RECORD_ENV:-production}" in
   production)

@@ -372,6 +372,22 @@ fn writes_fixtures_for_rails() {
         .expect("the page writes the session")
         .clone();
 
+    // A redirect a write unit answers, with a flash in the session it writes (units::writes):
+    // Rails must show the alert on the next page.
+    let signed_in_cookie = keys.session_set_cookie(&signed_in, now);
+    let flash_text = "تعذّر الحفظ <b>&</b> \"x\"";
+    let flash_cookies = crate::units::writes::redirect_for_fixtures(
+        secret,
+        signed_in_cookie.split(';').next().expect("a pair"),
+        "alert",
+        flash_text,
+    );
+    let flash_session = flash_cookies
+        .iter()
+        .find(|line| line.starts_with(SESSION_COOKIE))
+        .expect("the redirect writes the session")
+        .clone();
+
     let fixtures = json!({
         "written_at": message::iso8601_ms(now),
         "secret_key_base": rails["secret_key_base"],
@@ -380,10 +396,11 @@ fn writes_fixtures_for_rails() {
         "remember_user_token": {"set_cookie": remember, "user_id": id},
         "csrf": {"session_token": session_token, "cases": cases},
         "requests": {
-            "signed_in": keys.session_set_cookie(&signed_in, now),
+            "signed_in": signed_in_cookie,
             "signed_in_token": real.form_authenticity_token(),
             "anonymous": keys.session_set_cookie(&anonymous, now),
             "anonymous_token": anonymous_real.form_authenticity_token_for("/locale/en", "patch", "/"),
+            "flash": {"set_cookie": flash_session, "alert": flash_text},
             "page": {
                 "path": "/privacy",
                 "set_cookie": page_session,

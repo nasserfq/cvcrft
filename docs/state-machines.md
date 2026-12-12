@@ -156,6 +156,10 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - `save_draft` never turns a finished resume back into a draft. Saving renders no PDF; PDFs are drawn
   on request by `Api::TranslationsController#export_pdf` → `CvBuilderPdfJob#perform` (inline).
 - Background writers (translation job) must not fail on a draft's missing fields; see AI translation.
+- The Rust front door (`rust/app/src/units/resume_drafts.rs`, switch `RUST_ANYTHING_UNIT_RESUME_DRAFTS`)
+  also serves autosave and open a draft, with the same lock, 409 rule and model validations, and sends
+  anything else to Rails. A change to `Resume#save_draft`, its validations or `resume_draft` must change
+  it too, or set the switch to `original` (rust/README.md, Résumé writes).
 
 ## Coach turn and send_to_seera
 

@@ -1,0 +1,870 @@
+//! What the units that write share: reading a signed-in write as Rails reads it (method override,
+//! parameters, CSRF), the writable pool's timestamps and the model validations they port.
+//!
+//! A write is served in Rust only when Rails is sure to do the same, and goes to Rails whole
+//! (method, headers and the body as sent) otherwise:
+//! - the session and its user as for a signed-in page (`Visit::read_signed_in_write`);
+//! - a body of `application/x-www-form-urlencoded` (Rack's nested keys `a`, `a[b]`, `a[b][c]`,
+//!   `a[]`), `application/json` (an object, no floats, no nulls in lists) or none; Rack's
+//!   `_method` override to DELETE, PATCH or PUT in a form; no `locale` or `format` parameter;
+//! - `verified_request?` passes: the `Origin` is none or `request.base_url`, and
+//!   `authenticity_token` or `X-CSRF-Token` is valid for the session's token (global or for this
+//!   path and method). Rails answers a request that fails it (422). [`Csrf::SkippedForJson`] is
+//!   ResumesController's `skip_before_action :verify_authenticity_token, only: [:create], if:
+//!   -> { request.format.json? }`: Rails merges `only` and `if` into one `unless` list, and a
+//!   callback is skipped when any of them holds, so every JSON request there skips the check.
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use axum::body::{Body, Bytes};
+use axum::extract::Request;
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, Method, header};
+use serde_json::{Map, Value as Json};
+
+use super::html::{self, Accepts, Visit};
+use crate::headers;
+use crate::rails_session::{self, Keys, WardenUser};
+
+/// The largest body a unit reads, as the proxy does.
+const MAX_BODY: usize = 64 * 1024 * 1024;
+
+/// A signed-in write Rust may answer, read as Rails reads it.
+pub struct Write {
+    pub visit: Visit,
+    pub user: WardenUser,
+    /// `request.parameters` without the route's: the query, then the body.
+    pub params: Map<String, Json>,
+    /// `request.request_method`, after Rack::MethodOverride.
+    pub method: Method,
+    /// `request.base_url`, for `redirect_to`'s absolute `Location`.
+    pub base_url: String,
+    /// `cookies[:analytics_consent] == "granted"`: `track_event` would send the event to PostHog.
+    pub analytics_consent: bool,
+}
+
+/// The request as it came: what a unit hands back to Rails.
+pub struct Sent {
+    parts: Parts,
+    body: Bytes,
+}
+
+impl Sent {
+    pub fn into_request(self) -> Request {
+        Request::from_parts(self.parts, Body::from(self.body))
+    }
+}
+
+/// Whether the controller runs `verify_authenticity_token` on a JSON request.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Csrf {
+    #[allow(dead_code)] // the items unit (next commit)
+    Always,
+    SkippedForJson,
+}
+
+/// Reads the request. The write is `None` when Rails should answer it; `Sent` always holds the
+/// request as it came, body included. `Err` when the body cannot be read whole.
+pub async fn read(
+    req: Request,
+    keys: &Keys,
+    accepts: Accepts,
+    csrf: Csrf,
+) -> Result<(Option<Write>, Sent), &'static str> {
+    let read = Visit::read_signed_in_write(&req, keys, accepts);
+    let (parts, body) = req.into_parts();
+    let body = axum::body::to_bytes(body, MAX_BODY)
+        .await
+        .map_err(|_| "front door: request body too large or unreadable")?;
+    let write = read.and_then(|(visit, user)| write(visit, user, &parts, &body, csrf));
+    Ok((write, Sent { parts, body }))
+}
+
+fn write(visit: Visit, user: WardenUser, parts: &Parts, body: &[u8], csrf: Csrf) -> Option<Write> {
+    let headers = &parts.headers;
+    if headers.contains_key("x-http-method-override") {
+        return None;
+    }
+    let mut params = match parts.uri.query() {
+        Some(query) => parse_nested(query)?,
+        None => Map::new(),
+    };
+    let form = match content_type(headers)?.as_deref() {
+        None if body.is_empty() => false,
+        Some("application/x-www-form-urlencoded") => {
+            let body = std::str::from_utf8(body).ok()?;
+            for (key, value) in parse_nested(body)? {
+                params.insert(key, value);
+            }
+            true
+        }
+        Some("application/json") if !body.is_empty() => {
+            let Json::Object(fields) = serde_json::from_slice::<Json>(body).ok()? else {
+                return None;
+            };
+            if !fields.values().all(json_param) {
+                return None;
+            }
+            for (key, value) in fields {
+                params.insert(key, value);
+            }
+            false
+        }
+        _ => return None,
+    };
+    if params.contains_key("locale") || params.contains_key("format") {
+        return None;
+    }
+    let method = match (&parts.method, params.get("_method")) {
+        (_, None) => parts.method.clone(),
+        (&Method::POST, Some(Json::String(name))) if form => {
+            match name.to_ascii_uppercase().as_str() {
+                "DELETE" => Method::DELETE,
+                "PATCH" => Method::PATCH,
+                "PUT" => Method::PUT,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    let base_url = html::base_url(headers)?;
+    let origin = match one(headers, header::ORIGIN)? {
+        Some(origin) => Some(origin.to_str().ok()?.to_string()),
+        None => None,
+    };
+    let csrf_header = match one(headers, header::HeaderName::from_static("x-csrf-token"))? {
+        Some(token) => Some(token.to_str().ok()?.to_string()),
+        None => None,
+    };
+    let param_token = params.get("authenticity_token").and_then(Json::as_str);
+    let verified = rails_session::verified_request(
+        method.as_str(),
+        parts.uri.path(),
+        origin.as_deref(),
+        &base_url,
+        &[param_token, csrf_header.as_deref()],
+        visit.real_token(),
+    );
+    let skipped = csrf == Csrf::SkippedForJson && visit.format == html::Format::Json;
+    if !skipped && verified != Ok(true) {
+        return None;
+    }
+    let analytics_consent =
+        rails_session::request_cookie(headers, "analytics_consent").as_deref() == Some("granted");
+    Some(Write {
+        visit,
+        user,
+        params,
+        method,
+        base_url,
+        analytics_consent,
+    })
+}
+
+/// A header sent at most once: `Some(None)` when absent, `None` when repeated.
+fn one(headers: &HeaderMap, name: header::HeaderName) -> Option<Option<&header::HeaderValue>> {
+    let mut values = headers.get_all(name).iter();
+    match (values.next(), values.next()) {
+        (Some(_), Some(_)) => None,
+        (value, _) => Some(value),
+    }
+}
+
+/// The body's media type, lower case without parameters (`charset`); `Some(None)` when there is
+/// no `Content-Type`, `None` when it is repeated or not text.
+fn content_type(headers: &HeaderMap) -> Option<Option<String>> {
+    Some(match one(headers, header::CONTENT_TYPE)? {
+        None => None,
+        Some(value) => {
+            let value = value.to_str().ok()?;
+            let media = value.split(';').next().unwrap_or_default();
+            Some(media.trim().to_ascii_lowercase())
+        }
+    })
+}
+
+/// A JSON parameter Rails reads as Rust does: no floats (Ruby prints some otherwise), no nulls
+/// in lists (`deep_munge` drops them), integers within `i64`.
+fn json_param(value: &Json) -> bool {
+    match value {
+        Json::Number(n) => n.is_i64(),
+        Json::Array(items) => items.iter().all(|item| !item.is_null() && json_param(item)),
+        Json::Object(fields) => fields.values().all(json_param),
+        _ => true,
+    }
+}
+
+/// Rack's `parse_nested_query` for the keys Rust reads the same: `a`, `a[b]...` (hashes) and a
+/// final `[]` (a list of values). `None` for anything else: `a[][b]`, a key both a value and a
+/// hash, a bad `%`, text that is not UTF-8, spaces or `;` (Rack splits on `& *`).
+pub fn parse_nested(text: &str) -> Option<Map<String, Json>> {
+    if text.contains([' ', ';', '#']) {
+        return None;
+    }
+    let mut params = Map::new();
+    for part in text.split('&').filter(|part| !part.is_empty()) {
+        let (key, value) = match part.split_once('=') {
+            Some((key, value)) => (key, Some(value)),
+            None => (part, None),
+        };
+        let key = String::from_utf8(headers::form_decode(key)?).ok()?;
+        let value = match value {
+            Some(value) => Json::String(String::from_utf8(headers::form_decode(value)?).ok()?),
+            None => Json::Null,
+        };
+        let (name, mut rest) = match key.find('[') {
+            Some(i) if i > 0 => (&key[..i], &key[i..]),
+            None if !key.is_empty() && !key.contains(']') => (key.as_str(), ""),
+            _ => return None,
+        };
+        let mut path = vec![name.to_string()];
+        let mut list = false;
+        while !rest.is_empty() {
+            let inner = rest.strip_prefix('[')?;
+            let (segment, after) = inner.split_once(']')?;
+            if segment.contains('[') {
+                return None;
+            }
+            if segment.is_empty() {
+                if !after.is_empty() {
+                    return None;
+                }
+                list = true;
+            } else {
+                path.push(segment.to_string());
+            }
+            rest = after;
+        }
+        insert(&mut params, &path, value, list)?;
+    }
+    Some(params)
+}
+
+fn insert(map: &mut Map<String, Json>, path: &[String], value: Json, list: bool) -> Option<()> {
+    let (first, rest) = path.split_first()?;
+    if rest.is_empty() {
+        if list {
+            if value.is_null() {
+                return None;
+            }
+            match map
+                .entry(first.clone())
+                .or_insert_with(|| Json::Array(Vec::new()))
+            {
+                Json::Array(items) => items.push(value),
+                _ => return None,
+            }
+        } else {
+            if matches!(map.get(first), Some(Json::Array(_) | Json::Object(_))) {
+                return None;
+            }
+            map.insert(first.clone(), value);
+        }
+        return Some(());
+    }
+    match map
+        .entry(first.clone())
+        .or_insert_with(|| Json::Object(Map::new()))
+    {
+        Json::Object(inner) => insert(inner, rest, value, list),
+        _ => None,
+    }
+}
+
+/// A moment as Rails keeps it in a `timestamp(6)` column: UTC, whole microseconds (Active Record
+/// drops the rest, `apply_seconds_precision`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Stamp {
+    secs: i64,
+    nanos: u32,
+}
+
+impl Stamp {
+    /// `Time.current`, cut to microseconds.
+    pub fn now() -> Self {
+        let since = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or(Duration::ZERO);
+        Self {
+            secs: i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
+            nanos: since.subsec_micros() * 1000,
+        }
+    }
+
+    /// From a `timestamp` as `row_to_json` writes it (`2026-11-01T09:30:15.123456`).
+    pub fn from_row(text: &str) -> Option<Self> {
+        let b = text.as_bytes();
+        let digits = |r: std::ops::Range<usize>| {
+            b.get(r.clone())
+                .is_some_and(|d| d.iter().all(u8::is_ascii_digit))
+                .then(|| text[r].parse::<i64>().ok())
+                .flatten()
+        };
+        if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' {
+            return None;
+        }
+        let (year, month, day) = (digits(0..4)?, digits(5..7)?, digits(8..10)?);
+        let (hour, minute, second) = (digits(11..13)?, digits(14..16)?, digits(17..19)?);
+        let nanos = match &text[19..] {
+            "" => 0,
+            rest => {
+                let fraction = rest.strip_prefix('.')?;
+                if fraction.is_empty()
+                    || fraction.len() > 6
+                    || !fraction.bytes().all(|d| d.is_ascii_digit())
+                {
+                    return None;
+                }
+                format!("{fraction:0<9}").parse::<u32>().ok()?
+            }
+        };
+        Self::from_parts(year, month, day, hour, minute, second, nanos)
+    }
+
+    fn from_parts(
+        year: i64,
+        month: i64,
+        day: i64,
+        hour: i64,
+        minute: i64,
+        second: i64,
+        nanos: u32,
+    ) -> Option<Self> {
+        if !(1..=12).contains(&month)
+            || !(1..=31).contains(&day)
+            || hour > 23
+            || minute > 59
+            || second > 59
+        {
+            return None;
+        }
+        let days = headers::days_from_civil(year, month, day);
+        if headers::civil_from_days(days) != (year, month, day) {
+            return None;
+        }
+        Some(Self {
+            secs: days * 86_400 + hour * 3600 + minute * 60 + second,
+            nanos,
+        })
+    }
+
+    /// `Time.iso8601(text)` for the shape the builder sends (`2026-11-01T09:30:15.123456Z`, or an
+    /// offset `+03:00`): `None` for any other text, which Ruby may read its own way.
+    pub fn parse_iso8601(text: &str) -> Option<Self> {
+        let b = text.as_bytes();
+        if b.len() < 20 || !b.is_ascii() {
+            return None;
+        }
+        let digits = |r: std::ops::Range<usize>| {
+            b.get(r.clone())
+                .is_some_and(|d| d.iter().all(u8::is_ascii_digit))
+                .then(|| text[r].parse::<i64>().ok())
+                .flatten()
+        };
+        if b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
+            return None;
+        }
+        let (year, month, day) = (digits(0..4)?, digits(5..7)?, digits(8..10)?);
+        let (hour, minute, second) = (digits(11..13)?, digits(14..16)?, digits(17..19)?);
+        let mut rest = &text[19..];
+        let mut nanos = 0;
+        if let Some(fraction) = rest.strip_prefix('.') {
+            let end = fraction
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(fraction.len());
+            if end == 0 || end > 9 {
+                return None;
+            }
+            nanos = format!("{:0<9}", &fraction[..end]).parse::<u32>().ok()?;
+            rest = &fraction[end..];
+        }
+        let offset = match rest {
+            "Z" => 0,
+            _ => {
+                let rb = rest.as_bytes();
+                if rb.len() != 6 || rb[3] != b':' || !(rb[0] == b'+' || rb[0] == b'-') {
+                    return None;
+                }
+                let (h, m) = (
+                    rest[1..3].parse::<i64>().ok()?,
+                    rest[4..6].parse::<i64>().ok()?,
+                );
+                if !rest[1..3].bytes().all(|d| d.is_ascii_digit())
+                    || !rest[4..6].bytes().all(|d| d.is_ascii_digit())
+                    || h > 23
+                    || m > 59
+                {
+                    return None;
+                }
+                let sign = if rb[0] == b'-' { -1 } else { 1 };
+                sign * (h * 3600 + m * 60)
+            }
+        };
+        let local = Self::from_parts(year, month, day, hour, minute, second, nanos)?;
+        Some(Self {
+            secs: local.secs - offset,
+            nanos,
+        })
+    }
+
+    /// `floor(6)`: the microseconds a column keeps.
+    pub fn floor_micros(self) -> Self {
+        Self {
+            secs: self.secs,
+            nanos: self.nanos / 1000 * 1000,
+        }
+    }
+
+    fn civil(self) -> (i64, i64, i64, i64, i64, i64) {
+        let days = self.secs.div_euclid(86_400);
+        let rem = self.secs.rem_euclid(86_400);
+        let (year, month, day) = headers::civil_from_days(days);
+        (year, month, day, rem / 3600, rem % 3600 / 60, rem % 60)
+    }
+
+    /// The column's text, for a bind (`2026-11-01 09:30:15.123456`).
+    pub fn column(self) -> String {
+        let (y, mo, d, h, mi, s) = self.civil();
+        format!(
+            "{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}.{:06}",
+            self.nanos / 1000
+        )
+    }
+
+    /// `iso8601(places)` in UTC (`places` 0 prints no fraction).
+    pub fn iso8601(self, places: usize) -> String {
+        let (y, mo, d, h, mi, s) = self.civil();
+        let fraction = if places == 0 {
+            String::new()
+        } else {
+            format!(".{:09}", self.nanos)[..=places].to_string()
+        };
+        format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}{fraction}Z")
+    }
+}
+
+/// Ruby's `blank?` for a string: only whitespace (Unicode's, as `[[:space:]]`).
+pub fn blank(text: Option<&str>) -> bool {
+    text.is_none_or(|t| t.chars().all(char::is_whitespace))
+}
+
+/// `URI::MailTo::EMAIL_REGEXP`:
+/// `\A[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\z`.
+pub fn mailto_email(text: &str) -> bool {
+    let Some((local, domain)) = text.split_once('@') else {
+        return false;
+    };
+    let local_ok = !local.is_empty()
+        && local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".!#$%&'*+/=?^_`{|}~-".contains(&b));
+    let label_ok = |label: &str| {
+        let b = label.as_bytes();
+        !b.is_empty()
+            && b.len() <= 63
+            && b[0].is_ascii_alphanumeric()
+            && b[b.len() - 1].is_ascii_alphanumeric()
+            && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')
+    };
+    local_ok && domain.split('.').all(label_ok)
+}
+
+/// A résumé row's attributes the model validates (`Resume`'s `validates`), as `row_to_json` reads
+/// them: `true` when `valid?` would be. `None` for a value of a type Rust does not expect.
+pub fn resume_valid(row: &Map<String, Json>) -> Option<bool> {
+    let text = |name: &str| -> Option<Option<&str>> {
+        match row.get(name) {
+            None | Some(Json::Null) => Some(None),
+            Some(Json::String(text)) => Some(Some(text.as_str())),
+            Some(_) => None,
+        }
+    };
+    let chars = |t: &str| t.chars().count();
+    let within = |name: &str, min: usize, max: usize| -> Option<bool> {
+        let value = text(name)?;
+        Some(blank(value) || value.is_some_and(|t| (min..=max).contains(&chars(t))))
+    };
+    if !matches!(row.get("user_id"), Some(Json::Number(_))) {
+        return Some(false);
+    }
+    let name = text("complete_name")?;
+    let name_ok = !blank(name) && name.is_some_and(|t| (2..=100).contains(&chars(t)));
+    let email = text("email")?;
+    let email_ok = !blank(email) && email.is_some_and(mailto_email);
+    let ats_ok = match row.get("ats_score") {
+        None | Some(Json::Null) => true,
+        Some(Json::Number(n)) => n.as_i64().is_some_and(|n| n > 0 && n < 101),
+        Some(_) => return None,
+    };
+    Some(
+        name_ok
+            && email_ok
+            && ats_ok
+            && within("phone_number", 0, 50)?
+            && within("city", 0, 100)?
+            && within("country", 0, 100)?
+            && within("professional_summary", 0, 1000)?
+            && within("professional_summary_english", 0, 1000)?
+            && within("title", 3, 100)?
+            && within("target_position", 3, 100)?
+            && within("summary", 0, 1000)?,
+    )
+}
+
+/// `CGI.escape`, as `to_query` escapes a value: letters, digits and `_.-~` kept, a space as `+`,
+/// every other byte as `%XX`.
+pub fn cgi_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'-' | b'~' => {
+                out.push(b as char)
+            }
+            b' ' => out.push('+'),
+            b => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// A redirect Rust answers a signed-in form with, a flash set (as `resume_drafts` and
+/// `resume_writes` do), for `rust/fixtures`: the request carries `session_cookie`
+/// (`_cvcraft_session=...`); returns its `Set-Cookie` lines. Rails must read the flash.
+#[cfg(test)]
+pub fn redirect_for_fixtures(
+    secret_key_base: &str,
+    session_cookie: &str,
+    flash: &'static str,
+    text: &str,
+) -> Vec<String> {
+    let site = html::Site::for_tests(secret_key_base);
+    let req = axum::http::Request::builder()
+        .method(Method::POST)
+        .uri("/resumes/1/resume_draft")
+        .header(header::HOST, "seera.test")
+        .header(header::ACCEPT, "text/html")
+        .header(header::COOKIE, session_cookie)
+        .body(Body::empty())
+        .expect("a request");
+    let (mut visit, _) =
+        Visit::read_signed_in_write(&req, site.keys(), Accepts::HtmlOrJson).expect("signed in");
+    visit.set_flash(flash, text.to_string());
+    let response = visit
+        .redirect(&site, "https://seera.test/resumes")
+        .expect("a redirect");
+    response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().expect("text").to_string())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAGE: &str = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+    const FORM: &str = "application/x-www-form-urlencoded";
+
+    /// What `read` makes of a signed-in request to `path` whose session holds `stored`.
+    async fn read_as(
+        stored: &str,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+        csrf: Csrf,
+    ) -> Option<Write> {
+        let keys = Keys::derive("writes-test-not-a-secret");
+        let session = serde_json::json!({
+            "session_id": "abc",
+            "warden.user.user.key": [[7], "$2a$04$salt"],
+            "_csrf_token": stored,
+        });
+        let raw = keys.write_encrypted(rails_session::SESSION_COOKIE, &session, None);
+        let cookie = format!(
+            "{}={}",
+            rails_session::SESSION_COOKIE,
+            rails_session::escape(&raw)
+        );
+        let mut builder = axum::http::Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "seera.test")
+            .header(header::COOKIE, cookie);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let req = builder
+            .body(Body::from(body.to_string()))
+            .expect("a request");
+        read(req, &keys, Accepts::HtmlOrJson, csrf)
+            .await
+            .expect("a body")
+            .0
+    }
+
+    #[tokio::test]
+    async fn verifies_csrf_as_the_controller_does() {
+        let stored = rails_session::generate_csrf_token();
+        let real = rails_session::RealToken::decode(&stored).expect("a token");
+        let path = "/resumes/7/resume_draft";
+        let html = [("accept", PAGE), ("content-type", FORM)];
+        let json = [("accept", "application/json")];
+        let skip = Csrf::SkippedForJson;
+
+        // A form: its own token, or the global one, passes; none or another form's does not.
+        let own = real.form_authenticity_token_for(path, "post", path);
+        let body = format!("authenticity_token={}", rails_session::escape(&own));
+        let write = read_as(&stored, "POST", path, &html, &body, skip)
+            .await
+            .expect("the form's token");
+        assert_eq!(write.visit.format, html::Format::Html);
+        assert_eq!(write.base_url, "https://seera.test");
+        let global = format!(
+            "authenticity_token={}",
+            rails_session::escape(&real.form_authenticity_token())
+        );
+        assert!(
+            read_as(&stored, "POST", path, &html, &global, skip)
+                .await
+                .is_some()
+        );
+        assert!(
+            read_as(&stored, "POST", path, &html, "", skip)
+                .await
+                .is_none()
+        );
+        let other = real.form_authenticity_token_for("/resumes/7/save_draft", "post", path);
+        let body = format!("authenticity_token={}", rails_session::escape(&other));
+        assert!(
+            read_as(&stored, "POST", path, &html, &body, skip)
+                .await
+                .is_none()
+        );
+        // Another origin fails a form even with its token.
+        let evil = [
+            ("accept", PAGE),
+            ("content-type", FORM),
+            ("origin", "https://evil.example"),
+        ];
+        assert!(
+            read_as(&stored, "POST", path, &evil, &global, skip)
+                .await
+                .is_none()
+        );
+
+        // JSON: ResumesController skips the check (no token, any origin); elsewhere it holds.
+        let write = read_as(&stored, "POST", path, &json, "", skip)
+            .await
+            .expect("JSON skips the check");
+        assert_eq!(write.visit.format, html::Format::Json);
+        let evil_json = [
+            ("accept", "application/json"),
+            ("origin", "https://evil.example"),
+        ];
+        assert!(
+            read_as(&stored, "POST", path, &evil_json, "", skip)
+                .await
+                .is_some()
+        );
+        assert!(
+            read_as(&stored, "POST", path, &json, "", Csrf::Always)
+                .await
+                .is_none()
+        );
+        let header = real.form_authenticity_token();
+        let with_header = [
+            ("accept", "application/json"),
+            ("x-csrf-token", header.as_str()),
+        ];
+        assert!(
+            read_as(&stored, "POST", path, &with_header, "", Csrf::Always)
+                .await
+                .is_some()
+        );
+
+        // `_method` from a form's body, checked against the token for that method.
+        let resume = "/resumes/7";
+        let delete = real.form_authenticity_token_for(resume, "delete", resume);
+        let body = format!(
+            "_method=delete&authenticity_token={}",
+            rails_session::escape(&delete)
+        );
+        let write = read_as(&stored, "POST", resume, &html, &body, skip)
+            .await
+            .expect("a delete form");
+        assert_eq!(write.method, Method::DELETE);
+        let post = real.form_authenticity_token_for(resume, "post", resume);
+        let body = format!(
+            "_method=delete&authenticity_token={}",
+            rails_session::escape(&post)
+        );
+        assert!(
+            read_as(&stored, "POST", resume, &html, &body, skip)
+                .await
+                .is_none()
+        );
+        // Rails leaves these: another override, the override header, a query `_method`.
+        let body = format!(
+            "_method=get&authenticity_token={}",
+            rails_session::escape(&delete)
+        );
+        assert!(
+            read_as(&stored, "POST", resume, &html, &body, skip)
+                .await
+                .is_none()
+        );
+        let overridden = [
+            ("accept", "application/json"),
+            ("x-http-method-override", "DELETE"),
+        ];
+        assert!(
+            read_as(&stored, "POST", resume, &overridden, "", skip)
+                .await
+                .is_none()
+        );
+        assert!(
+            read_as(
+                &stored,
+                "DELETE",
+                "/resumes/7?_method=patch",
+                &json,
+                "",
+                skip
+            )
+            .await
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn parses_nested_forms_as_rack_does() {
+        let params = parse_nested(
+            "_method=delete&authenticity_token=a%2Bb%3D&skill%5Bname%5D=Ruby+on+Rails&skill[level]=x&t[]=1&t[]=2&flag",
+        )
+        .expect("a form");
+        assert_eq!(
+            Json::Object(params),
+            serde_json::json!({
+                "_method": "delete",
+                "authenticity_token": "a+b=",
+                "skill": {"name": "Ruby on Rails", "level": "x"},
+                "t": ["1", "2"],
+                "flag": null,
+            })
+        );
+        assert_eq!(
+            parse_nested("a=1&a=2").map(Json::Object),
+            Some(serde_json::json!({"a": "2"}))
+        );
+        for refused in [
+            "a[][b]=1",
+            "a=1&a[b]=2",
+            "a[b]=1&a=2",
+            "[a]=1",
+            "a]=1",
+            "a=%zz",
+            "a=1;b=2",
+            "a= 1",
+            "a=%ff",
+            "a[]",
+        ] {
+            assert!(parse_nested(refused).is_none(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn stamps_as_rails_prints_them() {
+        let stamp = Stamp::from_row("2026-11-01T09:30:15.123456").expect("a stamp");
+        assert_eq!(stamp.column(), "2026-11-01 09:30:15.123456");
+        assert_eq!(stamp.iso8601(6), "2026-11-01T09:30:15.123456Z");
+        assert_eq!(stamp.iso8601(3), "2026-11-01T09:30:15.123Z");
+        assert_eq!(stamp.iso8601(0), "2026-11-01T09:30:15Z");
+        assert_eq!(
+            Stamp::from_row("2026-11-01T09:30:15").map(|s| s.iso8601(6)),
+            Some("2026-11-01T09:30:15.000000Z".into())
+        );
+        let parsed = Stamp::parse_iso8601("2026-11-01T12:30:15.1234567+03:00").expect("a time");
+        assert_eq!(parsed.iso8601(9), "2026-11-01T09:30:15.123456700Z");
+        assert!(parsed > stamp);
+        assert_eq!(
+            parsed.floor_micros().iso8601(9),
+            "2026-11-01T09:30:15.123456000Z"
+        );
+        for refused in [
+            "2026-11-01 09:30:15Z",
+            "2026-11-01T09:30:15",
+            "2026-13-01T09:30:15Z",
+            "2026-02-30T09:30:15Z",
+            "2026-11-01T09:30:15.Z",
+            "2026-11-01t09:30:15z",
+            "x",
+        ] {
+            assert!(Stamp::parse_iso8601(refused).is_none(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn validates_as_the_resume_model_does() {
+        assert!(mailto_email("sara@example.test"));
+        assert!(mailto_email("a.b+c@x-y.co"));
+        for bad in [
+            "",
+            "a",
+            "a@",
+            "@x.test",
+            "a@-x.test",
+            "a@x-.test",
+            "a@x..test",
+            "a b@x.test",
+            "é@x.test",
+        ] {
+            assert!(!mailto_email(bad), "{bad}");
+        }
+        let row = |extra: Json| {
+            let mut base = serde_json::json!({"user_id": 1, "complete_name": "Sara", "email": "s@x.test", "ats_score": null});
+            base.as_object_mut()
+                .expect("a map")
+                .extend(extra.as_object().expect("a map").clone());
+            base.as_object().expect("a map").clone()
+        };
+        assert_eq!(resume_valid(&row(serde_json::json!({}))), Some(true));
+        assert_eq!(
+            resume_valid(&row(serde_json::json!({"title": " "}))),
+            Some(true)
+        );
+        assert_eq!(
+            resume_valid(&row(serde_json::json!({"title": "ab"}))),
+            Some(false)
+        );
+        assert_eq!(
+            resume_valid(&row(serde_json::json!({"complete_name": "S"}))),
+            Some(false)
+        );
+        assert_eq!(
+            resume_valid(&row(serde_json::json!({"complete_name": "سا"}))),
+            Some(true)
+        );
+        assert_eq!(
+            resume_valid(&row(serde_json::json!({"email": " "}))),
+            Some(false)
+        );
+        assert_eq!(
+            resume_valid(&row(serde_json::json!({"ats_score": 101}))),
+            Some(false)
+        );
+        assert_eq!(
+            resume_valid(&row(serde_json::json!({"phone_number": "1".repeat(51)}))),
+            Some(false)
+        );
+        assert_eq!(resume_valid(&row(serde_json::json!({"city": 5}))), None);
+    }
+
+    #[test]
+    fn escapes_query_values_as_cgi_does() {
+        assert_eq!(cgi_escape("2"), "2");
+        assert_eq!(cgi_escape("a b&c/~é"), "a+b%26c%2F~%C3%A9");
+    }
+}

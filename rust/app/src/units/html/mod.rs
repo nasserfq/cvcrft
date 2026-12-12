@@ -184,7 +184,6 @@ impl Visit {
     /// A signed-in write (POST, PATCH, PUT or DELETE, with a body or none), read as
     /// `read_signed_in_as` reads a GET. The unit still checks its CSRF token (`verified`) before
     /// writing anything: a request that fails it goes to Rails, which refuses it.
-    #[allow(dead_code)] // The write units use it (next commit).
     pub fn read_signed_in_write(
         req: &Request,
         keys: &Keys,
@@ -353,14 +352,12 @@ impl Visit {
     }
 
     /// The session's CSRF token, if it holds one (for `rails_session::verified_request`).
-    #[allow(dead_code)] // The write units use it (next commit).
     pub fn real_token(&self) -> Option<&RealToken> {
         self.real_token.as_ref()
     }
 
     /// `flash[name] = text` (`redirect_to ..., notice:`): the session the answer writes carries it,
     /// as `ActionDispatch::Flash` stores it, for the next request.
-    #[allow(dead_code)] // The write units use it (next commit).
     pub fn set_flash(&mut self, name: &'static str, text: String) {
         self.flash = Some((name, text));
     }
@@ -480,7 +477,6 @@ impl Visit {
     /// `redirect_to location` (302, `Cache-Control: no-cache`, an empty HTML body), with the
     /// flash, the locale and session cookies and the controller's headers. `location` is
     /// absolute, as `redirect_to` makes it from `request.base_url`.
-    #[allow(dead_code)] // The write units use it (next commit).
     pub fn redirect(self, site: &Site, location: &str) -> Option<Response> {
         let mut response = Response::new(Body::empty());
         *response.status_mut() = StatusCode::FOUND;
@@ -493,7 +489,6 @@ impl Visit {
 
     /// `render json: body, status:`: with an ETag for 200 and 201 (Rack::ETag), `no-cache` and
     /// none for any other status.
-    #[allow(dead_code)] // The write units use it (next commit).
     pub fn respond_json_status(
         self,
         site: &Site,
@@ -515,7 +510,6 @@ impl Visit {
     }
 
     /// `head :no_content`: no body, no type.
-    #[allow(dead_code)] // The write units use it (next commit).
     pub fn no_content(self, site: &Site) -> Option<Response> {
         let mut response = Response::new(Body::empty());
         *response.status_mut() = StatusCode::NO_CONTENT;
@@ -526,7 +520,6 @@ impl Visit {
     }
 
     /// The cookies, the controller's headers, the request id and the runtime on an answer.
-    #[allow(dead_code)] // The write units use it (next commit).
     fn finish(self, site: &Site, status: StatusCode, mut response: Response) -> Option<Response> {
         let out = response.headers_mut();
         if let Some(cookie) = &self.set_locale {

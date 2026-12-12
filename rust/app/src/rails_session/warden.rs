@@ -129,6 +129,19 @@ impl PgUsers {
         Self { pool }
     }
 
+    /// A writable pool on the same database, for the units that write rows as Rails would
+    /// (`units::writes`). Its own connections, at most 4, connected on first use.
+    pub fn writer_from_env() -> PgPool {
+        Self::writer_with_options(connect_options(|name| std::env::var(name).ok()))
+    }
+
+    pub fn writer_with_options(options: PgConnectOptions) -> PgPool {
+        PgPoolOptions::new()
+            .max_connections(4)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect_lazy_with(options.application_name("seera-front-door-writes"))
+    }
+
     /// The pool, for units that read other tables through the same read-only connections.
     pub fn pool(&self) -> &PgPool {
         &self.pool
