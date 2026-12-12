@@ -2,7 +2,7 @@
 include:
   - "**/*.{rb,rake,erb}"
 exclude:
-  - "{bin,node_modules,vendor,tmp,log,public,storage}/**/*"
+  - "{bin,node_modules,vendor,tmp,log,public,storage,rust}/**/*"
   - "app/frontend/**/*"
 require:
   - packwerk/privacy/checker
