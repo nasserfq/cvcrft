@@ -11,7 +11,7 @@
 #   rust/rails-server --runner rust/fixtures/seed.rb --admin-inputs FILE  write the admin requests
 #
 # Seeding again replaces the same rows and clears the recording's cache, so a recording always
-# starts from the same database. It refuses any database not named cvcraft_rust_record*. FILE (rust/fixtures/resumes.json) is what ResumesController's
+# starts from the same database. It refuses any database but cvcraft_rust_record (or cvcraft_rust_record_<suffix>). FILE (rust/fixtures/resumes.json) is what ResumesController's
 # section endpoints answer, byte for byte; the Rust tests compare their own answer with it
 # (rust/fixtures/cross-check). --inputs writes rust/inputs/resumes.jsonl: session cookies for
 # these users, encrypted with rust/rails-server's dummy SECRET_KEY_BASE and no expiry, so the
@@ -84,7 +84,10 @@ module RustSeed
 
   def seed!
     database = ActiveRecord::Base.connection.current_database
-    abort "#{database}: seed only a recording database (cvcraft_rust_record*)" unless database.start_with?("cvcraft_rust_record")
+    # cvcraft_rust_record, or a copy of it named cvcraft_rust_record_<suffix> (one per checkout).
+    unless database.match?(/\Acvcraft_rust_record(_\w+)?\z/)
+      abort "#{database}: seed only the recording's database (cvcraft_rust_record or cvcraft_rust_record_*)"
+    end
 
     resume_ids = RESUMES.values + [ ADMIN_RESUME ]
     user_ids = USERS.values.map { |u| u[:id] } + [ GONE_USER_ID ] + ADMIN_USERS
@@ -97,6 +100,8 @@ module RustSeed
       USERS.each do |key, user|
         User.insert!(user.merge(encrypted_password: PASSWORDS.fetch(key), created_at: at(0), updated_at: at(0)))
       end
+      # Signed in with "remember me" once: Devise's sign-out clears it (logout-remembered).
+      User.where(id: USERS[:empty][:id]).update_all(remember_created_at: at(1))
 
       ar = USERS[:ar][:id]
       Resume.insert_all!(uniform([
@@ -418,9 +423,99 @@ module RustSeed
       add.("resume-edit-#{name}", edit.(full), cookie: ar, headers: page.merge("User-Agent" => agent))
     end
   end
+  # The sign-in cases (rust/inputs/auth.jsonl, rust/README.md, Sign-in): the login page and
+  # logout. Anonymous sessions carry a CSRF token, a return path or a flash, as Rails leaves them.
+  def auth_inputs
+    abort "run with rust/rails-server's SECRET_KEY_BASE" unless Rails.application.secret_key_base == RECORD_SECRET_KEY_BASE
+
+    cases = []
+    add = lambda do |name, path, cookie: nil, method: "GET", headers: {}, body: nil|
+      headers = headers.merge("Cookie" => cookie) if cookie
+      entry = { "name" => name, "method" => method, "path" => path }
+      entry["headers"] = headers unless headers.empty?
+      entry["body"] = body if body
+      cases << entry
+    end
+    page = { "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }
+    csrf = Base64.urlsafe_encode64(Digest::SHA256.digest("rust-record-anonymous"), padding: false)
+    anonymous = ->(extra = {}) { session_cookie({ "session_id" => Digest::MD5.hexdigest("rust-record-anonymous"), "_csrf_token" => csrf }.merge(extra)) }
+    flash = ->(flashes, discard: []) { anonymous.("flash" => { "discard" => discard, "flashes" => flashes }) }
+
+    add.("login-ar", "/login", headers: page)
+    add.("login-en", "/login?locale=en", headers: page)
+    add.("login-locale-cookie", "/login", cookie: "locale=en", headers: page)
+    add.("login-session", "/login", cookie: anonymous.(), headers: page)
+    add.("login-return-to", "/login?return_to=%2Fresumes%2Fnew", headers: page)
+    add.("login-return-to-escaped", "/login?return_to=%2Fx%3Fa%3D1%26b%3D%22%3E%3Cb%3E%27", headers: page)
+    add.("login-return-to-empty", "/login?return_to=", headers: page)
+    add.("login-user-return-to", "/login", cookie: anonymous.("user_return_to" => "/resumes"), headers: page)
+    add.("login-otp-step", "/login?otp_sent=true&email=someone%40example.com", headers: page)
+    add.("login-otp-step-en", "/login?locale=en&otp_sent=true&email=someone%40example.com&return_to=%2Fresumes", headers: page)
+    add.("login-otp-step-escaped", "/login?otp_sent=true&email=%22%3E%3Cscript%3Ex%3C%2Fscript%3E+a%26b", headers: page)
+    add.("login-otp-step-no-email", "/login?otp_sent=true", headers: page)
+    add.("login-otp-sent-false", "/login?otp_sent=false&email=someone%40example.com", headers: page)
+    add.("login-email-twice", "/login?otp_sent=true&email=a%40example.com&email=b%40example.com", headers: page)
+    add.("login-flash-alert", "/login", cookie: flash.({ "alert" => "Code invalid <b>&</b>" }), headers: page)
+    add.("login-flash-notice", "/login?locale=en", cookie: flash.({ "notice" => "Signed out" }), headers: page)
+    add.("login-flash-otp-step", "/login?otp_sent=true&email=someone%40example.com",
+         cookie: flash.({ "notice" => "Code sent" }), headers: page)
+    add.("login-flash-both", "/login?otp_sent=true&email=someone%40example.com",
+         cookie: flash.({ "notice" => "Code sent", "alert" => "Too many" }), headers: page)
+    add.("login-flash-discarded", "/login", cookie: flash.({ "notice" => "Old" }, discard: [ "notice" ]), headers: page)
+    add.("login-head", "/login", method: "HEAD")
+    add.("login-accept-html", "/login", headers: { "Accept" => "text/html" })
+    add.("login-chrome", "/login", headers: page.merge("User-Agent" => BROWSERS["chrome"]))
+    add.("login-ios-safari", "/login", headers: page.merge("User-Agent" => BROWSERS["ios-safari"]))
+    # Rails keeps these.
+    add.("login-old-safari", "/login", headers: page.merge("User-Agent" => BROWSERS["old-safari"]))
+    add.("login-signed-in", "/login", cookie: signed_in(:ar), headers: page)
+    add.("login-signed-in-return-to", "/login?return_to=%2Fresumes", cookie: signed_in(:ar), headers: page)
+    add.("login-flash-other", "/login", cookie: flash.({ "timedout" => true }), headers: page)
+    add.("login-query-other", "/login?page=2", headers: page)
+    add.("login-email-array", "/login?otp_sent=true&email%5B%5D=a%40example.com", headers: page)
+    add.("login-remember-me", "/login", cookie: "remember_user_token=x", headers: page)
+    add.("login-json", "/login", headers: { "Accept" => "application/json" })
+    add.("login-post", "/login", method: "POST")
+    logout_cases(add)
+    cases
+  end
+
+  # DELETE /auth/logout as the header's button_to sends it: a POST with `_method=delete`.
+  def logout_cases(add)
+    form = { "Content-Type" => "application/x-www-form-urlencoded", "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }
+    body = "_method=delete&authenticity_token=anything"
+    ar, en = signed_in(:ar), signed_in(:en, csrf: false)
+    add.("logout-ar", "/auth/logout", method: "POST", cookie: ar, headers: form, body: body)
+    add.("logout-ar-cookie", "/auth/logout", method: "POST", cookie: "#{ar}; locale=ar", headers: form, body: body)
+    add.("logout-en", "/auth/logout", method: "POST", cookie: "locale=en; #{en}", headers: form, body: body)
+    add.("logout-locale-differs", "/auth/logout", method: "POST", cookie: "#{en}; locale=en", headers: form,
+         body: "_method=DELETE")
+    add.("logout-return-to", "/auth/logout", method: "POST", cookie: signed_in(:ar, "user_return_to" => "/resumes"),
+         headers: form, body: body)
+    add.("logout-delete", "/auth/logout", method: "DELETE", cookie: ar)
+    add.("logout-turbo", "/auth/logout", method: "POST", cookie: ar,
+         headers: form.merge("Accept" => "text/vnd.turbo-stream.html, text/html, application/xhtml+xml"), body: body)
+    add.("logout-chrome", "/auth/logout", method: "POST", cookie: ar, headers: form.merge("User-Agent" => BROWSERS["chrome"]), body: body)
+    # Rails keeps these.
+    add.("logout-signed-out", "/auth/logout", method: "POST", headers: form, body: body)
+    add.("logout-stale-salt", "/auth/logout", method: "POST", headers: form, body: body,
+         cookie: session_cookie("warden.user.user.key" => [ [ USERS[:ar][:id] ], "$2a$04$notthesaltanymore0000000" ]))
+    add.("logout-remembered", "/auth/logout", method: "POST", cookie: signed_in(:empty), headers: form, body: body)
+    add.("logout-remember-me", "/auth/logout", method: "POST", cookie: "#{ar}; remember_user_token=x", headers: form, body: body)
+    add.("logout-analytics", "/auth/logout", method: "POST", cookie: "#{ar}; analytics_consent=granted", headers: form, body: body)
+    add.("logout-flash", "/auth/logout", method: "POST", headers: form, body: body,
+         cookie: signed_in(:ar, "flash" => { "discard" => [], "flashes" => { "notice" => "Saved" } }))
+    add.("logout-other-param", "/auth/logout", method: "POST", cookie: ar, headers: form, body: "#{body}&locale=en")
+    add.("logout-old-safari", "/auth/logout", method: "POST", cookie: ar, headers: form.merge("User-Agent" => BROWSERS["old-safari"]), body: body)
+    add.("logout-get", "/auth/logout", cookie: ar, headers: { "Accept" => form["Accept"] })
+  end
 end
 
 case ARGV.first
+when "--auth-inputs"
+  out = ARGV.fetch(1)
+  File.write(out, RustSeed.auth_inputs.map { |c| JSON.generate(c) }.join("\n") + "\n")
+  puts "#{out}: #{File.readlines(out).size} requests"
 when "--inputs", "--admin-inputs"
   out = ARGV.fetch(1)
   cases = ARGV.first == "--inputs" ? RustSeed.inputs : RustSeed.admin_inputs

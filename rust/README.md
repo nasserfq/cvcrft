@@ -11,11 +11,11 @@ answer itself (see Units). Plan:
 | `app/src/units/` | The routes Rust answers, one file per unit, each with its kill switch. |
 | `app/src/rails_session/` | The Rails session in Rust: the `_cvcraft_session` cookie, Devise's remember-me cookie, the Warden user and CSRF tokens, byte-compatible with Rails (see Session). The HTML page units read and write it. |
 | `app/src/units/html/`, `app/src/templates/` | What the HTML page units share (who Rust may serve, session and CSRF tokens, locale, headers, `t`, `seera_icon`, asset paths) and the app's ERB views as minijinja templates (see HTML pages). |
-| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés). `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). |
+| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés); it seeds only `cvcraft_rust_record` or a `cvcraft_rust_record_<suffix>` copy (`DATABASE_NAME`), one per checkout. `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). |
 | `app/src/units/admin/` | The admin panel's read pages: Administrate's views as strings (`page.rs`), the Basic auth and queries (`mod.rs`), the Health page and its Redis client (`health.rs`). See Admin. |
 | `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
-| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `admin.jsonl` the admin pages (`fixtures/seed.rb --admin-inputs`). |
+| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `auth.jsonl` the login page and logout (`fixtures/seed.rb --auth-inputs`, see Sign-in), `admin.jsonl` the admin pages (`fixtures/seed.rb --admin-inputs`). |
 | `rails-server` | Starts Rails for record, replay and a local front door: production env behind Thruster (or `RUST_RECORD_ENV=test`), feature flags off, no cloud keys. `--front-door` puts the front door between Thruster and Puma. `--prepare` sets up its database and Vite build. `--runner FILE` runs `bin/rails runner FILE` in the same environment. |
 | `front-door` | The build replay tests: `rails-server --front-door`, Thruster → front door → Puma as in the image. |
 | `app-cases/` | The recording. Git-ignored: `bin/rust-record` writes it again. |
@@ -61,11 +61,11 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`297/297 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (26.9% now: the résumé cases include 25 and the admin cases 11 that Rails
-must keep, such as signed-out visits, and six `*-old-safari` cases get Rails' 406).
+`302/302 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (28.8% now: the résumé and sign-in cases include 42 that Rails
+must keep, such as signed-out visits, and eight `*-old-safari` cases get Rails' 406).
 For the same cases it only goes down. With
-every kill switch set to `original` it is 97.3%, not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 97.4%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -86,6 +86,8 @@ back.
 | Admin users | `RUST_ANYTHING_UNIT_ADMIN_USERS` | `Admin::UsersController#index` (`/admin`, `/admin/users`) and `#show` (`/admin/users/:id`), and their 401. See Admin |
 | Admin résumés | `RUST_ANYTHING_UNIT_ADMIN_RESUMES` | `Admin::ResumesController#index` (`/admin/resumes`) and `#show` (`/admin/resumes/:id`), and their 401. See Admin |
 | Admin health | `RUST_ANYTHING_UNIT_ADMIN_HEALTH` | `Admin::HealthController#show` (`/admin/health`) and its 401. See Admin |
+| Login | `RUST_ANYTHING_UNIT_LOGIN` | `AuthController#login` (`GET /login`): the email step and the code step (`otp_sent=true`), with the flash and the social buttons, for a visitor who is not signed in. See Sign-in |
+| Logout | `RUST_ANYTHING_UNIT_LOGOUT` | `AuthController#logout` (`DELETE /auth/logout`, or the header's POST with `_method=delete`) for a signed-in user: Warden's `logout(:user)` on the session, then the redirect to `/?signed_out=true`. See Sign-in |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
@@ -99,7 +101,8 @@ Thruster sits in front of the front door, so it gzips, caches and adds
 make what Rails makes, and gzip requests are answered by Rust too.
 
 Not ported yet, and why (the admin panel's read pages are in Rust, see Admin): `PATCH /locale/:locale` (saves a signed-in user's
-locale), the HTML pages for signed-in visitors other than the résumé edit page (the
+locale), the email code's `POST /auth/send_otp` and `POST /auth/verify_otp` and social sign-in
+(see Sign-in), the HTML pages for signed-in visitors other than the résumé edit page (the
 app layout and its signed-in header are ported for it; each page's view is next) and
 every route after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
 keeps checking Rails through the front door.
@@ -230,6 +233,68 @@ parameter, a user with no CSRF token yet, a draft, an empty résumé, `?step=2`,
 `user_return_to`, another user's résumé and a missing one (404); and what Rails keeps: signed
 out, a flash, a stale salt, a float, an odd id, another query key, JSON, remember-me, and the
 three browsers.
+
+## Sign-in
+
+Phase 7: the pages around sign-in move; signing in itself stays in Rails.
+
+`GET /login` (`app/src/units/login.rs`, `templates/auth/login.html` from
+packs/accounts/app/views/auth/login.html.erb) as `AuthController#login` renders it for a visitor
+who is not signed in. Who Rust serves is who the HTML pages serve (see HTML pages), plus:
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| the view's query keys `return_to`, `otp_sent` and `email` (last one wins, a key without `=` is nil), printed escaped | any other key, `email[]` and other nested keys |
+| a session with a `user_return_to` (kept as it is) and a flash of `notice` and `alert` texts: shown once and taken out of the session, as `commit_flash` does (discarded entries dropped) | a Warden user (`redirect_if_authenticated` sends them on), a flash holding anything else |
+| the social buttons of the providers whose variables are all set (`SocialAuth.configured`, read at start as Rails reads them at boot), each `button_to` with its per-form token, the logos read from `auth/_social_logo.html.erb` | |
+
+Every form gets its own masked copy of the session's token, as each `form_authenticity_token`
+call does. The recording has no social provider on, so the buttons were compared by hand: with
+Google, Apple and LinkedIn set, `/login`, `/login?locale=en&return_to=%2Fresumes` and the code step
+are byte for byte Rails' once the tokens are masked out.
+
+`DELETE /auth/logout` (`app/src/units/logout.rs`) as `AuthController#logout` answers a signed-in
+user. Rails skips the forgery check for it, and so does Rust. Rust answers the header's form (a
+POST of `_method=delete` and `authenticity_token`, form-encoded, under 4 KB with a
+`Content-Length`) or a DELETE with no body, with any `Accept`, when: the session is signed in as
+for the résumé pages (no flash, no remember-me cookie), the user is found with the session's salt,
+`remember_created_at` is nil (Devise's `forget_me!` then saves nothing), the `analytics_consent`
+cookie is not `granted` (`track_event` would call PostHog) and the locale needs no
+`update_column`. It answers Rails' redirect: 302 to `/?signed_out=true` on the request's host,
+`Cache-Control: no-cache`, the locale cookie `switch_locale` sets, and the session cookie without
+`warden.user.user.key` (and `warden.user.user.session`), its id, CSRF token and return path kept,
+as Warden's `logout(:user)` leaves it. Everything else goes to Rails: signed out (Rails redirects
+to the login page), a remembered user, analytics consent, other body keys (`locale`, `user[...]`),
+`X-HTTP-Method-Override`, multipart, chunked or larger bodies, XHR, refused browsers, GET (404).
+
+Stays in Rails, and why:
+
+- `POST /auth/send_otp` and `POST /auth/verify_otp`. Their `rate_limit`s count in `Rails.cache`,
+  which is Solid Cache in Postgres (`cvcraft_production_cache`), not Redis: a Rust copy would have
+  to write Solid Cache's entries (Rails' cache coder, `key_hash`, its upsert and expiry) exactly,
+  or the two sides would each allow the limit. `send_otp` also enqueues `SendOtpEmailJob` through
+  ActiveJob's Sidekiq adapter (job id, `enqueued_at`, the wrapper's fields) and replaces the codes
+  in one transaction; `verify_otp` creates users (BCrypt, `find_or_create_by!` races), records
+  consent, signs in (Warden `set_user` renews the session id, Devise's CSRF cleaner drops the
+  token) and calls PostHog. Rust writes nothing here until each of those is reproduced and
+  cross-checked; Rust's code step posts to Rails unchanged.
+- Google, Apple and LinkedIn sign-in (`/users/auth/*`, `/auth/apple/form_post`): OmniAuth keeps
+  its `state` (and Apple's nonce) in the session and checks it on the callback, which also talks
+  to the provider. Rust only prints the buttons; OmniAuth answers them.
+- `GET /auth/status` (no caller found) and every other accounts route.
+
+Cases (`login-*`, `logout-*` in `inputs/auth.jsonl`): Arabic and English, the locale cookie, a
+session with a token, `return_to` plain, empty and with characters to escape, a `user_return_to`,
+the code step (with and without an email, escaped, `otp_sent=false`, a repeated email), each
+flash (alert, notice, both, discarded), HEAD, `Accept: text/html`, two browsers; logout as the
+form, with `_method=DELETE`, as DELETE, from Turbo, with and without the locale cookie, a
+`user_return_to`, Chrome; and what Rails keeps for each. `logout-remembered` signs out the seeded
+user with `remember_created_at` set: Rails answers it in the recording's first run and clears the
+column, so later runs and replays find it forgotten and Rust answers it (the same redirect).
+`fixtures/cross-check` has Rails read the session Rust leaves on the login page (no flash, the
+return path kept) and accept its forms' tokens on `POST /auth/verify_otp`, and find Rust's
+logged-out session signed out, with a token that still passes, and equal to what Rails' own
+logout leaves.
 
 ## Admin
 

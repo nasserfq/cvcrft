@@ -111,6 +111,48 @@ ActiveRecord::Base.transaction do
   status = send.(:patch, "/locale/ar", page["set_cookie"], page["form_token"])
   check.(status == 422, "PATCH /locale/ar with the /locale/en form's token: #{status}")
 
+  # The login page Rust rendered (units::login) for a session with a flash and a return path:
+  # Rails reads it without the flash, and the forms' tokens pass forgery protection (verify_otp
+  # with no code answers "email and code required", a refused token "page expired"; nothing is
+  # sent or written either way).
+  login = requests.fetch("login")
+  session = RustFixtures.read("_cvcraft_session", raw_value.(login["set_cookie"]))
+  check.(session.is_a?(Hash) && session.keys.sort == %w[_csrf_token session_id user_return_to] &&
+         session["user_return_to"] == "/resumes", "/login: Rails read the session as #{session.inspect}")
+  check.(login["shows_flash"], "/login: the page shows the flash")
+  expected_alert = I18n.with_locale(:ar) { I18n.t("ux_i18n.auth.email_and_code_required") }
+  %w[email_form_token otp_form_token].each do |form|
+    send.(:post, "/auth/verify_otp", login["set_cookie"], login[form])
+    alert = app.flash[:alert]
+    check.(app.response.status == 302 && alert == expected_alert,
+           "POST /auth/verify_otp with the login page's #{form}: #{app.response.status}, #{alert.inspect}")
+  end
+
+  # Logout as Rust signs the user out (units::logout): the same redirect, Rails finds nobody
+  # signed in, the session keeps its CSRF token.
+  logout = requests.fetch("logout")
+  check.(logout["location"] == "https://#{RustFixtures::HOST}/?signed_out=true", "logout: Location #{logout['location']}")
+  session = RustFixtures.read("_cvcraft_session", raw_value.(logout["set_cookie"]))
+  check.(session.is_a?(Hash) && session.keys.sort == %w[_csrf_token session_id],
+         "logout: Rails read the session as #{session.inspect}")
+  status = send.(:get, "/profile", logout["set_cookie"])
+  check.(status == 302 && app.response.location.include?("/login"), "GET /profile after Rust's logout: #{status}")
+  status = send.(:patch, "/locale/en", logout["set_cookie"], logout["token"])
+  check.(status == 302, "PATCH /locale/en after Rust's logout with the session's token: #{status}")
+
+  # And Rails' own logout of the same session leaves what Rust leaves.
+  signed_in_cookie = requests["signed_in"]
+  app.reset!
+  app.host! RustFixtures::HOST
+  app.https!
+  app.delete("/auth/logout", headers: RustFixtures::BROWSER.merge("Cookie" => pair.(signed_in_cookie)))
+  rails_logout = RustFixtures.session_cookie(app)["rails_reads"]
+  before = RustFixtures.read("_cvcraft_session", raw_value.(signed_in_cookie))
+  check.(app.response.status == 302 && app.response.location == logout["location"],
+         "Rails' logout: #{app.response.status} to #{app.response.location}")
+  check.(rails_logout == before.except("warden.user.user.key"),
+         "Rails' logout left #{rails_logout.inspect}, Rust's #{session.inspect}")
+
   raise ActiveRecord::Rollback
 end
 

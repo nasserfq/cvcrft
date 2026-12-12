@@ -217,7 +217,7 @@ impl Admin {
         title: &str,
         main: &str,
     ) -> Option<String> {
-        let token = visit.csrf_token()?;
+        let token = visit.masked_token()?;
         Some(page::layout(
             &page::Layout {
                 stylesheet: &self.stylesheet,
