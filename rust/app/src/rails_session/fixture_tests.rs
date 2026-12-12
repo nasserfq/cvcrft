@@ -372,6 +372,47 @@ fn writes_fixtures_for_rails() {
         .expect("the page writes the session")
         .clone();
 
+    // The login page for a visitor Rails left a flash and a return path for: Rails must read
+    // the session without the flash and take the forms' tokens. Then logout: Rails must find the
+    // session signed out, with its CSRF token still good.
+    let flashed = {
+        let mut session = anonymous.clone();
+        session.insert("user_return_to".into(), json!("/resumes"));
+        session.insert(
+            "flash".into(),
+            json!({"discard": [], "flashes": {"alert": "Rust fixture alert"}}),
+        );
+        let raw = keys.write_encrypted(SESSION_COOKIE, &Value::Object(session), None);
+        format!("{SESSION_COOKIE}={}", super::escape(&raw))
+    };
+    let (login_cookies, login_page) = crate::units::login::render_for_fixtures(
+        secret,
+        "/login?otp_sent=true&email=rust-fixture%40example.test",
+        &flashed,
+    );
+    let login_session = login_cookies
+        .iter()
+        .find(|line| line.starts_with(SESSION_COOKIE))
+        .expect("the login page writes the session")
+        .clone();
+    let email_form = &login_page[login_page
+        .find("id=\"email-form\"")
+        .expect("the email form")..];
+    let otp_form = &login_page[login_page
+        .find("action=\"/auth/verify_otp\"")
+        .expect("the code form")..];
+    let signed_in_cookie = {
+        let raw = keys.write_encrypted(SESSION_COOKIE, &Value::Object(signed_in.clone()), None);
+        format!("{SESSION_COOKIE}={}", super::escape(&raw))
+    };
+    let (logout_location, logout_cookies) =
+        crate::units::logout::sign_out_for_fixtures(secret, &signed_in_cookie, "ar");
+    let logout_session = logout_cookies
+        .iter()
+        .find(|line| line.starts_with(SESSION_COOKIE))
+        .expect("logout writes the session")
+        .clone();
+
     let fixtures = json!({
         "written_at": message::iso8601_ms(now),
         "secret_key_base": rails["secret_key_base"],
@@ -389,6 +430,17 @@ fn writes_fixtures_for_rails() {
                 "set_cookie": page_session,
                 "meta_token": crate::units::pages::attribute_after(&page, "name=\"csrf-token\" content=\""),
                 "form_token": crate::units::pages::attribute_after(&page, "name=\"authenticity_token\" value=\""),
+            },
+            "login": {
+                "set_cookie": login_session,
+                "email_form_token": crate::units::pages::attribute_after(email_form, "name=\"authenticity_token\" id=\"authenticity_token\" value=\""),
+                "otp_form_token": crate::units::pages::attribute_after(otp_form, "name=\"authenticity_token\" id=\"authenticity_token\" value=\""),
+                "shows_flash": login_page.contains("Rust fixture alert"),
+            },
+            "logout": {
+                "location": logout_location,
+                "set_cookie": logout_session,
+                "token": real.form_authenticity_token_for("/locale/en", "patch", "/"),
             },
         },
     });

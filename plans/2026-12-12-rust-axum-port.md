@@ -138,6 +138,32 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - Production: as 3a, off until `SECRET_KEY_BASE` is a deploy secret; with `BILLING_TESTERS`,
   `COACH_TESTERS` and `SEERA_APPLY_TESTERS` naming one tester, that tester's edits stay with Rails.
 
+## Phase 7 status
+
+- Rust answers the login page, `GET /login` (`RUST_ANYTHING_UNIT_LOGIN`, `rust/README.md`, Sign-in): the
+  email step and the code step (`otp_sent=true`) for a visitor who is not signed in, with the flash
+  `send_otp` and `verify_otp` leave (shown once, then taken out of the session), `return_to` and
+  `email` escaped, a masked token per form, and the Google, Apple and LinkedIn buttons whose
+  variables are set (per-form tokens; compared with Rails by hand, as the recording has none on).
+- Rust answers logout, `DELETE /auth/logout` (`RUST_ANYTHING_UNIT_LOGOUT`): the header's
+  `_method=delete` form or a plain DELETE, for a signed-in user found with the session's salt whose
+  `remember_created_at` is nil and who has not granted analytics consent: the session loses the Warden
+  key and keeps its id, CSRF token and return path, then Rails' 302 to `/?signed_out=true`. No
+  database write (`forget_me!` saves nothing then); the rest goes to Rails.
+- Stay in Rails: `POST /auth/send_otp` and `/auth/verify_otp` (their rate limits count in Solid
+  Cache, not Redis; the Sidekiq job, the code's transaction, user creation, consent, the session
+  renewal and PostHog are not reproduced and cross-checked yet), OmniAuth's request and callback
+  phases (state and nonce in the session, the provider's token exchange), `GET /auth/status`.
+- Recording: 49 `login-*` and `logout-*` cases in `rust/inputs/auth.jsonl` (`seed.rb --auth-inputs`);
+  replay 302/302, fallback 28.8% (87/302); `RUST_ANYTHING_UNIT_LOGIN=original`: 302/302, 36.4%;
+  `RUST_ANYTHING_UNIT_LOGOUT=original`: 302/302, 31.8%; every switch `original`: 302/302, 97.4% (the
+  rest Thruster cache hits). `rust/fixtures/cross-check` has Rails read the sessions Rust leaves on
+  the login page and after logout, accept the login forms' tokens, and match its own logout.
+- `seed.rb` now seeds a `cvcraft_rust_record_<suffix>` copy too (`DATABASE_NAME`), so checkouts can
+  record side by side; they still share `cvcraft_production_cache`, so one checkout's seed can clear
+  another's Rails cache mid-recording (home's `Link` header then differs; record again).
+- Production: as the other page units, off until `SECRET_KEY_BASE` is a deploy secret.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

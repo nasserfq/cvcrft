@@ -9,6 +9,8 @@
 
 pub mod home;
 pub mod html;
+pub mod login;
+pub mod logout;
 pub mod pages;
 pub mod resume_edit;
 pub mod resumes;
@@ -98,6 +100,20 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", seo::SWITCH),
         }
     }
+    if on(login::SWITCH) {
+        match site()
+            .and_then(|site| login::Login::load(root, site, |name| std::env::var(name).ok()))
+        {
+            Ok(login) => {
+                let login = Arc::new(login);
+                router = router.route(
+                    login::PATH,
+                    any(move |state, req| login::serve(login.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", login::SWITCH),
+        }
+    }
     // One read-only pool for every unit that reads the database (it connects on first use).
     let db = crate::rails_session::PgUsers::from_env();
     if on(home::SWITCH) {
@@ -113,6 +129,18 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", home::SWITCH),
+        }
+    }
+    if on(logout::SWITCH) {
+        match site() {
+            Ok(site) => {
+                let logout = Arc::new(logout::Logout::new(site, db.clone()));
+                router = router.route(
+                    logout::PATH,
+                    any(move |state, req| logout::serve(logout.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", logout::SWITCH),
         }
     }
     if on(resumes::SWITCH) {
