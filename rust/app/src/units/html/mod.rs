@@ -38,6 +38,8 @@ const HTML: &str = "text/html; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
 /// Rails' default `Cache-Control` for an answer that sets none.
 const PRIVATE: &str = "max-age=0, private, must-revalidate";
+/// Rack::ETag's `Cache-Control` for an answer it does not tag (a status other than 200 or 201).
+const NO_CACHE: &str = "no-cache";
 
 /// Query keys a page may carry that Rails reads nowhere on these pages (campaign tags), besides
 /// `locale`. Any other key, `format` and the route's own names included, goes to Rails.
@@ -108,6 +110,29 @@ pub struct Visit {
     skip_session: bool,
     /// The query parameters a unit let through (`harmless`), as `params` reads them.
     params: Vec<(String, Option<String>)>,
+    /// `request.format` as Rails negotiates it (`Format::Html` for the page units).
+    pub format: Format,
+}
+
+/// `request.format` for a JSON endpoint, as `formats` reads it: the path's `.json`
+/// (`params[:format]`), else `Accept`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Html,
+    Json,
+    /// `*/*`: `respond_to` picks its first format.
+    Any,
+}
+
+/// What a unit lets `Accept` (and the path's format) be.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Accepts {
+    /// A page: an HTML `Accept` only (`html_accept`).
+    Html,
+    /// A JSON endpoint; `true` when the path ended in `.json`.
+    Json(bool),
+    /// A form posted with POST or DELETE whose answer is a redirect: no format read, no `Vary`.
+    Form,
 }
 
 /// Which sessions a unit serves.
@@ -118,6 +143,8 @@ enum Sessions {
     /// A Warden user, and besides it only `session_id`, `_csrf_token` and `user_return_to` (no
     /// flash). The user is checked against the database before the answer (`sign_in`).
     SignedIn,
+    /// The admin panel: `Anonymous`, or a session `SignedIn` would take, Warden user unchecked.
+    Admin,
     /// No Warden user: what `Anonymous` allows, a `user_return_to` and a flash of `notice` and
     /// `alert` texts (the login page, which shows them).
     Flashed,
@@ -164,7 +191,19 @@ impl Flash {
 impl Visit {
     /// The visit, or `None` when Rails should answer it.
     pub fn read(req: &Request, keys: &Keys) -> Option<Self> {
-        let (mut visit, _) = Self::read_as(req, keys, Sessions::Anonymous, &[], false)?;
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Anonymous, &[], Accepts::Html)?;
+        visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
+        Some(visit)
+    }
+
+    /// An admin page's visit (`Administrate::ApplicationController`, which has none of
+    /// ApplicationController's callbacks: no `allow_browser`, no `switch_locale`, so English and
+    /// no locale cookie). The query is the unit's to read (`None` here only for one Rails could
+    /// not parse as UTF-8). The session may also hold a Warden user and a return path, which the
+    /// panel never reads and the cookie store writes back as they are; a flash or any other key
+    /// goes to Rails. The page prints CSRF tokens, made as `read` makes them.
+    pub fn read_admin(req: &Request, keys: &Keys) -> Option<Self> {
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Admin, &[], Accepts::Html)?;
         visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
         Some(visit)
     }
@@ -173,7 +212,7 @@ impl Visit {
     /// session (`Sessions::Flashed`), and the query keys in `harmless`, which `param` reads. The
     /// flash is taken out of the session, as `commit_flash` does once the page has read it.
     pub fn read_flashed(req: &Request, keys: &Keys, harmless: &[&str]) -> Option<(Self, Flash)> {
-        let (mut visit, _) = Self::read_as(req, keys, Sessions::Flashed, harmless, false)?;
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Flashed, harmless, Accepts::Html)?;
         let flash = match visit.session.shift_remove("flash") {
             Some(value) => Flash::from_session(&value)?,
             None => Flash::default(),
@@ -186,7 +225,7 @@ impl Visit {
     /// POST or DELETE whose body the unit has read and checked itself, with any `Accept` (the
     /// answer is a redirect).
     pub fn read_signed_in_form(req: &Request, keys: &Keys) -> Option<(Self, WardenUser)> {
-        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn, &[], true)?;
+        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Form)?;
         visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
             Some(token) => Some(RealToken::decode(token.as_str()?)?),
             None => None,
@@ -202,7 +241,7 @@ impl Visit {
         if req.method() != Method::POST {
             return None;
         }
-        let (mut visit, _) = Self::read_as(req, keys, Sessions::Flashed, &[], true)?;
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Flashed, &[], Accepts::Form)?;
         if visit.session.contains_key("flash") {
             return None;
         }
@@ -271,7 +310,26 @@ impl Visit {
         keys: &Keys,
         harmless: &[&str],
     ) -> Option<(Self, WardenUser)> {
-        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn, harmless, false)?;
+        let (mut visit, user) =
+            Self::read_as(req, keys, Sessions::SignedIn, harmless, Accepts::Html)?;
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, user?))
+    }
+
+    /// A signed-in visit to a JSON endpoint (`render json:`), with the format Rails negotiates:
+    /// `json_path` when the route's path ended in `.json` (`params[:format]`, `Accept` unread),
+    /// else from `Accept` (`json_accept`). The session's CSRF token is left as it is: a JSON
+    /// answer prints none. `None` when Rails should answer, as `read_signed_in`.
+    pub fn read_signed_in_json(
+        req: &Request,
+        keys: &Keys,
+        json_path: bool,
+    ) -> Option<(Self, WardenUser)> {
+        let (mut visit, user) =
+            Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Json(json_path))?;
         visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
             Some(token) => Some(RealToken::decode(token.as_str()?)?),
             None => None,
@@ -284,26 +342,39 @@ impl Visit {
         keys: &Keys,
         sessions: Sessions,
         harmless: &[&str],
-        form: bool,
+        accepts: Accepts,
     ) -> Option<(Self, Option<WardenUser>)> {
         let started = Instant::now();
         let now = SystemTime::now();
         let (method, headers) = (req.method(), req.headers());
-        let method_ok = if form {
+        let method_ok = if accepts == Accepts::Form {
             method == Method::POST || method == Method::DELETE
         } else {
             (method == Method::GET || method == Method::HEAD) && !headers::has_body(headers)
         };
         if !method_ok
             || headers::upgrades(headers)
-            || !headers::browser_allowed(headers)
+            || (sessions != Sessions::Admin && !headers::browser_allowed(headers))
             || headers.contains_key("x-requested-with")
         {
             return None;
         }
-        // A form's answer is a redirect, which reads no format and sends no `Vary`.
-        let vary_accept = if form { false } else { html_accept(headers)? };
-        let query = Query::read(req.uri().query(), harmless)?;
+        let (format, vary_accept) = match accepts {
+            Accepts::Html => (Format::Html, html_accept(headers)?),
+            Accepts::Json(true) => (Format::Json, false),
+            Accepts::Json(false) => json_accept(headers)?,
+            // A form's answer is a redirect, which reads no format and sends no `Vary`.
+            Accepts::Form => (Format::Html, false),
+        };
+        let query = if sessions == Sessions::Admin {
+            Query {
+                locale: None,
+                empty: req.uri().query().is_none_or(str::is_empty),
+                params: Vec::new(),
+            }
+        } else {
+            Query::read(req.uri().query(), harmless)?
+        };
         let cookies = Cookies::read(headers)?;
         if cookies.get("remember_user_token").is_some() {
             return None;
@@ -323,6 +394,7 @@ impl Visit {
             Sessions::Anonymous if anonymous(&session) => None,
             Sessions::Flashed if flashed(&session) => None,
             Sessions::SignedIn if signed_in(&session) => Some(WardenUser::from_session(&session)?),
+            Sessions::Admin if anonymous(&session) || signed_in(&session) => None,
             _ => return None,
         };
         let cookie_locale = cookies.get("locale").cloned().flatten();
@@ -333,14 +405,19 @@ impl Visit {
                 query.empty && cookies.get(SESSION_COOKIE).is_none() && locale.is_none_or(is_blank),
             ),
         };
-        let locale = locale_for(query.locale.as_deref(), cookie_locale.as_deref(), None);
-        let set_locale = set_locale_cookie(
-            cookie_locale.as_deref(),
-            query.locale.as_deref(),
-            locale,
-            false,
-            now,
-        );
+        let (locale, set_locale) = if sessions == Sessions::Admin {
+            ("en", None)
+        } else {
+            let locale = locale_for(query.locale.as_deref(), cookie_locale.as_deref(), None);
+            let set_locale = set_locale_cookie(
+                cookie_locale.as_deref(),
+                query.locale.as_deref(),
+                locale,
+                false,
+                now,
+            );
+            (locale, set_locale)
+        };
         let mut none_match = headers.get_all(header::IF_NONE_MATCH).iter();
         let if_none_match = match (none_match.next(), none_match.next()) {
             (Some(_), Some(_)) => return None,
@@ -363,6 +440,7 @@ impl Visit {
             first_visit,
             skip_session: false,
             params: query.params,
+            format,
         };
         Some((visit, user))
     }
@@ -439,6 +517,11 @@ impl Visit {
             .map(RealToken::form_authenticity_token)
     }
 
+    /// When the request was read, as the wall clock had it.
+    pub fn now(&self) -> SystemTime {
+        self.now
+    }
+
     /// `sign_out(:user)` on the session: Warden's `logout(:user)` deletes the user's key and its
     /// `warden.user.user.session`, and keeps everything else (session id and CSRF token too).
     pub fn sign_out(&mut self) {
@@ -510,6 +593,23 @@ impl Visit {
     /// `stylesheet_link_tag` sends.
     pub fn respond_json(self, site: &Site, body: String) -> Option<Response> {
         self.respond_as(site, body, JSON, PRIVATE, None)
+    }
+
+    /// `render json:, status:` of an encoded body for a status other than 200 or 201: no ETag
+    /// (Rack::ETag tags only those), so no 304 either, and Rack::ETag's `no-cache`.
+    pub fn respond_json_status(
+        mut self,
+        site: &Site,
+        body: String,
+        status: StatusCode,
+    ) -> Option<Response> {
+        self.if_none_match = None;
+        let mut response = self.respond_as(site, body, JSON, NO_CACHE, None)?;
+        *response.status_mut() = status;
+        response.headers_mut().remove(header::ETAG);
+        site.rails
+            .controller_headers(status, response.headers_mut());
+        Some(response)
     }
 
     fn respond_as(
@@ -704,6 +804,36 @@ fn html_accept(headers: &HeaderMap) -> Option<bool> {
         Some(true)
     } else {
         None
+    }
+}
+
+/// `request.format` from `Accept` for a path without a format, and whether Rails answers
+/// `Vary: Accept` (`should_apply_vary_header?`): none or a browser's is HTML with no `Vary`;
+/// exactly `application/json`, `*/*` or `text/html` is that format with a `Vary`. `None` for any
+/// other `Accept`.
+fn json_accept(headers: &HeaderMap) -> Option<(Format, bool)> {
+    match html_accept(headers) {
+        Some(false) => Some((Format::Html, false)),
+        Some(true) => {
+            let accept = headers.get(header::ACCEPT)?.as_bytes();
+            Some((
+                if accept == b"*/*" {
+                    Format::Any
+                } else {
+                    Format::Html
+                },
+                true,
+            ))
+        }
+        None => {
+            let mut accepts = headers.get_all(header::ACCEPT).iter();
+            match (accepts.next(), accepts.next()) {
+                (Some(accept), None) if accept.as_bytes() == b"application/json" => {
+                    Some((Format::Json, true))
+                }
+                _ => None,
+            }
+        }
     }
 }
 
@@ -944,6 +1074,35 @@ mod tests {
         assert_eq!(vary("application/json"), None);
         assert_eq!(vary("application/json, text/html"), None);
         assert_eq!(vary("text/plain"), None);
+    }
+
+    #[test]
+    fn json_endpoint_formats_as_rails_negotiates_them() {
+        let browser = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+        assert_eq!(json_accept(&headers(&[])), Some((Format::Html, false)));
+        assert_eq!(
+            json_accept(&headers(&[("accept", browser)])),
+            Some((Format::Html, false))
+        );
+        assert_eq!(
+            json_accept(&headers(&[("accept", "application/json")])),
+            Some((Format::Json, true))
+        );
+        assert_eq!(
+            json_accept(&headers(&[("accept", "*/*")])),
+            Some((Format::Any, true))
+        );
+        assert_eq!(
+            json_accept(&headers(&[("accept", "text/html")])),
+            Some((Format::Html, true))
+        );
+        for other in [
+            "application/json, text/plain",
+            "text/plain",
+            "application/xml",
+        ] {
+            assert_eq!(json_accept(&headers(&[("accept", other)])), None, "{other}");
+        }
     }
 
     #[test]

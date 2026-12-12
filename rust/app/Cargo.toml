@@ -16,12 +16,14 @@ axum = "0.8"
 base64 = "0.23.1"
 bcrypt = "0.17"
 cbc = { version = "0.2.1", features = ["alloc"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 getrandom = "0.4.4"
 hmac = "0.13.0"
 hyper = { version = "1", features = ["http1"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 minijinja = { version = "2.24", features = ["preserve_order"] }
 pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
+redis = { version = "0.32", default-features = false, features = ["tokio-comp"] }
 reqwest = { version = "0.12.4", default-features = false }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha1 = "0.11.0"

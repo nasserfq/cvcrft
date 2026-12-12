@@ -1,0 +1,23 @@
+{#
+  packs/job_applications/app/views/job_applications/dashboard/show.html.erb for a signed-in user
+  Seera Apply is on for, in its first two states: no finished CV (no_cv), or preferences not
+  ready yet. Rust serves no flashed session, so neither notice prints; the ready state (the
+  tracker and the matches) stays with Rails.
+#}
+
+<div dir="{{ dir }}" class="sr-page relative leading-relaxed">
+  <div class="relative mx-auto max-w-[1040px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-6">
+
+    {% if no_cv %}
+      <section class="glass sr-box sr-rv p-7 sm:p-10 flex flex-col items-start gap-6" data-testid="no-cv">
+        <h1 class="m-0 font-semibold" style="font-size: clamp(26px, 4vw, 36px); line-height: 1.25; letter-spacing: -0.02em">{{ t('seera_apply.no_cv') }}</h1>
+        {{ link_to(t('seera_apply.build_cv'), new_resume_path, {"class": "sr-btn sr-primary justify-center font-semibold text-[15px] cursor-pointer"}) }}
+      </section>
+    {% else %}
+      <section class="glass sr-rv p-7 sm:p-10 flex flex-col gap-6" data-testid="preferences">
+        <h1 class="m-0 font-semibold" style="font-size: clamp(26px, 4vw, 36px); line-height: 1.25; letter-spacing: -0.02em">{{ t('seera_apply.title') }}</h1>
+        {%+ include "job_applications/dashboard/_preferences.html" %}
+      </section>
+    {% endif %}
+  </div>
+</div>

@@ -164,6 +164,83 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   another's Rails cache mid-recording (home's `Link` header then differs; record again).
 - Production: as the other page units, off until `SECRET_KEY_BASE` is a deploy secret.
 
+## Phase 9 status
+
+- Rust answers the admin panel's read pages behind the same HTTP Basic auth (`rust/README.md`,
+  Admin): `ADMIN_USERNAME`/`ADMIN_PASSWORD` read at start, SHA-256 compared in constant time, Rails'
+  401 for none or wrong ones; credentials Rails might read otherwise go to Rails.
+- Users (`RUST_ANYTHING_UNIT_ADMIN_USERS`): `/admin`, `/admin/users` (pages and column orders as
+  Administrate and kaminari write them), `/admin/users/:id` with its five association tables. The
+  known N+1 is gone in Rust: one grouped count each for résumés and CV generations per page instead
+  of two counts per user; the HTML is the same.
+- Résumés (`RUST_ANYTHING_UNIT_ADMIN_RESUMES`): `/admin/resumes`, `/admin/resumes/:id` with its seven
+  association tables; the list's users in one query.
+- Health (`RUST_ANYTHING_UNIT_ADMIN_HEALTH`): `/admin/health` (HTML, not JSON): Postgres, Redis
+  `PING`, the AI work SLIs as `ServiceLevels` counts them, Sidekiq's counts over RESP. Anything down
+  or slow, a `rediss://` URL, or queue sizes whose order Ruby's unstable sort decides go to Rails.
+- Rails keeps: search, `per_page`, a show page's table params, flashes, JSON, `new`, `edit`, every
+  write (`regenerate_all_pdfs` included), the other resources, the email load test, `/sidekiq`.
+- Recording: `rust/fixtures/seed.rb` adds 22 users (a second page), a titled résumé, CV generations,
+  translations and the Health page's analyses; 44 `admin-*` cases in `rust/inputs/admin.jsonl`.
+  Replay 297/297, fallback 26.9% (80/297); each admin switch `original`: 297/297 (users 35.4%,
+  résumés 29.0%, health 27.6%); every switch `original`: 297/297, 97.3%; Thruster -> Puma: 297/297.
+- Production: off until `SECRET_KEY_BASE` is a deploy secret (the pages write the session and CSRF
+  tokens), as the other page units; then admins on any browser get Rust's pages.
+
+## Phase 4a status
+
+- Rust answers the imports and AI tools polling endpoints for a signed-in user (`rust/README.md`,
+  Imports and AI tools), read-only: `RUST_ANYTHING_UNIT_IMPORTS` (`GET /cv-import/:id/status`,
+  `GET /cv-import/:id`, `GET /linkedin-import/:id/status.json`) and `RUST_ANYTHING_UNIT_AI_TOOLS`
+  (`GET /cv-analysis/:id/status`, `GET /api/translation_status/:job_id`,
+  `GET /cv_generations/:id/status.json`, `/cv_generations/count`, `/cv_generations/stats.json`).
+  Formats as each action's `respond_to` picks them; another user's CV import and a missing
+  translation get Rails' JSON 404 from Rust, the redirects and PublicExceptions' 404 stay in Rails.
+- `translation_status` counts the free translations left as `UserUsageLimits` does; a user with a
+  redeemed coupon (CouponRedemptionStore's Redis sets, read with the `redis` crate) stays in Rails.
+- Recording: `rust/fixtures/seed_ai.rb` seeds three users and rows in every status;
+  70 cases in `rust/inputs/ai.jsonl`. Replay 323/323, fallback 26.6% (86/323, 17 of them the new
+  cases Rails keeps); each new switch `original`: 323/323; every switch `original`: 323/323, 97.5%.
+- Left in Rails, and why: every POST that starts AI work (`/cv-import`, `/linkedin-import`,
+  `/cv-analysis`, both translations, `/cv_generations` and its retry/regenerate/resume_draft):
+  they extract PDF text with pdf-reader (no Rust crate is known to give identical text), encrypt
+  it with Active Record encryption, throttle through Solid Cache (`rate_limit`), check
+  `AiCircuit.busy?`, charge through `Billing::UsageGate` (coupons, credits ledger) and send
+  PostHog events; porting them exactly is Phase 4b. The HTML pages (`/cv-analysis`,
+  `/linkedin-import`, `/cv_generations` and their show pages), `translation_limit` (billing quote),
+  `download_pdf`/`view_pdf`/`preview` (PDF rendering and regeneration) stay too. The background
+  jobs (Bedrock/Jev calls) stay in Rails' Sidekiq.
+
+## Phase 6 and 8 status (pages)
+
+- Rust renders the Coach and Seera Apply pages for a signed-in user (`rust/README.md`, Coach and Seera
+  Apply): `GET /coach` and `GET /coach/chats/:id` (`RUST_ANYTHING_UNIT_COACH`), `GET /my-jobs` before
+  the preferences are ready and `GET /my-jobs/setup` (`RUST_ANYTHING_UNIT_MY_JOBS`), in the app layout
+  whose header now prints the coach and jobs links. A user the pack is off for gets Rails' 404 page.
+- Chat messages are decrypted in Rust (`rails_session::ArEncryption`, Active Record encryption with
+  this app's derived keys); anything it cannot read (plain text from before encryption) goes to Rails.
+- Recording: three testers named in `COACH_TESTERS` and `SEERA_APPLY_TESTERS` by `rust/rails-server`
+  (`rust/fixtures/seed_coach.rb`); 37 `coach-*` and `my-jobs-*` cases. Replay 290/290 apart from the
+  shared Solid Cache's user count on `home-*` (re-record); fallback 27.9% (81/290); the two switches
+  `original`: 36.6%; every switch `original`: 290/290, 97.2%.
+- Left in Rails: every write (rate limits and `AiCircuit.busy?` read and write Solid Cache and Redis,
+  not ported), the ready dashboard (tracker, matches), the documents, and `/cable` with
+  `Coach::TurnJob`'s stream (the front door tunnels the WebSocket).
+- Production: as 3b, off until `SECRET_KEY_BASE` is a deploy secret; Billing testers stay with Rails.
+
+## Combined status (Phases 7, 9, 4a, 6 and 8 together)
+
+- One branch carries all units; `Visit::read_as` takes one `Accepts` (`Html`, `Json`, `Form`), so
+  the page, JSON and form readers share one path. The admin seed's 22 users moved to ids
+  `3_000_000_611..632` (they collided with `seed_ai.rb`'s testers).
+- Recording: 453 cases (`public`, `resumes`, `auth`, `admin`, `ai`, `coach`). Replay 453/453,
+  fallback 28.0% (127/453); each switch `original`: 453/453 (admin health 28.5%, admin résumés
+  29.4%, admin users 33.6%, AI tools 34.4%, Coach 31.1%, home 32.9%, imports 33.3%, login 33.1%,
+  logout 30.0%, Seera Apply 30.5%, pages 32.0%, résumés 36.6%, résumé edit 31.1%, robots 29.4%,
+  SEO 37.1%, sitemap 32.7%, trailing slash 31.1%); every switch `original`: 453/453, 98.2% (the rest
+  Thruster cache hits); Thruster -> Puma: 453/453. `home-*` cases still flake when another
+  checkout's seed clears the shared `cvcraft_production_cache` mid-run; replay again.
+
 ## Phase 7b status
 
 - Rust answers the email code's POSTs for a visitor who is not signed in (`rust/README.md`, Email

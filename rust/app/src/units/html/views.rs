@@ -34,6 +34,26 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/auth/login.html"),
     ),
     (
+        "coach/chats/index.html",
+        include_str!("../../templates/coach/chats/index.html"),
+    ),
+    (
+        "coach/chats/show.html",
+        include_str!("../../templates/coach/chats/show.html"),
+    ),
+    (
+        "job_applications/dashboard/_preferences.html",
+        include_str!("../../templates/job_applications/dashboard/_preferences.html"),
+    ),
+    (
+        "job_applications/dashboard/show.html",
+        include_str!("../../templates/job_applications/dashboard/show.html"),
+    ),
+    (
+        "job_applications/profiles/edit.html",
+        include_str!("../../templates/job_applications/profiles/edit.html"),
+    ),
+    (
         "home/index.html",
         include_str!("../../templates/home/index.html"),
     ),
@@ -139,8 +159,13 @@ const ICON_BASE_CLASS: &str = "inline-block align-middle";
 
 /// The route helpers the pages print, as `bin/rails routes` has them. A visitor who is not
 /// signed in is sent to the login page first (`build_cv_path`).
-const PATHS: [(&str, &str); 10] = [
+const PATHS: [(&str, &str); 15] = [
     ("root_path", "/"),
+    ("coach_root_path", "/coach"),
+    ("coach_chats_path", "/coach/chats"),
+    ("my_jobs_root_path", "/my-jobs"),
+    ("my_jobs_setup_path", "/my-jobs/setup"),
+    ("my_jobs_preferences_path", "/my-jobs/preferences"),
     ("privacy_path", "/privacy"),
     ("terms_path", "/terms"),
     ("cv_templates_path", "/cv-templates"),

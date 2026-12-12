@@ -1,0 +1,30 @@
+{#
+  packs/job_applications/app/views/job_applications/dashboard/_preferences.html.erb. titles is
+  `preference.titles.join(", ")`, cities the preference's cities; preferences_token is the form's
+  per-form CSRF token (PATCH /my-jobs/preferences). all_cities is JobApplications::CITIES; the
+  legend joins their names in that order, as `t('seera_apply.cities').values` lists them.
+#}
+<form class="flex flex-col gap-5" data-turbo="false" action="{{ my_jobs_preferences_path }}" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off" /><input type="hidden" name="authenticity_token" value="{{ preferences_token }}" autocomplete="off" />
+  <label class="flex flex-col gap-2 text-[14px]">
+    <span class="font-semibold">{{ t('seera_apply.titles') }}</span>
+    <input value="{{ titles }}" maxlength="900" required="required" class="sr-input text-[16px]" size="900" type="text" name="preference[titles]" id="preference_titles" />
+  </label>
+
+  <fieldset class="m-0 p-0 border-0">
+    <legend class="sr-only">{% for city in all_cities %}{{ t("seera_apply.cities." ~ city) }}{% if not loop.last %} · {% endif %}{% endfor %}</legend>
+    <input type="hidden" name="preference[cities][]" value="" autocomplete="off" />
+    <div class="flex flex-wrap gap-2">
+      {% for city in all_cities %}
+        <label class="border border-line-2 bg-surface rounded-full min-h-[44px] px-4 flex items-center gap-2 cursor-pointer text-[15px] transition-colors duration-300 hover:border-action has-[:checked]:border-action has-[:checked]:bg-action/10">
+          <input type="checkbox" name="preference[cities][]" id="preference_cities_{{ city }}" value="{{ city }}" class="w-4 h-4"{% if city in cities %} checked="checked"{% endif %} />
+          {{ seera_icon("solar:case-bold" if city == "remote" else "solar:map-point-bold", width=16, style="color: var(--sr-main-text)") }}
+          <span>{{ t("seera_apply.cities." ~ city) }}</span>
+        </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <div>
+    <button name="button" type="submit" class="sr-btn sr-primary justify-center font-semibold text-[15px] cursor-pointer">{{ t('seera_apply.save') }}</button>
+  </div>
+</form>

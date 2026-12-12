@@ -11,10 +11,11 @@ answer itself (see Units). Plan:
 | `app/src/units/` | The routes Rust answers, one file per unit, each with its kill switch. |
 | `app/src/rails_session/` | The Rails session in Rust: the `_cvcraft_session` cookie, Devise's remember-me cookie, the Warden user and CSRF tokens, byte-compatible with Rails (see Session). The HTML page units read and write it. |
 | `app/src/units/html/`, `app/src/templates/` | What the HTML page units share (who Rust may serve, session and CSRF tokens, locale, headers, `t`, `seera_icon`, asset paths) and the app's ERB views as minijinja templates (see HTML pages). |
-| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés); it seeds only `cvcraft_rust_record` or a `cvcraft_rust_record_<suffix>` copy (`DATABASE_NAME`), one per checkout. `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). |
+| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés); it seeds only `cvcraft_rust_record` or a `cvcraft_rust_record_<suffix>` copy (`DATABASE_NAME`), one per checkout. `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). `seed_ai.rb`: the imports and AI tools cases' users and rows (see Imports and AI tools). `seed_coach.rb`: the Coach and Seera Apply testers, chats and setup (see Coach and Seera Apply). |
+| `app/src/units/admin/` | The admin panel's read pages: Administrate's views as strings (`page.rs`), the Basic auth and queries (`mod.rs`), the Health page and its Redis client (`health.rs`). See Admin. |
 | `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
-| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `auth.jsonl` the login page, logout and the email code (`fixtures/seed.rb --auth-inputs`, see Sign-in and Email code). |
+| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `auth.jsonl` the login page, logout and the email code (`fixtures/seed.rb --auth-inputs`, see Sign-in and Email code), `admin.jsonl` the admin pages (`fixtures/seed.rb --admin-inputs`), `ai.jsonl` the imports and AI tools polling endpoints (written by `fixtures/seed_ai.rb --inputs`), `coach.jsonl` the Coach and Seera Apply pages (`fixtures/seed_coach.rb --inputs`). |
 | `rails-server` | Starts Rails for record, replay and a local front door: production env behind Thruster (or `RUST_RECORD_ENV=test`), feature flags off, no cloud keys. `--front-door` puts the front door between Thruster and Puma. `--prepare` sets up its database and Vite build. `--runner FILE` runs `bin/rails runner FILE` in the same environment. |
 | `front-door` | The build replay tests: `rails-server --front-door`, Thruster → front door → Puma as in the image. |
 | `app-cases/` | The recording. Git-ignored: `bin/rust-record` writes it again. |
@@ -60,11 +61,12 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`302/302 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (28.8% now: the résumé and sign-in cases include 42 that Rails
-must keep, such as signed-out visits, and eight `*-old-safari` cases get Rails' 406).
+`453/453 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (28.0% now, 127/453: the résumé, sign-in, admin, imports and AI
+tools, and Coach and Seera Apply cases include ones Rails must keep, such as signed-out visits,
+flashes and other formats, and the `*-old-safari` cases get Rails' 406).
 For the same cases it only goes down. With
-every kill switch set to `original` it is 97.4%, not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 98.2%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -82,9 +84,16 @@ back.
 | Home | `RUST_ANYTHING_UNIT_HOME` | `HomeController#index` (`/`) for anonymous visitors: see HTML pages. A first visit (no query, no session cookie, no locale cookie) gets Rails' Cloudflare edge page (`Cache-Control: max-age=0, public, s-maxage=60`, no `Set-Cookie`, no CSRF tags, a plain language link); `?signed_out=true` goes to Rails. Reads `User.count` through `PgUsers` (kept 10 minutes, as `Rails.cache` does; a failed count sends `/` to Rails for a minute) and the ATS previews in `public/ats_previews` (read at start). No preload `Link` header: Rails sends it only when the head fragment is rendered afresh |
 | Résumés | `RUST_ANYTHING_UNIT_RESUMES` | ResumesController's section endpoints for a signed-in user: `GET /resumes/:id/experiences`, `skills_section`, `educations`, `certifications_section`, `languages_section` (JSON the builder fetches when it opens a résumé). See Résumés |
 | Résumé edit | `RUST_ANYTHING_UNIT_RESUME_EDIT` | `ResumesController#edit` (`GET /resumes/:id/edit`): the builder's page in the app layout with the signed-in header, for a signed-in user. See Résumé edit page |
+| Admin users | `RUST_ANYTHING_UNIT_ADMIN_USERS` | `Admin::UsersController#index` (`/admin`, `/admin/users`) and `#show` (`/admin/users/:id`), and their 401. See Admin |
+| Admin résumés | `RUST_ANYTHING_UNIT_ADMIN_RESUMES` | `Admin::ResumesController#index` (`/admin/resumes`) and `#show` (`/admin/resumes/:id`), and their 401. See Admin |
+| Admin health | `RUST_ANYTHING_UNIT_ADMIN_HEALTH` | `Admin::HealthController#show` (`/admin/health`) and its 401. See Admin |
 | Login | `RUST_ANYTHING_UNIT_LOGIN` | `AuthController#login` (`GET /login`): the email step and the code step (`otp_sent=true`), with the flash and the social buttons, for a visitor who is not signed in. See Sign-in |
 | Logout | `RUST_ANYTHING_UNIT_LOGOUT` | `AuthController#logout` (`DELETE /auth/logout`, or the header's POST with `_method=delete`) for a signed-in user: Warden's `logout(:user)` on the session, then the redirect to `/?signed_out=true`. See Sign-in |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
+| Imports | `RUST_ANYTHING_UNIT_IMPORTS` | `CvImportsController#status`, `#show` and `LinkedinImportsController#status` as JSON for a signed-in user. See Imports and AI tools |
+| AI tools | `RUST_ANYTHING_UNIT_AI_TOOLS` | `CvAnalysesController#status`, `Api::TranslationsController#translation_status`, `CvGenerationsController#status`, `#count`, `#stats` as JSON for a signed-in user. See Imports and AI tools |
+| Coach | `RUST_ANYTHING_UNIT_COACH` | `Coach::ChatsController#index` and `#show` (`GET /coach`, `GET /coach/chats/:id`) for a signed-in user, messages decrypted (Active Record encryption). See Coach and Seera Apply |
+| Seera Apply | `RUST_ANYTHING_UNIT_MY_JOBS` | `JobApplications::DashboardController#show` before the preferences are ready, and `ProfilesController#edit` (`GET /my-jobs`, `GET /my-jobs/setup`) for a signed-in user. See Coach and Seera Apply |
 | Send code | `RUST_ANYTHING_UNIT_SEND_OTP` | `AuthController#send_otp` (`POST /auth/send_otp`) for a visitor who is not signed in: both rate limits in Solid Cache, the code's row, `SendOtpEmailJob` in Sidekiq, the flash and the redirect. See Email code |
 | Verify code | `RUST_ANYTHING_UNIT_VERIFY_OTP` | `AuthController#verify_otp` (`POST /auth/verify_otp`) for a visitor who is not signed in: the rate limit, `verify!`, the user and their consent, Devise's sign-in on the session, the flash and the redirect. See Email code |
 
@@ -98,10 +107,12 @@ Thruster sits in front of the front door, so it gzips, caches and adds
 `Vary` and `X-Cache` to a unit's answer as it does to Rails': the units only
 make what Rails makes, and gzip requests are answered by Rust too.
 
-Not ported yet, and why: `PATCH /locale/:locale` (saves a signed-in user's
-locale), social sign-in (see Sign-in), the HTML pages for signed-in visitors other than the résumé edit page (the
-app layout and its signed-in header are ported for it; each page's view is next) and
-every route after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
+Not ported yet, and why (the admin panel's read pages, the imports and AI tools polling
+endpoints, the Coach and Seera Apply pages and the email code are in Rust, see their sections):
+`PATCH /locale/:locale` (saves a signed-in user's locale), social sign-in (see Sign-in), the uploads and AI requests (see Imports
+and AI tools), the HTML pages for signed-in visitors other than the résumé edit, Coach and Seera
+Apply pages (the app layout and its signed-in header are ported for them; each page's view is
+next) and every route after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
 keeps checking Rails through the front door.
 
 ## HTML pages
@@ -285,6 +296,60 @@ return path kept) and accept its forms' tokens on `POST /auth/verify_otp`, and f
 logged-out session signed out, with a token that still passes, and equal to what Rails' own
 logout leaves.
 
+## Admin
+
+Phase 9: the admin panel's read pages (`app/src/units/admin/`), as Administrate 1.0 renders them
+with this app's dashboards and view overrides (`packs/admin/app`), kaminari's default paginator
+and Erubi's whitespace, built as strings in Rust rather than minijinja templates: each page is a
+fixed layout around tables, and the trimming is easier to hold byte for byte in code.
+
+Auth is `Admin::ApplicationController`'s `http_basic_authenticate_with`: `ADMIN_USERNAME` (default
+`admin`) and `ADMIN_PASSWORD`, read at start; the SHA-256 of each given credential compared with
+the stored one in constant time, both always (`ActiveSupport::SecurityUtils.secure_compare`). With
+no `ADMIN_PASSWORD` Rails makes a random one, so the units stay off (`off: ADMIN_PASSWORD is not
+set`). `rust/rails-server` sets dummy ones (`rust-admin` / `rust-record-admin`) for the recording.
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| GET or HEAD with no `Authorization`, another scheme, or a wrong name or password: Rails' 401 (`WWW-Authenticate: Basic realm="Application"`, `HTTP Basic: Access denied.`, no session) | `Authorization` Rails might read otherwise: not strict Base64, no `:`, other whitespace, two headers |
+| the right credentials, an HTML `Accept`, no XHR, any browser (the panel has no `allow_browser`) | other methods, a body, JSON |
+| a session Rust can read holding only `session_id`, `_csrf_token`, a Warden user and `user_return_to` (the panel reads none of them; the cookie store writes them back, a new CSRF token added when there is none) | a flash (the page shows and clears it), any other key, `remember_user_token` |
+| index: `_page` (digits), `<resource>[order]` (a listed column) and `<resource>[direction]` (`asc`, `desc`), each once | `search`, `per_page`, other or repeated keys, `_page=0` or words |
+| show: a plain-digit id; a missing record gets Rails' 404 page | an id like `12abc` or `new`, any query (a table's `<field>[page]` or order) |
+| Health: Postgres and Redis both answer within the probe's 0.5 s | either down (Rails prints `Down` and `Unavailable`), a `rediss://` or socket `REDIS_URL`, Sidekiq queues of equal size in a list with other sizes (Ruby's `sort_by` is not stable there) |
+
+The rows come from the queries Administrate runs (`SELECT ... FROM <table> [ORDER BY ...] LIMIT 20
+OFFSET n`, no order unless asked, `COUNT(*)` for kaminari; a show page's associations `LIMIT 5`,
+`through` associations joined as Active Record joins them), with Rails' N+1 folded: the users list
+counts résumés and CV generations for the whole page in one grouped query each (Rails runs two
+counts per user, `User#resume_count`, `#cv_generation_count`), and `UserDetailField` reads the
+page's users in one query. Times print as `I18n.l(time, format: :default)` in UTC
+(`to_char(..., 'Dy, DD Mon YYYY HH24:MI:SS "+0000"')`), numbers as `Field::Number#to_s`, strings cut
+to 50 characters on tables, `json` columns as Ruby 3.3's `inspect` (floats Ruby prints in exponent
+form, control characters and non-letter non-ASCII go to Rails), the per-form tokens of every
+destroy button, the sort links and kaminari's links as `url_for` sorts their params. With no
+order the database's row order is the answer's, as for Rails; Rust runs the same `FROM`, `ORDER BY`
+and `LIMIT`, so Postgres returns the same order.
+
+Health runs `HealthProbe` and `ServiceLevels` as SQL and RESP: `SELECT 1`, `PING`, the ten AI work
+queries (`to_timestamp(now - window)`), `ZCARD retry`, `ZCARD dead`, `SSCAN queues` and `LLEN` each,
+on one connection (`REDIS_URL`, `AUTH` and `SELECT` when it names them). Percentages print as
+`number_to_percentage(precision: 1)` (the float's shortest digits rounded half up) and seconds as
+`Float#round(1)`. `fixtures/seed.rb` makes the page's analyses an hour before seeding, so its
+numbers hold for 23 hours after `bin/rust-record`.
+
+Cases (`admin-*` in `inputs/admin.jsonl`): the 401s (none, wrong password, wrong name, `Bearer`),
+the dashboard and users list with each page, an order on a column, a method (`resume_count`) and
+both directions, a page past the end, HEAD, sessions (anonymous, signed in); the résumés list and
+its orders (`user` orders by `user_id`); the show pages (with a second page of CV generations,
+HTML in names, Arabic, a JSON column with a float, nothing associated, missing); Health. And what
+Rails keeps: search, `per_page`, `_page=two`, `created_at` as order, a flash, JSON, `new`, `edit`,
+a show page's table page, `12abc`, credentials without `:`.
+
+Stays in Rails: every write (create, update, destroy, `regenerate_all_pdfs`), `new` and `edit`, the
+other resources (CV generations, translations, skills, work experiences, certifications,
+educations, languages), the email load test and the Sidekiq web UI (`/sidekiq`).
+
 ## Browsers
 
 ApplicationController runs `allow_browser versions: SUPPORTED_BROWSERS` (Safari 16.4, Chrome 111,
@@ -398,6 +463,104 @@ thrust                        PID 1, port 80 (HTTP_PORT), gzip and cache as befo
 - Limits of the proxy: a request body is read whole first (64 MB at most,
   uploads are capped at 10 MB) and Rails must start answering within 60
   seconds.
+
+## Imports and AI tools
+
+Phase 4a: the JSON endpoints the upload and AI pages poll while Rails' Sidekiq jobs run
+(`app/src/units/imports.rs`, `app/src/units/ai_tools.rs`, shared parts in
+`app/src/units/json_api.rs`). Who Rust serves is who the résumé sections serve (see Résumés),
+read with `Visit::read_signed_in_json`, which negotiates the format as Rails does: a `.json`
+path is JSON whatever `Accept` says (no `Vary`); otherwise no `Accept` or a browser's is HTML
+(no `Vary`), and exactly `application/json`, `*/*` or `text/html` is that format with
+`Vary: Accept`. Any other `Accept` or extension goes to Rails.
+
+| Endpoint | Rust answers | Rails keeps |
+| --- | --- | --- |
+| `GET /cv-import/:id/status`, `GET /cv-import/:id` | any of those formats (the actions render JSON without `respond_to`); another user's or a missing import: the controller's JSON 404 | |
+| `GET /linkedin-import/:id/status` | the JSON format | HTML and `*/*` (the status page), another user's import (redirect with a flash) |
+| `GET /cv-analysis/:id/status` | JSON and `*/*` | HTML (redirect), another user's (redirect with a flash) |
+| `GET /api/translation_status/:job_id` | any format, a job id of letters, digits, `_` and `-`; none found: the controller's JSON 404 | other ids, a user who redeemed a coupon, two rows with the same job id and `created_at` |
+| `GET /cv_generations/:id/status` | the JSON format | HTML and `*/*` (the show page), another user's (PublicExceptions' JSON 404) |
+| `GET /cv_generations/count` | JSON and `*/*` | anything else (406) |
+| `GET /cv_generations/stats` | the JSON format, and its 422 when the user has no finished résumé | HTML and `*/*` |
+
+Rows are read as `row_to_json`; `json`/`jsonb` values (`parsed_data`, a generation's
+`metadata` sliced to `CLIENT_METADATA_KEYS`, a translation's `metadata` keys and the `jobs`
+parsed from `english_text`) are printed only when Ruby would print them as serde does: no floats,
+no nesting past `JSON.parse`'s 100, and `english_text` that serde cannot read only when Ruby could
+not either (it does not start like a JSON value). Timestamps are `xmlschema(3)`. A 200 gets the
+ETag, 304 and `Cache-Control` of the résumé sections; a 404 or 422 gets Rack::ETag's `no-cache`
+and no ETag. `translation_status`'s `remaining_summary` and `remaining_jobs` are
+`UserUsageLimits`' for a user with no coupon (5 less the higher of the counter and the completed
+rows); the coupons are the keys of `config/coupons.yml` and their redemptions Redis sets at
+`REDIS_URL` (Rails' default `redis://localhost:6379/1`), checked with one pipelined
+`SISMEMBER` per coupon. A Redis or database error sends the request to Rails.
+
+Stays in Rails, and why: the uploads and AI requests (`POST /cv-import`, `/linkedin-import`,
+`/cv-analysis`, `/api/translate_*`, `/cv_generations` and retry, regenerate, resume_draft): each
+reads the PDF with pdf-reader (Rust would need identical text), writes Active Record-encrypted
+text, throttles in Solid Cache, refuses while `AiCircuit.busy?`, charges through
+`Billing::UsageGate` and enqueues the Sidekiq job; the pages (`/cv-analysis`, `/linkedin-import`,
+`/cv_generations`, the show pages), `translation_limit`, the PDFs (`download_pdf`, `view_pdf`,
+`preview`) and every job. The jobs keep running in Rails' Sidekiq; Rust only reads the rows they
+write.
+
+Recording: `fixtures/seed_ai.rb` seeds three users (Arabic with a finished résumé and used
+counters, English with none, one with a redeemed coupon in Redis) and their imports, analyses,
+translations and generations in every status, with Arabic and HTML-special text, a float, a
+repeated key in a `json` column and a builder-export generation. `seed_ai.rb --inputs` writes the
+70 cases of `inputs/ai.jsonl` (signed in, each status, each format, another user's and missing
+rows, signed out, a flash, odd ids, HEAD).
+
+## Coach and Seera Apply
+
+Phases 6 and 8, the pages: `app/src/units/coach.rs` (`RUST_ANYTHING_UNIT_COACH`) and
+`app/src/units/my_jobs.rs` (`RUST_ANYTHING_UNIT_MY_JOBS`), sharing `app/src/units/app_page.rs` (the
+app layout with the signed-in header, the feature flags, Rails' 404). Who Rust serves is who the
+résumé edit page serves (see Résumé edit page), except that Coach and Seera Apply may be on:
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| a user Billing is off for (`BILLING_ENABLED`, `BILLING_TESTERS`); the header prints the coach and jobs links for whoever `Coach.enabled_for?` and `JobApplications.enabled_for?` let in | Billing on for the user: the header's credit chip is not ported |
+| the pack's flag off for the user: Rails' 404 page (`require_coach!`, `require_seera_apply!` raise `RoutingError`) | an email that is not ASCII (the flags compare `downcase`d emails) |
+| `GET /coach`: both ways to start, the résumé picker (`PublicApi.list`, newest first; `title.presence \|\| complete_name`, then `'—'`; the UTC date) | two résumés updated at the same microsecond (their order is the database's) |
+| `GET /coach/chats/:id`, one of the user's chats: the `#coach-chat-root` data (`messages`, `draft`, `proposals` as `to_json` prints them, `turn_running?` against the front door's clock), another's or none: the 404 page | a message Rust cannot decrypt (plain text saved before `encrypts :content`, which `support_unencrypted_data` still reads, or keys Rust does not derive), a float in a `jsonb` column, an id that is not plain digits |
+| `GET /my-jobs`: no finished CV, or preferences not `ready?` (the form, with the saved titles and cities) | ready preferences: the tracker, the matches and their tabs |
+| `GET /my-jobs/setup`: the saved profile, or a new one with the newest finished CV's phone when it fits `PHONE_FORMAT` | a select value outside `VISA_STATUSES` or `NOTICE_PERIODS`, a phone with a NUL byte |
+
+Messages: `encrypts :content` is read with `rails_session::ArEncryption`
+(`app/src/rails_session/encryption.rs`): the initializer's keys (`primary_key` and
+`key_derivation_salt` from the app's key generator, hex), the AES key from them with PBKDF2-HMAC-SHA256
+at 65536 rounds, `{"p","h":{"iv","at","c"}}` messages, Zlib for the ones over 140 bytes. Its tests
+read text Rails encrypted with the recording's dummy key; it also writes that format, for the coach's
+message POST once ported (compared by hand: Rails' `Encryptor#decrypt` reads what it writes, short
+and deflated). If production's credentials held `active_record_encryption` keys,
+nothing would decrypt and Rails would keep every chat page.
+
+`Profile::VISA_STATUSES`, `NOTICE_PERIODS`, `JobApplications::CONSENT_VERSION` and `CITIES` are read
+from the pack's Ruby at start; a unit that cannot read them stays off.
+
+Recording: `rust/rails-server` names three seeded testers in `COACH_TESTERS` and
+`SEERA_APPLY_TESTERS` (Billing stays off, and every other user sees both off as before).
+`fixtures/seed_coach.rb` gives them résumés, four chats (every kind of message, a long one Zlib
+compresses, HTML-special and Arabic text, a draft and a proposal; an import whose turn ended; a message
+in plain text; the English tester's), a not-ready preference each way and a consented profile.
+37 cases in `inputs/coach.jsonl` (`coach-*`, `my-jobs-*`): Arabic and English, with and without the
+locale cookie or parameter, HEAD, Chrome, another user's chat and a missing one, a user who is no
+tester (404); and what Rails keeps: signed out, a flash, plain text, an odd id, JSON, another query
+key, Safari 15.
+
+Stays in Rails, and why:
+
+- Every write: `POST /coach/chats` (a chat, or an import that parses a PDF and starts a model turn),
+  `POST /coach/chats/:id/message` (single flight under the chat's row lock, `Coach.charge!` into the
+  credit ledger, `Coach::TurnJob`), `accept`, `reject`, `send_to_seera`, and Seera Apply's `PATCH`
+  routes. Each is behind `rate_limit_per_user` (counters in Solid Cache) or `AiCircuit.busy?` (Solid
+  Cache and the Sidekiq queue's length in Redis), which Rust does not read or write yet; porting them
+  means writing those cache rows and Sidekiq's job JSON exactly.
+- The documents (`GET /my-jobs/applications/:id/cv`, `proof`).
+- `/cable` (Action Cable, `Coach::ChatChannel`) and `Coach::TurnJob`'s Bedrock stream: the front door
+  tunnels the WebSocket to Rails, and Rails broadcasts each chunk.
 
 ## Email code
 
