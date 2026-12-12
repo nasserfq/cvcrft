@@ -67,6 +67,25 @@ RUN SECRET_KEY_BASE_DUMMY=1 ./bin/rails assets:precompile
 RUN npm run build:css && mkdir -p public/assets && cp app/assets/builds/application.css public/assets/application.css
 
 
+# Rust front door (rust/app): one binary that takes port 80 and starts Rails
+# behind it (bin/docker-entrypoint, bin/rails-behind-front-door). Same Debian
+# release as the Ruby image, so it links against the same glibc.
+FROM docker.io/library/rust:1.97-slim-trixie AS front-door
+
+# The front door starts Rails from here (its repository root, read at build time).
+ENV RUST_ANYTHING_REPO=/rails
+WORKDIR /rails/rust/app
+
+# Dependencies first, in a layer of their own: a change to src/ rebuilds only the front door.
+COPY rust/app/Cargo.toml rust/app/Cargo.lock ./
+RUN mkdir src && echo "fn main() {}" > src/main.rs && \
+    cargo build --release --locked && \
+    rm -rf src
+
+COPY rust/app/src ./src
+RUN touch src/main.rs && \
+    cargo build --release --locked && \
+    strip target/release/seera
 
 
 # Final stage for app image
@@ -80,6 +99,7 @@ RUN apt-get update -qq && \
 # Copy built artifacts: gems, application
 COPY --from=build "${BUNDLE_PATH}" "${BUNDLE_PATH}"
 COPY --from=build /rails /rails
+COPY --from=front-door /rails/rust/app/target/release/seera /rails/bin/seera-front-door
 
 # Run and own only the runtime files as a non-root user for security
 RUN groupadd --system --gid 1000 rails && \
@@ -90,6 +110,7 @@ USER 1000:1000
 # Entrypoint prepares the database.
 ENTRYPOINT ["/rails/bin/docker-entrypoint"]
 
-# Start server via Thruster by default, this can be overwritten at runtime
+# Start server via Thruster by default, this can be overwritten at runtime.
+# The entrypoint puts the Rust front door in front of it unless SEERA_FRONT_DOOR=off.
 EXPOSE 80
 CMD ["./bin/thrust", "./bin/rails", "server"]

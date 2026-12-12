@@ -202,8 +202,22 @@ jobs:
         working-directory: rust/app
         run: cargo build --release
 
+      # Rust answers some routes itself: the fallback rate stays under 100%.
       - name: Replay the recording against the front door
-        run: rust-anything app replay . --build rust/app/target/release/seera
+        shell: bash
+        run: |
+          rust-anything app replay . --build rust/app/target/release/seera | tee "$RUNNER_TEMP/replay.txt"
+          ! grep -q '^Fallback rate: 100.0%' "$RUNNER_TEMP/replay.txt"
+
+      # Every kill switch named in rust/app/src set to `original`: Rails answers
+      # everything again, and still passes 100%.
+      - name: Replay with every unit switched back to Rails
+        shell: bash
+        run: |
+          switches=$(grep -rhoE 'RUST_ANYTHING_UNIT_[A-Z0-9_]+' rust/app/src | sort -u)
+          for switch in $switches; do export "$switch=original"; done
+          rust-anything app replay . --build rust/app/target/release/seera | tee "$RUNNER_TEMP/replay-original.txt"
+          grep -q '^Fallback rate: 100.0%' "$RUNNER_TEMP/replay-original.txt"
 
       - name: Keep the replay report
         uses: actions/upload-artifact@v4
@@ -212,3 +226,62 @@ jobs:
           name: rust-replay-report
           path: ${{ github.workspace }}/rust/app-cases/replay-report.md
           if-no-files-found: ignore
+
+  # Builds the production image and boots it the way Kamal does, with the Rust
+  # front door on and off, so a broken image never reaches Deploy.
+  docker_boot:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=3
+
+      redis:
+        image: redis:7.2
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Build the production image
+        run: docker build -t seera:ci .
+
+      - name: Boot with the front door on, then off
+        shell: bash
+        run: |
+          set -euo pipefail
+          boot() {
+            local mode=$1 port=$2
+            docker run -d --name "web-$mode" --network host \
+              -e RAILS_ENV=production -e SECRET_KEY_BASE=ci-only-not-secret \
+              -e DATABASE_HOST=localhost -e DATABASE_USER=postgres -e CVCRAFT_DATABASE_PASSWORD=postgres \
+              -e DATABASE_NAME="cvcraft_ci_$mode" -e REDIS_URL=redis://localhost:6379/0 \
+              -e HTTP_PORT="$port" -e SEERA_FRONT_DOOR="$mode" seera:ci
+            for i in $(seq 1 90); do
+              if curl -fsS "http://localhost:$port/up" > /dev/null; then echo "$mode: /up ok after ${i}s"; return 0; fi
+              sleep 1
+            done
+            docker logs "web-$mode"; return 1
+          }
+          boot on 8080
+          docker top web-on | grep -q seera-front-door
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/terms/)
+          [ "$code" = 301 ] || { echo "trailing slash: $code"; docker logs web-on; exit 1; }
+          curl -fsS -o /dev/null http://localhost:8080/
+          # Graceful stop: Puma must exit before Docker's 10 s timeout.
+          start=$(date +%s); docker stop web-on > /dev/null; echo "stopped in $(( $(date +%s) - start ))s"
+          [ "$(docker inspect -f '{{.State.ExitCode}}' web-on)" != 137 ] || { echo "killed, not stopped"; docker logs web-on; exit 1; }
+          docker rm web-on > /dev/null
+          boot off 8081
+          ! docker top web-off | grep -q seera-front-door
+          curl -fsS -o /dev/null http://localhost:8081/
+          docker rm -f web-off > /dev/null

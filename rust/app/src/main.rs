@@ -1,10 +1,18 @@
+#[cfg(test)]
+mod front_door_tests;
 mod original;
 mod units;
 
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use axum::serve::ListenerExt;
 use original::shutdown_signal;
+
+/// After SIGTERM, which Rails gets at once too: how long the open requests and Rails have to
+/// finish before Rails is killed. Under the 10 seconds `docker stop` waits (Kamal passes no `-t`
+/// for a role behind kamal-proxy, which has drained the container's requests already).
+const STOP_BUDGET: Duration = Duration::from_secs(9);
 
 #[tokio::main]
 async fn main() {
@@ -21,13 +29,31 @@ async fn main() {
     let listener = listener.tap_io(|tcp| {
         let _ = tcp.set_nodelay(true);
     });
-    let serving = axum::serve(listener, app).with_graceful_shutdown(shutdown_signal());
-    tokio::select! {
-        served = std::future::IntoFuture::into_future(serving) => served.expect("serving"),
+    eprintln!("front door: listening on port {port}");
+    let serving = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal());
+    let crashed = tokio::select! {
+        served = std::future::IntoFuture::into_future(serving) => {
+            served.expect("serving");
+            false
+        }
         () = async {
             shutdown_signal().await;
-            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-        } => {}
+            tokio::time::sleep(STOP_BUDGET).await;
+        } => false,
+        status = original.exited() => {
+            // Rails is gone: exit too, so Docker restarts the container as it did when Thruster
+            // was PID 1, instead of answering 502 forever.
+            eprintln!("front door: Rails exited ({status}); stopping");
+            true
+        }
+    };
+    if crashed {
+        original.stop();
+        std::process::exit(1);
     }
-    original.stop();
+    original.finish(STOP_BUDGET).await;
 }

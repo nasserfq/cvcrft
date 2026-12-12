@@ -22,6 +22,11 @@ ssh -i ~/.ssh/cvcraft_netcup root@159.195.9.248 'rm -rf .kamal/lock-cvcraft'
 **A release broke something.** Actions › Rollback › Run workflow (leave the version empty for the previous
 one). Rollback does not undo migrations; if data must go back too, follow `docs/restore.md`.
 
+**Something broke since the Rust front door went live** (`front door:` lines in `bin/kamal app logs`). One
+route Rust answers: add `RUST_ANYTHING_UNIT_<NAME>: original` (names in `rust/README.md`) to `env.clear` in
+`config/deploy.yml` and Deploy. The whole front door: `SEERA_FRONT_DOOR: "off"` there instead; Rails then
+starts exactly as before it.
+
 **`/up` says redis or database is down** (often after a netcup reboot). Mac:
 
 ```

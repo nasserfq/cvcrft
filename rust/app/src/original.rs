@@ -1,14 +1,14 @@
 use std::ffi::OsString;
 use std::io::Write;
-use std::net::{Ipv6Addr, SocketAddr, TcpListener};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr, TcpListener};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
-use axum::extract::{Request, State};
-use axum::http::{StatusCode, header};
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 const ROOT: &str = match option_env!("RUST_ANYTHING_REPO") {
@@ -16,6 +16,9 @@ const ROOT: &str = match option_env!("RUST_ANYTHING_REPO") {
     None => concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
 };
 const RUN: &[&str] = &["rust/rails-server", "{port}"];
+/// Names another script, relative to the repository, that starts the original on the port given
+/// as its argument: production sets it to `bin/rails-behind-front-door` (Thruster and Puma).
+const RUN_ENV: &str = "SEERA_RAILS_SERVER";
 const FALLBACK_LOG: &str = "RUST_ANYTHING_FALLBACK_LOG";
 const READY: Option<&str> = Some("GET /up");
 
@@ -70,16 +73,29 @@ fn proxy_client() -> ProxyClient {
 /// The original's process and the processes it started, stopped when the last handle goes.
 struct Running(Mutex<Option<Child>>);
 
+/// Sends `signal` to `pid` (a process group when negative) with kill(2) itself: the production
+/// image has no `kill` program (procps is not installed), so running one would fail silently.
+#[cfg(unix)]
+fn send(pid: i32, signal: libc::c_int) {
+    // SAFETY: kill(2) takes two integers and reads no memory of this process; a process that is
+    // already gone only makes it return ESRCH, which is ignored like every other failure here.
+    let _ = unsafe { libc::kill(pid, signal) };
+}
+
 impl Running {
     fn signal(&self, signal: &str) {
         if let Ok(slot) = self.0.lock()
             && let Some(child) = slot.as_ref()
         {
             #[cfg(unix)]
-            let _ = Command::new("kill")
-                .args([signal, "--", &format!("-{}", child.id())])
-                .stderr(Stdio::null())
-                .status();
+            if let Ok(group) = i32::try_from(child.id()) {
+                let number = match signal {
+                    "-INT" => libc::SIGINT,
+                    "-TERM" => libc::SIGTERM,
+                    _ => libc::SIGKILL,
+                };
+                send(-group, number);
+            }
             #[cfg(windows)]
             if signal == "-KILL" {
                 let _ = Command::new("taskkill")
@@ -88,6 +104,18 @@ impl Running {
                     .stderr(Stdio::null())
                     .status();
             }
+        }
+    }
+
+    /// SIGTERM to the original's own process only, as `docker stop` sends it to PID 1 when there
+    /// is no front door: Thruster passes it on to Puma, which finishes its requests and exits.
+    fn terminate(&self) {
+        #[cfg(unix)]
+        if let Ok(slot) = self.0.lock()
+            && let Some(child) = slot.as_ref()
+            && let Ok(pid) = i32::try_from(child.id())
+        {
+            send(pid, libc::SIGTERM);
         }
     }
 
@@ -113,9 +141,13 @@ impl Drop for Running {
     }
 }
 
-/// Set by Ctrl-C or SIGTERM, which the original also gets: SIGTERM only while it starts, so
-/// once it serves, the open requests finish before it stops.
+/// Set by Ctrl-C or SIGTERM, which the original also gets: Ctrl-C and a SIGTERM while it starts
+/// go to its whole process group; once it serves, SIGTERM goes to its own process only, as
+/// `docker stop` sent it to Thruster before there was a front door, and Thruster passes it on to
+/// Puma, which finishes the open requests and exits.
 static STOPPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// When Ctrl-C or SIGTERM came: the time `finish` has left counts from here.
+static STOP_REQUESTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// A port free on both loopback addresses.
@@ -140,7 +172,12 @@ impl Original {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("an HTTP client");
-        let (program, rest) = RUN.split_first().expect("the original's command");
+        let configured = std::env::var(RUN_ENV).ok().filter(|p| !p.is_empty());
+        let run: Vec<&str> = match configured.as_deref() {
+            Some(program) => vec![program, "{port}"],
+            None => RUN.to_vec(),
+        };
+        let (program, rest) = run.split_first().expect("the original's command");
         let mut attempt = 0;
         'start: loop {
             attempt += 1;
@@ -175,11 +212,14 @@ impl Original {
                         _ = interrupt.recv() => "-INT",
                         _ = terminate.recv() => "-TERM",
                     };
+                    let _ = STOP_REQUESTED.set(Instant::now());
                     STOPPING.store(true, std::sync::atomic::Ordering::Relaxed);
-                    if (signal == "-INT" || !STARTED.load(std::sync::atomic::Ordering::Relaxed))
-                        && let Some(running) = running.upgrade()
-                    {
-                        running.signal(signal);
+                    if let Some(running) = running.upgrade() {
+                        if signal == "-INT" || !STARTED.load(std::sync::atomic::Ordering::Relaxed) {
+                            running.signal(signal);
+                        } else {
+                            running.terminate();
+                        }
                     }
                 });
             }
@@ -249,6 +289,80 @@ impl Original {
     pub fn stop(&self) {
         self.child.stop();
     }
+
+    /// Resolves when the original exits on its own: not after Ctrl-C or SIGTERM, which stop it
+    /// on purpose.
+    pub async fn exited(&self) -> std::process::ExitStatus {
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if STOPPING.load(std::sync::atomic::Ordering::Relaxed) {
+                continue;
+            }
+            if let Some(status) = self.child.exited() {
+                return status;
+            }
+        }
+    }
+
+    /// After Ctrl-C or SIGTERM: waits for the original to exit until `budget` has passed since
+    /// the signal, then SIGKILLs whatever is left of its process group.
+    pub async fn finish(&self, budget: Duration) {
+        let deadline = STOP_REQUESTED.get().copied().unwrap_or_else(Instant::now) + budget;
+        while Instant::now() < deadline && self.child.exited().is_none() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        self.child.stop();
+    }
+
+    /// An original already listening at `base` (tests): nothing to start or stop.
+    #[cfg(test)]
+    pub fn at(base: String) -> Self {
+        Original {
+            base,
+            proxy_client: proxy_client(),
+            child: Arc::new(Running(Mutex::new(None))),
+        }
+    }
+}
+
+/// `X-Forwarded-For` as a reverse proxy passes it on: the values received, joined with `, `,
+/// then the address of the peer that sent the request. Rails takes the visitor from the right of
+/// that list, skipping trusted proxies (loopback and private ranges), so the extra hop changes
+/// nothing for `request.remote_ip`: Thruster already appended the same kind of address before.
+pub fn forwarded_for(headers: &HeaderMap, peer: Option<IpAddr>) -> Option<HeaderValue> {
+    let mut joined: Vec<u8> = Vec::new();
+    for value in headers.get_all("x-forwarded-for") {
+        if !joined.is_empty() {
+            joined.extend_from_slice(b", ");
+        }
+        joined.extend_from_slice(value.as_bytes());
+    }
+    if let Some(peer) = peer {
+        if !joined.is_empty() {
+            joined.extend_from_slice(b", ");
+        }
+        joined.extend_from_slice(peer.to_canonical().to_string().as_bytes());
+    }
+    if joined.is_empty() {
+        return None;
+    }
+    HeaderValue::from_bytes(&joined).ok()
+}
+
+/// The protocol of an HTTP/1.1 upgrade (`Connection: upgrade` and `Upgrade: websocket`): Action
+/// Cable's `/cable` WebSocket goes through the front door as a tunnel.
+fn upgrade_protocol(headers: &HeaderMap) -> Option<HeaderValue> {
+    let asks = headers
+        .get_all(header::CONNECTION)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(','))
+        .any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
+    if asks {
+        headers.get(header::UPGRADE).cloned()
+    } else {
+        None
+    }
 }
 
 /// Writes the journal line off the async workers (the file system may be slow) and waits for it
@@ -270,7 +384,15 @@ async fn journal_http(
 
 /// Sends the request to the original and passes its answer through. Each call is one fallback.
 pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
-    let (parts, body) = req.into_parts();
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0.ip());
+    let (mut parts, body) = req.into_parts();
+    let upgrade = upgrade_protocol(&parts.headers).and_then(|protocol| {
+        let client = parts.extensions.remove::<hyper::upgrade::OnUpgrade>()?;
+        Some((protocol, client))
+    });
     let target = parts
         .uri
         .path_and_query()
@@ -313,10 +435,19 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
                 | "transfer-encoding"
                 | "upgrade"
                 | "content-length"
+                | "x-forwarded-for"
         ) || conn_headers.iter().any(|h| h == &lower);
         if !hop {
             request = request.header(name, value);
         }
+    }
+    if let Some(forwarded) = forwarded_for(&parts.headers, peer) {
+        request = request.header("x-forwarded-for", forwarded);
+    }
+    if let Some((protocol, _)) = &upgrade {
+        request = request
+            .header(header::CONNECTION, "upgrade")
+            .header(header::UPGRADE, protocol);
     }
     let Ok(request) = request.body(Body::from(body)) else {
         return (
@@ -333,11 +464,22 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
     .map_err(|_| "no answer within 60 seconds".to_string())
     .and_then(|answer| answer.map_err(|e| e.to_string()));
     match sent_request {
-        Ok(answer) => {
+        Ok(mut answer) => {
             let status = answer.status();
+            let switching = status == StatusCode::SWITCHING_PROTOCOLS;
+            if switching && let Some((_, client)) = upgrade {
+                let server = hyper::upgrade::on(&mut answer);
+                tokio::spawn(async move {
+                    if let (Ok(client), Ok(server)) = (client.await, server.await) {
+                        let mut client = hyper_util::rt::TokioIo::new(client);
+                        let mut server = hyper_util::rt::TokioIo::new(server);
+                        let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+                    }
+                });
+            }
             let mut response = Response::builder().status(status);
             for (name, value) in answer.headers() {
-                if name != header::TRANSFER_ENCODING && name != header::CONNECTION {
+                if name != header::TRANSFER_ENCODING && (switching || name != header::CONNECTION) {
                     response = response.header(name, value);
                 }
             }

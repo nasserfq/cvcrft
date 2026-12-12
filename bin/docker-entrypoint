@@ -9,6 +9,19 @@ fi
 # If running the rails server then create or migrate existing database
 if [ "${@: -2:1}" == "./bin/rails" ] && [ "${@: -1:1}" == "server" ]; then
   ./bin/rails db:prepare
+
+  # The default web command starts behind the Rust front door (rust/app): it
+  # takes port 80 and runs Thruster and Puma on a free internal port with
+  # bin/rails-behind-front-door. SEERA_FRONT_DOOR=off starts them as before.
+  if [ "$*" == "./bin/thrust ./bin/rails server" ] && [ -x ./bin/seera-front-door ]; then
+    case "${SEERA_FRONT_DOOR:-on}" in
+      off|false|0) ;;
+      *)
+        export PORT="${HTTP_PORT:-80}" SEERA_RAILS_SERVER=bin/rails-behind-front-door
+        exec ./bin/seera-front-door
+        ;;
+    esac
+  fi
 fi
 
 exec "${@}"
