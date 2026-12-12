@@ -46,8 +46,8 @@ async fn main() {
             tokio::time::sleep(STOP_BUDGET).await;
         } => false,
         status = original.exited() => {
-            // Rails is gone: exit too, so Docker restarts the container as it did when Thruster
-            // was PID 1, instead of answering 502 forever.
+            // Rails is gone: exit too, so Thruster (PID 1) exits and Docker restarts the
+            // container, as when Puma was Thruster's child, instead of answering 502 forever.
             eprintln!("front door: Rails exited ({status}); stopping");
             true
         }

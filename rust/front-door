@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# The build replay tests: Thruster on PORT, the Rust front door behind it,
+# Puma behind that, as bin/docker-entrypoint starts the image. The recording
+# is Thruster and Puma alone (rust/rails-server PORT).
+#
+#   rust-anything app replay . --build rust/front-door
+#
+# SEERA_BIN picks the front door binary (default the release build).
+exec "$(dirname "$0")/rails-server" --front-door "${1:-${PORT:?usage: rust/front-door PORT (or PORT in the environment)}}"

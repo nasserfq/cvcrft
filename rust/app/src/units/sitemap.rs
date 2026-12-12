@@ -1,12 +1,12 @@
 //! `GET /sitemap.xml`: app/controllers/sitemaps_controller.rb and app/views/sitemaps/index.xml.erb,
 //! with what ApplicationController and production add around it: the locale cookie
 //! (`switch_locale`), Rack::ETag and Rack::ConditionalGet (`If-None-Match` -> 304), the security
-//! headers and CSP, `X-Request-Id`, `X-Runtime`, and Thruster's `Vary` and `X-Cache: miss` (the
-//! answer is `private`, so Thruster never keeps it).
+//! headers and CSP, `X-Request-Id` and `X-Runtime`. Thruster, in front, gzips it and adds `Vary`
+//! and `X-Cache` (the answer is `private`, so it never keeps it).
 //!
 //! The pages come from config/seo_data.yml, read once at start (Rails reads it per request; the
 //! image never changes it). Rails answers what this cannot be sure of: other methods, a body, a
-//! GET that accepts gzip, a browser `allow_browser` might turn away, a cookie other than `locale`
+//! browser `allow_browser` might turn away, a cookie other than `locale`
 //! or `analytics_consent` (a session or remember-me cookie signs a user in, and a signed-in user's
 //! locale is saved), a query other than plain `key=value` pairs, and an `X-Request-Id` Rails
 //! would empty.
@@ -73,7 +73,6 @@ impl Sitemap {
         if !(method == Method::GET || method == Method::HEAD)
             || has_body(headers)
             || headers::upgrades(headers)
-            || headers::gzips(method, headers)
             || !browser_allowed(headers)
         {
             return None;
@@ -126,12 +125,6 @@ impl Sitemap {
         self.rails.controller_headers(status, out);
         out.insert("x-request-id", request_id);
         out.insert("x-runtime", headers::runtime(started));
-        let x_cache = if headers::bypasses_cache(method, headers) {
-            "bypass"
-        } else {
-            "miss"
-        };
-        headers::thruster(out, x_cache);
         Some(response)
     }
 }
@@ -415,8 +408,7 @@ mod tests {
         let h = ok.headers();
         assert_eq!(h["cache-control"], "max-age=0, private, must-revalidate");
         assert_eq!(h["content-type"], "application/xml; charset=utf-8");
-        assert_eq!(h["vary"], "Accept-Encoding");
-        assert_eq!(h["x-cache"], "miss");
+        assert!(!h.contains_key("vary") && !h.contains_key("x-cache"));
         assert!(h.contains_key("content-security-policy"));
         assert!(!h.contains_key("set-cookie"));
         let etag = h["etag"].to_str().expect("text").to_string();
@@ -451,7 +443,7 @@ mod tests {
                 &[("range", "bytes=0-1")],
             ))
             .expect("an answer");
-        assert_eq!(range.headers()["x-cache"], "bypass");
+        assert_eq!(range.status(), StatusCode::OK, "Rails ignores Range here");
     }
 
     #[test]
@@ -461,11 +453,6 @@ mod tests {
             sitemap.answer(&request(method, target, headers)).is_none()
         };
         assert!(rails(Method::POST, "/sitemap.xml", &[]));
-        assert!(rails(
-            Method::GET,
-            "/sitemap.xml",
-            &[("accept-encoding", "gzip")]
-        ));
         assert!(rails(
             Method::GET,
             "/sitemap.xml",
@@ -489,7 +476,7 @@ mod tests {
             &[("x-request-id", "!!")]
         ));
         assert!(!rails(
-            Method::HEAD,
+            Method::GET,
             "/sitemap.xml",
             &[("accept-encoding", "gzip")]
         ));

@@ -1,24 +1,18 @@
-//! What a visitor gets around an answer in production, for the units that answer in Rails' place.
+//! What Rails adds around an answer in production, for the units that answer in its place.
 //!
-//! In the image a request goes front door -> Thruster -> Puma (Rails). A unit answers before
-//! Thruster, so it adds what Rails' middleware and Thruster would have added:
-//!
-//! - Rails (config/environments/production.rb, config/initializers/content_security_policy.rb):
-//!   HSTS from `force_ssl`, ActionDispatch's default security headers and the CSP on controller
-//!   answers, `X-Request-Id` and `X-Runtime`, and cookie dates.
-//! - Thruster 0.1.17 (`internal/cache_handler.go`, `compression_handler.go`): `Vary:
-//!   Accept-Encoding`, `X-Cache` (`bypass`, `miss` or `hit`, from its in-memory cache), and gzip.
-//!   Its gzip bytes (klauspost/compress level 6 plus a padding comment) cannot be reproduced, so a
-//!   unit sends a request Thruster would gzip on to Rails ([`gzips`]).
+//! In the image a request goes Thruster -> front door -> Puma (Rails), so Thruster gzips, caches
+//! and adds `Vary` and `X-Cache` to a unit's answer as it does to Rails'. A unit adds only what
+//! Rails itself would (config/environments/production.rb,
+//! config/initializers/content_security_policy.rb): HSTS from `force_ssl`, ActionDispatch's
+//! default security headers and the CSP on controller answers, `X-Request-Id` and `X-Runtime`,
+//! and cookie dates.
 //!
 //! The recording (`bin/rust-record`, production mode) checks all of it against Rails behind
 //! Thruster on every CI run, so a change on the Rails side fails replay instead of drifting.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 
 // Rails
 
@@ -252,117 +246,11 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-// Thruster
-
-/// Whether Thruster would gzip this answer (it does when the client accepts gzip, the method is
-/// not HEAD and the body is 1024 bytes or more, which every unit's body above is). Any `gzip` in
-/// `Accept-Encoding` counts, even `gzip;q=0`: the unit then sends the request on to Rails, which is
-/// always right.
-pub fn gzips(method: &Method, headers: &HeaderMap) -> bool {
-    method != Method::HEAD
-        && headers.get_all(header::ACCEPT_ENCODING).iter().any(|v| {
-            v.as_bytes()
-                .to_ascii_lowercase()
-                .windows(4)
-                .any(|w| w == b"gzip")
-        })
-}
-
-/// Thruster's `shouldCacheRequest` negated: it skips its cache (`X-Cache: bypass`) for any method
-/// but GET and HEAD, an upgrade, or a `Range`.
-pub fn bypasses_cache(method: &Method, headers: &HeaderMap) -> bool {
-    let first = |name: HeaderName| headers.get(name).map(HeaderValue::as_bytes);
-    !(method == Method::GET || method == Method::HEAD)
-        || first(header::CONNECTION) == Some(b"Upgrade")
-        || first(header::UPGRADE) == Some(b"websocket")
-        || first(header::RANGE).is_some_and(|range| !range.is_empty())
-}
+// Requests
 
 /// A request that asks to switch protocols: the units leave it to Rails.
 pub fn upgrades(headers: &HeaderMap) -> bool {
     headers.contains_key(header::UPGRADE)
-}
-
-/// What Thruster adds on the way out: `Vary: Accept-Encoding` unless Rails sent a `Vary` of its
-/// own (which replaces it), and `X-Cache`.
-pub fn thruster(headers: &mut HeaderMap, x_cache: &'static str) {
-    if !headers.contains_key(header::VARY) {
-        headers.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
-    }
-    headers.insert("x-cache", HeaderValue::from_static(x_cache));
-}
-
-/// Thruster's `CacheStatus`: how long it keeps an answer, or `None` when it keeps none (a status
-/// outside 200..=399 or 304, `Vary: *`, no `public`, `no-cache`, or no positive max-age).
-pub fn cache_lifetime(status: StatusCode, headers: &HeaderMap) -> Option<Duration> {
-    let status = status.as_u16();
-    if !(200..=399).contains(&status) || status == 304 {
-        return None;
-    }
-    let first = |name: HeaderName| {
-        headers
-            .get(name)
-            .map_or("", |v| std::str::from_utf8(v.as_bytes()).unwrap_or(""))
-    };
-    if first(header::VARY).contains('*') {
-        return None;
-    }
-    let cc = first(header::CACHE_CONTROL);
-    if !has_word(cc, "public") || has_word(cc, "no-cache") {
-        return None;
-    }
-    let seconds = number_after(cc, "s-max-age=").or_else(|| number_after(cc, "max-age="))?;
-    (seconds > 0).then(|| Duration::from_secs(seconds))
-}
-
-/// Go's `\bword\b` on ASCII.
-fn has_word(text: &str, word: &str) -> bool {
-    let word_char = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    text.match_indices(word).any(|(at, _)| {
-        let before = text.as_bytes().get(at.wrapping_sub(1)).copied();
-        let after = text.as_bytes().get(at + word.len()).copied();
-        !before.is_some_and(word_char) && !after.is_some_and(word_char)
-    })
-}
-
-/// The digits of the first `\bprefix(\d+)\b`.
-fn number_after(text: &str, prefix: &str) -> Option<u64> {
-    let word_char = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    text.match_indices(prefix).find_map(|(at, _)| {
-        if at > 0 && word_char(text.as_bytes()[at - 1]) {
-            return None;
-        }
-        let rest = &text[at + prefix.len()..];
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        let after = rest.as_bytes().get(digits).copied();
-        if digits == 0 || after.is_some_and(word_char) {
-            return None;
-        }
-        Some(rest[..digits].parse().unwrap_or(u64::MAX))
-    })
-}
-
-/// Thruster's cache key (`Variant.CacheKey` with no `Vary` from Rails): method, path, the query
-/// as Go's `URL.Query().Encode()` reads it (pairs with a `;` or a bad `%` dropped, keys sorted,
-/// each key's values in order) and `Host`.
-pub fn cache_key(method: &Method, path: &str, query: Option<&str>, headers: &HeaderMap) -> String {
-    let mut pairs: BTreeMap<Vec<u8>, Vec<Vec<u8>>> = BTreeMap::new();
-    for part in query.unwrap_or("").split('&') {
-        if part.is_empty() || part.contains(';') {
-            continue;
-        }
-        let (key, value) = part.split_once('=').unwrap_or((part, ""));
-        if let (Some(key), Some(value)) = (form_decode(key), form_decode(value)) {
-            pairs.entry(key).or_default().push(value);
-        }
-    }
-    let host = headers
-        .get(header::HOST)
-        .map_or(&b""[..], HeaderValue::as_bytes);
-    format!(
-        "{method} {path} {pairs:?} {}",
-        String::from_utf8_lossy(host)
-    )
 }
 
 /// `+` as a space and `%XX` as its byte; `None` for a `%` not followed by two hex digits.
@@ -388,59 +276,6 @@ pub fn form_decode(text: &str) -> Option<Vec<u8>> {
         i += 1;
     }
     Some(out)
-}
-
-/// Which of a unit's answers Thruster holds in its in-memory cache, and until when, learnt from the
-/// answers it passes on (`X-Cache: miss` or `hit` on an answer it keeps). A unit answers a key
-/// Thruster holds itself, as Thruster would from its copy (`X-Cache: hit`), and sends the rest on,
-/// so Thruster's cache fills as it always has. At most `capacity` keys, the oldest dropped first.
-pub struct Cache {
-    capacity: usize,
-    held: Mutex<(HashMap<String, Instant>, VecDeque<String>)>,
-}
-
-impl Cache {
-    pub fn new(capacity: usize) -> Self {
-        Self {
-            capacity,
-            held: Mutex::new((HashMap::new(), VecDeque::new())),
-        }
-    }
-
-    /// Whether Thruster holds an unexpired answer for `key`.
-    pub fn holds(&self, key: &str) -> bool {
-        let Ok(mut held) = self.held.lock() else {
-            return false;
-        };
-        match held.0.get(key) {
-            Some(until) if *until > Instant::now() => true,
-            Some(_) => {
-                held.0.remove(key);
-                false
-            }
-            None => false,
-        }
-    }
-
-    /// Thruster has just stored an answer for `key`, kept `lifetime`.
-    pub fn store(&self, key: String, lifetime: Duration) {
-        let Ok(mut held) = self.held.lock() else {
-            return;
-        };
-        let (map, order) = &mut *held;
-        let until = Instant::now()
-            .checked_add(lifetime)
-            .unwrap_or_else(Instant::now);
-        if map.insert(key.clone(), until).is_none() {
-            order.push_back(key);
-        }
-        while map.len() > self.capacity {
-            let Some(oldest) = order.pop_front() else {
-                break;
-            };
-            map.remove(&oldest);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -585,150 +420,6 @@ mod tests {
         );
     }
 
-    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
-        let mut map = HeaderMap::new();
-        for (name, value) in pairs {
-            map.append(*name, HeaderValue::from_static(value));
-        }
-        map
-    }
-
-    #[test]
-    fn gzips_when_get_accepts_gzip() {
-        assert!(gzips(
-            &Method::GET,
-            &headers(&[("accept-encoding", "gzip, deflate, br")])
-        ));
-        assert!(gzips(
-            &Method::GET,
-            &headers(&[("accept-encoding", "GZIP")])
-        ));
-        assert!(gzips(
-            &Method::GET,
-            &headers(&[("accept-encoding", "br"), ("accept-encoding", "gzip")])
-        ));
-        assert!(!gzips(
-            &Method::HEAD,
-            &headers(&[("accept-encoding", "gzip")])
-        ));
-        assert!(!gzips(
-            &Method::GET,
-            &headers(&[("accept-encoding", "identity")])
-        ));
-        assert!(!gzips(
-            &Method::GET,
-            &headers(&[("accept-encoding", "br, deflate")])
-        ));
-        assert!(!gzips(&Method::GET, &headers(&[])));
-    }
-
-    #[test]
-    fn bypasses_the_cache_as_thruster_does() {
-        assert!(!bypasses_cache(&Method::GET, &headers(&[])));
-        assert!(!bypasses_cache(&Method::HEAD, &headers(&[])));
-        assert!(bypasses_cache(&Method::POST, &headers(&[])));
-        assert!(bypasses_cache(
-            &Method::GET,
-            &headers(&[("range", "bytes=0-9")])
-        ));
-        assert!(bypasses_cache(
-            &Method::GET,
-            &headers(&[("connection", "Upgrade")])
-        ));
-        assert!(!bypasses_cache(
-            &Method::GET,
-            &headers(&[("connection", "upgrade")])
-        ));
-        assert!(bypasses_cache(
-            &Method::GET,
-            &headers(&[("upgrade", "websocket")])
-        ));
-    }
-
-    #[test]
-    fn thruster_adds_vary_unless_rails_sent_one_and_x_cache() {
-        let mut plain = HeaderMap::new();
-        thruster(&mut plain, "miss");
-        assert_eq!(plain["vary"], "Accept-Encoding");
-        assert_eq!(plain["x-cache"], "miss");
-        let mut own = headers(&[("vary", "Accept")]);
-        thruster(&mut own, "hit");
-        assert_eq!(own["vary"], "Accept");
-        assert_eq!(own["x-cache"], "hit");
-    }
-
-    #[test]
-    fn cache_lifetime_is_thrusters_cache_status() {
-        let year = Some(Duration::from_secs(31_556_952));
-        let public = headers(&[("cache-control", "public, max-age=31556952")]);
-        assert_eq!(cache_lifetime(StatusCode::OK, &public), year);
-        assert_eq!(cache_lifetime(StatusCode::MOVED_PERMANENTLY, &public), year);
-        assert_eq!(cache_lifetime(StatusCode::NOT_MODIFIED, &public), None);
-        assert_eq!(cache_lifetime(StatusCode::NOT_FOUND, &public), None);
-        let private = headers(&[("cache-control", "max-age=0, private, must-revalidate")]);
-        assert_eq!(cache_lifetime(StatusCode::OK, &private), None);
-        let zero = headers(&[("cache-control", "max-age=0, public, s-maxage=60")]);
-        assert_eq!(
-            cache_lifetime(StatusCode::OK, &zero),
-            None,
-            "Thruster reads s-max-age only"
-        );
-        let no_cache = headers(&[("cache-control", "public, no-cache, max-age=60")]);
-        assert_eq!(cache_lifetime(StatusCode::OK, &no_cache), None);
-        let vary_all = headers(&[("cache-control", "public, max-age=60"), ("vary", "*")]);
-        assert_eq!(cache_lifetime(StatusCode::OK, &vary_all), None);
-        let s_max = headers(&[("cache-control", "public, s-max-age=5, max-age=60")]);
-        assert_eq!(
-            cache_lifetime(StatusCode::OK, &s_max),
-            Some(Duration::from_secs(5))
-        );
-        assert_eq!(cache_lifetime(StatusCode::OK, &headers(&[])), None);
-    }
-
-    #[test]
-    fn cache_keys_sort_the_query_and_include_method_and_host() {
-        let host = headers(&[("host", "cvcrft.com")]);
-        let key = |method: Method, query: Option<&str>, headers: &HeaderMap| {
-            cache_key(&method, "/robots.txt", query, headers)
-        };
-        assert_eq!(
-            key(Method::GET, Some("b=2&a=1"), &host),
-            key(Method::GET, Some("a=1&b=2"), &host)
-        );
-        assert_eq!(
-            key(Method::GET, Some("a"), &host),
-            key(Method::GET, Some("a="), &host)
-        );
-        assert_eq!(
-            key(Method::GET, Some("a=%20"), &host),
-            key(Method::GET, Some("a=+"), &host)
-        );
-        assert_eq!(
-            key(Method::GET, None, &host),
-            key(Method::GET, Some("&"), &host)
-        );
-        assert_ne!(
-            key(Method::GET, Some("a=1&a=2"), &host),
-            key(Method::GET, Some("a=2&a=1"), &host)
-        );
-        assert_ne!(
-            key(Method::GET, None, &host),
-            key(Method::HEAD, None, &host)
-        );
-        assert_ne!(
-            key(Method::GET, None, &host),
-            key(Method::GET, None, &headers(&[("host", "x")]))
-        );
-        assert_eq!(
-            key(Method::GET, Some("a=%zz"), &host),
-            key(Method::GET, None, &host)
-        );
-        assert_eq!(
-            key(Method::GET, Some("a=1;b=2&c=3"), &host),
-            key(Method::GET, Some("c=3"), &host)
-        );
-    }
-
     #[test]
     fn form_decode_is_strict_about_percent() {
         assert_eq!(form_decode("a+b%2Fc").as_deref(), Some(&b"a b/c"[..]));
@@ -737,19 +428,5 @@ mod tests {
         assert_eq!(form_decode("%z1"), None);
         assert_eq!(form_decode("%+1"), None);
         assert_eq!(form_decode("%1"), None);
-    }
-
-    #[test]
-    fn cache_holds_keys_until_they_expire_or_make_room() {
-        let cache = Cache::new(2);
-        assert!(!cache.holds("a"));
-        cache.store("a".into(), Duration::from_secs(60));
-        assert!(cache.holds("a"));
-        cache.store("b".into(), Duration::from_secs(60));
-        cache.store("c".into(), Duration::from_secs(60));
-        assert!(!cache.holds("a"), "the oldest made room");
-        assert!(cache.holds("b") && cache.holds("c"));
-        cache.store("d".into(), Duration::ZERO);
-        assert!(!cache.holds("d"), "expired");
     }
 }

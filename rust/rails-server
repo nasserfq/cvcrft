@@ -2,26 +2,46 @@
 # Starts the Rails app the way the recording, replay and the Rust front door
 # all start it. Feature flags off, no cloud credentials.
 #
-#   rust/rails-server PORT        start it on PORT
-#   rust/rails-server --prepare   create the database and build what it needs
+#   rust/rails-server PORT               start it on PORT (what is recorded)
+#   rust/rails-server --front-door PORT  the same with the Rust front door
+#                                        (SEERA_BIN, default the release build)
+#                                        between Thruster and Puma, as in the image
+#   rust/rails-server --prepare          create the database and build what it needs
+#
+# rust/front-door is the second form, for `rust-anything app replay --build`.
 #
 # RUST_RECORD_ENV picks how (default production):
-#   production  as in the image: RAILS_ENV=production behind Thruster
-#               (bin/rails-behind-front-door), SSL assumed and forced, CSRF on.
+#   production  as in the image: RAILS_ENV=production, Thruster on PORT and
+#               Puma behind it (bin/thrust bin/rails server, as with
+#               SEERA_FRONT_DOOR=off; with --front-door, bin/thrust
+#               SEERA_BIN, which runs bin/rails-behind-front-door), SSL
+#               assumed and forced, CSRF on.
 #               The database comes from DATABASE_URL, passed as the
 #               DATABASE_HOST/USER/PORT and CVCRAFT_DATABASE_PASSWORD the
 #               production block of config/database.yml reads, with
 #               DATABASE_NAME cvcraft_rust_record. Vite builds to
 #               public/vite-rust-record, so development and test keep theirs.
-#   test        the test environment, Puma alone (the Phase 0 recording). The
-#               Rust units answer as production does, so replay against such
-#               a recording passes only with every unit switched to original.
+#   test        the test environment, Puma alone (the Phase 0 recording); with
+#               --front-door, the front door alone in front of it. The Rust
+#               units answer as production does, so replay against such a
+#               recording passes only with every unit switched to original.
 #
 # Needs Postgres at DATABASE_URL and Redis at REDIS_URL.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-arg="${1:?usage: rust/rails-server PORT | --prepare}"
+usage="usage: rust/rails-server [--front-door] PORT | --prepare"
+front_door=
+if [ "${1:-}" = --front-door ]; then
+  front_door=1
+  shift
+fi
+arg="${1:?$usage}"
+seera="${SEERA_BIN:-rust/app/target/release/seera}"
+if [ -n "$front_door" ] && [ ! -x "$seera" ]; then
+  echo "$seera: no front door build; run (cd rust/app && cargo build --release) or set SEERA_BIN" >&2
+  exit 1
+fi
 
 export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
 export SECRET_KEY_BASE="${SECRET_KEY_BASE:-rust-record-not-a-secret}"
@@ -55,15 +75,23 @@ case "${RUST_RECORD_ENV:-production}" in
       bin/rails db:prepare
       exec bin/vite build
     fi
-    # Thruster on PORT, Puma on a free port behind it, as in the image.
+    # Thruster on PORT and what it runs on a free port behind it (PORT for
+    # that process), as in the image.
     TARGET_PORT=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
-    export TARGET_PORT PIDFILE="tmp/pids/rust-anything-$arg.pid"
-    exec bin/rails-behind-front-door "$arg"
+    export HTTP_PORT="$arg" TARGET_PORT PIDFILE="tmp/pids/rust-anything-$arg.pid"
+    if [ -n "$front_door" ]; then
+      export SEERA_RAILS_SERVER=bin/rails-behind-front-door
+      exec bin/thrust "$seera"
+    fi
+    exec bin/thrust bin/rails server
     ;;
   test)
     export RAILS_ENV=test
     if [ "$arg" = --prepare ]; then
       exec bin/rails db:prepare
+    fi
+    if [ -n "$front_door" ]; then
+      PORT="$arg" exec "$seera"
     fi
     exec bin/rails server -b 127.0.0.1 -p "$arg" -P "tmp/pids/rust-anything-$arg.pid"
     ;;

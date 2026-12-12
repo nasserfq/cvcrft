@@ -189,7 +189,7 @@ jobs:
 
       - name: Lint
         working-directory: rust/app
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Test
         working-directory: rust/app
@@ -203,22 +203,27 @@ jobs:
         working-directory: rust/app
         run: cargo build --release
 
-      # Rust answers some routes itself: the fallback rate stays under 100%.
+      # The recording is Thruster -> Puma; rust/front-door is Thruster -> front
+      # door -> Puma, as in the image. Rust answers some routes itself: the
+      # fallback rate stays under 100%.
       - name: Replay the recording against the front door
         shell: bash
         run: |
-          rust-anything app replay . --build rust/app/target/release/seera | tee "$RUNNER_TEMP/replay.txt"
+          rust-anything app replay . --build rust/front-door | tee "$RUNNER_TEMP/replay.txt"
           ! grep -q '^Fallback rate: 100.0%' "$RUNNER_TEMP/replay.txt"
 
       # Every kill switch named in rust/app/src set to `original`: Rails answers
-      # everything again, and still passes 100%.
+      # everything that reaches the front door again, and still passes 100%.
+      # Thruster's cache hits (recorded with X-Cache: hit) never reach it.
       - name: Replay with every unit switched back to Rails
         shell: bash
         run: |
           switches=$(grep -rhoE 'RUST_ANYTHING_UNIT_[A-Z0-9_]+' rust/app/src | sort -u)
           for switch in $switches; do export "$switch=original"; done
-          rust-anything app replay . --build rust/app/target/release/seera | tee "$RUNNER_TEMP/replay-original.txt"
-          grep -q '^Fallback rate: 100.0%' "$RUNNER_TEMP/replay-original.txt"
+          rust-anything app replay . --build rust/front-door | tee "$RUNNER_TEMP/replay-original.txt"
+          total=$(ls rust/app-cases/http/*.toml | wc -l)
+          hits=$(grep -l '^x-cache = "hit"' rust/app-cases/http/*.toml | wc -l)
+          grep -q "^Fallback rate: .* ($((total - hits))/$total)" "$RUNNER_TEMP/replay-original.txt"
 
       - name: Keep the replay report
         uses: actions/upload-artifact@v4
@@ -274,7 +279,11 @@ jobs:
             docker logs "web-$mode"; return 1
           }
           boot on 8080
-          docker top web-on | grep -q seera-front-door
+          # Thruster on port 80, the front door behind it, Puma behind that.
+          processes=$(docker top web-on -eo args)
+          for process in thrust seera-front-door puma; do
+            grep -q "$process" <<< "$processes" || { echo "no $process: $processes"; exit 1; }
+          done
           code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/terms/)
           [ "$code" = 301 ] || { echo "trailing slash: $code"; docker logs web-on; exit 1; }
           curl -fsS -o /dev/null http://localhost:8080/
@@ -283,11 +292,15 @@ jobs:
           curl -fsS -o /dev/null http://localhost:8080/robots.txt
           curl -fsS -D - -o /dev/null http://localhost:8080/robots.txt | grep -qi '^x-cache: hit'
           curl -fsS -D - -o /dev/null http://localhost:8080/sitemap.xml | grep -qi '^strict-transport-security:'
+          # Thruster gzips what the front door answers.
+          curl -fsS -D - -o /dev/null -H 'Accept-Encoding: gzip' http://localhost:8080/sitemap.xml | grep -qi '^content-encoding: gzip'
           # Graceful stop: Puma must exit before Docker's 10 s timeout.
           start=$(date +%s); docker stop web-on > /dev/null; echo "stopped in $(( $(date +%s) - start ))s"
           [ "$(docker inspect -f '{{.State.ExitCode}}' web-on)" != 137 ] || { echo "killed, not stopped"; docker logs web-on; exit 1; }
           docker rm web-on > /dev/null
           boot off 8081
-          ! docker top web-off | grep -q seera-front-door
+          processes=$(docker top web-off -eo args)
+          grep -q thrust <<< "$processes" && grep -q puma <<< "$processes"
+          ! grep -q seera-front-door <<< "$processes"
           curl -fsS -o /dev/null http://localhost:8081/
           docker rm -f web-off > /dev/null

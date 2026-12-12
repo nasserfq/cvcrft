@@ -46,13 +46,15 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 
 ## Phase 1b status
 
-- The recording runs Rails as in production (`RAILS_ENV=production` behind Thruster, SSL and
-  CSRF on; `rust/rails-server`), so it holds HSTS, security headers, `X-Cache` and gzip. This
-  showed the Phase 1a redirect lacked Thruster's `Vary` and `X-Cache`; fixed.
-- Rust answers `robots.txt` (`RUST_ANYTHING_UNIT_ROBOTS`, from Thruster's cache once it holds
-  the file) and `sitemap.xml` (`RUST_ANYTHING_UNIT_SITEMAP`, from `config/seo_data.yml`).
-  Shared headers: `rust/app/src/headers.rs`. Replay 85/85, fallback 56.5%.
-- Gzip stays with Thruster: its bytes cannot be reproduced. Next: HTML pages after Phase 2.
+- The recording runs Rails as in production (`RAILS_ENV=production`, Puma behind Thruster, SSL
+  and CSRF on; `rust/rails-server`), so it holds HSTS, security headers, `X-Cache` and gzip.
+- Process order is now Thruster (port 80) -> front door (`TARGET_PORT`) -> Puma, so Thruster
+  gzips and caches Rust's answers as it does Rails'; the units add only Rails' own headers
+  (`rust/app/src/headers.rs`). Replay builds the same order (`rust/front-door`).
+- Rust answers `robots.txt` (`RUST_ANYTHING_UNIT_ROBOTS`, as ActionDispatch::Static) and
+  `sitemap.xml` (`RUST_ANYTHING_UNIT_SITEMAP`, from `config/seo_data.yml`), gzip or not.
+  Replay 85/85, fallback 45.9%; every switch `original`: 85/85, 90.6% (the rest are Thruster
+  cache hits). Next: HTML pages after Phase 2.
 
 ## Rollback (every phase)
 
