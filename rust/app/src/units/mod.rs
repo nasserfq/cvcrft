@@ -12,6 +12,7 @@ pub mod html;
 pub mod pages;
 pub mod resume_drafts;
 pub mod resume_edit;
+pub mod resume_index;
 pub mod resume_items;
 pub mod resume_show;
 pub mod resume_writes;
@@ -218,6 +219,24 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 }
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_items::SWITCH),
+        }
+    }
+    if on(resume_index::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match site().and_then(|site| {
+            resume_index::ResumeIndex::load(root, site, db.clone(), writer.clone(), &vars)
+        }) {
+            Ok(index) => {
+                let index = Arc::new(index);
+                for path in resume_index::PATHS {
+                    let index = index.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| resume_index::serve(index, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", resume_index::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

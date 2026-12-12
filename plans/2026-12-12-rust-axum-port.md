@@ -190,6 +190,19 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   35.9% (Rust serves 17 item cases); every switch `original`: 348/348, 97.7%.
   `fixtures/flash-check.rb`: 62 write cases, the same status and flash from Rails and Rust.
 
+## Phase 3f status
+
+- Rust answers the résumé list in JSON and `/resumes/new` (`RUST_ANYTHING_UNIT_RESUME_INDEX`,
+  `rust/README.md`, Résumé list and new) for a user with none or one draft (so
+  `ResumeDraftDeduplicator` has nothing to delete): the index JSON, the empty starter draft's
+  redirect, or a new draft (committed only after its page renders) and new.html.erb, as the edit
+  page renders it. `empty_starter_draft?` and `current_draft_step` ported; drafts Ruby would read
+  differently go to Rails.
+- Left in Rails: the HTML index, two drafts or more, HEAD on `new`, a flash, the flag testers.
+- Recording: 13 new `write-*` cases. Replay 361/361, fallback 31.3% (113/361);
+  `RUST_ANYTHING_UNIT_RESUME_INDEX=original`: 361/361, 33.2%; every switch `original`: 361/361,
+  97.8%. `fixtures/flash-check.rb`: 75 write cases, the same status and flash.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

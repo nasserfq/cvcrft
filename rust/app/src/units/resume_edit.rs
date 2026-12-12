@@ -98,6 +98,14 @@ impl Flag {
     }
 }
 
+/// What new.html.erb prints of the résumé: `@resume.to_json(only: [...])`, its
+/// `updated_at.iso8601(6).to_json`, and each association's key and rows `to_json` when it has any.
+pub(super) struct Page {
+    pub resume_json: String,
+    pub updated_at_json: String,
+    pub associations: Vec<Value>,
+}
+
 pub struct ResumeEdit {
     site: Arc<Site>,
     db: PgUsers,
@@ -153,10 +161,8 @@ impl ResumeEdit {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        for flag in &self.flags {
-            if flag.off_for(&user.email) != Some(true) {
-                return None;
-            }
+        if !self.flags_off_for(&user.email) {
+            return None;
         }
         visit.sign_in(&user.locale)?;
         let row = sqlx::query_scalar::<_, String>(RESUME_SQL)
@@ -196,6 +202,42 @@ impl ResumeEdit {
             ]));
         }
 
+        self.render(
+            visit,
+            user.email,
+            Page {
+                resume_json,
+                updated_at_json,
+                associations,
+            },
+            base_url,
+            fullpath,
+            "ResumesController#edit",
+        )
+    }
+
+    /// Whether every feature flag the page reads is off for this email (else Rails answers).
+    pub(super) fn flags_off_for(&self, email: &str) -> bool {
+        self.flags
+            .iter()
+            .all(|flag| flag.off_for(email) == Some(true))
+    }
+
+    /// new.html.erb in the app layout for `page`, as `route` (the action Sentry names) renders it.
+    pub(super) fn render(
+        &self,
+        mut visit: Visit,
+        user_email: String,
+        page: Page,
+        base_url: String,
+        fullpath: String,
+        route: &'static str,
+    ) -> Option<Response> {
+        let Page {
+            resume_json,
+            updated_at_json,
+            associations,
+        } = page;
         visit.print_tokens()?;
         let views = &self.site.views;
         let title = views.text(visit.locale, "resume.new_title").ok()?;
@@ -215,7 +257,7 @@ impl ResumeEdit {
         let sentry = self.sentry.as_ref().map(|sentry| {
             minijinja::context! {
                 dsn => sentry.dsn.clone(),
-                route => "ResumesController#edit",
+                route => route,
                 release => sentry.release.clone(),
                 monitoring_tag => Value::from_safe_string(sentry.monitoring.html.clone()),
             }
@@ -233,7 +275,7 @@ impl ResumeEdit {
                     javascript_importmap_tags => Value::from_safe_string(self.importmap.clone()),
                     sentry => sentry,
                     user_signed_in => true,
-                    user_email => user.email,
+                    user_email => user_email,
                     logout_nav_token => visit.form_token("/auth/logout", "delete"),
                     logout_menu_token => visit.form_token("/auth/logout", "delete"),
                 }),

@@ -480,6 +480,7 @@ module RustSeed
     write.("destroy-no-token", resume.(full), cookie: ar, headers: page, body: URI.encode_www_form(_method: "delete"))
 
     item_cases(write, ar, page, json)
+    index_cases(write, page)
 
     # Rails reads what the writes left (a flash keeps these pages with Rails): the edit pages and
     # the résumé page of the written résumés, the JSON of a deleted one, the list.
@@ -487,8 +488,42 @@ module RustSeed
     write.("read-draft-edit", "/resumes/#{draft}/edit", cookie: flashed, method: "GET")
     write.("read-full-edit", "/resumes/#{full}/edit", cookie: flashed, method: "GET")
     write.("read-items-show", resume.(RESUMES[:items]), cookie: flashed, method: "GET")
+    write.("read-new-edit", "/resumes/#{NEW_DRAFT}/edit", method: "GET",
+                            cookie: signed_in(:empty, "flash" => { "discard" => [], "flashes" => { "notice" => "Read back" } }))
     write.("read-deleted", "#{doomed}.json", cookie: ar, method: "GET", headers: { "Accept" => "application/json" })
     write.("read-list", "/resumes.json", cookie: ar, method: "GET")
+  end
+
+  # The draft the first GET /resumes/new creates (the empty user's): save-draft-new has Rails
+  # create one before it.
+  NEW_DRAFT = 3_000_000_501
+
+  # GET /resumes(.json) and /resumes/new (rust/app/src/units/resume_index.rs): the index in JSON,
+  # and new's draft. The English user has no draft, the Arabic one several (Rails deduplicates).
+  def index_cases(write, page)
+    en, empty, ar = signed_in(:en, csrf: false), signed_in(:empty), signed_in(:ar)
+    browse = page.except("Content-Type")
+    get = ->(name, path, cookie, headers = browse) { write.(name, path, cookie: cookie, method: "GET", headers: headers) }
+    get.("index-json", "/resumes.json", en)
+    get.("index-accept-json", "/resumes", en, { "Accept" => "application/json" })
+    get.("index-json-empty", "/resumes.json", empty)
+    # Rails keeps these: the HTML page, a user with two drafts.
+    get.("index-html", "/resumes", en)
+    get.("index-json-drafts", "/resumes.json", ar)
+    # No draft: one is created and the builder rendered; then it is the empty starter: the redirect.
+    get.("new", "/resumes/new", empty)
+    get.("new-starter", "/resumes/new", empty)
+    get.("new-en", "/resumes/new?locale=en", en)
+    # The English draft past step 1 is no starter: another draft; with two, Rails answers.
+    write.("new-en-autosave", "/resumes/#{NEW_DRAFT + 1}/save_draft", cookie: en,
+                                                                       headers: { "Accept" => "application/json",
+                                                                                  "Content-Type" => "application/x-www-form-urlencoded" },
+                                                                       body: draft_body(complete_name: "Rust CV English",
+                                                                                        email: USERS[:en][:email], current_step: "3"))
+    get.("new-en-not-starter", "/resumes/new", en)
+    get.("new-en-two-drafts", "/resumes/new", en)
+    # Rails keeps HEAD (it would create a draft too) and a session with a flash.
+    get.("new-flash", "/resumes/new", signed_in(:empty, "flash" => { "discard" => [], "flashes" => { "alert" => "Kept" } }))
   end
 
   # The résumé page's item forms (rust/app/src/units/resume_items.rs): button_to and form_with

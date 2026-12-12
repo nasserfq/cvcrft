@@ -70,11 +70,11 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`348/348 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (31.0% now: the résumé cases include those Rails
+`361/361 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (31.3% now: the résumé cases include those Rails
 must keep, such as signed-out visits and the writes listed under Résumé writes, and seven
 `*-old-safari` cases get Rails' 406). For the same cases it only goes down. With
-every kill switch set to `original` it is 97.7%, not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 97.8%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -96,6 +96,7 @@ back.
 | Résumé drafts | `RUST_ANYTHING_UNIT_RESUME_DRAFTS` | `ResumesController#save_draft` (`POST /resumes/:id/save_draft`, the builder's autosave) and `#resume_draft` (`POST /resumes/:id/resume_draft`). See Résumé writes |
 | Résumé writes | `RUST_ANYTHING_UNIT_RESUME_WRITES` | `ResumesController#destroy` (`DELETE /resumes/:id`, or a form's `POST` with `_method=delete`). See Résumé writes |
 | Résumé items | `RUST_ANYTHING_UNIT_RESUME_ITEMS` | `WorkExperiencesController#update`, `#destroy` and `SkillsController#create`, `#update`, `#destroy` (`/resumes/:resume_id/work_experiences/:id`, `/resumes/:resume_id/skills[/:id]`): the résumé page's item forms. See Résumé items |
+| Résumé list and new | `RUST_ANYTHING_UNIT_RESUME_INDEX` | `ResumesController#index` in JSON (`GET /resumes.json`, or `/resumes` with `Accept: application/json`) and `#new` (`GET /resumes/new`: the empty starter draft's redirect, or a new draft and the builder's page). See Résumé list and new |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
@@ -191,8 +192,8 @@ Rails keeps each section in `Rails.cache` (Solid Cache) for 10 minutes and nothi
 an edit, so after an edit Rails may answer the older copy for up to 10 minutes; Rust always
 answers what the database holds.
 
-Stays in Rails, and why: `GET /resumes` (runs `ResumeDraftDeduplicator`, which deletes
-drafts), `GET /resumes/new` (creates a draft), `GET /resumes/:id/generate_pdf` (a Prawn PDF:
+Stays in Rails, and why: the `GET /resumes` page and what Résumé list and new keeps
+(`ResumeDraftDeduplicator` deletes drafts), `GET /resumes/:id/generate_pdf` (a Prawn PDF:
 Rust cannot print the same bytes, and it is rate limited), and the writes Résumé writes lists.
 
 How the recording signs in: `fixtures/seed.rb` gives three users (an Arabic one with eleven
@@ -324,6 +325,25 @@ legacy row the model refuses, missing, another résumé's), destroys (and again:
 updates (stored names rewritten, an unknown level, no names, a number among names), a delete with
 `X-CSRF-Token`, another user's; and what Rails keeps (no params, `ats_keywords`, a JSON body, no
 token).
+
+### Résumé list and new
+
+Phase 3f: `app/src/units/resume_index.rs`. Both actions first run
+`ResumeDraftDeduplicator.call(current_user)`, which deletes look-alike drafts; with none or one
+draft it has nothing to group, so Rust serves only those users.
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| index in JSON: `not_drafts.recent`, each `as_json(only: [...], methods: [:pdf_url])` merged with `is_cv_builder: true`, timestamps `xmlschema(3)` | the HTML page (drafts, generated CVs, cards), a user with two drafts or more |
+| new, GET: the one draft when `empty_starter_draft?` is true: the redirect to `/resumes/:id/edit?step=N` (`current_draft_step`) | HEAD (Rails creates a draft for it too), a flash (`flash.keep`), a draft whose `draft_data` or step Rust cannot read as Ruby does (a float step, text that is not digits, nesting past `JSON.parse`'s 100) |
+| new, GET: otherwise a draft (`is_draft`, the email's local part as the name, the email, column defaults, `created_at` = `updated_at`, `save(validate: false)`: the model has no callbacks), and new.html.erb rendered for it as the edit page is (route `ResumesController#new`) | the feature-flag testers, as for the edit page |
+
+The draft is inserted in a transaction that commits only once the page is rendered, so a page
+Rust cannot render leaves no row and Rails answers instead. Cases (`write-58`…`write-69`,
+`write-73`): the JSON index (English, `Accept`, empty), a first `new` (creates), again (the
+starter redirect), the English user (no draft, then a draft past step 1: another draft, then two:
+Rails), and Rails reading the Rust-made draft's edit page; what Rails keeps: the HTML index,
+two drafts, a flash.
 
 ## Browsers
 
