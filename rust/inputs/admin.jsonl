@@ -1,0 +1,44 @@
+{"name":"admin-no-auth","method":"GET","path":"/admin"}
+{"name":"admin-users-no-auth","method":"GET","path":"/admin/users"}
+{"name":"admin-wrong-password","method":"GET","path":"/admin","headers":{"Authorization":"Basic cnVzdC1hZG1pbjp3cm9uZw=="}}
+{"name":"admin-wrong-user","method":"GET","path":"/admin","headers":{"Authorization":"Basic YWRtaW46cnVzdC1yZWNvcmQtYWRtaW4="}}
+{"name":"admin-no-colon","method":"GET","path":"/admin","headers":{"Authorization":"Basic cnVzdC1hZG1pbg=="}}
+{"name":"admin-bearer","method":"GET","path":"/admin","headers":{"Authorization":"Bearer rust-record-admin"}}
+{"name":"admin-health-no-auth","method":"GET","path":"/admin/health"}
+{"name":"admin-user-no-auth","method":"GET","path":"/admin/users/3000000001"}
+{"name":"admin-root","method":"GET","path":"/admin","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg==","Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}}
+{"name":"admin-users","method":"GET","path":"/admin/users","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg==","Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}}
+{"name":"admin-users-page-2","method":"GET","path":"/admin/users?_page=2","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-page-1","method":"GET","path":"/admin/users?_page=1","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-page-past","method":"GET","path":"/admin/users?_page=9","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-root-page-2","method":"GET","path":"/admin?_page=2","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-order-name","method":"GET","path":"/admin/users?user%5Border%5D=name&user%5Bdirection%5D=asc","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-order-email-desc","method":"GET","path":"/admin/users?user[order]=email&user[direction]=desc&_page=2","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-order-id-desc","method":"GET","path":"/admin?user%5Bdirection%5D=desc&user%5Border%5D=id","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-order-count","method":"GET","path":"/admin/users?user%5Border%5D=resume_count&user%5Bdirection%5D=desc","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-order-only","method":"GET","path":"/admin/users?user%5Border%5D=created_at","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-head","method":"HEAD","path":"/admin/users","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-accept-html","method":"GET","path":"/admin/users","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg==","Accept":"text/html"}}
+{"name":"admin-users-session","method":"GET","path":"/admin/users","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg==","Cookie":"_cvcraft_session=1JwxTDeqFh6yuW0a5cw3As6uIuq1HTgtuge8UOXnfcdtgrlXFRaky6YImmJ4gfxU8vbuIOyrFbkd6ZfkzEna1kfYwlmJl9lydToBGAWbCvf5zyRZoAqxhvnmcwV48%2Fm7e5u4kATeMEOLskFPvOusWIbB2VvxOdNm5tZeW2jIxht%2BI8HaEgdupu07BuaFUKUANHad0pwFwBgC7kEiTyU%2BG8rgoHIqHahh0E3FGsZriJL%2BpIWTGL65DNlI2N0ENQ9ymi5tAeTtSdz9Dd2Q6B2KoX%2FJoRI%2BbDBb45%2B97uNXONJQi%2Fq%2BNOPIXAuWMg1PyGHoXJ3eeoyaq%2FQuHV9hT5MEnwJBiIzAw6vmo%2BIpavVoNhWIytNVINXOe4YGhznMZgfSKcfaOwH0BoJPo4EUPXl%2FaFqyMa0%3D--5IwcoqAeJrjYmL2J--T0PyDcM09is31TerxTP12g%3D%3D"}}
+{"name":"admin-users-anonymous-session","method":"GET","path":"/admin/users","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg==","Cookie":"_cvcraft_session=2eDLir%2B8FhaBqR4h24sPbww0s2WL73ImUZpFn8xhqt%2FIBYlmIvRHG14LYyysr2pfcb1ZXjnQyisJylj54nRq3FWU%2Fh6NrvFpnASjNeOTSrjhedYlDVF3ZhToLmLHHlXpEoGO2z1yxy0VBO%2BCzazDUOJVYy%2B0nU%2Bnp7ec3gTlFGFbmCJWrwReE2ELvJn0H4mdRSH8LVqX9a3SedXf8GPRBzuN0Tew43K7uil0FQi%2BhmaJY8fWNJqP71j%2Bo2vZzSeRP1Zedf07a8fsXID8F4BiLKQQVtYgcM5C--xAj9Ih8zuWtYrMja--wj4X3tZXLKf398FMMQI%2FmQ%3D%3D"}}
+{"name":"admin-users-search","method":"GET","path":"/admin/users?search=rust","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-per-page","method":"GET","path":"/admin/users?per_page=5","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-page-word","method":"GET","path":"/admin/users?_page=two","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-flash","method":"GET","path":"/admin/users","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg==","Cookie":"_cvcraft_session=31MDPC9qsWQ2YtfL6Mg%2B1jqtqSfyozD%2BjGi3ASS18uT0FuUrIdGQ4e2UdWcv%2FymVr0HBXBBPI3x%2BByKVW9H9VTBf1cOw%2Ba939RFtrNmBdvzTW%2BDvfUyYVQnQ3JMnIRv37LxaIQyw6xfsHt5Oit2LJyLvp5ddF0LsqSh7b7nS0FqgeBDBMB4a5PLPPewo2nsXRj%2FV4zsemr8WlNokCJCps9A4qPGb89j9PhUsD4%2BJHRz%2FkAcDkqMBzcKkH6ESKDFPPGyv2XOV6mDfhYZ81jzgtXdMo03LRr5oKSXVl0s7ntoBgWNGtTXZfhswjrFx2hp63FbPk%2B57%2FCQw6XMJ6b%2BoExZfPSf5d1jdGoBjHx0k5pRoOv00uoFUuzu9XzdP8R6Qzj6qLKcafX7BiAe234hbkGxFdFIPu5cs6jyfabMVlf1lUDFKjnYH1H%2F6syfu8SzRk0d0oerCEfsIrzQ1JLS72lFaCK4ko4vudB2mCXgGMv6T7okkGEw2OE3UXtAZKCYcJG6xiTotvjyirn4H%2Faq14ZeNasLvBedjsJrf3A%3D%3D--m%2B82WqWH54kOLtHx--jLccrgKlm%2FA5yh39w%2F9KWg%3D%3D"}}
+{"name":"admin-users-json","method":"GET","path":"/admin/users","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg==","Accept":"application/json"}}
+{"name":"admin-users-new","method":"GET","path":"/admin/users/new","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-edit","method":"GET","path":"/admin/users/3000000001/edit","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-users-lowercase-scheme","method":"GET","path":"/admin/users","headers":{"Authorization":"basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-resumes","method":"GET","path":"/admin/resumes","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg==","Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}}
+{"name":"admin-resumes-order-title","method":"GET","path":"/admin/resumes?resume%5Border%5D=title&resume%5Bdirection%5D=desc","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-resumes-order-user","method":"GET","path":"/admin/resumes?resume%5Border%5D=user","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-user-show","method":"GET","path":"/admin/users/3000000001","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg==","Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}}
+{"name":"admin-user-show-plain","method":"GET","path":"/admin/users/3000000012","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-user-show-empty","method":"GET","path":"/admin/users/3000000003","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-user-show-missing","method":"GET","path":"/admin/users/3000000999","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-user-show-nested-page","method":"GET","path":"/admin/users/3000000001?cv_generations%5Bpage%5D=2","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-user-show-id-suffix","method":"GET","path":"/admin/users/3000000001abc","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-resume-show","method":"GET","path":"/admin/resumes/3000000101","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg==","Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}}
+{"name":"admin-resume-show-admin","method":"GET","path":"/admin/resumes/3000000301","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-resume-show-missing","method":"GET","path":"/admin/resumes/3000000999","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="}}
+{"name":"admin-health","method":"GET","path":"/admin/health","headers":{"Authorization":"Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg==","Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}}

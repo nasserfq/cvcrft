@@ -54,6 +54,8 @@ fi
 
 export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
 export SECRET_KEY_BASE="${SECRET_KEY_BASE:-rust-record-not-a-secret}"
+# The admin panel's Basic auth (Admin::ApplicationController): dummy, as the key above.
+export ADMIN_USERNAME="${ADMIN_USERNAME:-rust-admin}" ADMIN_PASSWORD="${ADMIN_PASSWORD:-rust-record-admin}"
 export BILLING_ENABLED=false COACH_ENABLED=false SEERA_APPLY_ENABLED=false
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE \
   POSTHOG_API_KEY SENTRY_DSN AZURE_OPENAI_API_KEY JEV_API_KEY

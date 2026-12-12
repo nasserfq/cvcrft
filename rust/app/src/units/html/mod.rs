@@ -116,12 +116,26 @@ enum Sessions {
     /// A Warden user, and besides it only `session_id`, `_csrf_token` and `user_return_to` (no
     /// flash). The user is checked against the database before the answer (`sign_in`).
     SignedIn,
+    /// The admin panel: `Anonymous`, or a session `SignedIn` would take, Warden user unchecked.
+    Admin,
 }
 
 impl Visit {
     /// The visit, or `None` when Rails should answer it.
     pub fn read(req: &Request, keys: &Keys) -> Option<Self> {
         let (mut visit, _) = Self::read_as(req, keys, Sessions::Anonymous, &[])?;
+        visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
+        Some(visit)
+    }
+
+    /// An admin page's visit (`Administrate::ApplicationController`, which has none of
+    /// ApplicationController's callbacks: no `allow_browser`, no `switch_locale`, so English and
+    /// no locale cookie). The query is the unit's to read (`None` here only for one Rails could
+    /// not parse as UTF-8). The session may also hold a Warden user and a return path, which the
+    /// panel never reads and the cookie store writes back as they are; a flash or any other key
+    /// goes to Rails. The page prints CSRF tokens, made as `read` makes them.
+    pub fn read_admin(req: &Request, keys: &Keys) -> Option<Self> {
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Admin, &[])?;
         visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
         Some(visit)
     }
@@ -161,13 +175,20 @@ impl Visit {
         if !(method == Method::GET || method == Method::HEAD)
             || headers::has_body(headers)
             || headers::upgrades(headers)
-            || !headers::browser_allowed(headers)
+            || (sessions != Sessions::Admin && !headers::browser_allowed(headers))
             || headers.contains_key("x-requested-with")
         {
             return None;
         }
         let vary_accept = html_accept(headers)?;
-        let query = Query::read(req.uri().query(), harmless)?;
+        let query = if sessions == Sessions::Admin {
+            Query {
+                locale: None,
+                empty: req.uri().query().is_none_or(str::is_empty),
+            }
+        } else {
+            Query::read(req.uri().query(), harmless)?
+        };
         let cookies = Cookies::read(headers)?;
         if cookies.get("remember_user_token").is_some() {
             return None;
@@ -186,6 +207,7 @@ impl Visit {
         let user = match sessions {
             Sessions::Anonymous if anonymous(&session) => None,
             Sessions::SignedIn if signed_in(&session) => Some(WardenUser::from_session(&session)?),
+            Sessions::Admin if anonymous(&session) || signed_in(&session) => None,
             _ => return None,
         };
         let cookie_locale = cookies.get("locale").cloned().flatten();
@@ -196,14 +218,19 @@ impl Visit {
                 query.empty && cookies.get(SESSION_COOKIE).is_none() && locale.is_none_or(is_blank),
             ),
         };
-        let locale = locale_for(query.locale.as_deref(), cookie_locale.as_deref(), None);
-        let set_locale = set_locale_cookie(
-            cookie_locale.as_deref(),
-            query.locale.as_deref(),
-            locale,
-            false,
-            now,
-        );
+        let (locale, set_locale) = if sessions == Sessions::Admin {
+            ("en", None)
+        } else {
+            let locale = locale_for(query.locale.as_deref(), cookie_locale.as_deref(), None);
+            let set_locale = set_locale_cookie(
+                cookie_locale.as_deref(),
+                query.locale.as_deref(),
+                locale,
+                false,
+                now,
+            );
+            (locale, set_locale)
+        };
         let mut none_match = headers.get_all(header::IF_NONE_MATCH).iter();
         let if_none_match = match (none_match.next(), none_match.next()) {
             (Some(_), Some(_)) => return None,
@@ -281,6 +308,18 @@ impl Visit {
         self.real_token
             .as_ref()
             .map(|token| token.form_authenticity_token_for(action, method, &self.path))
+    }
+
+    /// The masked global token `csrf_meta_tags` prints. `None` before `print_tokens`.
+    pub fn csrf_token(&self) -> Option<String> {
+        self.real_token
+            .as_ref()
+            .map(RealToken::form_authenticity_token)
+    }
+
+    /// When the request was read, as the wall clock had it.
+    pub fn now(&self) -> SystemTime {
+        self.now
     }
 
     /// `request.session_options[:skip] = true`: the answer carries no session cookie.

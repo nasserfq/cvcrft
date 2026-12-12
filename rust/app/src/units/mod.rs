@@ -7,6 +7,7 @@
 //! read once at start. Re-add them if `wire` rewrites this file. CI replays with every
 //! `RUST_ANYTHING_UNIT_*` name found in `src/` set to `original`.
 
+pub mod admin;
 pub mod home;
 pub mod html;
 pub mod pages;
@@ -141,6 +142,50 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_edit::SWITCH),
+        }
+    }
+    // The admin panel's read pages: three switches over one `Admin` (credentials, assets).
+    let admin_on = [
+        admin::USERS_SWITCH,
+        admin::RESUMES_SWITCH,
+        admin::HEALTH_SWITCH,
+    ]
+    .map(&on);
+    if admin_on.contains(&true) {
+        match site().and_then(|site| {
+            admin::Admin::load(root, site, db.clone(), |name| std::env::var(name).ok())
+        }) {
+            Ok(loaded) => {
+                let loaded = Arc::new(loaded);
+                let groups: [&[&str]; 3] = [
+                    &admin::USERS_PATHS,
+                    &admin::RESUMES_PATHS,
+                    &[admin::HEALTH_PATH],
+                ];
+                for (paths, on) in groups.into_iter().zip(admin_on) {
+                    for path in paths.iter().filter(|_| on) {
+                        let loaded = loaded.clone();
+                        router = router.route(
+                            path,
+                            any(move |state, req| admin::serve(loaded, state, req)),
+                        );
+                    }
+                }
+            }
+            Err(why) => {
+                for (switch, on) in [
+                    admin::USERS_SWITCH,
+                    admin::RESUMES_SWITCH,
+                    admin::HEALTH_SWITCH,
+                ]
+                .into_iter()
+                .zip(admin_on)
+                {
+                    if on {
+                        eprintln!("front door: {switch} off: {why}");
+                    }
+                }
+            }
         }
     }
     let mut router = router.fallback(original::proxy);
