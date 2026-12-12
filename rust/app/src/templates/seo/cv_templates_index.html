@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="{{ locale }}" dir="{{ dir }}" class="scroll-smooth">
+<head>
+  {%+ include "shared/_theme_boot.html" +%}
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>{{ 'قوالب السيرة الذاتية حسب المهنة | سيرة' if ar else 'CV Templates by Profession | Seera AI' }}</title>
+  <meta name="description" content="{{ 'اكتشف قوالب السيرة الذاتية المُحسّنة لأنظمة ATS لكل المهن. قوالب احترافية جاهزة للتحميل والتعديل.' if ar else 'Discover ATS-optimized CV templates for all professions. Professional templates ready to download and customize.' }}">
+  {%+ include "shared/_seo_links.html" +%}
+  <link rel="icon" href="/icon.png?v=7" type="image/png">
+  
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="{{ seo_url() }}">
+  <meta property="og:title" content="{{ 'قوالب السيرة الذاتية حسب المهنة' if ar else 'CV Templates by Profession' }}">
+  <meta property="og:description" content="{{ 'قوالب سيرة ذاتية احترافية لكل المهن' if ar else 'Professional CV templates for all professions' }}">
+  <meta property="og:image" content="https://cvcrft.com/og-image.png?v=7">
+  
+  {{ csrf_meta_tags() }}
+  {{ csp_meta_tag() }}
+  {%+ include "shared/_posthog.html" +%}
+  
+  <!-- JSON-LD -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "name": "{{ 'قوالب السيرة الذاتية' if ar else 'CV Templates' }}",
+    "description": "{{ 'قوالب سيرة ذاتية احترافية لكل المهن' if ar else 'Professional CV templates for all professions' }}",
+    "url": "https://cvcrft.com/cv-templates",
+    "mainEntity": {
+      "@type": "ItemList",
+      "numberOfItems": {{ job_titles|length }},
+      "itemListElement": [
+        {% for job in job_titles %}
+        {
+          "@type": "ListItem",
+          "position": {{ loop.index }},
+          "url": "https://cvcrft.com/cv-templates/{{ job.slug }}",
+          "name": "{{ job.title_ar if ar else job.title_en }}"
+        }{{ ',' if not loop.last else '' }}
+        {% endfor %}
+      ]
+    }
+  }
+  </script>
+  
+    {{ stylesheet_link_tag("application", {"data-turbo-track": "reload"}) }}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"></noscript>
+  
+  <style>
+    body { font-feature-settings: "ss01", "ss02"; -webkit-font-smoothing: antialiased; }
+    /* 55 cards: the flowing light runs only on the card under the pointer. */
+    .sr-box.sr-tpl::before, .sr-box.sr-tpl::after { display: none; }
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+      .sr-box.sr-tpl:hover::before, .sr-box.sr-tpl:hover::after { display: block; }
+    }
+  </style>
+</head>
+<body class="sr-app antialiased bg-darkBase text-mist font-sans min-h-dvh">
+
+  {%+ include "layouts/_header.html" +%}
+{%+ with fixed=true %}{% include "shared/_ambient.html" %}{% endwith +%}
+
+  <main class="pt-24 pb-16">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <!-- Hero -->
+      <div class="text-center mb-16">
+        <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 text-primary text-sm font-medium mb-6">
+          {{ seera_icon("solar:document-text-bold", width=16) }}
+          {{ '+20 قالب احترافي' if ar else '+20 Professional Templates' }}
+        </div>
+        <h1 class="text-4xl md:text-5xl font-bold mb-4">
+          {{ 'قوالب السيرة الذاتية' if ar else 'CV Templates' }}
+          <span class="bg-gradient-to-l from-primary to-action bg-clip-text text-transparent">
+            {{ 'حسب المهنة' if ar else 'by Profession' }}
+          </span>
+        </h1>
+        <p class="text-lg text-ink-muted max-w-2xl mx-auto">
+          {{ 'اختر قالب السيرة الذاتية المناسب لمهنتك. جميع القوالب مُحسّنة لأنظمة ATS وجاهزة للاستخدام.' if ar else 'Choose the right CV template for your profession. All templates are ATS-optimized and ready to use.' }}
+        </p>
+      </div>
+
+      <!-- Categories -->
+      {% set follow_label = 'عرض القالب' if ar else 'View template' %}
+      {% for category in categories %}
+        {% set category_jobs = job_titles|selectattr("category", "equalto", category.slug)|list %}
+        {% if category_jobs %}
+        
+        <section class="mb-12">
+          <h2 class="text-2xl font-bold mb-6 flex items-center gap-3">
+            <span class="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center">
+              {{ seera_icon("solar:case-bold", width=20, class="text-primary") }}
+            </span>
+            {{ category.name_ar if ar else category.name_en }}
+          </h2>
+          
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {% for job in category_jobs %}
+              <a href="/cv-templates/{{ job.slug }}"
+                 data-sr-follow="{{ follow_label }}"
+                 class="group p-5 glass sr-box sr-tpl sr-lift hover:border-primary/50">
+                <div class="flex items-start justify-between mb-3">
+                  <div class="w-12 h-12 bg-gradient-to-br from-primary/20 to-action/20 rounded-xl flex items-center justify-center">
+                    {{ seera_icon("solar:user-id-bold", width=24, class="text-primary") }}
+                  </div>
+                  {{ seera_icon("solar:arrow-left-bold", width=20, class="text-ink-subtle group-hover:text-primary group-hover:-translate-x-1 transition-all") }}
+                </div>
+                <h3 class="font-semibold text-lg mb-1 group-hover:text-primary transition-colors">
+                  {{ job.title_ar if ar else job.title_en }}
+                </h3>
+                <p class="text-sm text-ink-subtle line-clamp-2">
+                  {{ (job.description_ar|truncate(80) if ar else job.description_en|truncate(80)) }}
+                </p>
+                <div class="mt-3 flex flex-wrap gap-1">
+                  {% for skill in job.skills[:3] %}
+                    <span class="text-xs px-2 py-1 bg-fill/10 rounded-full text-ink-muted">{{ skill }}</span>
+                  {% endfor %}
+                </div>
+              </a>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}{% endfor %}
+
+      <!-- CTA -->
+      <div class="mt-16 sr-cta sr-box p-8">
+        <h2 class="text-2xl font-bold mb-4">
+          {{ 'جاهز لإنشاء سيرتك الذاتية؟' if ar else 'Ready to Build Your CV?' }}
+        </h2>
+        <p class="text-ink-muted mb-6 max-w-xl mx-auto">
+          {{ 'استخدم أداة سيرة المدعومة بالذكاء الاصطناعي لإنشاء سيرة ذاتية احترافية في دقائق.' if ar else 'Use our AI-powered tool to create a professional CV in minutes.' }}
+        </p>
+        <a href="{{ build_cv_path }}" class="sr-btn sr-dark gap-2 px-8 font-medium">
+          {{ seera_icon("solar:magic-stick-3-bold", width=20) }}
+          {{ 'ابدأ الآن مجاناً' if ar else 'Start Free Now' }}
+        </a>
+      </div>
+    </div>
+  </main>
+
+  {%+ include "layouts/_footer.html" +%}
+{%+ include "shared/_site_scripts.html" +%}
+</body>
+</html>

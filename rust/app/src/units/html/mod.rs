@@ -88,6 +88,11 @@ pub struct Visit {
     if_none_match: Option<HeaderValue>,
     /// Rails answers `Vary: Accept` when it read the format from `Accept`.
     vary_accept: bool,
+    /// HomeController's `edge_cacheable?`: no query, no session cookie, no locale cookie (`None`
+    /// when Rust cannot tell).
+    pub first_visit: Option<bool>,
+    /// `request.session_options[:skip]`: the session cookie is not written.
+    skip_session: bool,
 }
 
 impl Visit {
@@ -123,6 +128,13 @@ impl Visit {
         };
         let real_token = RealToken::from_session(&mut session)?;
         let cookie_locale = cookies.get("locale").cloned().flatten();
+        // `blank?` also counts Unicode spaces: a non-ASCII cookie leaves the question open.
+        let first_visit = match cookie_locale.as_deref() {
+            Some(locale) if !locale.is_ascii() => None,
+            locale => Some(
+                query.empty && cookies.get(SESSION_COOKIE).is_none() && locale.is_none_or(is_blank),
+            ),
+        };
         let locale = locale_for(query.locale.as_deref(), cookie_locale.as_deref());
         let set_locale = set_locale_cookie(
             cookie_locale.as_deref(),
@@ -147,7 +159,14 @@ impl Visit {
             request_id: headers::request_id(headers)?,
             if_none_match,
             vary_accept,
+            first_visit,
+            skip_session: false,
         })
+    }
+
+    /// `request.session_options[:skip] = true`: the answer carries no session cookie.
+    pub fn skip_session(&mut self) {
+        self.skip_session = true;
     }
 
     /// What every template gets: the locale and direction, the CSRF tokens (the masked global one
@@ -226,7 +245,7 @@ impl Visit {
         if let Some(cookie) = &self.set_locale {
             out.append(header::SET_COOKIE, HeaderValue::from_str(cookie).ok()?);
         }
-        if let Some(session) = self.session_to_write() {
+        if let Some(session) = self.session_to_write().filter(|_| !self.skip_session) {
             let cookie = site.keys.session_set_cookie(&session, self.now);
             out.append(header::SET_COOKIE, HeaderValue::from_str(&cookie).ok()?);
         }
@@ -299,7 +318,6 @@ struct Query {
     /// `params[:locale]`: the last one wins; `locale` without `=` is nil.
     locale: Option<String>,
     /// `request.query_parameters.empty?`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the home unit next"))]
     empty: bool,
 }
 

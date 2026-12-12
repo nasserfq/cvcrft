@@ -26,6 +26,10 @@ use super::i18n::{I18n, Translation};
 /// Every template, by its path under `src/templates/`.
 const TEMPLATES: &[(&str, &str)] = &[
     (
+        "home/index.html",
+        include_str!("../../templates/home/index.html"),
+    ),
+    (
         "layouts/_footer.html",
         include_str!("../../templates/layouts/_footer.html"),
     ),
@@ -48,6 +52,26 @@ const TEMPLATES: &[(&str, &str)] = &[
     (
         "pages/terms.html",
         include_str!("../../templates/pages/terms.html"),
+    ),
+    (
+        "seo/cities_index.html",
+        include_str!("../../templates/seo/cities_index.html"),
+    ),
+    (
+        "seo/city_jobs.html",
+        include_str!("../../templates/seo/city_jobs.html"),
+    ),
+    (
+        "seo/cv_template.html",
+        include_str!("../../templates/seo/cv_template.html"),
+    ),
+    (
+        "seo/cv_template_location.html",
+        include_str!("../../templates/seo/cv_template_location.html"),
+    ),
+    (
+        "seo/cv_templates_index.html",
+        include_str!("../../templates/seo/cv_templates_index.html"),
     ),
     (
         "shared/_ambient.html",
@@ -114,6 +138,7 @@ const PATHS: [(&str, &str); 9] = [
 /// What the templates need from the Rails app, read once at start.
 pub struct Views {
     env: Environment<'static>,
+    i18n: Arc<I18n>,
     /// `stylesheet_link_tag "application"`'s `Link` header.
     pub preload_link: String,
 }
@@ -162,8 +187,9 @@ impl Views {
         env.add_global("posthog_key", posthog_key);
         env.add_global("posthog_host", posthog_host);
 
+        let t = i18n.clone();
         env.add_function("t", move |state: &State, key: String, kwargs: Kwargs| {
-            translate(&i18n, state, &key, &kwargs)
+            translate(&t, state, &key, &kwargs)
         });
         env.add_function(
             "seera_icon",
@@ -239,11 +265,28 @@ impl Views {
             ruby_truncate(&text, length)
         });
         env.add_filter("strip", |text: String| ruby_strip(&text).to_string());
+        env.add_filter("words", |text: String| ruby_split(&text));
+        env.add_filter("to_json", |items: Vec<String>| -> Result<String, Error> {
+            let items = items
+                .iter()
+                .map(|item| json_string(item))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(format!("[{}]", items.join(",")))
+        });
 
         Ok(Self {
             env,
+            i18n,
             preload_link: format!("<{stylesheet}>; rel=preload; as=style; nopush"),
         })
+    }
+
+    /// `I18n.t(key, locale:)` for a text, as the controller calls it.
+    pub fn text(&self, locale: &str, key: &str) -> Result<String, String> {
+        match self.i18n.translate(locale, key, &[])? {
+            Translation::Text(text) => Ok(text),
+            Translation::List(_) => Err(format!("{locale}.{key} is a list")),
+        }
     }
 
     /// Renders a template with its context.
@@ -376,6 +419,37 @@ pub fn ruby_strip(text: &str) -> &str {
     text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r' | '\0'))
 }
 
+/// Ruby's `String#split` with no pattern: the words between runs of ASCII whitespace.
+pub fn ruby_split(text: &str) -> Vec<String> {
+    text.split([' ', '\t', '\n', '\x0b', '\x0c', '\r'])
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// A string as ActiveSupport's `to_json` writes it (`escape_html_entities_in_json`): `"` and `\`
+/// escaped, `<`, `>`, `&`, U+2028 and U+2029 as `\uXXXX`, other text as is. A control character
+/// is an error.
+fn json_string(text: &str) -> Result<String, Error> {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            c if c.is_control() => return Err(fail(format!("{text:?}: a control character"))),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    Ok(out)
+}
+
 struct Icon {
     body: String,
     width: String,
@@ -481,6 +555,17 @@ mod tests {
         assert_eq!(ruby_truncate("abcdefg", 6), "abc...");
         assert_eq!(ruby_truncate("سيرة ذاتية", 7), "سيرة...");
         assert_eq!(ruby_strip("\n x \t\0"), "x");
+    }
+
+    #[test]
+    fn splits_and_encodes_as_ruby_does() {
+        assert_eq!(ruby_split("  a b\t\nc "), ["a", "b", "c"]);
+        assert_eq!(ruby_split("سيرة\u{a0}ذاتية"), ["سيرة\u{a0}ذاتية"]);
+        assert_eq!(
+            json_string("a\"b\\<&>\u{2028}ع").expect("text"),
+            "\"a\\\"b\\\\\\u003c\\u0026\\u003e\\u2028ع\""
+        );
+        assert!(json_string("a\u{1}").is_err());
     }
 
     #[test]
