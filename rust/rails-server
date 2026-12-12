@@ -7,6 +7,8 @@
 #                                        (SEERA_BIN, default the release build)
 #                                        between Thruster and Puma, as in the image
 #   rust/rails-server --prepare          create the database and build what it needs
+#   rust/rails-server --runner FILE ...  bin/rails runner FILE ... in the same
+#                                        environment (rust/fixtures uses it)
 #
 # rust/front-door is the second form, for `rust-anything app replay --build`.
 #
@@ -30,13 +32,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-usage="usage: rust/rails-server [--front-door] PORT | --prepare"
+usage="usage: rust/rails-server [--front-door] PORT | --prepare | --runner FILE [ARGS...]"
 front_door=
 if [ "${1:-}" = --front-door ]; then
   front_door=1
   shift
 fi
 arg="${1:?$usage}"
+if [ "$arg" = --runner ]; then
+  shift
+  runner=("${@:?$usage}")
+fi
 seera="${SEERA_BIN:-rust/app/target/release/seera}"
 if [ -n "$front_door" ] && [ ! -x "$seera" ]; then
   echo "$seera: no front door build; run (cd rust/app && cargo build --release) or set SEERA_BIN" >&2
@@ -75,6 +81,9 @@ case "${RUST_RECORD_ENV:-production}" in
       bin/rails db:prepare
       exec bin/vite build
     fi
+    if [ "$arg" = --runner ]; then
+      exec bin/rails runner "${runner[@]}"
+    fi
     # Thruster on PORT and what it runs on a free port behind it (PORT for
     # that process), as in the image.
     TARGET_PORT=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
@@ -89,6 +98,9 @@ case "${RUST_RECORD_ENV:-production}" in
     export RAILS_ENV=test
     if [ "$arg" = --prepare ]; then
       exec bin/rails db:prepare
+    fi
+    if [ "$arg" = --runner ]; then
+      exec bin/rails runner "${runner[@]}"
     fi
     if [ -n "$front_door" ]; then
       PORT="$arg" exec "$seera"

@@ -225,6 +225,12 @@ jobs:
           hits=$(grep -l '^x-cache = "hit"' rust/app-cases/http/*.toml | wc -l)
           grep -q "^Fallback rate: .* ($((total - hits))/$total)" "$RUNNER_TEMP/replay-original.txt"
 
+      # The Rails session in Rust (rust/app/src/rails_session), both ways:
+      # Rails writes cookies and CSRF tokens, the Rust tests read them and
+      # write their own, Rails reads those back. Uses the recording's database.
+      - name: Cross-check the Rails session with Rails
+        run: rust/fixtures/cross-check
+
       - name: Keep the replay report
         uses: actions/upload-artifact@v4
         if: failure()

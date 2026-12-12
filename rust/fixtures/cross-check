@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# The Rails session in Rust, checked both ways against this app's Rails
+# (rust/app/src/rails_session/, rust/README.md Session):
+#
+#   1. Rails writes rust/fixtures/rails.json (generate.rb): session cookies,
+#      a remember-me cookie, CSRF tokens and the settings Rust hard-codes.
+#   2. The Rust tests read it, and write rust/fixtures/rust.json; the users
+#      lookup runs against the recording database.
+#   3. Rails reads rust.json and checks every cookie and token (verify.rb).
+#
+#   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/cross-check
+#
+# Rails runs as rust/rails-server runs it (production, its own database; run
+# `rust/rails-server --prepare` or bin/rust-record once first) with a dummy
+# SECRET_KEY_BASE, so the fixtures are safe to commit. Nothing is left in the
+# database. Commit both JSON files when they change.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+# Not a secret: the same dummy key as rust/fixtures/support.rb.
+export SECRET_KEY_BASE="rust-fixtures-not-a-secret-$(printf '0123456789abcdef%.0s' 1 2 3 4 5 6)"
+export RAILS_LOG_LEVEL="${RAILS_LOG_LEVEL:-error}"
+
+rust/rails-server --runner rust/fixtures/generate.rb rust/fixtures/rails.json
+
+(
+  cd rust/app
+  RAILS_SESSION_FIXTURES_OUT="$PWD/../fixtures/rust.json" \
+  RAILS_SESSION_TEST_DATABASE_URL="${DATABASE_URL%/}/${DATABASE_NAME:-cvcraft_rust_record}" \
+    cargo test rails_session
+)
+
+rust/rails-server --runner rust/fixtures/verify.rb rust/fixtures/rust.json
