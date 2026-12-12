@@ -38,6 +38,10 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/layouts/_header.html"),
     ),
     (
+        "layouts/application.html",
+        include_str!("../../templates/layouts/application.html"),
+    ),
+    (
         "pages/privacy.html",
         include_str!("../../templates/pages/privacy.html"),
     ),
@@ -52,6 +56,10 @@ const TEMPLATES: &[(&str, &str)] = &[
     (
         "pages/terms.html",
         include_str!("../../templates/pages/terms.html"),
+    ),
+    (
+        "resumes/new.html",
+        include_str!("../../templates/resumes/new.html"),
     ),
     (
         "seo/cities_index.html",
@@ -123,7 +131,7 @@ const ICON_BASE_CLASS: &str = "inline-block align-middle";
 
 /// The route helpers the pages print, as `bin/rails routes` has them. A visitor who is not
 /// signed in is sent to the login page first (`build_cv_path`).
-const PATHS: [(&str, &str); 9] = [
+const PATHS: [(&str, &str); 10] = [
     ("root_path", "/"),
     ("privacy_path", "/privacy"),
     ("terms_path", "/terms"),
@@ -133,6 +141,7 @@ const PATHS: [(&str, &str); 9] = [
     ("new_resume_path", "/resumes/new"),
     ("build_cv_path", "/login?return_to=%2Fresumes%2Fnew"),
     ("profile_path", "/profile"),
+    ("resumes_path", "/resumes"),
 ];
 
 /// What the templates need from the Rails app, read once at start.
@@ -246,6 +255,21 @@ impl Views {
         env.add_function("csp_meta_tag", || {
             Value::from_safe_string("<meta name=\"csp-nonce\" />".into())
         });
+        // shared/_site_header's `current`: "page" when the request is at `path` or under it.
+        env.add_function(
+            "current_page",
+            |state: &State, path: String| -> Result<Value, Error> {
+                let request_path = lookup_str(state, "request_path")?;
+                let under = request_path
+                    .strip_prefix(&path)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+                Ok(if under {
+                    Value::from("page")
+                } else {
+                    Value::from(())
+                })
+            },
+        );
         env.add_function(
             "seo_url",
             |state: &State, kwargs: Kwargs| -> Result<String, Error> {
@@ -381,13 +405,17 @@ pub fn html_escape(text: &str) -> String {
     out
 }
 
-/// ` name="value"` for each entry of a map, in order, as the tag helper writes options.
+/// ` name="value"` for each entry of a map, in order, as the tag helper writes options; a nil
+/// value (`aria: { current: nil }`) writes nothing.
 fn push_attributes(tag: &mut String, attrs: Option<&Value>) -> Result<(), Error> {
     let Some(attrs) = attrs else {
         return Ok(());
     };
     for name in attrs.try_iter()? {
         let value = attrs.get_item(&name)?;
+        if value.is_none() {
+            continue;
+        }
         let name = name
             .as_str()
             .ok_or_else(|| fail("an attribute name is not a string".into()))?;
@@ -513,7 +541,7 @@ fn seera_icon(
 
 /// Propshaft's `public/assets/.manifest.json` (written by `assets:precompile`, as in the image):
 /// logical path to digested path, in the current (`digested_path`) or the legacy format.
-fn load_manifest(root: &Path) -> Result<HashMap<String, String>, String> {
+pub fn load_manifest(root: &Path) -> Result<HashMap<String, String>, String> {
     let path = root.join("public/assets/.manifest.json");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let json: Json = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -530,7 +558,10 @@ fn load_manifest(root: &Path) -> Result<HashMap<String, String>, String> {
 }
 
 /// Propshaft's static resolver: `/assets/<digested path>`.
-fn asset_path(manifest: &HashMap<String, String>, logical: &str) -> Result<String, String> {
+pub(super) fn asset_path(
+    manifest: &HashMap<String, String>,
+    logical: &str,
+) -> Result<String, String> {
     manifest
         .get(logical)
         .map(|digested| format!("/assets/{digested}"))

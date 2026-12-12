@@ -97,6 +97,8 @@ pub struct SessionUser {
     pub id: i64,
     /// `users.locale`, which `switch_locale` falls back on and keeps up to date.
     pub locale: String,
+    /// `users.email`, which the signed-in header prints and the feature flags' tester lists name.
+    pub email: String,
 }
 
 /// The app's database, read-only: every connection opens with
@@ -138,16 +140,17 @@ impl PgUsers {
         &self,
         user: &WardenUser,
     ) -> Result<Option<SessionUser>, sqlx::Error> {
-        let row: Option<(String, String)> =
-            sqlx::query_as("SELECT encrypted_password, locale FROM users WHERE id = $1")
+        let row: Option<(String, String, String)> =
+            sqlx::query_as("SELECT encrypted_password, locale, email FROM users WHERE id = $1")
                 .bind(user.id)
                 .fetch_optional(&self.pool)
                 .await?;
         Ok(row
-            .filter(|(password, _)| authenticatable_salt(password) == user.salt)
-            .map(|(_, locale)| SessionUser {
+            .filter(|(password, _, _)| authenticatable_salt(password) == user.salt)
+            .map(|(_, locale, email)| SessionUser {
                 id: user.id,
                 locale,
+                email,
             }))
     }
 
@@ -312,7 +315,8 @@ mod tests {
             session_user.expect("query"),
             Some(SessionUser {
                 id,
-                locale: "ar".into()
+                locale: "ar".into(),
+                email: "rust-postgres-test@example.test".into(),
             })
         );
         assert_eq!(stale.expect("query"), None);

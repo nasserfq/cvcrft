@@ -1,0 +1,42 @@
+{#
+  packs/resume_builder/app/views/resumes/new.html.erb, which `edit` renders, for a signed-in user
+  (the signed-out branch never renders here) and an existing résumé (`@resume.present?`).
+  title, body_class and ambient_scrolls are its content_for values, set by units/resume_edit for
+  the layout. resume_json and each association's JSON come from units/resume_edit, encoded as
+  `to_json` encodes them; resume_form_tag is `vite_javascript_tag 'entrypoints/resume_form.jsx'`.
+  shared/flash_alert prints nothing: Rust serves no flashed session.
+#}
+{# The multi-step form grows long: the wrapper rises without sr-fadeUp's blur so it paints fast on phones. #}
+<div dir="{{ dir }}" class="sr-page relative overflow-clip leading-relaxed text-mist" style="animation-name: sr-riseUp">
+  <div class="relative mx-auto max-w-[1040px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-10">
+    <header class="flex flex-col items-center text-center gap-5">
+      <span class="sr-badge sr-fade" style="--sr-fd: 0s"><span class="sr-dot w-2 h-2 rounded-full bg-primary ms-1.5"></span>{{ t('home.resume_builder') }}</span>
+      <h1 class="m-0 font-semibold" style="font-size: clamp(32px, 4.6vw, 56px); line-height: 1.15; letter-spacing: -0.02em">
+        {% set words = t('resume.new_title') | words %}
+        {%+ for word in words %}<span class="sr-w{{ ' text-primary' if loop.last and words | length > 1 else '' }}" style="--i: {{ loop.index0 }}">{{ word }} </span>{% endfor +%}
+      </h1>
+      <p class="sr-fade m-0 text-[17px] sm:text-[19px] font-light max-w-[60ch] text-mist/70" style="--sr-fd: .5s">{{ t('resume.new_description') }}</p>
+      <div class="w-full max-w-2xl text-start"></div>
+    </header>
+
+    <!-- Form Container: no transform here, so the form's fixed-position modals stay pinned to the viewport. -->
+    <div class="mx-auto w-full max-w-4xl">
+      <div id="resume-form-root" dir="{{ dir }}" data-billing-enabled="{{ billing_enabled }}">
+        <!-- React component will render here -->
+      </div>
+    </div>
+  </div>
+</div>
+{{ resume_form_tag }}
+<script>
+  // Pass resume data to JavaScript
+    // For existing resumes (including drafts), pass the resume data
+    window.resumeData = {{ resume_json }};
+    // Sent back as base_updated_at on save_draft so a stale tab gets 409.
+    window.resumeData.updated_at = {{ updated_at_json }};
+
+    // Add association data if it exists
+    {% for key, json in associations %}
+      window.resumeData.{{ key }} = {{ json }};
+    {% endfor %}
+</script>

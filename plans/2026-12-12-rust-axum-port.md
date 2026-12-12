@@ -115,6 +115,29 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   ported; and only once `SECRET_KEY_BASE` is a deploy secret. Rails caches each section for 10
   minutes without clearing it on edits; Rust answers fresh rows.
 
+## Phase 3b status
+
+- Rust answers the résumé builder's page, `GET /resumes/:id/edit` (`RUST_ANYTHING_UNIT_RESUME_EDIT`,
+  `rust/README.md`, Résumé edit page): `new.html.erb` in the app layout with the signed-in header,
+  for the same signed-in users as 3a. The résumé and its rows print as Rails' `to_json` does (the
+  `only` subset in its order, the English summary swapped in, `updated_at` as `iso8601(6)`); the
+  import map and Vite tags are built at start from the same manifests; the logout and language
+  forms carry per-form CSRF tokens; `og:url` is the request's host as Rails reads it; Sentry's
+  meta tags print when `SENTRY_DSN` is set (compared with Rails by hand, as the recording runs
+  without it).
+- Rails keeps: signed-out, flashed, stale or remember-me sessions, a locale Rails would save on the
+  user, testers or everyone once Coach, Seera Apply or Billing is on (their header links, credit
+  chip and `data-billing-enabled` are not ported), query keys other than `step` and the harmless
+  ones, odd ids, floats in `draft_data` or `json` columns, hosts it would have to escape,
+  browsers `allow_browser` refuses. Another user's résumé or none: Rails' 404 page from Rust.
+- Recording: 23 `resume-edit-*` cases in `rust/inputs/resumes.jsonl`; replay 253/253, fallback
+  27.3% (69/253); `RUST_ANYTHING_UNIT_RESUME_EDIT=original`: 253/253, 32.8%; every switch
+  `original`: 253/253, 96.8% (the rest Thruster cache hits); Thruster -> Puma: 253/253.
+- Left in Rails: `GET /resumes/:id` (its own view; the layout is ready), `/resumes`, `/resumes/new`,
+  `generate_pdf`, every write.
+- Production: as 3a, off until `SECRET_KEY_BASE` is a deploy secret; with `BILLING_TESTERS`,
+  `COACH_TESTERS` and `SEERA_APPLY_TESTERS` naming one tester, that tester's edits stay with Rails.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

@@ -1,0 +1,317 @@
+{#
+  app/views/layouts/application.html.erb. The view renders first (`content`, safe), then this
+  layout with what the view set: title, body_class, ambient_scrolls. original_url and base_url are
+  `request.original_url` and `request.base_url` (units/html::base_url); javascript_importmap_tags
+  and sentry (its meta tags and monitoring entry, when SENTRY_DSN is set) come from units/html/assets.
+#}
+<!DOCTYPE html>
+<html lang="{{ locale }}" dir="{{ dir }}" class="scroll-smooth">
+  <head>
+    {%+ include "shared/_theme_boot.html" +%}
+    <meta charset="UTF-8">
+    <title>{{ title or (t('site.name') ~ " | " ~ t('site.tagline')) }}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="description" content="{{ description or t('site.description') }}">
+    
+    <!-- Canonical & Language Alternates -->
+    <link rel="canonical" href="https://cvcrft.com{{ '' if request_path == '/' else request_path }}">
+    <link rel="alternate" hreflang="ar" href="https://cvcrft.com{{ request_path }}?locale=ar">
+    <link rel="alternate" hreflang="en" href="https://cvcrft.com{{ request_path }}?locale=en">
+    <link rel="alternate" hreflang="x-default" href="https://cvcrft.com{{ request_path }}">
+    
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="{{ original_url }}">
+    <meta property="og:title" content="{{ title or (t('site.name') ~ ' - ' ~ t('site.tagline')) }}">
+    <meta property="og:description" content="{{ description or t('site.description') }}">
+    <meta property="og:image" content="{{ og_image or (base_url ~ '/og-image.png?v=7') }}">
+    <meta property="og:locale" content="{{ 'ar_SA' if locale == 'ar' else 'en_US' }}">
+    <meta property="og:locale:alternate" content="{{ 'en_US' if locale == 'ar' else 'ar_SA' }}">
+    <meta property="og:site_name" content="{{ t('site.name') }}">
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:url" content="{{ original_url }}">
+    <meta name="twitter:title" content="{{ title or (t('site.name') ~ ' - ' ~ t('site.tagline')) }}">
+    <meta name="twitter:description" content="{{ description or t('site.description') }}">
+    <meta name="twitter:image" content="{{ og_image or (base_url ~ '/og-image.png?v=7') }}">
+    
+    {{ csrf_meta_tags() }}
+    {{ csp_meta_tag() }}
+    <meta name="locale" content="{{ locale }}">
+    {{ head or '' }}
+    
+    {%+ with banner=false %}{% include "shared/_posthog.html" %}{% endwith +%}
+    
+    {# Prevent Turbo from caching pages with user state - refresh on back navigation #}
+    <meta name="turbo-cache-control" content="no-cache">
+    <meta name="turbo-refresh-method" content="morph">
+    <meta name="turbo-refresh-scroll" content="preserve">
+    
+    {# Enable PWA manifest for installable apps (make sure to enable in config/routes.rb too!) #}
+    {# tag.link rel: "manifest", href: pwa_manifest_path(format: :json) #}
+    <link rel="icon" href="/icon.png?v=7" type="image/png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=7">
+    
+    <!-- Google Fonts (async loading) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"></noscript>
+
+    
+    <!-- Custom Styles -->
+    <style>
+        body {
+            font-feature-settings: "ss01", "ss02";
+            -webkit-font-smoothing: antialiased;
+        }
+        /* Custom Scrollbar (the thumb colour lives in the stylesheet, per theme) */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .gradient-text {
+            color: var(--sr-main-text);
+        }
+
+        .blob {
+            position: absolute;
+            filter: blur(90px);
+            opacity: 0.5;
+            z-index: -1;
+            background-color: var(--sr-glow);
+            animation: pulse 10s infinite alternate;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            100% { transform: scale(1.1); }
+        }
+
+        @keyframes scan {
+            0% { top: 0%; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { top: 100%; opacity: 0; }
+        }
+    </style>
+
+    {# Includes all stylesheet files in app/assets/stylesheets #}
+    {{ stylesheet_link_tag("application", {"data-turbo-track": "reload"}) }}
+    {{ javascript_importmap_tags }}
+    {# Rails.env.production? holds wherever the front door runs. #}
+    {% if sentry %}
+      <meta name="sentry-dsn" content="{{ sentry.dsn }}">
+      <meta name="sentry-route" content="{{ sentry.route }}">
+      {% if sentry.release %}
+        <meta name="sentry-release" content="{{ sentry.release }}">
+      {% endif %}
+      {{ sentry.monitoring_tag }}
+    {% endif %}
+    <!--
+      If using a TypeScript entrypoint file:
+        vite_typescript_tag 'application'
+
+      If using a .jsx or .tsx entrypoint, add the extension:
+        vite_javascript_tag 'application.jsx'
+
+      Visit the guide for more information: https://vite-ruby.netlify.app/guide/rails
+    -->
+  </head>
+  <body class="relative bg-darkBase text-mist selection:bg-tint selection:text-ink overflow-x-hidden text-lg {{ body_class or '' }}">
+    <div id="sr-nav-sentinel" aria-hidden="true"></div>
+    {%+ include "shared/_consent_banner.html" +%}
+    {# Long pages let the ambient scroll with them, as /privacy and /terms do: pinned under a long glass card it is re-blurred on every scroll frame. #}
+    {% if ambient_scrolls %}
+      {%+ include "shared/_ambient.html" +%}
+    {% else %}
+      {%+ with fixed=true %}{% include "shared/_ambient.html" %}{% endwith +%}
+    {% endif %}
+    {%+ include "layouts/_header.html" +%}
+    <main id="main" class="sr-app relative">
+      {{ content }}
+    </main>
+    {%+ include "layouts/_footer.html" +%}
+    
+    <!-- Global hover/touch lift for native buttons and anchor-buttons (.js-hover-active is styled in the stylesheet) -->
+    <script>
+      (function () {
+        // Apply active class on hover/focus/touch for buttons and anchors that act like buttons.
+        // This is intentionally non-invasive: it only adds/removes a class that triggers
+        // an animation defined in the style above.
+        const selector = 'button, a[role="button"], a.button, a.btn, a[class*="button"], a[class*="btn"]';
+
+        function activate(el) {
+          el.classList.add('js-hover-active');
+        }
+
+        function deactivate(el) {
+          el.classList.remove('js-hover-active');
+        }
+
+        function addListeners(el) {
+          if (el.__hoverable_bound) return;
+          el.__hoverable_bound = true;
+          // A tap fires mouseenter and focus too, and neither ends until the next tap,
+          // so the lift stuck on phones. Mouse hover only on a real pointer; focus only from the keyboard.
+          if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+            el.addEventListener('mouseenter', () => activate(el), { passive: true });
+            el.addEventListener('mouseleave', () => deactivate(el), { passive: true });
+          }
+          el.addEventListener('focus', () => { if (el.matches(':focus-visible')) activate(el); }, { passive: true });
+          el.addEventListener('blur', () => deactivate(el), { passive: true });
+
+          // Touch behavior: activate on touchstart and remove shortly after touchend
+          let touchTimer = null;
+          el.addEventListener('touchstart', (ev) => {
+            activate(el);
+            if (touchTimer) clearTimeout(touchTimer);
+          }, { passive: true });
+          el.addEventListener('touchend', (ev) => {
+            if (touchTimer) clearTimeout(touchTimer);
+            touchTimer = setTimeout(() => deactivate(el), 300);
+          }, { passive: true });
+        }
+
+        function scan() {
+          document.querySelectorAll(selector).forEach(addListeners);
+        }
+
+        // Run on load and after DOM changes (simple mutation observer)
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', scan);
+        } else {
+          scan();
+        }
+
+        const observer = new MutationObserver((mutations) => {
+          // quick scan when new nodes are added
+          for (const m of mutations) {
+            if (m.addedNodes && m.addedNodes.length) {
+              scan();
+              break;
+            }
+          }
+        });
+
+        observer.observe(document.documentElement || document.body, { childList: true, subtree: true });
+      })();
+    </script>
+
+    <!-- Global button loading animation -->
+    <script>
+      // Global button loading animation
+      (function() {
+        // Reset buttons on page load
+        function resetButtons() {
+          document.querySelectorAll('.btn-loading').forEach(btn => {
+            btn.disabled = false;
+            btn.classList.remove('opacity-75', 'cursor-wait');
+            const icon = btn.querySelector('.btn-icon');
+            const spinner = btn.querySelector('.btn-spinner');
+            const text = btn.querySelector('.btn-text');
+            if (icon) icon.classList.remove('hidden');
+            if (spinner) spinner.classList.add('hidden');
+            if (text && btn.dataset.originalText) text.textContent = btn.dataset.originalText;
+          });
+        }
+
+        // Store original text and reset on load
+        document.addEventListener('DOMContentLoaded', () => {
+          document.querySelectorAll('.btn-loading').forEach(btn => {
+            const text = btn.querySelector('.btn-text');
+            if (text) btn.dataset.originalText = text.textContent;
+          });
+          resetButtons();
+        });
+
+        // Reset on pageshow (back/forward)
+        window.addEventListener('pageshow', resetButtons);
+
+        document.addEventListener('click', (e) => {
+          const btn = e.target.closest('.btn-loading');
+          if (!btn) return;
+          
+          const form = btn.closest('form');
+          if (form && !form.checkValidity()) return;
+          
+          // Show loading state after a tiny delay to let form submit
+          setTimeout(() => {
+            btn.classList.add('opacity-75', 'cursor-wait');
+            
+            const icon = btn.querySelector('.btn-icon');
+            const spinner = btn.querySelector('.btn-spinner');
+            const text = btn.querySelector('.btn-text');
+            const loadingText = btn.dataset.loadingText;
+            
+            if (icon) icon.classList.add('hidden');
+            if (spinner) spinner.classList.remove('hidden');
+            if (text && loadingText) text.textContent = loadingText;
+          }, 0);
+        });
+      })();
+
+      // Loading animation for js-loading-btn links
+      (function() {
+        function resetLoadingBtns() {
+          document.querySelectorAll('.js-loading-btn').forEach(btn => {
+            const content = btn.querySelector('.js-btn-content');
+            const spinner = btn.querySelector('.js-btn-spinner');
+            if (content) {
+              content.style.display = '';
+              content.classList.remove('hidden');
+            }
+            if (spinner) {
+              spinner.style.display = 'none';
+              spinner.classList.add('hidden');
+            }
+            btn.classList.remove('pointer-events-none', 'opacity-80');
+            btn.style.pointerEvents = '';
+            btn.style.opacity = '';
+          });
+        }
+
+        // Reset immediately when script runs
+        resetLoadingBtns();
+        
+        // Also reset on page load, back/forward, and Turbo events
+        window.addEventListener('pageshow', function(event) {
+          // Always reset on pageshow, especially for bfcache
+          resetLoadingBtns();
+        });
+        window.addEventListener('load', resetLoadingBtns);
+        document.addEventListener('DOMContentLoaded', resetLoadingBtns);
+        document.addEventListener('turbo:load', resetLoadingBtns);
+        document.addEventListener('turbo:render', resetLoadingBtns);
+        
+        // Also reset after a short delay to catch any edge cases
+        setTimeout(resetLoadingBtns, 100);
+        setTimeout(resetLoadingBtns, 500);
+
+        document.addEventListener('click', (e) => {
+          const btn = e.target.closest('.js-loading-btn');
+          if (!btn) return;
+
+          const content = btn.querySelector('.js-btn-content');
+          const spinner = btn.querySelector('.js-btn-spinner');
+          
+          if (content && spinner) {
+            content.style.display = 'none';
+            spinner.style.display = '';
+            spinner.classList.remove('hidden');
+            btn.style.pointerEvents = 'none';
+            btn.style.opacity = '0.8';
+          }
+        });
+      })();
+    </script>
+    
+    {%+ include "shared/_site_scripts.html" +%}
+  </body>
+</html>
