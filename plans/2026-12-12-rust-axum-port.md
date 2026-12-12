@@ -174,6 +174,22 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - Left in Rails: `/resumes`, `/resumes/new`, `generate_pdf` (a Prawn PDF cannot be matched byte
   for byte), `update`, `create`, the section items' writes.
 
+## Phase 3e status
+
+- Rust answers the résumé page's item forms (`RUST_ANYTHING_UNIT_RESUME_ITEMS`, `rust/README.md`,
+  Résumé items): WorkExperiencesController `update`/`destroy`, SkillsController
+  `create`/`update`/`destroy`, as forms (`_method`) or bare requests. Validations ported, partial
+  updates (changed columns and `updated_at` only; `skill_names` rewritten when its stored text is
+  not the JSON coder's), 404 page for another user's résumé or item. `units/writes.rs`: the query
+  string now wins over the body key by key, and `_method` is read from a form body only, as Rack does.
+- Left in Rails: a JSON body, a missing or empty item hash (400), `ats_keywords`, odd
+  `skill_names`, JSON for a missing item, every CSRF failure.
+- Recording: one seeded résumé with items, `CLUSTER` on the résumé tables after each seed (section
+  reads have no ORDER BY, so row order must not drift between runs), 24 new `write-*` cases.
+  Replay 348/348, fallback 31.0% (108/348); `RUST_ANYTHING_UNIT_RESUME_ITEMS=original`: 348/348,
+  35.9% (Rust serves 17 item cases); every switch `original`: 348/348, 97.7%.
+  `fixtures/flash-check.rb`: 62 write cases, the same status and flash from Rails and Rust.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

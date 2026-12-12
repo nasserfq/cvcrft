@@ -11,7 +11,7 @@ answer itself (see Units). Plan:
 | `app/src/units/` | The routes Rust answers, one file per unit, each with its kill switch. |
 | `app/src/rails_session/` | The Rails session in Rust: the `_cvcraft_session` cookie, Devise's remember-me cookie, the Warden user and CSRF tokens, byte-compatible with Rails (see Session). The HTML page units read and write it. |
 | `app/src/units/html/`, `app/src/templates/` | What the HTML page units share (who Rust may serve, session and CSRF tokens, locale, headers, `t`, `seera_icon`, asset paths) and the app's ERB views as minijinja templates (see HTML pages). |
-| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés). `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). |
+| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés). `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). `flash-check.rb`: the `write-*` cases' status and flash, Rails against the front door (see Résumé items). |
 | `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
 | `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`). |
@@ -70,11 +70,11 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`324/324 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (30.6% now: the résumé cases include those Rails
+`348/348 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (31.0% now: the résumé cases include those Rails
 must keep, such as signed-out visits and the writes listed under Résumé writes, and seven
 `*-old-safari` cases get Rails' 406). For the same cases it only goes down. With
-every kill switch set to `original` it is 97.5%, not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 97.7%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -95,6 +95,7 @@ back.
 | Résumé page | `RUST_ANYTHING_UNIT_RESUME_SHOW` | `ResumesController#show` (`GET /resumes/:id`, `/resumes/:id.json`): the résumé page in the app layout, and its JSON, for a signed-in user. See Résumé page |
 | Résumé drafts | `RUST_ANYTHING_UNIT_RESUME_DRAFTS` | `ResumesController#save_draft` (`POST /resumes/:id/save_draft`, the builder's autosave) and `#resume_draft` (`POST /resumes/:id/resume_draft`). See Résumé writes |
 | Résumé writes | `RUST_ANYTHING_UNIT_RESUME_WRITES` | `ResumesController#destroy` (`DELETE /resumes/:id`, or a form's `POST` with `_method=delete`). See Résumé writes |
+| Résumé items | `RUST_ANYTHING_UNIT_RESUME_ITEMS` | `WorkExperiencesController#update`, `#destroy` and `SkillsController#create`, `#update`, `#destroy` (`/resumes/:resume_id/work_experiences/:id`, `/resumes/:resume_id/skills[/:id]`): the résumé page's item forms. See Résumé items |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
@@ -298,6 +299,31 @@ stale offset, the HTML form) and deletes (a form with sections and the ones Rail
 last Rails' pages over what was written. What Rails keeps is recorded too: a form with no token,
 another form's token, another origin, no session token, signed out, an invalid résumé, a list,
 an odd `base_updated_at`, another user's, a new draft, an AI translation, a missing résumé in JSON.
+
+### Résumé items
+
+Phase 3e: `app/src/units/resume_items.rs`, the forms on the résumé page, on `units/writes.rs`
+(these controllers skip no CSRF check). Every answer is `redirect_to @resume` with an English
+`notice` or `alert`, in HTML and JSON alike.
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| a form body or none, `_method` included | a JSON body (ParamsWrapper also reads its keys as the item's) |
+| `params.require(:work_experience)` / `(:skill)`: a non-empty hash whose permitted keys hold text; other keys are dropped as `permit` drops them | no hash or an empty one (400), a permitted key holding a list, hash or NUL, `ats_keywords` (a `json` column) |
+| experience update: the model's validations ported (lengths in characters, Ruby's `blank?`, the `\d{4}-\d{2}` date rules against `Date.current` in UTC), then only the changed columns and `updated_at`, nothing when nothing changed | |
+| skill update: the same; `skill_names` (`serialize …, coder: JSON`) is written again, as Active Record does, when its text is not what the coder (`escape: false`) writes for its list | `skill_names` holding anything but a list of strings, none or blank |
+| skill create: `skill_names` is not permitted, so the presence check always fails: the alert, nothing written | |
+| destroy: the row (no callbacks, no `dependent:`) | |
+| another user's résumé, an item of another résumé or none: the 404 page | the same in JSON |
+
+The row is read `FOR UPDATE` and written in one transaction. `fixtures/flash-check.rb` replays the
+`write-*` cases against Rails, then the front door, each on a fresh seed, and compares every
+status and the flash its session cookie carries (the recording normalizes the cookie). Cases:
+updates (changed, unchanged, `PUT` with JSON `Accept`, end before start, a start in the future, a
+legacy row the model refuses, missing, another résumé's), destroys (and again: 404), skill create,
+updates (stored names rewritten, an unknown level, no names, a number among names), a delete with
+`X-CSRF-Token`, another user's; and what Rails keeps (no params, `ats_keywords`, a JSON body, no
+token).
 
 ## Browsers
 

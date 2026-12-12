@@ -41,6 +41,8 @@ pub struct Write {
     pub base_url: String,
     /// `cookies[:analytics_consent] == "granted"`: `track_event` would send the event to PostHog.
     pub analytics_consent: bool,
+    /// The body was JSON: Rails' ParamsWrapper also wraps its keys under the controller's name.
+    pub json_body: bool,
 }
 
 /// The request as it came: what a unit hands back to Rails.
@@ -58,7 +60,6 @@ impl Sent {
 /// Whether the controller runs `verify_authenticity_token` on a JSON request.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Csrf {
-    #[allow(dead_code)] // the items unit (next commit)
     Always,
     SkippedForJson,
 }
@@ -85,18 +86,14 @@ fn write(visit: Visit, user: WardenUser, parts: &Parts, body: &[u8], csrf: Csrf)
     if headers.contains_key("x-http-method-override") {
         return None;
     }
-    let mut params = match parts.uri.query() {
+    let query = match parts.uri.query() {
         Some(query) => parse_nested(query)?,
         None => Map::new(),
     };
-    let form = match content_type(headers)?.as_deref() {
-        None if body.is_empty() => false,
+    let (mut params, form) = match content_type(headers)?.as_deref() {
+        None if body.is_empty() => (Map::new(), false),
         Some("application/x-www-form-urlencoded") => {
-            let body = std::str::from_utf8(body).ok()?;
-            for (key, value) in parse_nested(body)? {
-                params.insert(key, value);
-            }
-            true
+            (parse_nested(std::str::from_utf8(body).ok()?)?, true)
         }
         Some("application/json") if !body.is_empty() => {
             let Json::Object(fields) = serde_json::from_slice::<Json>(body).ok()? else {
@@ -105,26 +102,25 @@ fn write(visit: Visit, user: WardenUser, parts: &Parts, body: &[u8], csrf: Csrf)
             if !fields.values().all(json_param) {
                 return None;
             }
-            for (key, value) in fields {
-                params.insert(key, value);
-            }
-            false
+            (fields, false)
         }
         _ => return None,
     };
+    // Rack::MethodOverride reads `_method` from a form's body only.
+    let body_method = params.get("_method").filter(|_| form).cloned();
+    // `request_parameters.merge(query_parameters)`: the query wins, key by key.
+    params.extend(query);
     if params.contains_key("locale") || params.contains_key("format") {
         return None;
     }
-    let method = match (&parts.method, params.get("_method")) {
-        (_, None) => parts.method.clone(),
-        (&Method::POST, Some(Json::String(name))) if form => {
-            match name.to_ascii_uppercase().as_str() {
-                "DELETE" => Method::DELETE,
-                "PATCH" => Method::PATCH,
-                "PUT" => Method::PUT,
-                _ => return None,
-            }
-        }
+    let method = match (&parts.method, body_method) {
+        (_, None) if !params.contains_key("_method") => parts.method.clone(),
+        (&Method::POST, Some(Json::String(name))) => match name.to_ascii_uppercase().as_str() {
+            "DELETE" => Method::DELETE,
+            "PATCH" => Method::PATCH,
+            "PUT" => Method::PUT,
+            _ => return None,
+        },
         _ => return None,
     };
     let base_url = html::base_url(headers)?;
@@ -158,6 +154,7 @@ fn write(visit: Visit, user: WardenUser, parts: &Parts, body: &[u8], csrf: Csrf)
         method,
         base_url,
         analytics_consent,
+        json_body: !form && !body.is_empty(),
     })
 }
 
@@ -705,6 +702,37 @@ mod tests {
             read_as(&stored, "POST", resume, &html, &body, skip)
                 .await
                 .is_none()
+        );
+        // The query (only keys no page reads) wins over the body, key by key; a query `_method`
+        // is no override to Rack.
+        let body = format!(
+            "utm_source=body&authenticity_token={}",
+            rails_session::escape(&own)
+        );
+        let write = read_as(
+            &stored,
+            "POST",
+            &format!("{path}?utm_source=query"),
+            &html,
+            &body,
+            skip,
+        )
+        .await
+        .expect("a form");
+        assert_eq!(write.params["utm_source"], "query");
+        assert_eq!(write.method, Method::POST);
+        let body = format!("authenticity_token={}", rails_session::escape(&delete));
+        assert!(
+            read_as(
+                &stored,
+                "POST",
+                "/resumes/7?_method=delete",
+                &html,
+                &body,
+                skip
+            )
+            .await
+            .is_none()
         );
         // Rails leaves these: another override, the override header, a query `_method`.
         let body = format!(

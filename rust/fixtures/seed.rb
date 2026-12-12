@@ -57,6 +57,7 @@ module RustSeed
     doomed_json: 3_000_000_109, # deleted by DELETE from JSON; lets go of a LinkedIn import
     translated: 3_000_000_110, # has an AI translation: Rust leaves its delete to Rails
     no_token: 3_000_000_111, # deleted by JSON with no CSRF token, as ResumesController allows
+    items: 3_000_000_112, # its experiences and skills are edited and deleted (write cases)
     english: 3_000_000_201 # the English user's
   }.freeze
 
@@ -123,7 +124,8 @@ module RustSeed
         resume(RESUMES[:doomed], ar, complete_name: "Doomed", created_at: at(11), updated_at: at(11)),
         resume(RESUMES[:doomed_json], ar, complete_name: "Doomed JSON", created_at: at(11), updated_at: at(11)),
         resume(RESUMES[:translated], ar, complete_name: "Translated", created_at: at(11), updated_at: at(11)),
-        resume(RESUMES[:no_token], ar, complete_name: "No Token", created_at: at(11), updated_at: at(11))
+        resume(RESUMES[:no_token], ar, complete_name: "No Token", created_at: at(11), updated_at: at(11)),
+        resume(RESUMES[:items], ar, complete_name: "Items", email: "items@example.test", created_at: at(11), updated_at: at(11))
       ]))
 
       WorkExperience.insert_all!(uniform([
@@ -155,6 +157,13 @@ module RustSeed
         { id: 3_000_001_009, resume_id: RESUMES[:parse_date], company: "Parsed", job_title: "Engineer", start_date: "March 2020",
           created_at: at(19), updated_at: at(19) },
         { id: 3_000_001_010, resume_id: RESUMES[:doomed], company: "Gone", job_title: "Engineer", start_date: "2020-01",
+          created_at: at(19), updated_at: at(19) },
+        # Edited (valid), deleted, and a legacy row with no job title the model refuses on any update.
+        { id: 3_000_001_011, resume_id: RESUMES[:items], company: "Items Co", job_title: "Engineer", position: "Lead dev",
+          start_date: "2021-01", end_date: "2022-06", created_at: at(19), updated_at: at(19) },
+        { id: 3_000_001_012, resume_id: RESUMES[:items], company: "Old Co", job_title: "Intern", start_date: "2019-01",
+          created_at: at(19), updated_at: at(19) },
+        { id: 3_000_001_013, resume_id: RESUMES[:items], company: "Legacy Co", job_title: nil, start_date: "2018-01",
           created_at: at(19), updated_at: at(19) }
       ]))
       # json columns keep their text as written: spacing, a repeated key, escapes.
@@ -181,8 +190,20 @@ module RustSeed
         { id: 3_000_002_008, resume_id: RESUMES[:dates], category: " ", skill_names: nil, name: nil,
           created_at: at(27), updated_at: at(27) },
         { id: 3_000_002_009, resume_id: RESUMES[:doomed], category: "Tools", skill_names: [ "Git" ],
-          created_at: at(28), updated_at: at(28) }
+          created_at: at(28), updated_at: at(28) },
+        # Edited (its names stored with spaces: Active Record writes them again), deleted, with no
+        # names (the model refuses it), with a number among its names (Rust leaves it to Rails).
+        { id: 3_000_002_010, resume_id: RESUMES[:items], category: "Tools", skill_names: [ "Git", "Vim" ],
+          created_at: at(29), updated_at: at(29) },
+        { id: 3_000_002_011, resume_id: RESUMES[:items], category: "Soft", skill_names: [ "Teamwork" ],
+          created_at: at(29), updated_at: at(29) },
+        { id: 3_000_002_012, resume_id: RESUMES[:items], category: "Empty", skill_names: nil,
+          created_at: at(29), updated_at: at(29) },
+        { id: 3_000_002_013, resume_id: RESUMES[:items], category: "Numbers", skill_names: [ "One" ],
+          created_at: at(29), updated_at: at(29) }
       ]))
+      execute "UPDATE skills SET skill_names = '[\"Git\", \"<Vim> & \\u00e9\"]' WHERE id = 3000002010"
+      execute "UPDATE skills SET skill_names = '[1, \"One\"]' WHERE id = 3000002013"
       # Blank text reads as nil through the JSON coder.
       execute "UPDATE skills SET skill_names = '  ' WHERE resume_id = #{RESUMES[:full]} AND category = 'Soft'"
 
@@ -227,6 +248,12 @@ module RustSeed
       AiTranslation.insert!({ id: 3_000_007_001, user_id: ar, resume_id: RESUMES[:translated], arabic_text: "نص للترجمة",
                               ai_model: "test", status: "completed", created_at: at(70), updated_at: at(70) })
       NEXT_IDS.each { |table, id| execute "SELECT setval('#{table}_id_seq', #{id}, false)" }
+    end
+    # The sections are read with no ORDER BY, so Postgres answers in the order the rows lie in the
+    # table, which every seed's deletes and inserts shuffle: rewrite the tables in id order, so each
+    # run starts from the same layout (and Rust's writes then move rows as Rails' do).
+    %w[resumes work_experiences skills educations certifications languages].each do |table|
+      execute "CLUSTER #{table} USING #{table}_pkey"
     end
     # The recording's own cache: ResumesController keeps each section 10 minutes, home the user
     # count (which the seeded users change) and its fragments.
@@ -452,12 +479,89 @@ module RustSeed
     write.("destroy-missing-json", resume.(3_000_000_999), cookie: ar, method: "DELETE", headers: json.())
     write.("destroy-no-token", resume.(full), cookie: ar, headers: page, body: URI.encode_www_form(_method: "delete"))
 
-    # Rails reads what the writes left: the edit pages of the written résumés, the JSON of a
-    # deleted one, the list.
-    write.("read-draft-edit", "/resumes/#{draft}/edit", cookie: ar, method: "GET")
-    write.("read-full-edit", "/resumes/#{full}/edit", cookie: ar, method: "GET")
+    item_cases(write, ar, page, json)
+
+    # Rails reads what the writes left (a flash keeps these pages with Rails): the edit pages and
+    # the résumé page of the written résumés, the JSON of a deleted one, the list.
+    flashed = signed_in(:ar, "flash" => { "discard" => [], "flashes" => { "notice" => "Read back" } })
+    write.("read-draft-edit", "/resumes/#{draft}/edit", cookie: flashed, method: "GET")
+    write.("read-full-edit", "/resumes/#{full}/edit", cookie: flashed, method: "GET")
+    write.("read-items-show", resume.(RESUMES[:items]), cookie: flashed, method: "GET")
     write.("read-deleted", "#{doomed}.json", cookie: ar, method: "GET", headers: { "Accept" => "application/json" })
     write.("read-list", "/resumes.json", cookie: ar, method: "GET")
+  end
+
+  # The résumé page's item forms (rust/app/src/units/resume_items.rs): button_to and form_with
+  # send a form with `_method` and the form's own token.
+  def item_cases(write, ar, page, json)
+    items = RESUMES[:items]
+    experience = ->(id) { "/resumes/#{items}/work_experiences/#{id}" }
+    skill = ->(id) { "/resumes/#{items}/skills/#{id}" }
+    skills = "/resumes/#{items}/skills"
+    form = lambda do |path, method, **fields|
+      URI.encode_www_form({ _method: method, authenticity_token: token(:ar, action: path, method: method) }.merge(fields))
+    end
+    edited = experience.(3_000_001_011)
+    write.("item-experience-update", edited, cookie: ar, headers: page,
+                                             body: form.(edited, "patch", "work_experience[company]" => "Items & Co",
+                                                                          "work_experience[end_date]" => "2023-02",
+                                                                          "work_experience[job_title]" => "Not permitted"))
+    write.("item-experience-update-unchanged", edited, cookie: ar, headers: page,
+                                                       body: form.(edited, "patch", "work_experience[company]" => "Items & Co"))
+    write.("item-experience-update-put", edited, cookie: ar, method: "PUT",
+                                                 headers: json.().merge("Content-Type" => page["Content-Type"]),
+                                                 body: URI.encode_www_form("work_experience[position]" => "",
+                                                                           "work_experience[arabic_description]" => "و" * 20))
+    write.("item-experience-update-ends-first", edited, cookie: ar, headers: page,
+                                                        body: form.(edited, "patch", "work_experience[end_date]" => "2020-12"))
+    write.("item-experience-update-future", edited, cookie: ar, headers: page,
+                                                    body: form.(edited, "patch", "work_experience[start_date]" => "2099-01",
+                                                                                 "work_experience[end_date]" => ""))
+    legacy = experience.(3_000_001_013)
+    write.("item-experience-update-legacy", legacy, cookie: ar, headers: page,
+                                                    body: form.(legacy, "patch", "work_experience[company]" => "Legacy Two"))
+    missing = experience.(3_000_001_999)
+    write.("item-experience-update-missing", missing, cookie: ar, headers: page,
+                                                      body: form.(missing, "patch", "work_experience[company]" => "None"))
+    elsewhere = experience.(3_000_001_001)
+    write.("item-experience-update-other-resume", elsewhere, cookie: ar, headers: page,
+                                                             body: form.(elsewhere, "patch", "work_experience[company]" => "Other"))
+    # Rails keeps these: no item params (400), ats_keywords, a JSON body, no token.
+    write.("item-experience-update-no-params", edited, cookie: ar, headers: page, body: form.(edited, "patch"))
+    write.("item-experience-update-ats-keywords", edited, cookie: ar, headers: page,
+                                                          body: form.(edited, "patch", "work_experience[ats_keywords]" => "[\"x\"]"))
+    write.("item-experience-update-json-body", edited, cookie: ar, method: "PATCH",
+                                                       headers: json.().merge("Content-Type" => "application/json"),
+                                                       body: JSON.generate(work_experience: { company: "JSON Co" }))
+    write.("item-experience-update-no-token", edited, cookie: ar, method: "PATCH", headers: { "Accept" => "application/json" },
+                                                      body: nil)
+    doomed = experience.(3_000_001_012)
+    write.("item-experience-destroy", doomed, cookie: ar, headers: page, body: form.(doomed, "delete"))
+    write.("item-experience-destroy-again", doomed, cookie: ar, headers: page, body: form.(doomed, "delete"))
+
+    # Skills: create always fails (skill_names is not permitted), update, destroy.
+    write.("item-skill-create", skills, cookie: ar, headers: page,
+                                        body: URI.encode_www_form("skill[name]" => "Go", "skill[category]" => "Tools",
+                                                                  "authenticity_token" => token(:ar, action: skills, method: "post")))
+    write.("item-skill-create-no-params", skills, cookie: ar, headers: page,
+                                                  body: URI.encode_www_form(authenticity_token: token(:ar, action: skills, method: "post")))
+    spaced = skill.(3_000_002_010)
+    write.("item-skill-update-in-place", spaced, cookie: ar, headers: page, body: form.(spaced, "patch", "skill[category]" => "Tools"))
+    write.("item-skill-update", spaced, cookie: ar, headers: page,
+                                        body: form.(spaced, "patch", "skill[category]" => "Dev <Tools>", "skill[level]" => "expert",
+                                                                     "skill[skill_names]" => "Not permitted"))
+    write.("item-skill-update-bad-level", spaced, cookie: ar, headers: page, body: form.(spaced, "patch", "skill[level]" => "guru"))
+    empty = skill.(3_000_002_012)
+    write.("item-skill-update-no-names", empty, cookie: ar, headers: page, body: form.(empty, "patch", "skill[name]" => "Named"))
+    numbers = skill.(3_000_002_013)
+    write.("item-skill-update-number-names", numbers, cookie: ar, headers: page,
+                                                      body: form.(numbers, "patch", "skill[name]" => "Numbers"))
+    doomed_skill = skill.(3_000_002_011)
+    write.("item-skill-destroy", doomed_skill, cookie: ar, method: "DELETE",
+                                               headers: page.except("Content-Type").merge("X-CSRF-Token" => token(:ar)))
+    other = "/resumes/#{RESUMES[:english]}/skills/3000002011"
+    write.("item-skill-destroy-other-user", other, cookie: ar, method: "DELETE",
+                                                   headers: page.except("Content-Type").merge("X-CSRF-Token" => token(:ar)))
   end
 
   # GET /resumes/:id (rust/app/src/units/resume_show.rs): the résumé page and its JSON.
