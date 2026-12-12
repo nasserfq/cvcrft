@@ -11,7 +11,8 @@ answer itself (see Units). Plan:
 | `app/src/units/` | The routes Rust answers, one file per unit, each with its kill switch. |
 | `app/src/rails_session/` | The Rails session in Rust: the `_cvcraft_session` cookie, Devise's remember-me cookie, the Warden user and CSRF tokens, byte-compatible with Rails (see Session). The HTML page units read and write it. |
 | `app/src/units/html/`, `app/src/templates/` | What the HTML page units share (who Rust may serve, session and CSRF tokens, locale, headers, `t`, `seera_icon`, asset paths) and the app's ERB views as minijinja templates (see HTML pages). |
-| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés). |
+| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés). `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). |
+| `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
 | `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections (written by `fixtures/seed.rb --inputs`). |
 | `rails-server` | Starts Rails for record, replay and a local front door: production env behind Thruster (or `RUST_RECORD_ENV=test`), feature flags off, no cloud keys. `--front-door` puts the front door between Thruster and Puma. `--prepare` sets up its database and Vite build. `--runner FILE` runs `bin/rails runner FILE` in the same environment. |
@@ -59,10 +60,11 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`212/212 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (26.4% now: the résumé cases include 17 that Rails
-must keep, such as signed-out visits). For the same cases it only goes down. With
-every kill switch set to `original` it is 96.2%, not 100%: the 8 cases recorded with
+`230/230 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (26.1% now: the résumé cases include 17 that Rails
+must keep, such as signed-out visits, and five `*-old-safari` cases get Rails' 406).
+For the same cases it only goes down. With
+every kill switch set to `original` it is 96.5%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -79,7 +81,7 @@ back.
 | SEO | `RUST_ANYTHING_UNIT_SEO` | `SeoController` (`/cv-templates`, `/cv-templates/:slug`, `/cv-templates/:city_slug/:job_slug`, `/jobs`, `/jobs/:city_slug`) for anonymous visitors, from `config/seo_data.yml` (read at start): see HTML pages. A plain (`[a-z0-9-]`) slug not in the data gets Rails' 404 (`public/404.html` as PublicExceptions sends it, no cookie); any other slug (a `.`, `%`, upper case) goes to Rails |
 | Home | `RUST_ANYTHING_UNIT_HOME` | `HomeController#index` (`/`) for anonymous visitors: see HTML pages. A first visit (no query, no session cookie, no locale cookie) gets Rails' Cloudflare edge page (`Cache-Control: max-age=0, public, s-maxage=60`, no `Set-Cookie`, no CSRF tags, a plain language link); `?signed_out=true` goes to Rails. Reads `User.count` through `PgUsers` (kept 10 minutes, as `Rails.cache` does; a failed count sends `/` to Rails for a minute) and the ATS previews in `public/ats_previews` (read at start). No preload `Link` header: Rails sends it only when the head fragment is rendered afresh |
 | Résumés | `RUST_ANYTHING_UNIT_RESUMES` | ResumesController's section endpoints for a signed-in user: `GET /resumes/:id/experiences`, `skills_section`, `educations`, `certifications_section`, `languages_section` (JSON the builder fetches when it opens a résumé). See Résumés |
-| sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` might refuse, cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
+| sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -106,7 +108,7 @@ Rails:
 | Rust serves | Rails keeps |
 | --- | --- |
 | GET or HEAD, no body | other methods, a body, `Upgrade` |
-| no `User-Agent`, a crawler, or none of the browsers `allow_browser` checks | any Chrome, Safari, Firefox, Opera or IE user agent (it may be too old: 406) |
+| no `User-Agent`, or one `allow_browser` lets through: current browsers, bots, link previews (see Browsers) | one it turns away with 406 (Safari < 16.4, Chrome < 111, Firefox < 121, Opera < 97, any IE), or one Rust is unsure of |
 | no `Accept`, a browser's, `text/html` or `*/*` (those two get `Vary: Accept`, as Rails sends) | any other `Accept`, `X-Requested-With` |
 | a query of `locale`, `utm_*`, `gclid`, `fbclid`, `ref` only | any other key (`format`, `page`, `signed_out`), nested keys, bad `%` |
 | no session, or one holding only `session_id` and `_csrf_token` | a signed-in or flashed session, one Rust cannot read (other key, legacy format), `remember_user_token` |
@@ -187,8 +189,32 @@ résumés, an English one, one with none) fixed ids, BCrypt hashes and timestamp
 each section in Arabic and English, with and without the locale cookie, Arabic text, an empty
 résumé, another user's résumé and a missing one (404), an empty account, signed out (redirect,
 and 401 for JSON), a stale salt, a gone user, a flash, `user_return_to`, HEAD, a 304, odd ids,
-and a float. The recording normalizes timestamps, so `fixtures/cross-check` also compares every
+and a float, and three browsers (Chrome 131, iOS Safari 17.5, and Safari 15.6, which Rails
+turns away with 406). The recording normalizes timestamps, so `fixtures/cross-check` also compares every
 seeded section byte for byte with what Rails rendered (`fixtures/resumes.json`).
+
+## Browsers
+
+ApplicationController runs `allow_browser versions: SUPPORTED_BROWSERS` (Safari 16.4, Chrome 111,
+Firefox 121, Opera 97, no IE) except for `LINK_PREVIEW_CRAWLER`. `app/src/allow_browser.rs`
+ports the code that decides, line for line: actionpack 8.1.4's `BrowserBlocker`
+(`lib/action_controller/metal/allow_browser.rb`: blocked when a version is reported, the browser
+is in the list, the version is below its minimum and `bot?` is false) and useragent 0.16.11's
+parser (`UserAgent.parse`, `Version#<=>`, the classes in `Browsers::ALL` in their order, `bot?`,
+`normalize_os` for Safari's iOS version). So Edge (`Edg/`), Samsung Internet and in-app
+browsers count as the Chrome or Safari they carry, Googlebot smartphone is a bot whatever its
+Chrome version, and an unparsable version (`Chrome/W.X.Y.Z`) is "below".
+
+Rust answers only when Rails would let the visitor through; anything else goes to Rails, which
+then answers its 406. Where Rust is unsure it sends the request to Rails too: a `User-Agent`
+with a byte that is not printable ASCII, two `User-Agent` headers, and the useragent classes that
+can raise (`PlayStation`, `WechatBrowser` without a `MicroMessenger` product).
+
+`fixtures/user_agents.txt` holds 438 user agents (browsers around each minimum, iOS and Android
+in-app browsers, crawlers, tools, broken and hostile values, duplicates). `fixtures/cross-check`
+has Rails answer `GET /privacy` for each (`fixtures/user_agents.rb`) and writes the verdicts to
+`fixtures/user_agents.json`; the Rust tests must agree with every one, and CI fails if the
+committed file differs. Add a line to `user_agents.txt`, run `cross-check`, commit both files.
 
 ## Session
 

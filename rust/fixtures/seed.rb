@@ -35,6 +35,16 @@ module RustSeed
   # A user id no row has.
   GONE_USER_ID = 3_000_000_009
 
+  # User agents of the browser cases (rust/app/src/allow_browser.rs).
+  BROWSERS = {
+    "chrome" => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " \
+                "Chrome/131.0.0.0 Safari/537.36",
+    "ios-safari" => "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 " \
+                    "(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+    "old-safari" => "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 " \
+                    "(KHTML, like Gecko) Version/15.6 Safari/605.1.15"
+  }.freeze
+
   RESUMES = {
     full: 3_000_000_101, # every section, English text, HTML-special characters
     arabic: 3_000_000_102, # a draft: Arabic summary and duties, as the builder keeps them before translation
@@ -242,6 +252,10 @@ module RustSeed
     add.("resume-experiences-query", "/resumes/#{full}/experiences?page=2", cookie: ar)
     add.("resume-experiences-format", "/resumes/#{full}/experiences.json", cookie: ar)
     add.("resume-experiences-remember-me", "/resumes/#{full}/experiences", cookie: "#{ar}; remember_user_token=x")
+    # Real browsers: Rust answers the current ones, Rails turns Safari 15 away (406).
+    BROWSERS.each do |name, agent|
+      add.("resume-experiences-#{name}", "/resumes/#{full}/experiences", cookie: ar, headers: fetch.merge("User-Agent" => agent))
+    end
     cases
   end
 end

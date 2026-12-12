@@ -458,7 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn allow_browser_is_left_to_rails_for_any_guarded_browser() {
+    fn allow_browser_decides_as_rails_does() {
         let allowed = |agent: &str| {
             let mut headers = HeaderMap::new();
             headers.insert(
@@ -479,8 +479,10 @@ mod tests {
         assert!(allowed(
             "Mozilla/5.0 AppleWebKit/537.36 Chrome/80.0 Safari/537.36 facebookexternalhit/1.1"
         ));
+        let chrome = "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+        assert!(allowed(chrome));
         assert!(!allowed(
-            "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36"
         ));
         assert!(!allowed(
             "Mozilla/5.0 (Windows NT 10.0; rv:120.0) Gecko/20100101 Firefox/120.0"
@@ -488,6 +490,13 @@ mod tests {
         assert!(!allowed("Opera/9.80"));
         assert!(!allowed("Mozilla/4.0 (compatible; MSIE 6.0)"));
         assert!(!allowed("IE/11"));
+        let mut two = HeaderMap::new();
+        two.append(header::USER_AGENT, HeaderValue::from_static(chrome));
+        two.append(header::USER_AGENT, HeaderValue::from_static("curl/8.5.0"));
+        assert!(
+            !headers::browser_allowed(&two),
+            "Puma joins them: left to Rails"
+        );
     }
 
     #[test]

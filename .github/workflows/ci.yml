@@ -231,6 +231,11 @@ jobs:
       - name: Cross-check the Rails session with Rails
         run: rust/fixtures/cross-check
 
+      # cross-check asked Rails about every User-Agent in rust/fixtures/user_agents.txt
+      # and the Rust tests agreed; the committed verdicts must be those.
+      - name: Check the committed allow_browser verdicts
+        run: git diff --exit-code rust/fixtures/user_agents.json
+
       - name: Keep the replay report
         uses: actions/upload-artifact@v4
         if: failure()

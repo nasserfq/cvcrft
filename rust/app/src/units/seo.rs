@@ -534,7 +534,10 @@ mod tests {
         assert!(rails(
             Method::GET,
             "/cv-templates",
-            &[("user-agent", "Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36")]
+            &[(
+                "user-agent",
+                "Mozilla/5.0 (Windows NT 10.0) Chrome/110.0.0.0 Safari/537.36"
+            )]
         ));
     }
 

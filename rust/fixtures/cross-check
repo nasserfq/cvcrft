@@ -7,7 +7,11 @@
 #   2. The Rust tests read it, and write rust/fixtures/rust.json; the users
 #      lookup runs against the recording database.
 #   3. Rails reads rust.json and checks every cookie and token (verify.rb).
-#   4. The signed-in résumé sections: seed.rb seeds the recording's users and
+#   4. allow_browser: Rails answers GET /privacy for every User-Agent in
+#      rust/fixtures/user_agents.txt and writes its verdicts to
+#      user_agents.json (user_agents.rb); rust/app/src/allow_browser.rs must
+#      give the same ones.
+#   5. The signed-in résumé sections: seed.rb seeds the recording's users and
 #      résumés and writes rust/fixtures/resumes.json (each section as Rails
 #      renders it); the Rust tests read the same rows and must answer the
 #      same bytes.
@@ -29,12 +33,13 @@ export RAILS_LOG_LEVEL="${RAILS_LOG_LEVEL:-error}"
 
 rust/rails-server --runner rust/fixtures/generate.rb rust/fixtures/rails.json
 rust/rails-server --runner rust/fixtures/seed.rb rust/fixtures/resumes.json
+rust/rails-server --runner rust/fixtures/user_agents.rb rust/fixtures/user_agents.json
 
 (
   cd rust/app
   RAILS_SESSION_FIXTURES_OUT="$PWD/../fixtures/rust.json" \
   RAILS_SESSION_TEST_DATABASE_URL="${DATABASE_URL%/}/${DATABASE_NAME:-cvcraft_rust_record}" \
-    cargo test -- rails_session units::resumes
+    cargo test -- rails_session units::resumes allow_browser
 )
 
 rust/rails-server --runner rust/fixtures/verify.rb rust/fixtures/rust.json

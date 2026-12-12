@@ -4,7 +4,7 @@
 //! adds `Vary` and `X-Cache` (the answer is `private`, so it never keeps it).
 //!
 //! Rails answers whatever `units::html::Visit` leaves to it (a signed-in or unreadable session, a
-//! flash, other query keys, other methods, browsers `allow_browser` might refuse) and any page that
+//! flash, other query keys, other methods, browsers `allow_browser` refuses) and any page that
 //! fails to render.
 
 use std::path::Path;
@@ -293,7 +293,18 @@ mod tests {
         assert!(rails(
             Method::GET,
             "/privacy",
-            &[("user-agent", "Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36")]
+            &[(
+                "user-agent",
+                "Mozilla/5.0 (Windows NT 10.0) Chrome/110.0.0.0 Safari/537.36"
+            )]
+        ));
+        assert!(!rails(
+            Method::GET,
+            "/privacy",
+            &[(
+                "user-agent",
+                "Mozilla/5.0 (Windows NT 10.0) Chrome/131.0.0.0 Safari/537.36"
+            )]
         ));
         assert!(!rails(
             Method::GET,
