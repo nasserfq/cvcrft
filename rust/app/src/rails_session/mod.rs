@@ -36,6 +36,7 @@ pub use csrf::{
     valid_request_origin, verified_request,
 };
 pub use message::as_json_encode;
+pub(crate) use warden::connect_options;
 pub use warden::{
     PgUsers, SessionUser, USER_KEY as WARDEN_USER_KEY, UserLookup, WardenUser,
     authenticatable_salt, current_user_id,

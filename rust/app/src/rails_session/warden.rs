@@ -163,7 +163,7 @@ impl PgUsers {
 }
 
 /// config/database.yml's production block.
-pub(super) fn connect_options(env: impl Fn(&str) -> Option<String>) -> PgConnectOptions {
+pub(crate) fn connect_options(env: impl Fn(&str) -> Option<String>) -> PgConnectOptions {
     let port = env("DATABASE_PORT")
         .and_then(|p| p.parse().ok())
         .unwrap_or(5432);

@@ -353,6 +353,7 @@ module RustSeed
     add.("login-json", "/login", headers: { "Accept" => "application/json" })
     add.("login-post", "/login", method: "POST")
     logout_cases(add)
+    otp_cases(add, anonymous, csrf)
     cases
   end
 
@@ -384,6 +385,100 @@ module RustSeed
     add.("logout-other-param", "/auth/logout", method: "POST", cookie: ar, headers: form, body: "#{body}&locale=en")
     add.("logout-old-safari", "/auth/logout", method: "POST", cookie: ar, headers: form.merge("User-Agent" => BROWSERS["old-safari"]), body: body)
     add.("logout-get", "/auth/logout", cookie: ar, headers: { "Accept" => form["Accept"] })
+  end
+
+  # POST /auth/send_otp and /auth/verify_otp (rust/README.md, Sign-in). They run in this order in one
+  # server run; rust/fixtures/otp_state.rb resets what they write before every start and prints it
+  # after every request. Each case names its visitor (X-Forwarded-For, TEST-NET-2) so the per-IP
+  # rate limits count as listed.
+  def otp_cases(add, anonymous, csrf)
+    real = Base64.urlsafe_decode64(csrf)
+    pad = Digest::SHA256.digest("rust-record-pad")
+    global = OpenSSL::HMAC.digest("SHA256", real, "!real_csrf_token")
+    # A masked global token, as form_authenticity_token prints one (a fixed pad, so the file stays put).
+    token = Base64.urlsafe_encode64(pad + pad.bytes.zip(global.bytes).map { |a, b| (a ^ b).chr }.join, padding: false)
+    session = anonymous.()
+    form = { "Content-Type" => "application/x-www-form-urlencoded",
+             "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }
+    post = lambda do |name, path, fields, ip:, cookie: session, headers: {}, query: ""|
+      body = URI.encode_www_form({ "authenticity_token" => token }.merge(fields).compact)
+      add.(name, "#{path}#{query}", method: "POST", cookie: cookie, body: body,
+           headers: form.merge("X-Forwarded-For" => ip).merge(headers))
+    end
+    send = ->(name, fields, ip:, **opts) { post.(name, "/auth/send_otp", fields, ip: ip, **opts) }
+    verify = ->(name, fields, ip:, **opts) { post.(name, "/auth/verify_otp", fields, ip: ip, **opts) }
+    d = "otp.rust.test"
+
+    send.("send-otp", { "email" => " Send@OTP.Rust.Test ", "return_to" => "", "privacy_consent" => "1" }, ip: "198.51.100.11")
+    send.("send-otp-en", { "email" => "send-en@#{d}", "return_to" => "/resumes", "privacy_consent" => "1" },
+          ip: "198.51.100.12", query: "?locale=en")
+    send.("send-otp-locale-cookie", { "email" => "send-cookie@#{d}", "privacy_consent" => "1" },
+          ip: "198.51.100.13", cookie: "#{session}; locale=en")
+    send.("send-otp-resend", { "email" => "send@#{d}", "return_to" => "", "privacy_consent" => "1" }, ip: "198.51.100.14")
+    send.("send-otp-header-token", { "authenticity_token" => nil, "email" => "send-header@#{d}", "privacy_consent" => "1" },
+          ip: "198.51.100.15", headers: { "X-CSRF-Token" => token })
+    send.("send-otp-return-to-session", { "email" => "send-session@#{d}", "privacy_consent" => "1" },
+          ip: "198.51.100.16", cookie: anonymous.("user_return_to" => "/resumes"))
+    send.("send-otp-invalid-email", { "email" => "not-an-email", "return_to" => "/x?a=1&b=2", "privacy_consent" => "1" },
+          ip: "198.51.100.17")
+    send.("send-otp-blank-email", { "email" => "", "privacy_consent" => "1" }, ip: "198.51.100.17")
+    send.("send-otp-no-email", { "privacy_consent" => "1" }, ip: "198.51.100.17")
+    send.("send-otp-no-consent", { "email" => "consent@#{d}", "return_to" => "/resumes" }, ip: "198.51.100.18")
+    send.("send-otp-consent-0", { "email" => "consent@#{d}", "privacy_consent" => "0" }, ip: "198.51.100.18", query: "?locale=en")
+    # The address limit (3 in 10 minutes), from four visitors; the fourth gets the code step back.
+    (1..4).each do |n|
+      send.("send-otp-email-limit-#{n}", { "email" => "Limit@#{d}", "privacy_consent" => "1" }, ip: "198.51.100.2#{n}")
+    end
+    # The visitor limit (5 in 10 minutes): the sixth is refused before the address is counted.
+    (1..6).each do |n|
+      send.("send-otp-ip-limit-#{n}", { "email" => "ip-#{n}@#{d}", "privacy_consent" => "1" }, ip: "198.51.100.31")
+    end
+    # Rails keeps these.
+    send.("send-otp-bad-token", { "authenticity_token" => "x", "email" => "kept@#{d}", "privacy_consent" => "1" }, ip: "198.51.100.40")
+    send.("send-otp-no-session", { "email" => "kept@#{d}", "privacy_consent" => "1" }, ip: "198.51.100.40", cookie: nil)
+    send.("send-otp-signed-in", { "email" => "kept@#{d}", "privacy_consent" => "1" }, ip: "198.51.100.40", cookie: signed_in(:ar))
+    send.("send-otp-flash", { "email" => "kept@#{d}", "privacy_consent" => "1" }, ip: "198.51.100.40",
+          cookie: anonymous.("flash" => { "discard" => [], "flashes" => { "notice" => "Hi" } }))
+    send.("send-otp-unicode-email", { "email" => "é@#{d}", "privacy_consent" => "1" }, ip: "198.51.100.41")
+    send.("send-otp-ipv6", { "email" => "ipv6@#{d}", "privacy_consent" => "1" }, ip: "2001:db8::1")
+    send.("send-otp-other-field", { "email" => "kept@#{d}", "privacy_consent" => "1", "commit" => "Send" }, ip: "198.51.100.42")
+    send.("send-otp-sentry-trace", { "email" => "kept@#{d}", "privacy_consent" => "1" }, ip: "198.51.100.43",
+          headers: { "Sentry-Trace" => "0123456789abcdef0123456789abcdef-0123456789abcdef" })
+    send.("send-otp-old-safari", { "email" => "kept@#{d}", "privacy_consent" => "1" }, ip: "198.51.100.44",
+          headers: { "User-Agent" => BROWSERS["old-safari"] })
+
+    verify.("verify-otp-new-user", { "email" => "New@#{d}", "otp_code" => "123456", "return_to" => "", "privacy_consent" => "1" },
+            ip: "198.51.100.51")
+    verify.("verify-otp-existing", { "email" => "existing@#{d}", "otp_code" => "234567", "return_to" => "/resumes" },
+            ip: "198.51.100.52")
+    verify.("verify-otp-session-return", { "email" => "session-return@#{d}", "otp_code" => "345678", "privacy_consent" => "1" },
+            ip: "198.51.100.53", cookie: anonymous.("user_return_to" => "/resumes/#{RESUMES[:full]}/edit"))
+    verify.("verify-otp-unsafe-return", { "email" => "unsafe-return@#{d}", "otp_code" => "456789", "return_to" => "//evil.test/x" },
+            ip: "198.51.100.54")
+    verify.("verify-otp-wrong", { "email" => "wrong@#{d}", "otp_code" => "000000", "return_to" => "/resumes", "privacy_consent" => "1" },
+            ip: "198.51.100.55")
+    verify.("verify-otp-burn", { "email" => "burned@#{d}", "otp_code" => "000000", "privacy_consent" => "1" }, ip: "198.51.100.55")
+    verify.("verify-otp-burned", { "email" => "burned@#{d}", "otp_code" => "678901", "privacy_consent" => "1" }, ip: "198.51.100.55")
+    verify.("verify-otp-expired", { "email" => "expired@#{d}", "otp_code" => "789012", "privacy_consent" => "1" }, ip: "198.51.100.56")
+    verify.("verify-otp-used", { "email" => "used@#{d}", "otp_code" => "890123", "privacy_consent" => "1" }, ip: "198.51.100.56")
+    verify.("verify-otp-unknown-email", { "email" => "nobody@#{d}", "otp_code" => "123456", "privacy_consent" => "1" }, ip: "198.51.100.56")
+    verify.("verify-otp-twice-1", { "email" => "twice@#{d}", "otp_code" => "901234", "privacy_consent" => "1" }, ip: "198.51.100.57")
+    verify.("verify-otp-twice-2", { "email" => "twice@#{d}", "otp_code" => "901234", "privacy_consent" => "1" }, ip: "198.51.100.57")
+    verify.("verify-otp-default-name", { "email" => "x@#{d}", "otp_code" => "012345", "privacy_consent" => "1" }, ip: "198.51.100.58")
+    verify.("verify-otp-en", { "email" => "english@#{d}", "otp_code" => "112233", "privacy_consent" => "1" },
+            ip: "198.51.100.59", query: "?locale=en")
+    verify.("verify-otp-code-spaces", { "email" => "spaces@#{d}", "otp_code" => " 223344 ", "privacy_consent" => "1" },
+            ip: "198.51.100.60", cookie: "locale=en; #{session}")
+    verify.("verify-otp-missing-code", { "email" => "wrong@#{d}", "otp_code" => "", "return_to" => "/resumes" }, ip: "198.51.100.61")
+    verify.("verify-otp-missing-email", { "otp_code" => "123456" }, ip: "198.51.100.61")
+    verify.("verify-otp-ip-limit", { "email" => "wrong@#{d}", "otp_code" => "567890" }, ip: "198.51.100.30")
+    # Rails keeps these.
+    verify.("verify-otp-analytics", { "email" => "analytics@#{d}", "otp_code" => "334455", "privacy_consent" => "1" },
+            ip: "198.51.100.62", cookie: "#{session}; analytics_consent=granted")
+    verify.("verify-otp-control-return", { "email" => "control-return@#{d}", "otp_code" => "445566", "return_to" => "/a\nb" },
+            ip: "198.51.100.63")
+    verify.("verify-otp-bad-token", { "authenticity_token" => "x", "email" => "wrong@#{d}", "otp_code" => "1" }, ip: "198.51.100.64")
+    verify.("verify-otp-signed-in", { "email" => "wrong@#{d}", "otp_code" => "1" }, ip: "198.51.100.64", cookie: signed_in(:ar))
   end
 end
 

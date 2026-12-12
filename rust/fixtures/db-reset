@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# bin/rust-record's --db-reset: runs before every server start of a recording or a replay, so each
+# run starts from the same state. Add a line for state your cases write.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+ruby rust/fixtures/otp_state.rb reset

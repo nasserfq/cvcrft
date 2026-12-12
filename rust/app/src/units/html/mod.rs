@@ -194,6 +194,68 @@ impl Visit {
         Some((visit, user?))
     }
 
+    /// A form a visitor who is not signed in posts (the login page's email and code forms): a
+    /// POST whose body the unit has read and checks itself, with any `Accept` (the answer is a
+    /// redirect), and a session `read_flashed` would serve but without a flash. The session's
+    /// CSRF token is left as it is (`None` when it has none: no token can pass then).
+    pub fn read_anonymous_form(req: &Request, keys: &Keys) -> Option<Self> {
+        if req.method() != Method::POST {
+            return None;
+        }
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Flashed, &[], true)?;
+        if visit.session.contains_key("flash") {
+            return None;
+        }
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some(visit)
+    }
+
+    /// The session's CSRF token as the request found it (`verified_request?` checks against it).
+    pub fn real_token(&self) -> Option<&RealToken> {
+        self.real_token.as_ref()
+    }
+
+    /// The session's `key` when it holds a string.
+    pub fn session_string(&self, key: &str) -> Option<&str> {
+        self.session.get(key).and_then(Json::as_str)
+    }
+
+    /// `session.delete(key)`.
+    pub fn take(&mut self, key: &str) -> Option<Json> {
+        self.session.shift_remove(key)
+    }
+
+    /// `flash[kind] = text` on a request that had no flash, as `commit_flash` stores it at the end
+    /// of the session: `{"discard": [], "flashes": {kind: text}}`.
+    pub fn set_flash(&mut self, kind: &str, text: &str) {
+        let mut flashes = Map::new();
+        flashes.insert(kind.to_string(), Json::String(text.to_string()));
+        let mut flash = Map::new();
+        flash.insert("discard".into(), Json::Array(Vec::new()));
+        flash.insert("flashes".into(), Json::Object(flashes));
+        self.session.insert("flash".into(), Json::Object(flash));
+    }
+
+    /// Devise's `sign_in(:user, user)` on a session with no user: Warden stores `[[id], salt]`
+    /// and asks the store to renew the session (a new `session_id`, in the old one's place). Keys
+    /// starting with `devise.` go (`expire_data_after_sign_in!`). The CSRF token stays where it
+    /// was, unchanged: after a POST that passed the forgery check, Rails' session still holds the
+    /// request's token (rust/fixtures/otp_cross_check.rb checks it), so forms already on the page
+    /// keep working.
+    pub fn sign_in_user(&mut self, id: i64, encrypted_password: &str) {
+        self.session.retain(|key, _| !key.starts_with("devise."));
+        self.session.insert(
+            WARDEN_USER_KEY.into(),
+            WardenUser::to_value(id, encrypted_password),
+        );
+        if let Some(id) = self.session.get_mut("session_id") {
+            *id = Json::String(rails_session::new_session_id());
+        }
+    }
+
     /// A signed-in visit and the user its session names, still unchecked: the user must be found
     /// (`rails_session::PgUsers::session_user`) and the locale settled with `sign_in` before
     /// answering. `None` when Rails should answer: no user in the session, a flash or any other
@@ -581,12 +643,24 @@ pub fn not_found(
     request_id: Option<HeaderValue>,
     started: Instant,
 ) -> Response {
+    public_exception(StatusCode::NOT_FOUND, page, head, request_id, started)
+}
+
+/// What `not_found` sends, for any status PublicExceptions answers with a `public/<status>.html`
+/// page (500 for an exception the action does not rescue).
+pub fn public_exception(
+    status: StatusCode,
+    page: &Bytes,
+    head: bool,
+    request_id: Option<HeaderValue>,
+    started: Instant,
+) -> Response {
     let mut response = Response::new(if head {
         Body::empty()
     } else {
         Body::from(page.clone())
     });
-    *response.status_mut() = StatusCode::NOT_FOUND;
+    *response.status_mut() = status;
     let out = response.headers_mut();
     out.insert(
         header::CONTENT_TYPE,

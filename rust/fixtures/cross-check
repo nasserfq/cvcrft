@@ -43,3 +43,6 @@ rust/rails-server --runner rust/fixtures/user_agents.rb rust/fixtures/user_agent
 )
 
 rust/rails-server --runner rust/fixtures/verify.rb rust/fixtures/rust.json
+
+# The email code, Rails and Rust in turn through a running front door (release build).
+rust/fixtures/otp-cross-check

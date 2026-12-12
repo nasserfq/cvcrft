@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# bin/rust-record's --db-dump: runs after every recorded or replayed request; replay compares its
+# output with the recording's, so a unit must write what Rails writes. Add a line for state your
+# cases write.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+ruby rust/fixtures/otp_state.rb dump

@@ -11,6 +11,7 @@ pub mod home;
 pub mod html;
 pub mod login;
 pub mod logout;
+pub mod otp;
 pub mod pages;
 pub mod resume_edit;
 pub mod resumes;
@@ -141,6 +142,43 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", logout::SWITCH),
+        }
+    }
+    // The email code's POSTs write (rate limits, codes, users, jobs): their own pools.
+    let send_otp = on(otp::send::SWITCH);
+    let verify_otp = on(otp::verify::SWITCH);
+    if send_otp || verify_otp {
+        let databases = crate::effects::pg::Databases::from_env();
+        let loaded = site().and_then(|site| {
+            otp::Otp::load(root, site, databases, |name| std::env::var(name).ok())
+        });
+        match loaded {
+            Ok(codes) => {
+                let codes = Arc::new(codes);
+                if send_otp {
+                    let codes = codes.clone();
+                    router = router.route(
+                        otp::send::PATH,
+                        any(move |state, req| otp::send::serve(codes.clone(), state, req)),
+                    );
+                }
+                if verify_otp {
+                    router = router.route(
+                        otp::verify::PATH,
+                        any(move |state, req| otp::verify::serve(codes.clone(), state, req)),
+                    );
+                }
+            }
+            Err(why) => {
+                for (switch, on) in [
+                    (otp::send::SWITCH, send_otp),
+                    (otp::verify::SWITCH, verify_otp),
+                ] {
+                    if on {
+                        eprintln!("front door: {switch} off: {why}");
+                    }
+                }
+            }
         }
     }
     if on(resumes::SWITCH) {

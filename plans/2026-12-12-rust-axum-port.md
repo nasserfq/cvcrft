@@ -164,6 +164,34 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   another's Rails cache mid-recording (home's `Link` header then differs; record again).
 - Production: as the other page units, off until `SECRET_KEY_BASE` is a deploy secret.
 
+## Phase 7b status
+
+- Rust answers the email code's POSTs for a visitor who is not signed in (`rust/README.md`, Email
+  code): `POST /auth/send_otp` (`RUST_ANYTHING_UNIT_SEND_OTP`) and `POST /auth/verify_otp`
+  (`RUST_ANYTHING_UNIT_VERIFY_OTP`), with Rails' effects: the three `rate_limit` counters as Solid
+  Cache rows (cache coder 7.1, `key_hash`, locked upsert, a live entry keeps its expiry), `generate_for`'s
+  transaction, `SendOtpEmailJob` as ActiveJob-on-Sidekiq JSON in Redis (Rails' worker sends the
+  mail), `verify!` (attempt reserved first, constant-time compare, conditional consume, burned
+  after 5), `find_or_create_by!` (BCrypt cost 12) and the PDPL consent columns, Devise's sign-in on
+  the session (new session id, Warden user, CSRF token kept as Rails keeps it). Codes are never
+  logged.
+- Stay in Rails: verify with analytics consent (PostHog), a failed forgery check, signed-in
+  visitors, a flash in the session, non-ASCII emails, other fields, an incoming Sentry trace, and
+  both routes whenever `SENTRY_DSN` is set. Production sets it, so the units log `off` there and
+  Rails keeps answering until Rust can carry the request's Sentry transaction into the job.
+  OmniAuth (Google, Apple, LinkedIn) stays in Rails: its state, nonce and token exchange are not
+  ported.
+- Recording: 52 `send-otp-*` and `verify-otp-*` cases (`seed.rb --auth-inputs`) with
+  `fixtures/otp_state.rb` as `--db-reset`/`--db-dump`, so replay compares Rust's writes (codes,
+  users, consent, rate-limit rows, queued jobs) with Rails'. Replay 354/354, fallback 28.2%
+  (100/354); both OTP switches `original` 353/354 (the one miss is `home-session-signed-in`, Rails to Rails: its fragment cache state), every switch `original` 354/354. `fixtures/otp-cross-check` (run by `fixtures/cross-check`): Rails'
+  worker mails a code Rust queued and Rails signs in with it; Rust signs in with a code Rails sent
+  and Rails reads the session as signed in; one send limit and one attempt count between them.
+- Checkouts recording side by side: `CACHE_DATABASE_NAME` (config/database.yml, default
+  `cvcraft_production_cache`) gives a checkout its own Solid Cache, since another checkout's
+  `seed.rb` clears the shared one mid-run. PostHog batches leave Rails 5 s after an event, in
+  whatever case runs then: the `posthog-flush` normalizer drops their effect line.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.
