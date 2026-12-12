@@ -253,6 +253,42 @@ pub fn upgrades(headers: &HeaderMap) -> bool {
     headers.contains_key(header::UPGRADE)
 }
 
+/// A request with a body: the units leave it to Rails.
+pub fn has_body(headers: &HeaderMap) -> bool {
+    headers.contains_key(header::TRANSFER_ENCODING)
+        || headers
+            .get(header::CONTENT_LENGTH)
+            .is_some_and(|length| length.as_bytes() != b"0")
+}
+
+/// True when ApplicationController's `allow_browser` lets the request through for sure: no
+/// `User-Agent`, a link-preview crawler (`LINK_PREVIEW_CRAWLER`), or one in which the useragent
+/// gem cannot find any browser the version list guards (Safari, Chrome, Firefox, Opera, IE).
+/// Anything else may be a browser too old, which Rails turns away with 406.
+pub fn browser_allowed(headers: &HeaderMap) -> bool {
+    let mut agents = headers.get_all(header::USER_AGENT).iter();
+    let agent = match (agents.next(), agents.next()) {
+        (None, _) => return true,
+        (Some(_), Some(_)) => return false,
+        (Some(agent), None) => agent.as_bytes().to_ascii_lowercase(),
+    };
+    if agent.iter().all(|b| b" \t\n\x0b\x0c\r".contains(b)) {
+        return true;
+    }
+    let has = |word: &[u8]| agent.windows(word.len()).any(|w| w == word);
+    if has(b"facebookexternalhit") || has(b"facebot") {
+        return true;
+    }
+    const GUARDED: [&[u8]; 9] = [
+        b"chrome", b"crios", b"safari", b"webkit", b"firefox", b"opera", b"opr", b"msie",
+        b"trident",
+    ];
+    !GUARDED.iter().any(|word| has(word))
+        && !agent
+            .split(|b| !b.is_ascii_alphanumeric())
+            .any(|token| token == b"ie")
+}
+
 /// `+` as a space and `%XX` as its byte; `None` for a `%` not followed by two hex digits.
 pub fn form_decode(text: &str) -> Option<Vec<u8>> {
     let bytes = text.as_bytes();

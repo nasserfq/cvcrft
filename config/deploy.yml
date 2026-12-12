@@ -41,6 +41,8 @@ env:
     - APPLE_PRIVATE_KEY
     - LINKEDIN_CLIENT_ID
     - LINKEDIN_CLIENT_SECRET
+    # Rails and the Rust front door sign cookies with it; Deploy checks it matches production.
+    - SECRET_KEY_BASE
   clear:
     REDIS_URL: redis://cvcraft-redis:6379/1
     DATABASE_HOST: cvcraft-db

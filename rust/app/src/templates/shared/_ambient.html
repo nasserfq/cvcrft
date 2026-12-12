@@ -1,0 +1,6 @@
+{# The Seera backdrop: three drifting green and mint glows and one slow dashed arc.
+    fixed: true pins it to the viewport for app pages; the landing scrolls it. #}
+<div class="sr-glow{{ ' is-fixed' if fixed else '' }}" aria-hidden="true">
+  <i class="sr-orb1"></i><i class="sr-orb2"></i><i class="sr-orb3"></i>
+  <svg class="sr-spin" width="640" height="640" viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" fill="none" stroke-width="0.2" stroke-dasharray="1.2 1.6" style="stroke: var(--sr-line-2)"></circle></svg>
+</div>

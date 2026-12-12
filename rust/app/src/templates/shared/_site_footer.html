@@ -1,0 +1,18 @@
+{# The Seera footer: brand, links and copyright on a hairline. #}
+<footer class="sr-foot">
+  <div class="sr-foot-in">
+    <a href="{{ root_path }}" class="sr-brand">
+      <span class="sr-brand-mark">{%+ with size=26 %}{% include "shared/_logo_mark.html" %}{% endwith +%}</span>
+      <span>سيرة</span>
+    </a>
+    <nav aria-label="{{ t('footer.terms') }}" class="sr-foot-links">
+      <a href="{{ cv_templates_path }}">{{ t('footer.cv_templates') }}</a>
+      <a href="{{ cities_path }}">{{ t('footer.cities') }}</a>
+      <a href="{{ terms_path }}">{{ t('footer.terms') }}</a>
+      <a href="{{ privacy_path }}">{{ t('footer.privacy') }}</a>
+      <a href="mailto:nasser@cvcrft.com">{{ t('footer.contact') }}</a>
+      {%+ include "shared/_cookie_settings.html" +%}
+    </nav>
+    <p class="sr-copy">© {{ year }} سيرة. {{ t('footer.copyright') }}</p>
+  </div>
+</footer>

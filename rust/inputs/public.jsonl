@@ -83,3 +83,22 @@
 {"name": "sitemap-post", "method": "POST", "path": "/sitemap.xml"}
 {"name": "trailing-slash-gzip", "method": "GET", "path": "/jobs/", "headers": {"Accept-Encoding": "gzip"}}
 {"name": "trailing-slash-range", "method": "GET", "path": "/jobs/", "headers": {"Range": "bytes=0-9"}}
+{"name": "privacy-locale-cookie", "method": "GET", "path": "/privacy", "headers": {"Cookie": "locale=en"}}
+{"name": "privacy-locale-param-and-cookie", "method": "GET", "path": "/privacy?locale=ar", "headers": {"Cookie": "locale=en; analytics_consent=granted"}}
+{"name": "privacy-head", "method": "HEAD", "path": "/privacy"}
+{"name": "terms-head", "method": "HEAD", "path": "/terms?locale=en"}
+{"name": "terms-googlebot", "method": "GET", "path": "/terms", "headers": {"User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}}
+{"name": "privacy-campaign", "method": "GET", "path": "/privacy?utm_source=x&locale=en"}
+{"name": "privacy-if-none-match", "method": "GET", "path": "/privacy", "headers": {"If-None-Match": "W/\"b0321572197ba322e27296e0da2c4986\""}}
+{"name": "privacy-session-anonymous", "method": "GET", "path": "/privacy", "headers": {"Cookie": "_cvcraft_session=GKDFlwIx2OUctaC%2B3V6s0EpY8WRStqN%2Bwz6vYSSbXQePMyOKTivUOOvmwoI1bEzuMMfRSoCqVjQVg1uc7c3G3f0RDmnC2oCGjy76I2AHoqbxBODU6uiNgjNSeGdUPk4SXPo4vaI0GZAtf%2BFG7w%3D%3D--zX%2BBhmNQH0%2FeHeUG--F4Zm%2B9Onihs4RY1gUWh42w%3D%3D; locale=en"}}
+{"name": "terms-session-anonymous", "method": "GET", "path": "/terms", "headers": {"Cookie": "_cvcraft_session=GKDFlwIx2OUctaC%2B3V6s0EpY8WRStqN%2Bwz6vYSSbXQePMyOKTivUOOvmwoI1bEzuMMfRSoCqVjQVg1uc7c3G3f0RDmnC2oCGjy76I2AHoqbxBODU6uiNgjNSeGdUPk4SXPo4vaI0GZAtf%2BFG7w%3D%3D--zX%2BBhmNQH0%2FeHeUG--F4Zm%2B9Onihs4RY1gUWh42w%3D%3D"}}
+{"name": "privacy-session-signed-in", "method": "GET", "path": "/privacy", "headers": {"Cookie": "_cvcraft_session=EyYgzL1uIpyf8UMcT9dllINzacRth292fri0xnb7VBTVcWWmx4rHOegxwvS%2BturHyNgrTDiLFSydTVbhigYLjPqS8nKqH37p3Ots961lpIIxIL8cC0JaPkoPo1fzLRT3NMHyuEcfXIndaT%2F6QhI5JV%2BEePIOpiqZQQIc0qRvAP122bnXtnuyWyQ1620OSokHGiCwnnNIUnRtQ1LKSzzY9KT%2Fdw6jvW4m%2BG0%3D--%2FtUbTWIqOtLjyPt7--%2B1awfevzPASVKHz%2BW2s0DQ%3D%3D"}}
+{"name": "privacy-session-flash", "method": "GET", "path": "/privacy", "headers": {"Cookie": "_cvcraft_session=rp6xu0%2B2au62QhVffB7LmqnB793ALTuJImnXJz%2FGWysPfGW1UnaHsCrhfkdIdn%2B1O7utvjG57cXYTTJWu%2FhWbQyBjBMZOsJF6eF3%2BN0ZxH%2FX9%2BjxirJhwv6%2F2a5ssLk0%2B9c%3D--rue8j5RTCO7NtUls--fZf0ipQtzFTYAPcofqHX9Q%3D%3D"}}
+{"name": "privacy-session-unreadable", "method": "GET", "path": "/privacy", "headers": {"Cookie": "_cvcraft_session=not-a-session"}}
+{"name": "terms-remember-me", "method": "GET", "path": "/terms", "headers": {"Cookie": "remember_user_token=x"}}
+{"name": "privacy-format", "method": "GET", "path": "/privacy?format=json"}
+{"name": "privacy-accept-json", "method": "GET", "path": "/privacy", "headers": {"Accept": "application/json"}}
+{"name": "privacy-old-browser", "method": "GET", "path": "/privacy", "headers": {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/80.0.3987.149 Safari/537.36"}}
+{"name": "privacy-post", "method": "POST", "path": "/privacy"}
+{"name": "privacy-accept-any", "method": "GET", "path": "/privacy", "headers": {"Accept": "*/*"}}
+{"name": "terms-accept-html", "method": "GET", "path": "/terms?locale=en", "headers": {"Accept": "text/html"}}

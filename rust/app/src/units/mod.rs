@@ -7,6 +7,8 @@
 //! read once at start. Re-add them if `wire` rewrites this file. CI replays with every
 //! `RUST_ANYTHING_UNIT_*` name found in `src/` set to `original`.
 
+pub mod html;
+pub mod pages;
 pub mod robots;
 pub mod sitemap;
 pub mod trailing_slash;
@@ -19,6 +21,7 @@ use axum::routing::any;
 
 use crate::headers::Rails;
 use crate::original::{self, Original};
+use html::Site;
 
 pub fn router() -> Router<Original> {
     router_with(|switch| {
@@ -58,6 +61,19 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", sitemap::SWITCH),
+        }
+    }
+    if on(pages::SWITCH) {
+        match Site::load(root).and_then(|site| pages::Pages::load(root, Arc::new(site))) {
+            Ok(pages) => {
+                let pages = Arc::new(pages);
+                for path in pages::PATHS {
+                    let pages = pages.clone();
+                    router =
+                        router.route(path, any(move |state, req| pages::serve(pages, state, req)));
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", pages::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

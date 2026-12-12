@@ -1,0 +1,65 @@
+{% set privacy_locale = "en" if locale == "en" else "ar" %}
+<!DOCTYPE html>
+<html lang="{{ privacy_locale }}" dir="{{ "ltr" if privacy_locale == "en" else "rtl" }}">
+  <head>
+    {%+ include "shared/_theme_boot.html" +%}
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{{ t("pdpl_pages.privacy.title") }}</title>
+    <meta name="description" content="{{ t("pdpl_pages.privacy.meta_description") }}" />
+    {%+ include "shared/_seo_links.html" +%}
+    <link rel="icon" href="/icon.png?v=7" type="image/png" />
+    {{ csrf_meta_tags() }}
+    {{ csp_meta_tag() }}
+    {%+ with banner=false %}{% include "shared/_posthog.html" %}{% endwith +%}
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" /></noscript>
+    {{ stylesheet_link_tag("application", {"data-turbo-track": "reload"}) }}
+  </head>
+  <body class="sr-app sr-app-long relative antialiased bg-darkBase text-mist font-sans min-h-dvh flex flex-col">
+    {%+ include "shared/_consent_banner.html" +%}
+
+    <!-- Header -->
+    {%+ include "layouts/_header.html" +%}
+{# The ambient scrolls with the page here: pinned under the long glass card it would be re-blurred on every scroll frame. #}
+{%+ include "shared/_ambient.html" +%}
+
+    <!-- Main Content -->
+    <main class="flex-1 pt-24 pb-12 sm:pt-28 sm:pb-16">
+      <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+        <!-- Page Header -->
+        <div class="text-center mb-12">
+          <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 dark:bg-primary/20 text-primary text-sm font-medium mb-6">
+            {{ seera_icon("solar:shield-check-bold", width=16) }}
+            {{ t("pdpl_pages.privacy.badge") }}
+          </div>
+          <h1 class="text-3xl sm:text-4xl lg:text-5xl font-bold text-mist mb-4">
+            {{ t("pdpl_pages.privacy.heading_html") }}
+          </h1>
+          <p class="text-ink-muted">
+            {{ t("pdpl_pages.privacy.last_updated", date=privacy_last_updated) }}
+          </p>
+        </div>
+
+        <!-- Privacy Policy Content -->
+        <div class="glass p-6 sm:p-8 lg:p-10 space-y-8">
+          {%+ include "pages/privacy/_body_" ~ privacy_locale ~ ".html" +%}
+        </div>
+
+        <!-- Back to Home Button -->
+        <div class="mt-10 text-center">
+          <a href="/" class="sr-btn sr-primary gap-2 font-semibold px-8">
+            {{ seera_icon("solar:home-2-bold", width=20) }}
+            {{ t("pdpl_pages.privacy.back_home") }}
+          </a>
+        </div>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    {%+ include "layouts/_footer.html" +%}
+  {%+ include "shared/_site_scripts.html" +%}
+</body>
+</html>

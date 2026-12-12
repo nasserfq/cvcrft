@@ -95,6 +95,22 @@ ActiveRecord::Base.transaction do
   status = send.(:get, "/profile", requests["anonymous"])
   check.(status == 302, "GET /profile anonymous: #{status}")
 
+  # A page Rust rendered (units::pages): its new session and the tokens on it.
+  page = requests.fetch("page")
+  session = RustFixtures.read("_cvcraft_session", raw_value.(page["set_cookie"]))
+  check.(session.is_a?(Hash) && session.keys.sort == %w[_csrf_token session_id] && session["session_id"].size == 32,
+         "#{page['path']}: Rails read the session as #{session.inspect}")
+  expected = Rack::Utils.set_cookie_header("_cvcraft_session", { value: raw_value.(page["set_cookie"]), path: "/",
+                                                                  expires: cookie_time.(page["set_cookie"]), secure: true,
+                                                                  httponly: true, same_site: :lax })
+  check.(page["set_cookie"] == expected, "#{page['path']}: Set-Cookie #{page['set_cookie']} is not Rack's #{expected}")
+  status = send.(:patch, "/locale/en", page["set_cookie"], page["form_token"])
+  check.(status == 302, "PATCH /locale/en with the language switch form #{page['path']} carries: #{status}")
+  status = send.(:patch, "/locale/en", page["set_cookie"], page["meta_token"])
+  check.(status == 302, "PATCH /locale/en with the csrf-token meta tag #{page['path']} carries: #{status}")
+  status = send.(:patch, "/locale/ar", page["set_cookie"], page["form_token"])
+  check.(status == 422, "PATCH /locale/ar with the /locale/en form's token: #{status}")
+
   raise ActiveRecord::Rollback
 end
 
