@@ -21,9 +21,10 @@ trap 'for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2
 
 RAILS_LOG_LEVEL=error rust/rails-server --runner rust/fixtures/seed_pdf.rb --drawn "$dir/drawn.jsonl"
 
-# A front door on a free port, its environment given before it; prints its URL.
+# A front door on a free port, its environment given before it; sets `port`. Not in a subshell,
+# so the trap stops it.
 start() {
-  local port log server
+  local log server
   port=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
   log="$dir/front-door-$port.log"
   env "$@" rust/front-door "$port" >"$log" 2>&1 &
@@ -34,10 +35,11 @@ start() {
     if ! kill -0 "$server" 2>/dev/null; then cat "$log" >&2; exit 1; fi
     sleep 1
   done
-  echo "$port"
 }
-rails_port=$(start RUST_ANYTHING_UNIT_RESUME_PDF=original RUST_ANYTHING_UNIT_CV_GENERATION_PDF=original)
-rust_port=$(start)
+start RUST_ANYTHING_UNIT_RESUME_PDF=original RUST_ANYTHING_UNIT_CV_GENERATION_PDF=original
+rails_port=$port
+start
+rust_port=$port
 if grep -E "UNIT_RESUME_PDF off" "$dir/front-door-$rust_port.log"; then exit 1; fi
 
 cache="${DATABASE_URL%/}/${CACHE_DATABASE_NAME:-cvcraft_production_cache}"
