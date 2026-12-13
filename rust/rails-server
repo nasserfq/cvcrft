@@ -62,7 +62,9 @@ export BILLING_ENABLED=false COACH_ENABLED=false SEERA_APPLY_ENABLED=false
 export COACH_TESTERS="${COACH_TESTERS-rust-coach@example.test,rust-coach-en@example.test,rust-coach-jobs@example.test}"
 export SEERA_APPLY_TESTERS="${SEERA_APPLY_TESTERS-rust-coach@example.test,rust-coach-en@example.test,rust-coach-jobs@example.test}"
 # Billing is on for the users rust/fixtures/billing.rb seeds (and no one else).
-export BILLING_TESTERS="rust-billing-new@example.test,rust-billing-en@example.test,rust-billing-zero@example.test,rust-billing-switch@example.test,rust-billing-edit@example.test"
+export BILLING_TESTERS="rust-billing-new@example.test,rust-billing-en@example.test,rust-billing-zero@example.test,rust-billing-switch@example.test,rust-billing-edit@example.test,rust-billing-coupon@example.test,rust-billing-coupon-en@example.test,rust-billing-limit@example.test,rust-billing-coupon-ar@example.test"
+# The coupon cases redeem codes whose text is known (rust/fixtures/coupons.yml), never production's.
+export COUPONS_FILE=rust/fixtures/coupons.yml
 # A dummy key (Moyasar is the recording's HTTP sink, MOYASAR_API_URL): without one the client raises.
 export MOYASAR_SECRET_KEY=sk_test_rust_record_not_a_secret
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE \

@@ -48,11 +48,11 @@ SELECT 'ai_translations ' || jsonb_build_object('id', id, 'resume_id', resume_id
 -- rows a case inserted and times a case wrote differ from run to run, so they print as what Rails
 -- guarantees about them instead (set or not, equal or not).
 SELECT 'user', id, locale, credit_balance FROM users
-  WHERE id IN (3000000011, 3000000012, 3000000013, 3000000014, 3000000015) ORDER BY id;
+  WHERE id IN (3000000011, 3000000012, 3000000013, 3000000014, 3000000015, 3000000016, 3000000017, 3000000018, 3000000019) ORDER BY id;
 SELECT 'ledger', CASE WHEN id < 3000020000 THEN 'new' ELSE id::text END, user_id, amount, balance_after, reason,
        idempotency_key, metadata::text, created_at = updated_at, created_at > now() - interval '1 hour'
-  FROM credit_ledger_entries WHERE user_id IN (3000000011, 3000000012, 3000000013, 3000000014, 3000000015)
+  FROM credit_ledger_entries WHERE user_id IN (3000000011, 3000000012, 3000000013, 3000000014, 3000000015, 3000000016, 3000000017, 3000000018, 3000000019)
   ORDER BY user_id, created_at, idempotency_key;
 SELECT 'purchase', id, user_id, pack, credits, amount_halalas, currency, status, moyasar_invoice_id, checkout_url,
        paid_at IS NOT NULL, paid_at > now() - interval '1 hour', updated_at > created_at
-  FROM credit_purchases WHERE user_id IN (3000000011, 3000000012, 3000000013, 3000000014, 3000000015) ORDER BY id;
+  FROM credit_purchases WHERE user_id IN (3000000011, 3000000012, 3000000013, 3000000014, 3000000015, 3000000016, 3000000017, 3000000018, 3000000019) ORDER BY id;

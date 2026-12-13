@@ -38,7 +38,16 @@ impl Redis {
     /// `REDIS_URL`, default `redis://localhost:6379/0` as the initializer's. `Err` for what Rust
     /// does not speak (TLS, sockets, query options).
     pub fn from_env(env: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let url = env("REDIS_URL").unwrap_or_else(|| "redis://localhost:6379/0".into());
+        Self::from_env_or(env, "redis://localhost:6379/0")
+    }
+
+    /// `ENV.fetch("REDIS_URL", default)`, for a client with another default than Sidekiq's
+    /// (`CouponRedemptionStore`'s is database 1).
+    pub fn from_env_or(
+        env: impl Fn(&str) -> Option<String>,
+        default: &str,
+    ) -> Result<Self, String> {
+        let url = env("REDIS_URL").unwrap_or_else(|| default.into());
         Self::parse(&url).ok_or_else(|| format!("REDIS_URL {url:?}: not a plain redis:// URL"))
     }
 
@@ -135,6 +144,75 @@ impl Redis {
         )
         .await
     }
+}
+
+impl Redis {
+    /// Runs `commands` one after another on one connection (after `AUTH` and `SELECT`), each
+    /// answered before the next goes, and returns their integer replies (`SISMEMBER`, `SADD`).
+    /// `Err` on a connection failure, an error reply, a reply that is not an integer, or no answer
+    /// within the timeout.
+    pub async fn integers(&self, commands: &[Vec<&[u8]>]) -> Result<Vec<i64>, String> {
+        tokio::time::timeout(TIMEOUT, self.integers_now(commands))
+            .await
+            .map_err(|_| "Redis did not answer in time".to_string())?
+    }
+
+    async fn integers_now(&self, commands: &[Vec<&[u8]>]) -> Result<Vec<i64>, String> {
+        let stream = TcpStream::connect((self.host.as_str(), self.port))
+            .await
+            .map_err(|e| format!("Redis {}:{}: {e}", self.host, self.port))?;
+        let mut stream = BufReader::new(stream);
+        let db = self.db.to_string();
+        let mut setup: Vec<Vec<&[u8]>> = Vec::new();
+        match (&self.username, &self.password) {
+            (Some(user), Some(password)) => {
+                setup.push(vec![b"AUTH", user.as_bytes(), password.as_bytes()]);
+            }
+            (None, Some(password)) => setup.push(vec![b"AUTH", password.as_bytes()]),
+            _ => {}
+        }
+        if self.db != 0 {
+            setup.push(vec![b"SELECT", db.as_bytes()]);
+        }
+        if !setup.is_empty() {
+            send(&mut stream, &setup).await?;
+        }
+        let mut replies = Vec::with_capacity(commands.len());
+        for command in commands {
+            write_commands(&mut stream, std::slice::from_ref(command)).await?;
+            let mut line = String::new();
+            stream
+                .read_line(&mut line)
+                .await
+                .map_err(|e| format!("Redis: {e}"))?;
+            let reply = line
+                .strip_prefix(':')
+                .and_then(|n| n.trim_end().parse::<i64>().ok())
+                .ok_or_else(|| format!("Redis: unexpected reply {:?}", line.trim_end()))?;
+            replies.push(reply);
+        }
+        Ok(replies)
+    }
+}
+
+async fn write_commands(
+    stream: &mut BufReader<TcpStream>,
+    commands: &[Vec<&[u8]>],
+) -> Result<(), String> {
+    let mut out = Vec::new();
+    for command in commands {
+        out.extend_from_slice(format!("*{}\r\n", command.len()).as_bytes());
+        for arg in command {
+            out.extend_from_slice(format!("${}\r\n", arg.len()).as_bytes());
+            out.extend_from_slice(arg);
+            out.extend_from_slice(b"\r\n");
+        }
+    }
+    stream
+        .get_mut()
+        .write_all(&out)
+        .await
+        .map_err(|e| format!("Redis: {e}"))
 }
 
 /// Writes `commands` in one go (a pipeline) and reads one reply each: `Err` on an error reply.

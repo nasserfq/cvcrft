@@ -244,8 +244,10 @@ module OtpState
   end
 end
 
-case ARGV.first
-when "reset" then OtpState.reset
-when "dump" then OtpState.dump
-else abort "usage: ruby rust/fixtures/otp_state.rb reset|dump"
+if $PROGRAM_NAME == __FILE__
+  case ARGV.first
+  when "reset" then OtpState.reset
+  when "dump" then OtpState.dump
+  else abort "usage: ruby rust/fixtures/otp_state.rb reset|dump"
+  end
 end

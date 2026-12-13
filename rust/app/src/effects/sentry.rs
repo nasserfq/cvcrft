@@ -111,6 +111,11 @@ impl Sentry {
         })
     }
 
+    /// Whether `config.dsn` is set (a non-blank `SENTRY_DSN`), whatever the environment.
+    pub fn has_dsn(&self) -> bool {
+        self.dsn.is_some()
+    }
+
     /// The trace Rails starts for a request with no incoming trace. `None` when Rust cannot tell
     /// what the sampler returns for it.
     pub fn request(&self, headers: &HeaderMap) -> Option<RequestTrace<'_>> {
