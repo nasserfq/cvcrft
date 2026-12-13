@@ -16,7 +16,6 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
-use super::sentry::Sentry;
 use crate::headers::civil_from_days;
 
 /// `Time.zone.name` (no `config.time_zone`).
@@ -182,8 +181,13 @@ pub struct Job<'a> {
 }
 
 impl Job<'_> {
-    /// The JSON Sidekiq pushes, at `now`, with `trace_propagation_headers` from `sentry`.
-    pub fn payload(&self, sentry: &Sentry, now: SystemTime) -> String {
+    /// The JSON Sidekiq pushes, at `now`, with sentry-sidekiq's `trace_propagation_headers`
+    /// (`effects::sentry`).
+    pub fn payload(
+        &self,
+        trace_propagation_headers: Map<String, Value>,
+        now: SystemTime,
+    ) -> String {
         let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
         let millis = u64::try_from(since.as_millis()).unwrap_or(u64::MAX);
         let mut jid = [0u8; 12];
@@ -213,7 +217,7 @@ impl Job<'_> {
         item.insert("created_at".into(), Value::from(millis));
         item.insert(
             "trace_propagation_headers".into(),
-            Value::Object(sentry.trace_propagation_headers()),
+            Value::Object(trace_propagation_headers),
         );
         item.insert("enqueued_at".into(), Value::from(millis));
         Value::Object(item).to_string()
@@ -271,8 +275,13 @@ mod tests {
 
     #[test]
     fn payload_as_sidekiq_pushes_it() {
-        let sentry = Sentry::from_env(|name| (name == "RAILS_ENV").then(|| "production".into()))
-            .expect("no DSN");
+        let sentry = crate::effects::sentry::Sentry::from_env(|name| {
+            (name == "RAILS_ENV").then(|| "production".into())
+        })
+        .expect("no DSN");
+        let trace = sentry
+            .request(&axum::http::HeaderMap::new())
+            .expect("a trace");
         let job = Job {
             class: "SendOtpEmailJob",
             queue: "default",
@@ -280,7 +289,9 @@ mod tests {
             locale: "en",
         };
         let now = UNIX_EPOCH + Duration::new(1_797_112_341, 250_978_834);
-        let payload: Value = serde_json::from_str(&job.payload(&sentry, now)).expect("json");
+        let payload: Value =
+            serde_json::from_str(&job.payload(trace.trace_propagation_headers(), now))
+                .expect("json");
         let keys: Vec<&String> = payload.as_object().expect("an object").keys().collect();
         assert_eq!(
             keys,

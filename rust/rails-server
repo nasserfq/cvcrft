@@ -67,6 +67,11 @@ export BILLING_TESTERS="rust-billing-new@example.test,rust-billing-en@example.te
 export MOYASAR_SECRET_KEY=sk_test_rust_record_not_a_secret
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE \
   POSTHOG_API_KEY SENTRY_DSN AZURE_OPENAI_API_KEY JEV_API_KEY
+# Sentry stays off, except for rust/fixtures/otp-cross-check's Sentry pass, which points a dummy
+# DSN at its own local sink (RUST_RECORD_SENTRY_DSN) so nothing leaves the machine.
+if [ -n "${RUST_RECORD_SENTRY_DSN:-}" ]; then
+  export SENTRY_DSN="$RUST_RECORD_SENTRY_DSN"
+fi
 # A blank key turns the server-side PostHog client off (posthog-ruby trims it, then disables
 # itself; unset, config/initializers/posthog.rb falls back on a built-in key). Left on, it reports
 # every exception Rails rescues (404, 422) from a background thread with retries, so its CONNECTs

@@ -66,8 +66,8 @@ pub struct Otp {
 
 impl Otp {
     /// `Err` (the units stay off) when Rails would not run as this port assumes: another
-    /// `RAILS_ENV` (another cache store), a Redis URL Rust does not speak, Sentry with a DSN
-    /// (jobs would carry the request's trace), a missing text or policy version.
+    /// `RAILS_ENV` (another cache store), a Redis URL Rust does not speak, a Sentry setup Rust
+    /// does not read as `Sentry.init` does (`effects::sentry`), a missing text or policy version.
     pub fn load(
         root: &Path,
         site: Arc<Site>,

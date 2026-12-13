@@ -789,7 +789,7 @@ who is not signed in, with every effect Rails has. What they write, in Rails' fo
 | --- | --- |
 | `rate_limit` counters (`otp-send-ip` 5, `otp-send-email` 3, `otp-verify-ip` 20, per 10 minutes) | `Rails.cache.increment` on Solid Cache 1.0.10 (`effects/solid_cache.rs`): key `production:rate-limit:auth:<name>:<by>`, `key_hash` (SHA-256's first 8 bytes, signed), the 7.1 cache coder's payload (Marshal integer, `expires_at` kept for a live entry), `byte_size`, the row locked and upserted in one transaction. The IP's count first; the email's only when the IP is under its limit |
 | the code | `OtpVerification.generate_for`: the email's old codes deleted and a uniform random 6-digit code inserted, expiring in 10 minutes, in one transaction. Never logged |
-| the mail | `SendOtpEmailJob.perform_later(id)` (`effects/sidekiq.rs`): Sidekiq 8.1's ActiveJob wrapper JSON, keys in Rails' order, the request's locale, sentry-sidekiq's `trace_propagation_headers` (`effects/sentry.rs`), `SADD queues` and `LPUSH queue:default` on `REDIS_URL`. Rails' worker sends the mail |
+| the mail | `SendOtpEmailJob.perform_later(id)` (`effects/sidekiq.rs`): Sidekiq 8.1's ActiveJob wrapper JSON, keys in Rails' order, the request's locale, sentry-sidekiq's `trace_propagation_headers` with or without `SENTRY_DSN` (`effects/sentry.rs`, see Email code with Sentry), `SADD queues` and `LPUSH queue:default` on `REDIS_URL`. Rails' worker sends the mail |
 | the guess | `verify!`: the newest pending code, one attempt reserved in the database before the compare (burned after 5), SHA-256 digests compared in constant time as `secure_compare`, the code consumed with a conditional update so it signs in once |
 | the user | `find_or_create_by!(email:)`: a new user gets a random password BCrypt-hashed at cost 12 (`$2a$`) and the email's name (or `social_auth.default_name`); a user created at the same moment is found instead (`ON CONFLICT`). With `privacy_consent=1`, `record_privacy_consent!` (`PrivacyPolicy::VERSION`, read at start) |
 | the session | Devise's `sign_in`: `warden.user.user.key` (`[[id], salt]`), a new `session_id`, `devise.*` keys gone, the CSRF token kept as Rails keeps it; `user_return_to` taken out when it is used |
@@ -807,10 +807,10 @@ Stays in Rails, and why:
 - `verify_otp` with the `analytics_consent` cookie `granted`: `identify_user` and `track_event` call
   PostHog. A return path Rails would refuse in a `Location` header (control or non-ASCII
   characters) also stays.
-- Any request when `SENTRY_DSN` is set, which production sets: Rails then traces the request and
-  the job's `sentry-trace` names that transaction's span, which Rust cannot give. The units log
-  `off: SENTRY_DSN is set` and Rails answers both routes. Also off: a `RAILS_ENV` other than
-  `production` (another cache), a `REDIS_URL` other than plain `redis://`.
+- Both routes when Rust cannot read the Sentry setup as `Sentry.init` does (see Email code with
+  Sentry); with tracing on, a `send_otp` with two `User-Agent` headers or a non-ASCII one. Also
+  off: a `RAILS_ENV` other than `production` (another cache), a `REDIS_URL` other than plain
+  `redis://`.
 - A Rust answer sends no PostHog exception event for the 500 above (Rails' `auto_capture_exceptions`
   would), and writes no Solid Cache expiry (Rails' own writes still trigger it).
 
@@ -831,3 +831,50 @@ sends each request to Rust or to Rails on purpose: a code Rust sends is mailed b
 running Rust's job and signs in through Rails; a code Rails sends signs in through Rust and Rails
 reads that session as signed in (`GET /auth/status`), with a new session id and the same CSRF
 token; Rails and Rust count one send limit and one attempt count between them.
+
+## Email code with Sentry
+
+With `SENTRY_DSN` set, as production sets it, the email code stays in Rust (`app/src/effects/sentry.rs`):
+the job carries the `trace_propagation_headers` sentry-sidekiq 7.1 gives a job Rails enqueues while
+it traces the request (sentry-ruby 7.1, `config/initializers/sentry.rb`, `lib/sentry_traces_sampler.rb`).
+A request with no incoming trace starts a new one: Rails' `CaptureExceptions` starts a transaction
+(`/auth/send_otp`, source `url`) and sentry-rails' `around_action` a controller span, the scope's
+span when the job is enqueued.
+
+| Header | Tracing on (a valid DSN, environment `production`) | Tracing off (no DSN, or another environment) |
+| --- | --- | --- |
+| `sentry-trace` | `<trace_id>-<controller span_id>-<1 or 0>` | `<trace_id>-<span_id>` |
+| `baggage` | `sentry-trace_id`, `sentry-sample_rate` (the sampler's rate as `Float#to_s`, left out when invalid), `sentry-sample_rand`, `sentry-sampled`, `sentry-environment`, `sentry-release`, `sentry-public_key`, `sentry-org_id`; no `sentry-transaction` (source `url`) | `sentry-trace_id`, `sentry-sample_rand`, `sentry-environment`, `sentry-release`, `sentry-public_key`, `sentry-org_id` |
+
+Ids are new random v4 UUIDs without dashes (a span id is one's first 16 characters), as
+`SecureRandom.uuid` gives them. `sample_rand` is Ruby's MT19937 seeded with the trace id's first 16
+hex digits, floored to 6 decimals. The sampler gives `0.0` to a `User-Agent` starting with `oha/`,
+else `SENTRY_TRACES_SAMPLE_RATE` (default `1.0`); the transaction is sampled when `sample_rand` is
+under a rate in (0, 1]. Items are `CGI.escape`d, each only when set; `sentry-org_id` comes from a DSN
+host `o<digits>.`.
+
+The units stay off (`off:` in the log) when Rust would read the setup otherwise than Sentry:
+`SENTRY_SPOTLIGHT` set; a DSN not of the shape `http[s]://KEY[:SECRET]@HOST[:PORT]/[PATH/]PROJECT`
+(letters, digits, `_.-`); a `SENTRY_TRACES_SAMPLE_RATE` that is not a plain decimal, or under
+0.0001 (exponent form); tracing on with neither `SENTRY_RELEASE` nor `KAMAL_VERSION` set, where
+Sentry would detect a release from git or files. An incoming `sentry-trace` or `baggage` still
+stays with Rails (Rails would continue that trace); the login page's forms are plain form posts,
+which carry neither.
+
+Not reproduced, and why it does not change what Rails or its worker read: a Rust answer sends no
+request transaction (and no session update) to Sentry, as no Rust unit does, so the worker's
+`queue.process` transaction names a parent span that Sentry never received, as when a request's
+transaction is lost or dropped.
+
+The recording runs without a DSN (`rails-server` unsets it): a DSN puts random trace ids in every
+page's meta tags and makes Rails post envelopes to the HTTP sink in the background, into whichever
+case is running. The Sentry setup is checked by the second pass of `fixtures/otp-cross-check`
+(run by `fixtures/cross-check`, so CI runs it): `RUST_RECORD_SENTRY_DSN` gives Rails and the front
+door a dummy DSN pointed at `fixtures/sentry_sink.rb`, a local sink, with `SENTRY_RELEASE` set. Its
+checks (E in `otp_cross_check.rb`): the headers Rust writes and the headers Rails writes for the same
+request both equal what sentry-ruby's own `Transaction` gives for their trace id, sampled and
+sampled out (`oha/`); Rails' worker, run through sentry-sidekiq's server middleware, continues
+Rust's trace (same trace id, Rust's span as parent, sampled, the same baggage), mails the code and
+sends its transaction to the sink; Rails' own job names the controller span of the request
+transaction Rails sent, and no request transaction carries Rust's trace (Rust answered). With
+`RUST_ANYTHING_UNIT_SEND_OTP=original` that last check fails.

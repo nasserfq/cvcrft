@@ -367,7 +367,8 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - Stay in Rails: verify with analytics consent (PostHog), a failed forgery check, signed-in
   visitors, a flash in the session, non-ASCII emails, other fields, an incoming Sentry trace, and
   both routes whenever `SENTRY_DSN` is set. Production sets it, so the units log `off` there and
-  Rails keeps answering until Rust can carry the request's Sentry transaction into the job.
+  Rails keeps answering until Rust can carry the request's Sentry transaction into the job
+  (lifted: see Sentry status).
   OmniAuth (Google, Apple, LinkedIn) stays in Rails: its state, nonce and token exchange are not
   ported.
 - Recording: 52 `send-otp-*` and `verify-otp-*` cases (`seed.rb --auth-inputs`) with
@@ -392,6 +393,39 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   pass. `otp_state.rb` reads the cached rate-limit count by hand instead of `Marshal.load`
   (Brakeman). Billing's `POST /credits/purchase` and coupons stay in Rails; when ported they use
   `effects/solid_cache.rs`.
+
+## Sentry status (email code with `SENTRY_DSN`)
+
+- The email code units run with `SENTRY_DSN` set (`rust/README.md`, Email code with Sentry):
+  `effects/sentry.rs` gives the job the `trace_propagation_headers` sentry-sidekiq 7.1 gives it in
+  Rails, from sentry-ruby 7.1's source: tracing on (valid DSN, environment `production`), a new
+  trace with the controller span's id and the sampler's decision in `sentry-trace`, and the
+  transaction's head baggage (`sample_rate`, `sample_rand`, `sampled`, environment, release,
+  `public_key`, `org_id`); tracing off, the propagation context's headers as before, plus the DSN's
+  key. The sampler: `oha/` agents `0.0`, else `SENTRY_TRACES_SAMPLE_RATE` (default `1.0`).
+- Off (`off:` in the log) when Rust would read the setup otherwise than Sentry: `SENTRY_SPOTLIGHT`,
+  a DSN or sample rate outside the shapes Rust reads, tracing on with no `SENTRY_RELEASE` or
+  `KAMAL_VERSION` (Sentry would detect a release from git or files; production sets
+  `KAMAL_VERSION`). Falls back per request: an incoming `sentry-trace` or `baggage` (as before),
+  and with tracing on two `User-Agent` headers or a non-ASCII one.
+- Not reproduced: Rust sends no request transaction to Sentry (no Rust unit does), so the worker's
+  `queue.process` transaction has a parent span Sentry never got. Rails' worker reads the job the
+  same either way.
+- Checked: `cargo test` (header vectors from sentry-ruby 7.1 itself: rates 1.0, 0.5, 0.0, 2.0,
+  around `sample_rand`, 0.0001; DSN, rate and release parsing); `fixtures/otp-cross-check` now
+  runs a second pass with a dummy DSN on a local sink (`fixtures/sentry_sink.rb`, through
+  `RUST_RECORD_SENTRY_DSN` in `rails-server`): Rust's and Rails' headers for the same request equal
+  sentry-ruby's for their trace ids, sampled and sampled out; Rails' worker through
+  sentry-sidekiq's server middleware continues Rust's trace, mails the code and reports its
+  transaction; Rails' job names its controller span; no request transaction for Rust's trace (the
+  check fails with `RUST_ANYTHING_UNIT_SEND_OTP=original`). A replay recording with a DSN is not
+  feasible: one recording, replayed under one configuration, and a DSN puts random trace ids in
+  every page and Sentry envelopes in random cases' effects; the cross-check is how CI covers it.
+- Replay (recorded without a DSN, as before): 677/678, fallback 33.5% (227/678); both OTP
+  switches `original` 677/678, 39.2%; every switch `original` 677/678, 98.8% (670/678). The miss
+  is the same in all three, a recording flake: `login-email-array`'s two recording runs drew CSRF
+  tokens that both began with `_` (the form's `id=` attribute keeps the normalizer off it), so
+  the recording wants a token starting with `_`. `fixtures/otp-cross-check`, both passes, ok.
 
 ## Rollback (every phase)
 

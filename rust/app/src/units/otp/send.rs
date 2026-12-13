@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime};
 
 use axum::extract::{Request, State};
 use axum::response::Response;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::{
     Otp, Posted, RAILS_ENV, login_path, read_body, ruby_blank, strip_downcase, valid_email,
@@ -49,6 +49,8 @@ const CODE_LIFETIME: Duration = Duration::from_secs(600);
 /// What the action needs, all read before the first write.
 struct Plan {
     posted: Posted,
+    /// The job's `trace_propagation_headers`, made when Rails' Sentry middleware would.
+    trace: Map<String, Value>,
     ip_key: String,
     email_key: String,
 }
@@ -69,6 +71,10 @@ pub async fn serve(otp: Arc<Otp>, State(original): State<Original>, req: Request
 
 fn plan(otp: &Otp, req: &Request, body: &[u8]) -> Option<Plan> {
     let posted = Posted::read(req, body, PATH, &FIELDS, &otp.site)?;
+    let trace = otp
+        .sentry
+        .request(req.headers())?
+        .trace_propagation_headers();
     // `by:` for each limit, and their keys (`rate-limit:<controller_path>:<name>:<by>`).
     let ip_key = namespaced(
         RAILS_ENV,
@@ -81,6 +87,7 @@ fn plan(otp: &Otp, req: &Request, body: &[u8]) -> Option<Plan> {
     )?;
     Some(Plan {
         posted,
+        trace,
         ip_key,
         email_key,
     })
@@ -94,7 +101,7 @@ async fn answer(otp: &Otp, plan: Plan) -> Option<Response> {
         .await
         .map_err(|why| eprintln!("front door: {SWITCH}: rate limit: {why}"))
         .ok()??;
-    let Plan { posted, .. } = plan;
+    let Plan { posted, trace, .. } = plan;
     let Posted {
         visit, form, base, ..
     } = posted;
@@ -129,7 +136,7 @@ async fn answer(otp: &Otp, plan: Plan) -> Option<Response> {
         let path = login_path(&[("return_to", return_to)]);
         return otp.redirect(visit, &base, "alert", "pdpl_consent.required", &path);
     }
-    match generate_and_enqueue(otp, &email, visit.locale, now).await {
+    match generate_and_enqueue(otp, &email, visit.locale, trace, now).await {
         Ok(()) => {
             let path = login_path(&[
                 ("otp_sent", Some("true")),
@@ -185,6 +192,7 @@ async fn generate_and_enqueue(
     otp: &Otp,
     email: &str,
     locale: &str,
+    trace: Map<String, Value>,
     now: SystemTime,
 ) -> Result<(), String> {
     let code = random_code();
@@ -215,7 +223,7 @@ async fn generate_and_enqueue(
         arguments: vec![Value::from(id)],
         locale,
     };
-    let payload = job.payload(&otp.sentry, SystemTime::now());
+    let payload = job.payload(trace, SystemTime::now());
     otp.redis.push("default", &payload).await
 }
 
