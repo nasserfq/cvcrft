@@ -455,6 +455,23 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   Rust created and the other way (one switch `original` at a time, 101/101 on the billing cases);
   Rust sees a Rails redemption as used (`coupon-23`) and Rails a Rust one (`coupon-24`).
 
+## Combined status (email code with Sentry + buying)
+
+- One branch with both on top of the résumé writes (8a2628a): `db-reset.sh` runs `otp_state.rb
+  reset`, then `buy_state.rb reset`, then warms the landing (its cached user count after the OTP
+  reset); `db-dump.sh` prints both states. The two status sections above stand as written.
+- The Moyasar client keeps its `SENTRY_DSN` guard, now its own (`Sentry::has_dsn`): with a DSN,
+  Rails reports these actions' exceptions and `Rails.logger.error` lines to Sentry and Net::HTTP's
+  `sentry-trace` names an `http.client` span; Rust sends Sentry nothing, so a failed checkout would
+  go unreported. With no DSN it takes the headers through `Sentry::request`. New: purchase and
+  complete leave a request with an incoming `sentry-trace` or `baggage` to Rails, which continues
+  that trace to Moyasar even with no DSN (as the email code units already did).
+- Replay 737/737, fallback 32.6% (240/737); the five OTP and buying switches `original` 737/737,
+  44.1% (325/737); every switch `original` 737/737, 98.9% (729/737, the rest Thruster cache
+  hits). `fixtures/cross-check` 68 checks, the OTP cross-check and its Sentry pass ok; `cargo
+  test` 229; billing, coupon and OTP Rails tests 98 + 151 runs, no failures; packwerk, rubocop,
+  brakeman clean.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

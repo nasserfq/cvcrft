@@ -74,13 +74,13 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`678/678 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (33.5% now, 227/678: the résumé, résumé writes, billing, sign-in,
+`737/737 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (32.6% now, 240/737: the résumé, résumé writes, billing, buying, sign-in,
 email code, admin, imports and AI tools, and Coach and Seera Apply cases include ones Rails must
 keep, such as signed-out visits, flashes, CSRF failures and other formats, the 19 Moyasar
 callbacks Rust only shadows, and the `*-old-safari` cases get Rails' 406).
 For the same cases it only goes down. With
-every kill switch set to `original` it is 98.8% (670/678), not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 98.9% (729/737), not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -914,15 +914,21 @@ unit can run in production: it makes no outbound call. `POST /api/redeem_coupon`
 limits) stays in Rails.
 
 Buying: `purchase` inserts the pending row, `POST {MOYASAR_API_URL}/invoices` with Net::HTTP's
-headers in its order (and Sentry's `sentry-trace`/`baggage`, as Rails sends them with no DSN), then
+headers in its order (and Sentry's `sentry-trace`/`baggage`, as Rails sends them with no DSN, through
+`effects/sentry.rs`; a request with an incoming `sentry-trace` or `baggage` stays with Rails, which
+continues that trace even with no DSN), then
 saves the invoice id and url (only the columns that changed) and redirects to the checkout;
 Moyasar's error message → `failed` and "checkout failed"; anything raised → `failed` and 500.
 `complete` reads the user's purchase; paid or without an invoice → the flash; else `settle!`: the
 invoice fetch, then under `FOR UPDATE` `failed` (expired, failed, canceled, from pending) or the
 grant (`purchase:<id>`, metadata pack and invoice id) and `paid`; then "credits added" or "pending".
 Both units stay off (`off:` in the log, Rails answers) unless `MOYASAR_API_URL` is plain `http://`
-and `SENTRY_DSN` is unset: Rust has no TLS client for Moyasar and cannot give Rails' Sentry
-transaction headers. Production sets neither, so there Rails keeps both until they are ported.
+and `SENTRY_DSN` is unset: Rust has no TLS client for Moyasar, and with a DSN Rails reports these
+actions' exceptions and `Rails.logger.error` lines to Sentry (and Net::HTTP's `sentry-trace` names an
+`http.client` span), which Rust does not send. `effects/sentry.rs` gives the email code's job
+headers with a DSN, but the job headers are all Rails reads there; here Sentry itself would miss a
+failed checkout, so the guard stays. Production sets neither, so there Rails keeps both until they
+are ported.
 The callback stays in shadow (see Billing).
 
 Recording: 24 `coupon-*`, 14 `credits-purchase-*` and 21 `credits-settle-*` cases in

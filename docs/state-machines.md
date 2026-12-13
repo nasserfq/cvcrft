@@ -272,7 +272,8 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   and the redirect's `settle!` (`GET /credits/complete`, `RUST_ANYTHING_UNIT_CREDITS_COMPLETE`) in
   `rust/app/src/units/buy/purchase.rs`: the same pending insert, `failed` on any invoice error, and
   under `FOR UPDATE` the `purchase:<id>` grant, then `paid`. Both stay in Rails unless `MOYASAR_API_URL`
-  is plain `http://` and `SENTRY_DSN` is unset (no TLS client, no Sentry trace headers): off in
+  is plain `http://` and `SENTRY_DSN` is unset (no TLS client; with a DSN Rails reports errors to Sentry
+  and Rust does not), and a request with an incoming Sentry trace stays with Rails: off in
   production today. The callback is always Rails'. Change both together.
 
 ## Credit wallet and ledger
