@@ -53,3 +53,9 @@ rust/fixtures/ai-writes-cross-check
 # The Coach and Seera Apply writes, Rails and Rust in turn through a running front door (release
 # build), the coach's /cable stream included.
 rust/fixtures/coach-writes-cross-check
+
+# The CV PDFs: Rust's drawings against Prawn's for every seeded résumé in every template, then the
+# PDFs Rust draws over HTTP, Rails and Rust in turn through running front doors (release build).
+# Both seed with seed_pdf.rb, whose cookies need rust/rails-server's own key.
+env -u SECRET_KEY_BASE rust/fixtures/pdf-render-cross-check
+env -u SECRET_KEY_BASE rust/fixtures/pdf-http-cross-check

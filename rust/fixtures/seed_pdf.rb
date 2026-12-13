@@ -7,7 +7,9 @@
 #   rust/rails-server --runner rust/fixtures/seed_pdf.rb                seed (db-reset.sh does)
 #   rust/rails-server --runner rust/fixtures/seed_pdf.rb --rails DIR    seed, then write Prawn's
 #       PDF of every résumé in every template to DIR/<resume>-<template>.pdf (or .error)
-#   rust/rails-server --runner rust/fixtures/seed_pdf.rb --inputs FILE  write the HTTP cases
+#   rust/rails-server --runner rust/fixtures/seed_pdf.rb --inputs FILE  write the replay's HTTP cases
+#   rust/rails-server --runner rust/fixtures/seed_pdf.rb --drawn FILE   write the cases whose PDF Rust
+#       draws (rust/fixtures/pdf-http-cross-check)
 #
 # rust/fixtures/pdf-render-cross-check runs the second form against Rust's drawings of the same
 # rows. Refuses any database but cvcraft_rust_record(_*).
@@ -43,7 +45,8 @@ module RustSeedPdf
     parse_date: 3_000_008_109,
     float_skills: 3_000_008_110,
     other_user: 3_000_008_111,
-    limited: 3_000_008_112
+    limited: 3_000_008_112,
+    limited_arabic: 3_000_008_113
   }.freeze
 
   # The AI generations whose stored PDFs GET /cv_generations/:id/download_pdf, view_pdf and preview
@@ -230,7 +233,9 @@ module RustSeedPdf
         resume: { complete_name: "Someone Else", professional_summary: "Not yours." },
         work: [], educations: [], skills: [], certifications: [], languages: []
       }
-    }.then { |all| all.merge(limited: all[:sample].merge(user: :limited)) }
+    }.then do |all|
+      all.merge(limited: all[:sample].merge(user: :limited), limited_arabic: all[:arabic].merge(user: :limited))
+    end
   end
 
   # A one-page PDF with its own text: the stored PDFs are sent as they are, byte for byte.
@@ -320,6 +325,118 @@ module RustSeedPdf
     end
   end
 
+  def session_cookie(data)
+    env = Rack::MockRequest.env_for("https://example.test/")
+    jar = ActionDispatch::Request.new(Rails.application.env_config.merge(env)).cookie_jar
+    jar.encrypted["_cvcraft_session"] = { value: data }
+    "_cvcraft_session=#{Rack::Utils.escape(jar["_cvcraft_session"])}"
+  end
+
+  def signed_in(user)
+    { "session_id" => Digest::MD5.hexdigest("rust-record-pdf-#{user}"),
+      "warden.user.user.key" => [ [ USERS.fetch(user)[:id] ], PASSWORD[0, 29] ],
+      "_csrf_token" => Base64.urlsafe_encode64(Digest::SHA256.digest("rust-record-pdf-#{user}"), padding: false) }
+      .then { |data| session_cookie(data) }
+  end
+
+  # The HTTP cases. The replay's (rust/inputs/pdf.jsonl, `inputs`) are those whose answers are the
+  # same bytes from Rails and Rust: the PDFs Rails draws, the stored ones, redirects, 404s, the 429.
+  # A PDF Rust draws has other bytes than Prawn's (rust/README.md, CV PDFs), so those cases
+  # (`drawn`) are checked by rust/fixtures/pdf-http-cross-check instead: status, headers, session,
+  # and the PDF's pages, text runs and positions.
+  def inputs
+    cases = []
+    add = case_adder(cases)
+    resume, generation = paths
+    en = cookie(:en)
+    ar = cookie(:ar)
+    limited = cookie(:limited)
+
+    # The builder's PDF where Rails draws it (counted: :en makes 4 of its 10 a minute).
+    add.("pdf-resume-special-filename", resume.(:special, "template=simple_clean_gray"), en) # non-ASCII name
+    add.("pdf-resume-dates-original", resume.(:dates, "template=original_classic"), en) # sort ties
+    add.("pdf-resume-arabic", resume.(:arabic), en) # text PdfText.sanitize changes
+    add.("pdf-resume-draft-preview", resume.(:draft_education, "preview=true"), en) # draft data
+    # Not counted.
+    add.("pdf-resume-other-user", resume.(:other_user), en)
+    add.("pdf-resume-missing", "/resumes/3000008999/generate_pdf", en)
+    add.("pdf-resume-signed-out", resume.(:sample), nil)
+    add.("pdf-resume-head-other-user", resume.(:other_user), en, "HEAD")
+    add.("pdf-resume-ar-other", resume.(:sample), ar)
+    # 10 a minute: ten PDFs Rails draws for :limited, then the 11th, one Rust would draw, is
+    # refused (by Rust), and a 12th (by Rails).
+    10.times { |n| add.("pdf-resume-limited-#{format("%02d", n + 1)}", resume.(:limited_arabic), limited) }
+    add.("pdf-resume-limited-11-rust", resume.(:limited, "template=harvard_classic"), limited)
+    add.("pdf-resume-limited-12-rails", resume.(:limited_arabic), limited)
+
+    # The stored PDFs of AI generations.
+    add.("pdf-generation-download", generation.(:current, "download_pdf"), en)
+    add.("pdf-generation-view", generation.(:current, "view_pdf"), en)
+    add.("pdf-generation-preview", generation.(:current, "preview"), en)
+    add.("pdf-generation-regenerate", generation.(:current, "download_pdf", "regenerate=1"), en)
+    add.("pdf-generation-view-blank-regenerate", generation.(:current, "view_pdf", "regenerate="), en)
+    add.("pdf-generation-stale", generation.(:stale, "download_pdf"), en) # redrawn: Rails
+    add.("pdf-generation-no-pdf", generation.(:no_pdf, "download_pdf"), en)
+    add.("pdf-generation-no-pdf-view", generation.(:no_pdf, "view_pdf"), en)
+    add.("pdf-generation-other-user", generation.(:other_user, "download_pdf"), en)
+    add.("pdf-generation-arabic-filename", generation.(:arabic_filename, "download_pdf"), en) # Rails
+    add.("pdf-generation-arabic-filename-view", generation.(:arabic_filename, "view_pdf"), en)
+    add.("pdf-generation-cv-builder", generation.(:cv_builder, "download_pdf"), en)
+    add.("pdf-generation-failed", generation.(:failed, "download_pdf"), en)
+    add.("pdf-generation-null-metadata", generation.(:null_metadata, "download_pdf"), en)
+    add.("pdf-generation-strict-base64", generation.(:strict_base64, "download_pdf"), en)
+    add.("pdf-generation-empty-filename", generation.(:empty_filename, "download_pdf"), en)
+    add.("pdf-generation-processing", generation.(:processing, "view_pdf"), en)
+    add.("pdf-generation-missing", "/cv_generations/3000008999/download_pdf", en)
+    add.("pdf-generation-signed-out", generation.(:current, "download_pdf"), nil)
+    add.("pdf-generation-head", generation.(:current, "view_pdf"), en, "HEAD")
+    add.("pdf-generation-ar", generation.(:other_user, "view_pdf"), ar)
+    add.("pdf-generation-preview-resume", "/cv_generations/#{RESUMES[:sample]}/preview_resume", en)
+    add.("pdf-generation-preview-resume-other-user", "/cv_generations/#{RESUMES[:other_user]}/preview_resume", en)
+    cases
+  end
+
+  # The cases whose PDF Rust draws, for rust/fixtures/pdf-http-cross-check (each with the rate
+  # limit cleared first): every template, the preview, the template fallbacks.
+  def drawn
+    cases = []
+    add = case_adder(cases)
+    resume, = paths
+    en = cookie(:en)
+    add.("drawn-default", resume.(:sample), en)
+    add.("drawn-preview", resume.(:sample, "preview=true"), en)
+    add.("drawn-unknown-template", resume.(:minimal, "template=no_such_style"), en)
+    add.("drawn-blank-template", resume.(:long, "template="), en)
+    add.("drawn-repeated-template", resume.(:sidebar, "template=original_classic&template=infographic_light"), en)
+    add.("drawn-ar-locale", resume.(:sample), "#{signed_in(:en)}; locale=ar")
+    %i[sample long minimal sidebar draft_education].each do |key|
+      AtsStylePresets::AtsStyleCatalog.styles.map(&:key).each do |template|
+        add.("drawn-#{key}-#{template}", resume.(key, "template=#{template}"), en)
+      end
+    end
+    cases
+  end
+
+  def cookie(user)
+    user == :ar ? "#{signed_in(:ar)}; locale=ar" : "locale=en; #{signed_in(user)}"
+  end
+
+  PAGE = { "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }.freeze
+
+  def case_adder(cases)
+    abort "run with rust/rails-server's SECRET_KEY_BASE" unless Rails.application.secret_key_base == RECORD_SECRET_KEY_BASE
+
+    lambda do |name, path, cookie, method = "GET"|
+      headers = cookie ? PAGE.merge("Cookie" => cookie) : PAGE
+      cases << { "name" => name, "method" => method, "path" => path, "headers" => headers }
+    end
+  end
+
+  def paths
+    [ ->(key, query = nil) { "/resumes/#{RESUMES.fetch(key)}/generate_pdf#{"?#{query}" if query}" },
+      ->(key, action, query = nil) { "/cv_generations/#{GENERATIONS.fetch(key)}/#{action}#{"?#{query}" if query}" } ]
+  end
+
   # Prawn's PDF of every résumé in every template, as GET /resumes/:id/generate_pdf draws it.
   def write_rails(dir)
     FileUtils.mkdir_p(dir)
@@ -343,6 +460,11 @@ if $PROGRAM_NAME == __FILE__ || defined?(Rails::Command::RunnerCommand)
   RustSeedPdf.seed!
   case ARGV[0]
   when "--rails" then RustSeedPdf.write_rails(ARGV.fetch(1))
+  when "--inputs", "--drawn"
+    out = ARGV.fetch(1)
+    cases = ARGV[0] == "--inputs" ? RustSeedPdf.inputs : RustSeedPdf.drawn
+    File.write(out, cases.map { |c| JSON.generate(c) }.join("\n") + "\n")
+    puts "#{out}: #{cases.size} requests"
   when nil then nil
   else abort "unknown option #{ARGV[0]}"
   end
