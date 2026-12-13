@@ -268,6 +268,10 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   (`rust/app/src/units/moyasar_callback.rs`): Rails settles, Rust re-reads the purchase and its
   `purchase:<id>` entry and logs `moyasar shadow: DIFF` on a transition not listed here. Change both
   together. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
+- The Rust front door can do `start!` (`POST /credits/purchase`, switch `RUST_ANYTHING_UNIT_CREDITS_PURCHASE`,
+  `rust/app/src/units/buy/purchase.rs`): the same pending insert and `failed` on any invoice error.
+  It stays in Rails unless `MOYASAR_API_URL` is plain `http://` and `SENTRY_DSN` is unset (no TLS
+  client, no Sentry trace headers): off in production today. Change both together.
 
 ## Credit wallet and ledger
 

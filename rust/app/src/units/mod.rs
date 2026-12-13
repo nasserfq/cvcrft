@@ -486,8 +486,10 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", moyasar_callback::SWITCH),
         }
     }
-    // Redeeming coupons (units/buy).
-    if on(buy::coupon::SWITCH) {
+    // Buying credits and redeeming coupons (units/buy): one `Buy` for both switches.
+    let redeem_coupon = on(buy::coupon::SWITCH);
+    let purchase = on(buy::purchase::PURCHASE_SWITCH);
+    if redeem_coupon || purchase {
         let env = |name: &str| std::env::var(name).ok();
         let loaded = ledger.clone().and_then(|ledger| {
             site().and_then(|site| {
@@ -495,15 +497,50 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 buy::Buy::load(root, site, db.clone(), ledger, &databases, &env)
             })
         });
-        match loaded.and_then(|shared| buy::coupon::Coupons::load(root, Arc::new(shared), env)) {
-            Ok(coupons) => {
-                let coupons = Arc::new(coupons);
-                router = router.route(
-                    buy::coupon::PATH,
-                    any(move |state, req| buy::coupon::serve(coupons.clone(), state, req)),
-                );
+        let switches = [
+            (buy::coupon::SWITCH, redeem_coupon),
+            (buy::purchase::PURCHASE_SWITCH, purchase),
+        ];
+        match loaded.map(Arc::new) {
+            Ok(shared) => {
+                if redeem_coupon {
+                    match buy::coupon::Coupons::load(root, shared.clone(), env) {
+                        Ok(coupons) => {
+                            let coupons = Arc::new(coupons);
+                            router = router.route(
+                                buy::coupon::PATH,
+                                any(move |state, req| {
+                                    buy::coupon::serve(coupons.clone(), state, req)
+                                }),
+                            );
+                        }
+                        Err(why) => eprintln!("front door: {} off: {why}", buy::coupon::SWITCH),
+                    }
+                }
+                if purchase {
+                    match buy::purchase::Payments::load(shared, &env) {
+                        Ok(payments) => {
+                            let payments = Arc::new(payments);
+                            router = router.route(
+                                buy::purchase::PURCHASE_PATH,
+                                any(move |state, req| {
+                                    buy::purchase::serve_purchase(payments.clone(), state, req)
+                                }),
+                            );
+                        }
+                        Err(why) => {
+                            eprintln!("front door: {} off: {why}", buy::purchase::PURCHASE_SWITCH)
+                        }
+                    }
+                }
             }
-            Err(why) => eprintln!("front door: {} off: {why}", buy::coupon::SWITCH),
+            Err(why) => {
+                for (switch, on) in switches {
+                    if on {
+                        eprintln!("front door: {switch} off: {why}");
+                    }
+                }
+            }
         }
     }
     let mut router = router.fallback(original::proxy);

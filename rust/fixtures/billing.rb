@@ -35,6 +35,10 @@ module RustBilling
                  locale: "ar", password: :ar, credit_balance: 0 }
   }.freeze
 
+  # Where credit_purchases' sequence restarts on every seed, so the purchase a case creates gets
+  # the same id in every run.
+  NEXT_PURCHASE_ID = 3_000_010_500
+
   # A résumé each for the edit page's credit chip: a positive balance, zero after the bonus, none yet.
   RESUMES = { en: 3_000_030_001, zero: 3_000_030_002, edit: 3_000_030_003 }.freeze
 
@@ -106,6 +110,7 @@ module RustBilling
               created_at: RustSeed.at(201), updated_at: RustSeed.at(201) }
     CreditLedgerEntry.insert_all!(rows)
 
+    ActiveRecord::Base.connection.execute("SELECT setval('credit_purchases_id_seq', #{NEXT_PURCHASE_ID}, false)")
     CreditPurchase.insert_all!(PURCHASES.values.map do |purchase|
       pack = purchase.fetch(:pack, "credits_100")
       { id: purchase[:id], user_id: en, pack: pack, credits: Billing::PACKS.dig(pack, :credits),
@@ -192,8 +197,10 @@ module RustBilling
     Base64.urlsafe_encode64(pad + pad.bytes.zip(raw.bytes).map { |a, b| (a ^ b).chr }.join, padding: false)
   end
 
-  # POST /profile/redeem_coupon (units/buy, rust/README.md, Buying), coupons from
-  # rust/fixtures/coupons.yml.
+  # POST /profile/redeem_coupon and POST /credits/purchase
+  # (units/buy, rust/README.md, Buying). Coupons from rust/fixtures/coupons.yml; Moyasar's new
+  # invoice is rust/fixtures/moyasar/created.json for every purchase, so the second one collides
+  # with the first's invoice id (Rails' 500 after marking it failed).
   def buy_cases(add)
     form = { "Content-Type" => "application/x-www-form-urlencoded",
              "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }
@@ -238,6 +245,22 @@ module RustBilling
     redeem.("coupon-23-after-rails", :coupon_en, { "code" => "RUST-UNLIMITED" }, cookie: en.(:coupon_en))
     redeem.("coupon-24-after-rust", :coupon_ar, { "code" => "RUST-GIFT-100" },
             cookie: "analytics_consent=granted; #{signed_in(:coupon_ar)}")
+
+    buy = ->(name, key, fields, **opts) { post.(name, "/credits/purchase", key, fields, **opts) }
+    buy.("credits-purchase-01-unknown-pack", :en, { "pack" => "credits_999" }, cookie: en.(:en))
+    buy.("credits-purchase-02-new", :en, { "pack" => "credits_100" }, cookie: en.(:en))
+    buy.("credits-purchase-03-same-invoice", :en, { "pack" => "credits_300" }, cookie: en.(:en), per_form: false)
+    buy.("credits-purchase-04-no-pack", :zero, {})
+    # Six in a row (well within the limit's minute): the sixth is over it.
+    ("a".."f").each do |n|
+      buy.("credits-purchase-05#{n}-limit", :limit, { "pack" => "credits_999" }, cookie: en.(:limit))
+    end
+    buy.("credits-purchase-06-billing-off", :ar, { "pack" => "credits_100" }, cookie: RustSeed.signed_in(:ar),
+         csrf: RustSeed.token(:ar, action: "/credits/purchase", method: "post"))
+    # Rails keeps the bad token and JSON; a list is an unknown pack to both.
+    buy.("credits-purchase-07-bad-token", :zero, { "authenticity_token" => "x", "pack" => "credits_100" })
+    buy.("credits-purchase-08-list", :zero, { "pack[]" => "credits_100" })
+    buy.("credits-purchase-09-json", :zero, { "pack" => "credits_999" }, headers: { "Accept" => "application/json" })
   end
 
   # Moyasar's callback (Rails answers; Rust checks it in shadow, units/moyasar_callback.rs): each

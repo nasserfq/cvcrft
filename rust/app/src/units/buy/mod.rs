@@ -19,6 +19,8 @@
 //! there on Rust answers, as Rails would, with Rails' 500 page for what Rails does not rescue.
 
 pub mod coupon;
+pub mod moyasar;
+pub mod purchase;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -31,6 +33,7 @@ use sqlx::PgPool;
 
 use super::billing::Ledger;
 use super::html::{self, Site, Visit};
+use super::resume_edit::Flag;
 use crate::effects::pg::Databases;
 use crate::effects::solid_cache::{self, namespaced};
 use crate::rails_session::PgUsers;
@@ -57,7 +60,10 @@ pub struct Buy {
     db: PgUsers,
     ledger: Ledger,
     cache: PgPool,
-    /// public/500.html, as ShowExceptions sends it.
+    /// `Billing.enabled_for?`.
+    billing: Flag,
+    /// public/404.html and public/500.html, as ShowExceptions sends them.
+    not_found: Bytes,
     error_page: Bytes,
 }
 
@@ -90,6 +96,8 @@ impl Buy {
                 .map_err(|e| format!("{}: {e}", path.display()))
         };
         Ok(Self {
+            billing: Flag::load(env, "BILLING"),
+            not_found: read("public/404.html")?,
             error_page: read("public/500.html")?,
             site,
             db,
@@ -139,6 +147,16 @@ impl Buy {
             StatusCode::INTERNAL_SERVER_ERROR,
             &self.error_page,
             false,
+            Some(visit.request_id()),
+            visit.started(),
+        )
+    }
+
+    /// `ActiveRecord::RecordNotFound` or `ActionController::RoutingError`: Rails' 404 page.
+    fn not_found(&self, visit: &Visit) -> Response {
+        html::not_found(
+            &self.not_found,
+            visit.head(),
             Some(visit.request_id()),
             visit.started(),
         )
