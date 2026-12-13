@@ -393,6 +393,35 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   (Brakeman). Billing's `POST /credits/purchase` and coupons stay in Rails; when ported they use
   `effects/solid_cache.rs`.
 
+## Phase 5c status
+
+- Rust answers the three writes that buy credits (`rust/README.md`, Buying; `units/buy/`), each with
+  Rails' effects: `POST /profile/redeem_coupon` (`RUST_ANYTHING_UNIT_REDEEM_COUPON`: the coupon rate
+  limit in Solid Cache through `effects/solid_cache.rs`, `redirect_back` past it, config/coupons.yml
+  with `emails:` digests, `unlimited`/`unlimited_coach` through the same Redis redemption set,
+  the bonus through `Ledger`), `POST /credits/purchase` (`RUST_ANYTHING_UNIT_CREDITS_PURCHASE`: the
+  rate limit, the pending purchase, Moyasar's invoice, `failed` on errors, the checkout redirect)
+  and `GET /credits/complete` (`RUST_ANYTHING_UNIT_CREDITS_COMPLETE`: `settle!` with the invoice
+  fetch, the `purchase:<id>` grant under the row lock, paid or failed, the flash).
+  `docs/state-machines.md` says so.
+- Production: the coupon unit can run (no outbound call). Purchase and complete stay off (Rails
+  answers) unless `MOYASAR_API_URL` is plain `http://` and `SENTRY_DSN` unset: Rust has no TLS
+  client for Moyasar and cannot send Rails' Sentry transaction headers. Production sets neither,
+  so Rails keeps both until those are ported.
+- Stay in Rails: JSON and XHR, a failed token, a flash, `analytics_consent=granted` (PostHog),
+  `code[]`, referers Rust does not parse, a locale cookie that is not the user's, `purchase_id`
+  that is not plain digits, `POST /api/redeem_coupon`, the Moyasar callback (shadow). Not exact,
+  so Rust answers 500 and logs `DIFF` where Rails would store Ruby's `inspect`: an invoice `id` or
+  `url` Moyasar sends as a float, list or object.
+- Rails change: `CouponRegistry.path` reads `COUPONS_FILE` (unset in production) for the
+  recording's `rust/fixtures/coupons.yml`.
+- Recording: 24 `coupon-*`, 14 `credits-purchase-*`, 21 `credits-settle-*` cases in
+  `inputs/billing.jsonl`, `fixtures/buy_state.rb` in `db-reset.sh`/`db-dump.sh` (redemption
+  sets, rate-limit rows). Replay 737/737, fallback 32.6% (240/737); the three switches `original`
+  737/737, 38.8%; every switch `original` 737/737, 98.9%. Cross-reads: Rails completes a purchase
+  Rust created and the other way (one switch `original` at a time, 101/101 on the billing cases);
+  Rust sees a Rails redemption as used (`coupon-23`) and Rails a Rust one (`coupon-24`).
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

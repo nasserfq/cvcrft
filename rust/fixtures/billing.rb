@@ -197,7 +197,7 @@ module RustBilling
     Base64.urlsafe_encode64(pad + pad.bytes.zip(raw.bytes).map { |a, b| (a ^ b).chr }.join, padding: false)
   end
 
-  # POST /profile/redeem_coupon and POST /credits/purchase
+  # POST /profile/redeem_coupon, POST /credits/purchase and GET /credits/complete
   # (units/buy, rust/README.md, Buying). Coupons from rust/fixtures/coupons.yml; Moyasar's new
   # invoice is rust/fixtures/moyasar/created.json for every purchase, so the second one collides
   # with the first's invoice id (Rails' 500 after marking it failed).
@@ -261,6 +261,35 @@ module RustBilling
     buy.("credits-purchase-07-bad-token", :zero, { "authenticity_token" => "x", "pack" => "credits_100" })
     buy.("credits-purchase-08-list", :zero, { "pack[]" => "credits_100" })
     buy.("credits-purchase-09-json", :zero, { "pack" => "credits_999" }, headers: { "Accept" => "application/json" })
+
+    page = { "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }
+    complete = lambda do |name, id, key: :en, cookie: nil, method: "GET", query: nil|
+      add.(name, "/credits/complete?#{query || "purchase_id=#{id}"}", method: method,
+           cookie: cookie || en.(key), headers: page)
+    end
+    ids = PURCHASES.transform_values { |v| v[:id] }
+    complete.("credits-settle-01-paid", ids[:done])
+    complete.("credits-settle-02-no-invoice", ids[:no_invoice])
+    complete.("credits-settle-03-initiated", ids[:initiated])
+    complete.("credits-settle-04-expired", ids[:expired])
+    complete.("credits-settle-05-amount", ids[:amount])
+    complete.("credits-settle-06-moyasar-down", ids[:down])
+    complete.("credits-settle-07-currency", ids[:currency])
+    complete.("credits-settle-08-other-id", ids[:other_id])
+    complete.("credits-settle-09-failed-other", ids[:failed_other])
+    complete.("credits-settle-10-new", NEXT_PURCHASE_ID) # credits-purchase-02's: paid, granted
+    complete.("credits-settle-11-new-again", NEXT_PURCHASE_ID)
+    complete.("credits-settle-12-collided", NEXT_PURCHASE_ID + 1) # failed, no invoice id saved
+    complete.("credits-settle-13-head", ids[:initiated], method: "HEAD")
+    complete.("credits-settle-14-numeric", ids[:numeric])
+    complete.("credits-settle-15-analytics", ids[:done], cookie: "analytics_consent=granted; #{en.(:en)}")
+    complete.("credits-settle-16-not-mine", ids[:initiated], cookie: signed_in(:zero))
+    complete.("credits-settle-17-missing", 3_000_019_999)
+    complete.("credits-settle-18-billing-off", ids[:initiated], cookie: RustSeed.signed_in(:ar))
+    # Rails keeps these: a locale cookie that is not the user's, ids `find` casts its own way.
+    complete.("credits-settle-19-other-locale", ids[:done], cookie: "locale=ar; #{signed_in(:en)}")
+    complete.("credits-settle-20-word-id", nil, query: "purchase_id=abc")
+    complete.("credits-settle-21-no-id", nil, query: "x=1")
   end
 
   # Moyasar's callback (Rails answers; Rust checks it in shadow, units/moyasar_callback.rs): each

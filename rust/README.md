@@ -117,6 +117,9 @@ back.
 | Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
 | Send code | `RUST_ANYTHING_UNIT_SEND_OTP` | `AuthController#send_otp` (`POST /auth/send_otp`) for a visitor who is not signed in: both rate limits in Solid Cache, the code's row, `SendOtpEmailJob` in Sidekiq, the flash and the redirect. See Email code |
 | Verify code | `RUST_ANYTHING_UNIT_VERIFY_OTP` | `AuthController#verify_otp` (`POST /auth/verify_otp`) for a visitor who is not signed in: the rate limit, `verify!`, the user and their consent, Devise's sign-in on the session, the flash and the redirect. See Email code |
+| Coupons | `RUST_ANYTHING_UNIT_REDEEM_COUPON` | `ProfilesController#redeem_coupon` (`POST /profile/redeem_coupon`) for a signed-in user: the rate limit, `CouponService.redeem` (config/coupons.yml, the Redis redemption set, the bonus grant), the flash and the redirect. See Buying |
+| Buy credits | `RUST_ANYTHING_UNIT_CREDITS_PURCHASE` | `CreditsController#purchase` (`POST /credits/purchase`): the rate limit, the pending purchase, Moyasar's invoice, the redirect to its checkout. Off unless `MOYASAR_API_URL` is plain `http://` and `SENTRY_DSN` unset. See Buying |
+| Purchase complete | `RUST_ANYTHING_UNIT_CREDITS_COMPLETE` | `CreditsController#complete` (`GET /credits/complete`): `Checkout#settle!` (the invoice fetch, the grant, paid or failed) and the flash. Off as Buy credits. See Buying |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -543,11 +546,7 @@ has gone out: `front door: moyasar shadow: ok ...` or `... DIFF ...` (grep the c
 `DIFF`). Rust does not answer it because `settle!` reads the invoice from Moyasar's API, which Rust
 does not call yet; a second fetch from the shadow would be a second outbound call.
 
-Stay in Rails: `POST /credits/purchase` and coupon redemption (`POST /profile/redeem_coupon`), both
-behind `rate_limit` counters in Solid Cache (`cvcraft_production_cache`), which Rust does not write
-yet (the email code's units write them with `app/src/effects/solid_cache.rs`: reuse it), and
-`purchase` creates the Moyasar invoice;
-`GET /credits/complete` (the invoice fetch, the flash).
+`POST /credits/purchase`, `GET /credits/complete` and coupon redemption are in Rust too: see Buying.
 
 Recording: `rust/fixtures/billing.rb` (`RustBilling`, loaded by `seed.rb`; `seed.rb
 --billing-inputs rust/inputs/billing.jsonl`) seeds five billing testers (`rails-server` names them
@@ -831,3 +830,56 @@ sends each request to Rust or to Rails on purpose: a code Rust sends is mailed b
 running Rust's job and signs in through Rails; a code Rails sends signs in through Rust and Rails
 reads that session as signed in (`GET /auth/status`), with a new session id and the same CSRF
 token; Rails and Rust count one send limit and one attempt count between them.
+
+## Buying
+
+Phase 5c: the three writes that buy credits, in `app/src/units/buy/` (`mod.rs` what they share:
+the `rate_limit` counter in Solid Cache through `effects/solid_cache.rs`, `redirect_back`, the
+flash and the redirect; `coupon.rs`; `purchase.rs`; `moyasar.rs` the client). Every grant goes
+through `Ledger` and `billing::record` (see Billing), so Rails and Rust writers share the row lock
+and the idempotency key. Each unit decides who it serves before its first write; from the counter
+on it answers, with Rails' 500 page where Rails raises (a database or Redis error, a bad invoice).
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| a signed-in user with a session Rust reads (as Résumés), a form body that passes the forgery check, HTML | JSON or XHR (`render_rate_limited` answers JSON), a failed token, a flash, signed out, a locale Rails would save, `analytics_consent=granted` (`track_event` calls PostHog) |
+| `code` absent or one ASCII string (`to_s.strip`, NUL included, as Ruby strips) | `code[]` or `code[x]` (Ruby prints the list) |
+| no `Referer`, or `http(s)://host[:port]` plus a plain path: the same host is `redirect_back`'s target, another host `/` | any other `Referer` (relative, odd characters): Rails' redirect rules |
+| coupons: config/coupons.yml (or `COUPONS_FILE`, read at start) when Psych and yaml-rust2 read it alike: digest keys, `true`/`false`, plain integers, quoted `expires_at` | a file with anchors, tags, `yes`/`on`, octal or `_` numbers, unquoted dates or symbols: the unit logs `off` |
+| `pack` of `PACKS`, absent, or anything else (Rails' "unknown pack") | |
+| `purchase_id` of 1 to 18 digits: the user's purchase, or Rails' 404 page | `abc`, `12abc`, none: `find` casts its own way |
+| Moyasar's answer as Ruby's `JSON.parse` reads it (comments, bignums, `1e400`, invalid UTF-8, depth 101); an id and url that are strings, integers, `true`/`false` or null | a float, list or hash as the invoice's `id` or `url`, or `DEL` in the url: Rust marks the purchase failed and answers 500 (`DIFF` in the log), where Rails would store Ruby's `inspect` |
+
+Coupons: `CouponService.redeem` as Rails runs it: the digest of `strip.upcase` among the file's
+keys, `redeemable?` (active, `Time.current < expires_at`), `allowed_for?` (`emails:` digests of the
+user's email), `SISMEMBER coupon:redemptions:<digest> <user id>` (already used), then `redeem!`'s
+second `SISMEMBER` and `SADD` on `REDIS_URL` (default database 1, as `CouponRedemptionStore`), then
+the grant of `bonus_credits` (`coupon:<digest>:<user id>`, metadata `{"coupon": digest}`).
+`unlimited` and `unlimited_coach` are read later by `UserUsageLimits` from the same set. The
+unit can run in production: it makes no outbound call. `POST /api/redeem_coupon` (JSON, usage
+limits) stays in Rails.
+
+Buying: `purchase` inserts the pending row, `POST {MOYASAR_API_URL}/invoices` with Net::HTTP's
+headers in its order (and Sentry's `sentry-trace`/`baggage`, as Rails sends them with no DSN), then
+saves the invoice id and url (only the columns that changed) and redirects to the checkout;
+Moyasar's error message → `failed` and "checkout failed"; anything raised → `failed` and 500.
+`complete` reads the user's purchase; paid or without an invoice → the flash; else `settle!`: the
+invoice fetch, then under `FOR UPDATE` `failed` (expired, failed, canceled, from pending) or the
+grant (`purchase:<id>`, metadata pack and invoice id) and `paid`; then "credits added" or "pending".
+Both units stay off (`off:` in the log, Rails answers) unless `MOYASAR_API_URL` is plain `http://`
+and `SENTRY_DSN` is unset: Rust has no TLS client for Moyasar and cannot give Rails' Sentry
+transaction headers. Production sets neither, so there Rails keeps both until they are ported.
+The callback stays in shadow (see Billing).
+
+Recording: 24 `coupon-*`, 14 `credits-purchase-*` and 21 `credits-settle-*` cases in
+`inputs/billing.jsonl` (`seed.rb --billing-inputs`), four more billing testers in
+`fixtures/billing.rb` (two Arabic coupon users, one English, one at both limits),
+`fixtures/coupons.yml` (`rails-server` sets `COUPONS_FILE`: a gift, unlimited, owner-only,
+inactive, expired and later coupon) and `fixtures/buy_state.rb` (run by `db-reset.sh` and
+`db-dump.sh`: the redemption sets and the rate-limit rows, the limited user's coupon counter at 5).
+The purchase sequence restarts at `NEXT_PURCHASE_ID` so a new purchase has the same id every run;
+`bin/rust-record` answers its invoice from `fixtures/moyasar/created.json` and
+`inv_rust_created.json`. The cases read each other's writes: Rails completes (`settle-10`) the
+purchase Rust created (`purchase-02`) when only `CREDITS_COMPLETE` is `original`, and the other way;
+`coupon-23` (Rust) finds the redemption Rails made in `coupon-18`, and `coupon-24` (Rails) the one
+Rust made in `coupon-07`.

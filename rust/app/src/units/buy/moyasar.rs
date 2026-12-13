@@ -14,9 +14,6 @@
 //! [`Answer::Raised`] is an exception `MoyasarClient` does not wrap (a connection or timeout
 //! error, `TypeError`, `NoMethodError`): the controllers do not rescue it, Rails answers 500.
 
-// The invoice fetch and the readers it needs serve `GET /credits/complete`, wired next.
-#![allow(dead_code)]
-
 use std::io::Read;
 use std::time::Duration;
 
