@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# pdf_reader (rust/app/src/pdf_reader/) against the pdf-reader gem on damaged and edited copies of
+# the fixture PDFs (pdf_text/mutate.rb): wherever Rust reads a PDF itself, the app's two services
+# (CvPdfImportService, LinkedinPdfParserService) must give exactly the same text; everywhere else
+# Rust leaves the upload to Rails. Fails on any PDF Rust reads differently.
+#
+#   rust/fixtures/pdf-text-cross-check [PER_KIND]    (default 4: about 700 PDFs)
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+
+bundle exec ruby rust/fixtures/pdf_text/mutate.rb "$dir/pdfs" "${1:-4}"
+RAILS_LOG_LEVEL=error bin/rails runner rust/fixtures/pdf_text/expected.rb "$dir/pdfs" >"$dir/ruby.json"
+(
+  cd rust/app
+  PDF_TEXT_DIR="$dir/pdfs" PDF_TEXT_OUT="$dir/rust.json" \
+    cargo test -q pdf_reader::tests::dump_outcomes -- --ignored --exact >/dev/null
+)
+
+ruby -rjson -e '
+  ruby, rust = ARGV.map { |f| JSON.parse(File.read(f, encoding: "UTF-8")) }
+  read = rails = 0
+  wrong = []
+  rust.each do |path, outcome|
+    %w[import analysis].each do |service|
+      if outcome[service].key?("ok")
+        read += 1
+        wrong << "#{File.basename(path)} #{service}: Rust #{outcome[service]} / Ruby #{ruby.dig(path, service)}" if outcome[service]["ok"] != ruby.dig(path, service, "ok")
+      else
+        rails += 1
+      end
+    end
+  end
+  abort "pdf_reader: #{rust.size} PDFs missing from Ruby" unless ruby.keys.sort == rust.keys.sort
+  puts "pdf_reader: #{rust.size} PDFs, #{read} reads as the gem, #{rails} left to Rails, #{wrong.size} different"
+  abort wrong.first(20).join("\n") unless wrong.empty?
+' "$dir/ruby.json" "$dir/rust.json"

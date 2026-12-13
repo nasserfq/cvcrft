@@ -2,6 +2,7 @@
 #   bundle exec rails runner rust/fixtures/pdf_text/expected.rb [dir_or_files...] > out.json
 # With no arguments: files/*.pdf and public/generated_cvs/*.pdf into expected.json.
 require "json"
+require "timeout"
 
 here = __dir__
 paths = ARGV.flat_map { |a| File.directory?(a) ? Dir["#{a}/*.pdf"].sort : [ a ] }
@@ -9,7 +10,7 @@ default = paths.empty?
 paths = Dir["#{here}/files/*.pdf"].sort + Dir[Rails.root.join("public/generated_cvs/*.pdf").to_s].sort if default
 
 def outcome
-  { "ok" => yield }
+  { "ok" => Timeout.timeout(20) { yield } }
 rescue Exception => e # rubocop:disable Lint/RescueException
   { "error" => e.class.name }
 end
