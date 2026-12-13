@@ -31,7 +31,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
-use super::{AiWrites, Busy, Refusal, Throttle, Usage, consume, remaining, traced};
+use super::{AiWrites, Busy, Refusal, Throttle, Trace, Usage, consume, remaining, traced};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
@@ -192,20 +192,21 @@ pub async fn serve(
     if let Some(mut write) = write
         && write.method == Method::POST
         && !traced(&headers)
+        && let Some(trace) = ai.trace(&headers)
         && let Some(user) = ai.user(&mut write, SWITCH).await
     {
         let answer = match action {
             Action::Create => {
                 let refusal = Refusal::read(&write.visit, &headers, &write.base_url);
                 match refusal {
-                    Some(refusal) => create(&ai, &templates, write, user.id, refusal).await,
+                    Some(refusal) => create(&ai, &templates, write, user.id, refusal, &trace).await,
                     None => None,
                 }
             }
             Action::Retry(id) => {
                 let refusal = Refusal::read(&write.visit, &headers, &write.base_url);
                 match refusal {
-                    Some(refusal) => retry(&ai, write, user.id, id, refusal).await,
+                    Some(refusal) => retry(&ai, write, user.id, id, refusal, &trace).await,
                     None => None,
                 }
             }
@@ -316,6 +317,7 @@ async fn create(
     write: Write,
     user_id: i64,
     refusal: Refusal,
+    trace: &Trace,
 ) -> Option<Response> {
     // Only the JSON answers: an HTML create redirects or renders `new`.
     if write.visit.format != Format::Json {
@@ -491,7 +493,7 @@ async fn create(
         json!(resume_id),
         Json::Object(options),
     ];
-    if let Err(why) = push(ai, job_args).await {
+    if let Err(why) = push(ai, job_args, trace).await {
         // `reset_to_failed`, then the exception (Rails' JSON 500).
         if let Err(failed) = reset_to_failed(pool, id).await {
             eprintln!("front door: {SWITCH}: failing generation {id}: {failed}");
@@ -525,7 +527,7 @@ fn server_error(ai: &AiWrites, visit: Visit, why: &str) -> Option<Response> {
 }
 
 /// `CvGeneratorJob.perform_async(*args)`.
-async fn push(ai: &AiWrites, args: Vec<Json>) -> Result<(), String> {
+async fn push(ai: &AiWrites, args: Vec<Json>, trace: &Trace) -> Result<(), String> {
     let options = sidekiq_options();
     let job = NativeJob {
         class: "CvGeneratorJob",
@@ -533,7 +535,7 @@ async fn push(ai: &AiWrites, args: Vec<Json>) -> Result<(), String> {
         args,
     };
     ai.redis
-        .push(job.queue(), &job.payload(&ai.sentry, SystemTime::now()))
+        .push(job.queue(), &job.payload(trace.clone(), SystemTime::now()))
         .await
 }
 
@@ -611,6 +613,7 @@ async fn retry(
     user_id: i64,
     id: i64,
     refusal: Refusal,
+    trace: &Trace,
 ) -> Option<Response> {
     let pool = ai.db.primary();
     let generation = find(pool, user_id, id)
@@ -720,7 +723,7 @@ async fn retry(
         Json::Object(options),
     ];
     let pushed = match written {
-        Ok(_) => push(ai, args).await,
+        Ok(_) => push(ai, args, trace).await,
         Err(why) => Err(why.to_string()),
     };
     if let Err(why) = pushed {

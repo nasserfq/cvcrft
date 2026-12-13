@@ -16,7 +16,6 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
-use super::sentry::Sentry;
 use crate::headers::civil_from_days;
 
 /// `Time.zone.name` (no `config.time_zone`).
@@ -39,7 +38,16 @@ impl Redis {
     /// `REDIS_URL`, default `redis://localhost:6379/0` as the initializer's. `Err` for what Rust
     /// does not speak (TLS, sockets, query options).
     pub fn from_env(env: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let url = env("REDIS_URL").unwrap_or_else(|| "redis://localhost:6379/0".into());
+        Self::from_env_or(env, "redis://localhost:6379/0")
+    }
+
+    /// `ENV.fetch("REDIS_URL", default)`, for a client with another default than Sidekiq's
+    /// (`CouponRedemptionStore`'s is database 1).
+    pub fn from_env_or(
+        env: impl Fn(&str) -> Option<String>,
+        default: &str,
+    ) -> Result<Self, String> {
+        let url = env("REDIS_URL").unwrap_or_else(|| default.into());
         Self::parse(&url).ok_or_else(|| format!("REDIS_URL {url:?}: not a plain redis:// URL"))
     }
 
@@ -141,12 +149,22 @@ impl Redis {
 impl Redis {
     /// `Sidekiq::Queue.new(queue).size`: `LLEN queue:<queue>`, which `AiCircuit.queue_size` reads.
     pub async fn queue_size(&self, queue: &str) -> Result<i64, String> {
-        tokio::time::timeout(TIMEOUT, self.queue_size_now(queue))
+        let list = format!("queue:{queue}");
+        let replies = self.integers(&[vec![b"LLEN", list.as_bytes()]]).await?;
+        Ok(replies[0])
+    }
+
+    /// Runs `commands` one after another on one connection (after `AUTH` and `SELECT`), each
+    /// answered before the next goes, and returns their integer replies (`SISMEMBER`, `SADD`).
+    /// `Err` on a connection failure, an error reply, a reply that is not an integer, or no answer
+    /// within the timeout.
+    pub async fn integers(&self, commands: &[Vec<&[u8]>]) -> Result<Vec<i64>, String> {
+        tokio::time::timeout(TIMEOUT, self.integers_now(commands))
             .await
             .map_err(|_| "Redis did not answer in time".to_string())?
     }
 
-    async fn queue_size_now(&self, queue: &str) -> Result<i64, String> {
+    async fn integers_now(&self, commands: &[Vec<&[u8]>]) -> Result<Vec<i64>, String> {
         let stream = TcpStream::connect((self.host.as_str(), self.port))
             .await
             .map_err(|e| format!("Redis {}:{}: {e}", self.host, self.port))?;
@@ -166,30 +184,42 @@ impl Redis {
         if !setup.is_empty() {
             send(&mut stream, &setup).await?;
         }
-        let list = format!("queue:{queue}");
-        let command: [&[u8]; 2] = [b"LLEN", list.as_bytes()];
-        let mut out = Vec::new();
-        out.extend_from_slice(b"*2\r\n");
+        let mut replies = Vec::with_capacity(commands.len());
+        for command in commands {
+            write_commands(&mut stream, std::slice::from_ref(command)).await?;
+            let mut line = String::new();
+            stream
+                .read_line(&mut line)
+                .await
+                .map_err(|e| format!("Redis: {e}"))?;
+            let reply = line
+                .strip_prefix(':')
+                .and_then(|n| n.trim_end().parse::<i64>().ok())
+                .ok_or_else(|| format!("Redis: unexpected reply {:?}", line.trim_end()))?;
+            replies.push(reply);
+        }
+        Ok(replies)
+    }
+}
+
+async fn write_commands(
+    stream: &mut BufReader<TcpStream>,
+    commands: &[Vec<&[u8]>],
+) -> Result<(), String> {
+    let mut out = Vec::new();
+    for command in commands {
+        out.extend_from_slice(format!("*{}\r\n", command.len()).as_bytes());
         for arg in command {
             out.extend_from_slice(format!("${}\r\n", arg.len()).as_bytes());
             out.extend_from_slice(arg);
             out.extend_from_slice(b"\r\n");
         }
-        stream
-            .get_mut()
-            .write_all(&out)
-            .await
-            .map_err(|e| format!("Redis: {e}"))?;
-        let mut line = String::new();
-        stream
-            .read_line(&mut line)
-            .await
-            .map_err(|e| format!("Redis: {e}"))?;
-        line.trim_end()
-            .strip_prefix(':')
-            .and_then(|n| n.parse().ok())
-            .ok_or_else(|| format!("Redis: unexpected reply {line:?}"))
     }
+    stream
+        .get_mut()
+        .write_all(&out)
+        .await
+        .map_err(|e| format!("Redis: {e}"))
 }
 
 /// Writes `commands` in one go (a pipeline) and reads one reply each: `Err` on an error reply.
@@ -236,8 +266,13 @@ pub struct Job<'a> {
 }
 
 impl Job<'_> {
-    /// The JSON Sidekiq pushes, at `now`, with `trace_propagation_headers` from `sentry`.
-    pub fn payload(&self, sentry: &Sentry, now: SystemTime) -> String {
+    /// The JSON Sidekiq pushes, at `now`, with sentry-sidekiq's `trace_propagation_headers`
+    /// (`effects::sentry`).
+    pub fn payload(
+        &self,
+        trace_propagation_headers: Map<String, Value>,
+        now: SystemTime,
+    ) -> String {
         let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
         let millis = u64::try_from(since.as_millis()).unwrap_or(u64::MAX);
         let mut jid = [0u8; 12];
@@ -267,7 +302,7 @@ impl Job<'_> {
         item.insert("created_at".into(), Value::from(millis));
         item.insert(
             "trace_propagation_headers".into(),
-            Value::Object(sentry.trace_propagation_headers()),
+            Value::Object(trace_propagation_headers),
         );
         item.insert("enqueued_at".into(), Value::from(millis));
         Value::Object(item).to_string()
@@ -296,8 +331,13 @@ impl NativeJob<'_> {
             .unwrap_or("default")
     }
 
-    /// The JSON Sidekiq pushes, at `now`, with `trace_propagation_headers` from `sentry`.
-    pub fn payload(&self, sentry: &Sentry, now: SystemTime) -> String {
+    /// The JSON Sidekiq pushes, at `now`, with sentry-sidekiq's `trace_propagation_headers`
+    /// (`effects::sentry`).
+    pub fn payload(
+        &self,
+        trace_propagation_headers: Map<String, Value>,
+        now: SystemTime,
+    ) -> String {
         let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
         let millis = u64::try_from(since.as_millis()).unwrap_or(u64::MAX);
         let mut jid = [0u8; 12];
@@ -313,7 +353,7 @@ impl NativeJob<'_> {
         item.insert("created_at".into(), Value::from(millis));
         item.insert(
             "trace_propagation_headers".into(),
-            Value::Object(sentry.trace_propagation_headers()),
+            Value::Object(trace_propagation_headers),
         );
         item.insert("enqueued_at".into(), Value::from(millis));
         Value::Object(item).to_string()
@@ -371,8 +411,13 @@ mod tests {
 
     #[test]
     fn payload_as_sidekiq_pushes_it() {
-        let sentry = Sentry::from_env(|name| (name == "RAILS_ENV").then(|| "production".into()))
-            .expect("no DSN");
+        let sentry = crate::effects::sentry::Sentry::from_env(|name| {
+            (name == "RAILS_ENV").then(|| "production".into())
+        })
+        .expect("no DSN");
+        let trace = sentry
+            .request(&axum::http::HeaderMap::new())
+            .expect("a trace");
         let job = Job {
             class: "SendOtpEmailJob",
             queue: "default",
@@ -380,7 +425,9 @@ mod tests {
             locale: "en",
         };
         let now = UNIX_EPOCH + Duration::new(1_797_112_341, 250_978_834);
-        let payload: Value = serde_json::from_str(&job.payload(&sentry, now)).expect("json");
+        let payload: Value =
+            serde_json::from_str(&job.payload(trace.trace_propagation_headers(), now))
+                .expect("json");
         let keys: Vec<&String> = payload.as_object().expect("an object").keys().collect();
         assert_eq!(
             keys,
@@ -424,8 +471,10 @@ mod tests {
 
     #[test]
     fn native_payload_as_sidekiq_pushes_it() {
-        let sentry = Sentry::from_env(|name| (name == "RAILS_ENV").then(|| "production".into()))
-            .expect("no DSN");
+        let sentry = crate::effects::sentry::Sentry::from_env(|name| {
+            (name == "RAILS_ENV").then(|| "production".into())
+        })
+        .expect("no DSN");
         let options = [
             ("retry", json!(3)),
             ("queue", json!("default")),
@@ -443,7 +492,12 @@ mod tests {
         };
         assert_eq!(job.queue(), "default");
         let now = UNIX_EPOCH + Duration::new(1_797_112_341, 250_978_834);
-        let payload: Value = serde_json::from_str(&job.payload(&sentry, now)).expect("json");
+        let trace = sentry
+            .request(&axum::http::HeaderMap::new())
+            .expect("a trace");
+        let payload: Value =
+            serde_json::from_str(&job.payload(trace.trace_propagation_headers(), now))
+                .expect("json");
         let keys: Vec<&String> = payload.as_object().expect("an object").keys().collect();
         assert_eq!(
             keys,

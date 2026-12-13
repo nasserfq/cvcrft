@@ -12,3 +12,5 @@ psql "$url" -X -q -A -t -v ON_ERROR_STOP=1 -f rust/fixtures/db-dump.sql
 ruby rust/fixtures/otp_state.rb dump
 # The AI requests' users, rows, rate limits and jobs (fixtures/ai_writes.rb).
 ruby rust/fixtures/ai_writes.rb dump
+# The buying cases' coupon redemptions and rate limits (fixtures/buy_state.rb).
+ruby rust/fixtures/buy_state.rb dump

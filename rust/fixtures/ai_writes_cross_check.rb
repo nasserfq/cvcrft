@@ -15,6 +15,12 @@
 #   D. A CV generation Rust created: Rails reads its row and metadata, the counter and the
 #      CvGeneratorJob Rust pushed (the worker finds the row by it); Rust's retry pushes the options
 #      Rails' own `slice(*OPTION_KEYS)` gives, and Rust's cancel leaves nothing for Rails' `cancel!`.
+#   E. Only with Sentry on (AI_WRITES_CROSS_CHECK_SENTRY_ENVELOPES, the sink's file): the jobs'
+#      `trace_propagation_headers` Rust and Rails write for the same requests both equal what
+#      sentry-ruby's own `Transaction` gives for their trace id (sampled, and sampled out for `oha/`);
+#      Rails' worker, through sentry-sidekiq's server middleware, continues Rust's trace; Rails' own
+#      job names its request's controller span; no request transaction carries Rust's trace (Rust
+#      answered). A `baggage` header with no Sentry item keeps a request in Rails.
 #
 # Everything it writes is under @cross.ai4b.rust.test, removed first and last.
 require "net/http"
@@ -22,6 +28,8 @@ require "net/http"
 module AiWritesCrossCheck
   DOMAIN = "cross.ai4b.rust.test"
   RAILS_TRACE = { "Sentry-Trace" => "0123456789abcdef0123456789abcdef-0123456789abcdef" }.freeze
+  RAILS_BAGGAGE = { "Baggage" => "other=1" }.freeze
+  LOAD_TEST = "oha/1.4.5"
   TEXT = "مطور برمجيات بخبرة عشر سنوات"
   Reply = Struct.new(:content, :tokens)
   Tokens = Struct.new(:input, :output)
@@ -39,8 +47,12 @@ module AiWritesCrossCheck
       clean!
       generation_by_rust
       clean!
+      if sentry?
+        traced
+        clean!
+      end
     end
-    puts "ai writes cross-check: ok"
+    puts "ai writes cross-check#{" (Sentry on)" if sentry?}: ok"
   ensure
     @http&.finish
   end
@@ -91,17 +103,7 @@ module AiWritesCrossCheck
     job = queued_jobs.find { |j| j["class"] == "AiTranslationJob" && j.dig("args", 3, "translation_id") == translation.id } or check(false, "A: no job")
     check Sidekiq::Client.new.send(:normalize_item, job.merge("class" => AiTranslationJob)).keys - %w[trace_propagation_headers enqueued_at] ==
           job.keys - %w[trace_propagation_headers enqueued_at], "A: the job's keys as Sidekiq normalizes them"
-    reply = Reply.new({ english_text: "Software developer with ten years of experience.", skills_extracted: [], translation_notes: "" }.to_json,
-                      Tokens.new(10, 20))
-    AiModel.singleton_class.alias_method(:cross_check_complete, :complete)
-    AiModel.define_singleton_method(:complete) { |**| reply }
-    begin
-      worker = AiTranslationJob.new
-      worker.jid = job["jid"]
-      worker.perform(*job["args"])
-    ensure
-      AiModel.singleton_class.alias_method(:complete, :cross_check_complete)
-    end
+    run_translation(job)
     translation.reload
     check translation.completed? && translation.english_text.start_with?("Software developer"), "A: the worker completed Rust's row: #{translation.status}"
   end
@@ -183,6 +185,108 @@ module AiWritesCrossCheck
     res = post(user, "/cv_generations/#{generation.id}/cancel", "")
     check res.code == "302", "D: Rust's cancel: #{res.code}"
     check generation.reload.status == "cancelled" && !generation.cancel!, "D: cancelled for Rails too"
+  end
+
+  # E. Rust's and Rails' trace headers, both sentry-ruby's; Rails' worker continues Rust's trace.
+  def traced
+    check Sentry.configuration.tracing_enabled?, "E: Sentry traces in this runner"
+    user, = user("e")
+    path = "/api/translate_professional_summary"
+    send = lambda do |name, headers|
+      res = translate(user, { arabic_text: TEXT }, headers: headers)
+      check res.code == "200", "E: #{name}: #{res.code} #{res.body}"
+      id = AiTranslation.where(user_id: user.id).find_by!("metadata->>'job_id' = ?", JSON.parse(res.body)["job_id"]).id
+      queued_jobs.find { |j| j["class"] == "AiTranslationJob" && j.dig("args", 3, "translation_id") == id } or check(false, "E: no job for #{name}")
+    end
+    rust = send.("Rust", {})
+    rails = send.("Rails", RAILS_BAGGAGE)
+    rust_out = send.("Rust, oha", { "User-Agent" => LOAD_TEST })
+    rails_out = send.("Rails, oha", RAILS_BAGGAGE.merge("User-Agent" => LOAD_TEST))
+    check_trace_headers(rust, path, nil, "E: Rust, sampled")
+    check_trace_headers(rails, path, nil, "E: Rails, sampled")
+    check_trace_headers(rust_out, path, LOAD_TEST, "E: Rust, sampled out")
+    check_trace_headers(rails_out, path, LOAD_TEST, "E: Rails, sampled out")
+    [ rust, rails ].each { |job| check job["trace_propagation_headers"]["sentry-trace"].end_with?("-1"), "E: sampled" }
+    [ rust_out, rails_out ].each { |job| check job["trace_propagation_headers"]["sentry-trace"].end_with?("-0"), "E: sampled out" }
+
+    generating, resume = user("e2")
+    resume.update_columns(is_draft: false)
+    res = post(generating, "/cv_generations", URI.encode_www_form("cv_generation[job_description]" => "Senior Rails and Rust engineer, five years",
+                                                                   "cv_generation[resume_id]" => resume.id), accept: "application/json")
+    check res.code == "201", "E: Rust's create: #{res.code} #{res.body}"
+    generated = generator_job(CvGeneration.find(JSON.parse(res.body)["cv_generation_id"])) or check(false, "E: no generation job")
+    check_trace_headers(generated, "/cv_generations", nil, "E: Rust's generation")
+
+    trace, span = rust["trace_propagation_headers"]["sentry-trace"].split("-")
+    transaction = run_translation(rust)
+    check transaction && transaction.trace_id == trace && transaction.parent_span_id == span && transaction.sampled == true &&
+          transaction.get_baggage.serialize == rust["trace_propagation_headers"]["baggage"] && transaction.status == "ok",
+          "E: the worker's transaction continues Rust's trace: #{transaction&.to_h.inspect}"
+    check AiTranslation.find(rust.dig("args", 3, "translation_id")).completed?, "E: the worker completed Rust's row"
+
+    rust_traces = [ rust, rust_out, generated ].map { |job| job["trace_propagation_headers"]["sentry-trace"].split("-").first }
+    rails_trace, rails_span = rails["trace_propagation_headers"]["sentry-trace"].split("-")
+    sent = wait_for_transactions { |events| events.any? { |e| e.dig("contexts", "trace", "trace_id") == trace && e.dig("contexts", "trace", "op") == "queue.process" } &&
+                                            events.any? { |e| e.dig("contexts", "trace", "trace_id") == rails_trace } }
+    request = sent.find { |e| e.dig("contexts", "trace", "trace_id") == rails_trace }
+    check request.dig("contexts", "trace", "op") == "http.server" &&
+          request["spans"].any? { |sp| sp["span_id"] == rails_span && sp["op"] == "view.process_action.action_controller" },
+          "E: Rails' job names its request's controller span"
+    check sent.none? { |e| rust_traces.include?(e.dig("contexts", "trace", "trace_id")) && e.dig("contexts", "trace", "op") == "http.server" },
+          "E: Rust answered (no request transaction for its traces)"
+  end
+
+  def sentry?
+    ENV["AI_WRITES_CROSS_CHECK_SENTRY_ENVELOPES"].present?
+  end
+
+  # The job's `trace_propagation_headers` must be what sentry-ruby gives a request transaction with
+  # the job's trace id, as CaptureExceptions starts it (the path, source url, this sampler).
+  def check_trace_headers(job, path, user_agent, what)
+    headers = job["trace_propagation_headers"]
+    trace, span, = headers["sentry-trace"].to_s.split("-")
+    check trace.to_s.match?(/\A\h{12}4\h{3}[89ab]\h{15}\z/) && span.to_s.match?(/\A\h{16}\z/), "#{what}: trace ids #{headers.inspect}"
+    transaction = Sentry::Transaction.new(trace_id: trace, name: path, source: :url, op: "http.server")
+    transaction.set_initial_sample_decision(sampling_context: { parent_sampled: nil, env: { "PATH_INFO" => path, "HTTP_USER_AGENT" => user_agent } })
+    expected = { "sentry-trace" => "#{trace}-#{span}-#{transaction.sampled ? 1 : 0}", "baggage" => transaction.get_baggage.serialize }
+    check headers.to_a == expected.to_a, "#{what}: #{headers.inspect}, sentry-ruby gives #{expected.inspect}"
+  end
+
+  # The transactions the sink has received once `ready` holds (10 seconds at most).
+  def wait_for_transactions(&ready)
+    events = []
+    file = ENV["AI_WRITES_CROSS_CHECK_SENTRY_ENVELOPES"]
+    50.times do
+      events = File.exist?(file) ? File.read(file).each_line.filter_map { |line| JSON.parse(line) rescue nil } : []
+      events = events.select { |e| e.is_a?(Hash) && e["type"] == "transaction" }
+      return events if ready.(events)
+      sleep 0.2
+    end
+    check false, "E: the sink got #{events.map { |e| e["contexts"]&.dig("trace")&.values_at("op", "trace_id") }.inspect}"
+  end
+
+  # AiTranslationJob as Rails' Sidekiq worker runs it (with sentry-sidekiq's server middleware when
+  # Sentry is on), the AI reply stubbed. Returns the worker's transaction, if any.
+  def run_translation(job)
+    reply = Reply.new({ english_text: "Software developer with ten years of experience.", skills_extracted: [], translation_notes: "" }.to_json,
+                      Tokens.new(10, 20))
+    AiModel.singleton_class.alias_method(:cross_check_complete, :complete)
+    AiModel.define_singleton_method(:complete) { |**| reply }
+    worker = AiTranslationJob.new
+    worker.jid = job["jid"]
+    unless sentry?
+      worker.perform(*job["args"])
+      return nil
+    end
+
+    transaction = nil
+    Sentry::Sidekiq::SentryContextServerMiddleware.new.call(worker, job, "default") do
+      transaction = Sentry.get_current_scope.get_span
+      worker.perform(*job["args"])
+    end
+    transaction
+  ensure
+    AiModel.singleton_class.alias_method(:complete, :cross_check_complete)
   end
 
   def generator_job(generation, skip: nil)

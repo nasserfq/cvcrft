@@ -21,7 +21,8 @@
 //!   counter, as `Store#read` deletes it; an entry Rust cannot read, or Redis not answering
 //!   `LLEN`, sends the request to Rails.
 //!
-//! Every unit stays off while `SENTRY_DSN` is set (`effects::sentry`), as the email code's do.
+//! The jobs carry sentry-sidekiq's `trace_propagation_headers` for the trace Rails would start for
+//! the request (`effects::sentry`), with or without `SENTRY_DSN`, as the email code's do.
 
 pub mod generations;
 pub mod translations;
@@ -43,6 +44,9 @@ use crate::effects::sentry::Sentry;
 use crate::effects::sidekiq::Redis;
 use crate::effects::solid_cache::{self, Read, namespaced};
 use crate::rails_session::{self, PgUsers, SessionUser};
+
+/// A job's `trace_propagation_headers` (`effects::sentry`).
+type Trace = serde_json::Map<String, serde_json::Value>;
 
 /// `Rails.env`: the cache's namespace (config/cache.yml).
 const RAILS_ENV: &str = "production";
@@ -123,6 +127,12 @@ impl AiWrites {
             ai_model,
             queue_limit,
         })
+    }
+
+    /// The job's sentry-sidekiq `trace_propagation_headers`, for the trace Rails would start for
+    /// this request (`effects::sentry`). `None` when Rust cannot tell the sampler's answer.
+    fn trace(&self, headers: &HeaderMap) -> Option<Trace> {
+        Some(self.sentry.request(headers)?.trace_propagation_headers())
     }
 
     /// The signed-in user, if Rust serves them: the session's user as Devise finds it, billing

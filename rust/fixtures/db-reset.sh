@@ -20,6 +20,8 @@ done
 ruby rust/fixtures/otp_state.rb reset
 # The AI requests' users, rows, rate limits and jobs (fixtures/ai_writes.rb), also before the landing.
 ruby rust/fixtures/ai_writes.rb reset
+# The buying cases' coupon redemptions and rate limits (fixtures/buy_state.rb).
+ruby rust/fixtures/buy_state.rb reset
 # seed_coach.rb clears Rails.cache, which takes the landing's fragments seed.rb rendered with it.
 RAILS_LOG_LEVEL=error rust/rails-server --runner rust/fixtures/seed.rb --warm-home
 url="${DATABASE_URL%/}"

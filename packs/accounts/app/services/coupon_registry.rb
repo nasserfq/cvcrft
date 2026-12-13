@@ -26,10 +26,17 @@ class CouponRegistry
       @coupons = nil
     end
 
+    # Tests read their own file. COUPONS_FILE points the app at another (the Rust port's recording,
+    # rust/README.md, Buying); production leaves it unset.
+    def path
+      return Rails.root.join("test/fixtures/files/coupons.yml") if Rails.env.test?
+
+      Rails.root.join(ENV.fetch("COUPONS_FILE", "config/coupons.yml"))
+    end
+
     private
 
     def load_coupons
-      path = Rails.env.test? ? Rails.root.join("test/fixtures/files/coupons.yml") : Rails.root.join("config/coupons.yml")
       return [] unless File.exist?(path)
 
       data = YAML.load_file(path)

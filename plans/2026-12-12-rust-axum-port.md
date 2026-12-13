@@ -353,6 +353,7 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   every switch `original`: 97.7%. The shadow logged `ok` for all 19 callbacks (checked by hand).
 - Production: as the other page units, off until `SECRET_KEY_BASE` is a deploy secret; the unit needs a
   writable database connection (the read-only `PgUsers` pool is not used for the wallet).
+
 ## Phase 7b status
 
 - Rust answers the email code's POSTs for a visitor who is not signed in (`rust/README.md`, Email
@@ -367,7 +368,8 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - Stay in Rails: verify with analytics consent (PostHog), a failed forgery check, signed-in
   visitors, a flash in the session, non-ASCII emails, other fields, an incoming Sentry trace, and
   both routes whenever `SENTRY_DSN` is set. Production sets it, so the units log `off` there and
-  Rails keeps answering until Rust can carry the request's Sentry transaction into the job.
+  Rails keeps answering until Rust can carry the request's Sentry transaction into the job
+  (lifted: see Sentry status).
   OmniAuth (Google, Apple, LinkedIn) stays in Rails: its state, nonce and token exchange are not
   ported.
 - Recording: 52 `send-otp-*` and `verify-otp-*` cases (`seed.rb --auth-inputs`) with
@@ -409,9 +411,12 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - Stay in Rails: the uploads (CV import, LinkedIn import, CV analysis: `pdf-extract` 0.12.1 does
   not give `pdf-reader`'s text, already on the app's own English CV), `regenerate` (the AI call runs
   in the request), `resume_draft`, HTML `create`, a charged `cancel` (refund through the ledger),
-  billing testers and coupon users, analytics consent, an incoming Sentry trace, other users' rows,
-  and everything while `SENTRY_DSN` is set, the email code's guard: production keeps Rails until
-  Rust carries the Sentry transaction into the job.
+  billing testers and coupon users, analytics consent, an incoming Sentry trace, other users' rows.
+- With `SENTRY_DSN` set, as production sets it, the units stay in Rust: the jobs carry the trace
+  headers Rails' traced request gives them (`effects::sentry`, from the email code's Sentry port),
+  checked by the second pass of `fixtures/ai-writes-cross-check` (E: Rust's and Rails' headers
+  equal sentry-ruby's for translations sampled and sampled out and for a generation; Rails' worker
+  continues Rust's trace; no request transaction for Rust's traces).
 - Recording: 55 `ai-write-*` cases (`fixtures/ai_writes.rb --inputs`) with `ai_writes.rb reset`/`dump`
   in `db-reset.sh`/`db-dump.sh` (counters, rows, rate-limit entries, jobs with random ids as checks;
   `cv_generations_id_seq` reset so created ids match). `db-reset.sh` now warms the landing after the
@@ -422,6 +427,85 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   one rate limit, Rust refuses on Rails' open breaker or a full queue, Rails reads a generation Rust
   created (row, `json` text, counter, job that finds it), Rust's retry pushes Rails' `OPTION_KEYS`
   slice and its cancel is final for Rails.
+
+## Sentry status (email code with `SENTRY_DSN`)
+
+- The email code units run with `SENTRY_DSN` set (`rust/README.md`, Email code with Sentry):
+  `effects/sentry.rs` gives the job the `trace_propagation_headers` sentry-sidekiq 7.1 gives it in
+  Rails, from sentry-ruby 7.1's source: tracing on (valid DSN, environment `production`), a new
+  trace with the controller span's id and the sampler's decision in `sentry-trace`, and the
+  transaction's head baggage (`sample_rate`, `sample_rand`, `sampled`, environment, release,
+  `public_key`, `org_id`); tracing off, the propagation context's headers as before, plus the DSN's
+  key. The sampler: `oha/` agents `0.0`, else `SENTRY_TRACES_SAMPLE_RATE` (default `1.0`).
+- Off (`off:` in the log) when Rust would read the setup otherwise than Sentry: `SENTRY_SPOTLIGHT`,
+  a DSN or sample rate outside the shapes Rust reads, tracing on with no `SENTRY_RELEASE` or
+  `KAMAL_VERSION` (Sentry would detect a release from git or files; production sets
+  `KAMAL_VERSION`). Falls back per request: an incoming `sentry-trace` or `baggage` (as before),
+  and with tracing on two `User-Agent` headers or a non-ASCII one.
+- Not reproduced: Rust sends no request transaction to Sentry (no Rust unit does), so the worker's
+  `queue.process` transaction has a parent span Sentry never got. Rails' worker reads the job the
+  same either way.
+- Checked: `cargo test` (header vectors from sentry-ruby 7.1 itself: rates 1.0, 0.5, 0.0, 2.0,
+  around `sample_rand`, 0.0001; DSN, rate and release parsing); `fixtures/otp-cross-check` now
+  runs a second pass with a dummy DSN on a local sink (`fixtures/sentry_sink.rb`, through
+  `RUST_RECORD_SENTRY_DSN` in `rails-server`): Rust's and Rails' headers for the same request equal
+  sentry-ruby's for their trace ids, sampled and sampled out; Rails' worker through
+  sentry-sidekiq's server middleware continues Rust's trace, mails the code and reports its
+  transaction; Rails' job names its controller span; no request transaction for Rust's trace (the
+  check fails with `RUST_ANYTHING_UNIT_SEND_OTP=original`). A replay recording with a DSN is not
+  feasible: one recording, replayed under one configuration, and a DSN puts random trace ids in
+  every page and Sentry envelopes in random cases' effects; the cross-check is how CI covers it.
+- Replay (recorded without a DSN, as before): 677/678, fallback 33.5% (227/678); both OTP
+  switches `original` 677/678, 39.2%; every switch `original` 677/678, 98.8% (670/678). The miss
+  is the same in all three, a recording flake: `login-email-array`'s two recording runs drew CSRF
+  tokens that both began with `_` (the form's `id=` attribute keeps the normalizer off it), so
+  the recording wants a token starting with `_`. `fixtures/otp-cross-check`, both passes, ok.
+
+## Phase 5c status
+
+- Rust answers the three writes that buy credits (`rust/README.md`, Buying; `units/buy/`), each with
+  Rails' effects: `POST /profile/redeem_coupon` (`RUST_ANYTHING_UNIT_REDEEM_COUPON`: the coupon rate
+  limit in Solid Cache through `effects/solid_cache.rs`, `redirect_back` past it, config/coupons.yml
+  with `emails:` digests, `unlimited`/`unlimited_coach` through the same Redis redemption set,
+  the bonus through `Ledger`), `POST /credits/purchase` (`RUST_ANYTHING_UNIT_CREDITS_PURCHASE`: the
+  rate limit, the pending purchase, Moyasar's invoice, `failed` on errors, the checkout redirect)
+  and `GET /credits/complete` (`RUST_ANYTHING_UNIT_CREDITS_COMPLETE`: `settle!` with the invoice
+  fetch, the `purchase:<id>` grant under the row lock, paid or failed, the flash).
+  `docs/state-machines.md` says so.
+- Production: the coupon unit can run (no outbound call). Purchase and complete stay off (Rails
+  answers) unless `MOYASAR_API_URL` is plain `http://` and `SENTRY_DSN` unset: Rust has no TLS
+  client for Moyasar and cannot send Rails' Sentry transaction headers. Production sets neither,
+  so Rails keeps both until those are ported.
+- Stay in Rails: JSON and XHR, a failed token, a flash, `analytics_consent=granted` (PostHog),
+  `code[]`, referers Rust does not parse, a locale cookie that is not the user's, `purchase_id`
+  that is not plain digits, `POST /api/redeem_coupon`, the Moyasar callback (shadow). Not exact,
+  so Rust answers 500 and logs `DIFF` where Rails would store Ruby's `inspect`: an invoice `id` or
+  `url` Moyasar sends as a float, list or object.
+- Rails change: `CouponRegistry.path` reads `COUPONS_FILE` (unset in production) for the
+  recording's `rust/fixtures/coupons.yml`.
+- Recording: 24 `coupon-*`, 14 `credits-purchase-*`, 21 `credits-settle-*` cases in
+  `inputs/billing.jsonl`, `fixtures/buy_state.rb` in `db-reset.sh`/`db-dump.sh` (redemption
+  sets, rate-limit rows). Replay 737/737, fallback 32.6% (240/737); the three switches `original`
+  737/737, 38.8%; every switch `original` 737/737, 98.9%. Cross-reads: Rails completes a purchase
+  Rust created and the other way (one switch `original` at a time, 101/101 on the billing cases);
+  Rust sees a Rails redemption as used (`coupon-23`) and Rails a Rust one (`coupon-24`).
+
+## Combined status (email code with Sentry + buying)
+
+- One branch with both on top of the résumé writes (8a2628a): `db-reset.sh` runs `otp_state.rb
+  reset`, then `buy_state.rb reset`, then warms the landing (its cached user count after the OTP
+  reset); `db-dump.sh` prints both states. The two status sections above stand as written.
+- The Moyasar client keeps its `SENTRY_DSN` guard, now its own (`Sentry::has_dsn`): with a DSN,
+  Rails reports these actions' exceptions and `Rails.logger.error` lines to Sentry and Net::HTTP's
+  `sentry-trace` names an `http.client` span; Rust sends Sentry nothing, so a failed checkout would
+  go unreported. With no DSN it takes the headers through `Sentry::request`. New: purchase and
+  complete leave a request with an incoming `sentry-trace` or `baggage` to Rails, which continues
+  that trace to Moyasar even with no DSN (as the email code units already did).
+- Replay 737/737, fallback 32.6% (240/737); the five OTP and buying switches `original` 737/737,
+  44.1% (325/737); every switch `original` 737/737, 98.9% (729/737, the rest Thruster cache
+  hits). `fixtures/cross-check` 68 checks, the OTP cross-check and its Sentry pass ok; `cargo
+  test` 229; billing, coupon and OTP Rails tests 98 + 151 runs, no failures; packwerk, rubocop,
+  brakeman clean.
 
 ## Rollback (every phase)
 

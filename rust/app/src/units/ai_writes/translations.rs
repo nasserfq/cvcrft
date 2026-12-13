@@ -27,7 +27,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
-use super::{AiWrites, Refusal, Throttle, Usage, consume, remaining, traced};
+use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume, remaining, traced};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
@@ -254,7 +254,8 @@ pub async fn serve(ai: Arc<AiWrites>, State(original): State<Original>, req: Req
     };
     if let Some(write) = write
         && !traced(&headers)
-        && let Some(response) = translate(&ai, write, kind, &headers).await
+        && let Some(trace) = ai.trace(&headers)
+        && let Some(response) = translate(&ai, write, kind, &headers, &trace).await
     {
         return response;
     }
@@ -266,6 +267,7 @@ async fn translate(
     mut write: Write,
     kind: Kind,
     headers: &axum::http::HeaderMap,
+    trace: &Trace,
 ) -> Option<Response> {
     if write.method != Method::POST {
         return None;
@@ -358,7 +360,7 @@ async fn translate(
     };
     if let Err(why) = ai
         .redis
-        .push(job.queue(), &job.payload(&ai.sentry, SystemTime::now()))
+        .push(job.queue(), &job.payload(trace.clone(), SystemTime::now()))
         .await
     {
         if let Err(failed) = fail_unfinished(pool, id, &why).await {
