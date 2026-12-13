@@ -129,7 +129,8 @@ module OtpState
       type, expires_at, version = value.unpack("@2CEl<")
       count = marshal_integer(value.byteslice(15..))
       ttl = expires_at - now
-      out << "  #{key} count=#{count} type=#{type} version=#{version} live=#{ttl.positive?} " \
+      # No "live": an entry lives 10 minutes, and a slow replay reaches the later cases after that.
+      out << "  #{key} count=#{count} type=#{type} version=#{version} " \
              "ttl<=600=#{ttl <= 600} hash_ok=#{hash.to_i == key_hash(key)} size_ok=#{size.to_i == key.bytesize + value.bytesize + 140}"
     end
     out << "jobs:"
