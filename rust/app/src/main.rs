@@ -1,4 +1,5 @@
 mod allow_browser;
+mod cv_pdf;
 mod effects;
 #[cfg(test)]
 mod front_door_tests;
