@@ -10,13 +10,16 @@
 pub mod admin;
 pub mod ai_tools;
 pub mod app_page;
+pub mod billing;
 pub mod coach;
+pub mod credits;
 pub mod home;
 pub mod html;
 pub mod imports;
 pub mod json_api;
 pub mod login;
 pub mod logout;
+pub mod moyasar_callback;
 pub mod my_jobs;
 pub mod pages;
 pub mod resume_drafts;
@@ -173,9 +176,18 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", resumes::SWITCH),
         }
     }
+    // The pages that show or change the credit wallet write it through their own pool
+    // (`billing::Ledger`); without one they leave billing testers to Rails.
+    let ledger = billing::Ledger::from_env(|name| std::env::var(name).ok());
+    if let Err(why) = &ledger {
+        eprintln!("front door: billing off: {why}");
+    }
     if on(resume_edit::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
-        match site().and_then(|site| resume_edit::ResumeEdit::load(root, site, db.clone(), &vars)) {
+        let ledger = ledger.clone().ok();
+        match site()
+            .and_then(|site| resume_edit::ResumeEdit::load(root, site, db.clone(), ledger, &vars))
+        {
             Ok(edit) => {
                 let edit = Arc::new(edit);
                 router = router.route(
@@ -406,6 +418,33 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 }
             }
             Err(why) => eprintln!("front door: {} off: {why}", my_jobs::SWITCH),
+        }
+    }
+    if on(credits::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match ledger.clone().and_then(|ledger| {
+            site().and_then(|site| credits::Credits::load(root, site, db.clone(), ledger, &vars))
+        }) {
+            Ok(credits) => {
+                let credits = Arc::new(credits);
+                router = router.route(
+                    credits::PATH,
+                    any(move |state, req| credits::serve(credits.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", credits::SWITCH),
+        }
+    }
+    if on(moyasar_callback::SWITCH) {
+        match ledger.clone() {
+            Ok(ledger) => {
+                let shadow = Arc::new(moyasar_callback::Shadow::new(ledger));
+                router = router.route(
+                    moyasar_callback::PATH,
+                    any(move |state, req| moyasar_callback::serve(shadow.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", moyasar_callback::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

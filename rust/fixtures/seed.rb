@@ -289,6 +289,7 @@ module RustSeed
     %w[resumes work_experiences skills educations certifications languages].each do |table|
       execute "CLUSTER #{table} USING #{table}_pkey"
     end
+    RustBilling.seed!
     # The recording's own cache: ResumesController keeps each section 10 minutes, home the user
     # count (which the seeded users change) and its fragments.
     Rails.cache.clear
@@ -995,10 +996,18 @@ module RustSeed
   end
 end
 
+require_relative "billing"
+
 case ARGV.first
 when "--auth-inputs"
   out = ARGV.fetch(1)
   File.write(out, RustSeed.auth_inputs.map { |c| JSON.generate(c) }.join("\n") + "\n")
+  puts "#{out}: #{File.readlines(out).size} requests"
+when "--warm-home"
+  RustSeed.warm_home
+when "--billing-inputs"
+  out = ARGV.fetch(1)
+  File.write(out, RustBilling.inputs.map { |c| JSON.generate(c) }.join("\n") + "\n")
   puts "#{out}: #{File.readlines(out).size} requests"
 when "--inputs", "--admin-inputs"
   out = ARGV.fetch(1)

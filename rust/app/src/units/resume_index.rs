@@ -107,7 +107,7 @@ impl ResumeIndex {
         writer: PgPool,
         vars: &[(String, String)],
     ) -> Result<Self, String> {
-        let edit = ResumeEdit::load(root, site.clone(), db.clone(), vars)?;
+        let edit = ResumeEdit::load(root, site.clone(), db.clone(), None, vars)?;
         Ok(Self {
             site,
             db,
@@ -196,6 +196,7 @@ impl ResumeIndex {
             resume_json: new_resume_json(id, &name, &email),
             updated_at_json: rails_session::as_json_encode(&Json::String(now.iso8601(6))),
             associations: Vec::new(),
+            credit_balance: None,
         };
         let response = self.edit.render(
             visit,

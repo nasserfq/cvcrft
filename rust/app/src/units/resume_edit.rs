@@ -6,9 +6,10 @@
 //! Who Rust serves, as `units::resumes` does (`Visit::read_signed_in`, `PgUsers::session_user`,
 //! `Visit::sign_in`), plus:
 //! - a `step` query key, which the redirect from `new` adds and nothing on the server reads;
-//! - only a user Coach, JobApplications and Billing are off for (`*_ENABLED`, `*_TESTERS`, read at
-//!   start): the header's coach and jobs links and credit chip, and the form's
-//!   `data-billing-enabled`, stay with Rails;
+//! - only a user Coach and JobApplications are off for (`*_ENABLED`, `*_TESTERS`, read at start):
+//!   the header's coach and jobs links stay with Rails. Billing may be on: the header's credit chip
+//!   (`header_credit_balance`, `billing::Ledger::header_balance`, which may grant the signup bonus
+//!   once the résumé is found) and the form's `data-billing-enabled`;
 //! - a host Rails prints as Rust does (`html::base_url`, for `og:url` and `og:image`).
 //!
 //! The page as Rails renders it: the résumé `to_json(only: [...])` in the `only` order, each
@@ -27,6 +28,7 @@ use axum::response::Response;
 use minijinja::Value;
 use serde_json::{Map, Value as Json};
 
+use super::billing::{self, Ledger};
 use super::html::assets::{self, Sentry, Vite, ViteTag};
 use super::html::views::{self, ruby_strip};
 use super::html::{self, Site, Visit};
@@ -104,6 +106,9 @@ pub(super) struct Page {
     pub resume_json: String,
     pub updated_at_json: String,
     pub associations: Vec<Value>,
+    /// The header's credit chip (`header_credit_balance` through `number_with_delimiter`) when
+    /// billing is on for the user (the form's `data-billing-enabled` too); `None` when off.
+    pub credit_balance: Option<String>,
 }
 
 pub struct ResumeEdit {
@@ -111,7 +116,10 @@ pub struct ResumeEdit {
     db: PgUsers,
     /// public/404.html, Rails' answer to `RecordNotFound`.
     not_found: Bytes,
+    /// Coach, Seera Apply, Billing.
     flags: [Flag; 3],
+    /// The wallet, for the credit chip; `None` keeps billing testers with Rails.
+    ledger: Option<Ledger>,
     importmap: String,
     resume_form: ViteTag,
     sentry: Option<Sentry>,
@@ -124,6 +132,7 @@ impl ResumeEdit {
         root: &Path,
         site: Arc<Site>,
         db: PgUsers,
+        ledger: Option<Ledger>,
         vars: &[(String, String)],
     ) -> Result<Self, String> {
         let var = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
@@ -140,6 +149,7 @@ impl ResumeEdit {
                 Flag::load(&var, "SEERA_APPLY"),
                 Flag::load(&var, "BILLING"),
             ],
+            ledger,
             importmap,
             resume_form: vite.javascript_tag("entrypoints/resume_form.jsx")?,
             sentry: Sentry::load(&vite, var)?,
@@ -161,7 +171,14 @@ impl ResumeEdit {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        if !self.flags_off_for(&user.email) {
+        let [coach, seera_apply, billing] = &self.flags;
+        if coach.off_for(&user.email) != Some(true)
+            || seera_apply.off_for(&user.email) != Some(true)
+        {
+            return None;
+        }
+        let billing_on = !billing.off_for(&user.email)?;
+        if billing_on && self.ledger.is_none() {
             return None;
         }
         visit.sign_in(&user.locale)?;
@@ -201,6 +218,19 @@ impl ResumeEdit {
                 Value::from_safe_string(json),
             ]));
         }
+        // The layout's header asks for the balance after the view has rendered.
+        let credit_balance = match (&self.ledger, billing_on) {
+            (Some(ledger), true) => Some(
+                ledger
+                    .header_balance(user.id)
+                    .await
+                    .map_err(|why| {
+                        eprintln!("front door: {SWITCH}: balance of user {}: {why}", user.id)
+                    })
+                    .ok()??,
+            ),
+            _ => None,
+        };
 
         self.render(
             visit,
@@ -209,6 +239,7 @@ impl ResumeEdit {
                 resume_json,
                 updated_at_json,
                 associations,
+                credit_balance: credit_balance.map(|b| billing::delimit(i64::from(b))),
             },
             base_url,
             fullpath,
@@ -237,6 +268,7 @@ impl ResumeEdit {
             resume_json,
             updated_at_json,
             associations,
+            credit_balance,
         } = page;
         visit.print_tokens()?;
         let views = &self.site.views;
@@ -245,7 +277,7 @@ impl ResumeEdit {
             .render(
                 "resumes/new.html",
                 visit.context(minijinja::context! {
-                    billing_enabled => false,
+                    billing_enabled => credit_balance.is_some(),
                     resume_form_tag => Value::from_safe_string(self.resume_form.html.clone()),
                     resume_json => Value::from_safe_string(resume_json),
                     updated_at_json => Value::from_safe_string(updated_at_json),
@@ -276,6 +308,7 @@ impl ResumeEdit {
                     sentry => sentry,
                     user_signed_in => true,
                     user_email => user_email,
+                    credit_balance => credit_balance,
                     logout_nav_token => visit.form_token("/auth/logout", "delete"),
                     logout_menu_token => visit.form_token("/auth/logout", "delete"),
                 }),
@@ -320,7 +353,7 @@ fn route(path: &str) -> Option<i64> {
 }
 
 /// `request.original_fullpath`: the path, and `?` and the query as sent when there is one.
-pub(super) fn original_fullpath(uri: &Uri) -> String {
+pub(crate) fn original_fullpath(uri: &Uri) -> String {
     match uri.query() {
         Some(query) if !query.is_empty() => format!("{}?{query}", uri.path()),
         _ => uri.path().to_string(),

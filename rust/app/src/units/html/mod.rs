@@ -715,9 +715,11 @@ fn anonymous(session: &Map<String, Json>) -> bool {
 
 /// A signed-in session Rust may serve: a Warden user (checked later), the entries `anonymous`
 /// allows, and a `user_return_to` the app saved before sign-in (kept as it is). No flash: the
-/// next page Rails renders shows it.
+/// next page Rails renders shows it. It must hold its `session_id`: Rails finds nobody signed in
+/// in a session cookie without one (`credits-no-session-id`).
 fn signed_in(session: &Map<String, Json>) -> bool {
     session.contains_key(WARDEN_USER_KEY)
+        && session.contains_key("session_id")
         && session.iter().all(|(key, value)| match key.as_str() {
             WARDEN_USER_KEY => WardenUser::from_session(session).is_some(),
             "user_return_to" => value.is_string(),
@@ -1203,14 +1205,14 @@ mod tests {
 
         // The cookie or parameter differs from the user's saved locale: Rails saves it on the user.
         let (mut visit, _) = visit_with(
-            serde_json::json!({"warden.user.user.key": user}),
+            serde_json::json!({"session_id": "abc", "warden.user.user.key": user}),
             "",
             "; locale=en",
         )
         .expect("signed in");
         assert_eq!(visit.sign_in("ar"), None);
         let (mut visit, _) = visit_with(
-            serde_json::json!({"warden.user.user.key": user}),
+            serde_json::json!({"session_id": "abc", "warden.user.user.key": user}),
             "?locale=ar",
             "",
         )
@@ -1218,7 +1220,7 @@ mod tests {
         assert_eq!(visit.sign_in("ar"), Some(()));
         assert!(visit.set_locale.is_some());
         let (mut visit, _) = visit_with(
-            serde_json::json!({"warden.user.user.key": user}),
+            serde_json::json!({"session_id": "abc", "warden.user.user.key": user}),
             "",
             "; locale=ar",
         )
@@ -1228,6 +1230,8 @@ mod tests {
 
         for refused in [
             serde_json::json!({"session_id": "abc"}),
+            // No session_id: Rails finds nobody signed in.
+            serde_json::json!({"warden.user.user.key": user}),
             serde_json::json!({"warden.user.user.key": [7, "salt"]}),
             serde_json::json!({"warden.user.user.key": user, "flash": {"discard": [], "flashes": {"notice": "x"}}}),
             serde_json::json!({"warden.user.user.key": user, "social_return_to": "/x"}),

@@ -35,9 +35,10 @@ Builds the CSS, runs `rust/rails-server --prepare`, then runs each request in
 sinks (`--effects http,smtp`), so nothing leaves the machine.
 
 The cases run one at a time, sorted by name, on a database seeded afresh before each run
-(`--db-reset fixtures/db-reset.sh`, which runs `fixtures/seed.rb`: the signed-in users and
-résumés, the sequences the new rows take their ids from, and an empty `Rails.cache` with the
-landing's fragments rendered again). After every request `--db-dump fixtures/db-dump.sh` prints
+(`--db-reset fixtures/db-reset.sh`, which runs every seed: `fixtures/seed.rb` with `billing.rb`,
+the signed-in users and résumés and the sequences the new rows take their ids from, then
+`seed_ai.rb` and `seed_coach.rb`, an empty `Rails.cache` with the landing's fragments rendered
+again, and the tables pages read with no `ORDER BY` rewritten in id order with `CLUSTER`). After every request `--db-dump fixtures/db-dump.sh` prints
 the seeded users' rows (`fixtures/db-dump.sql`: timestamps a request wrote print as `written`,
 `json` columns as stored text), and replay compares it: a write must leave the rows Rails
 leaves. The write cases are named `write-NN-…`, so they run after every read, in that order.
@@ -72,7 +73,6 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
 REPLAY_NUMBERS_TODO
-every kill switch set to `original` it is 98.2%, not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -106,6 +106,8 @@ back.
 | AI tools | `RUST_ANYTHING_UNIT_AI_TOOLS` | `CvAnalysesController#status`, `Api::TranslationsController#translation_status`, `CvGenerationsController#status`, `#count`, `#stats` as JSON for a signed-in user. See Imports and AI tools |
 | Coach | `RUST_ANYTHING_UNIT_COACH` | `Coach::ChatsController#index` and `#show` (`GET /coach`, `GET /coach/chats/:id`) for a signed-in user, messages decrypted (Active Record encryption). See Coach and Seera Apply |
 | Seera Apply | `RUST_ANYTHING_UNIT_MY_JOBS` | `JobApplications::DashboardController#show` before the preferences are ready, and `ProfilesController#edit` (`GET /my-jobs`, `GET /my-jobs/setup`) for a signed-in user. See Coach and Seera Apply |
+| Credits | `RUST_ANYTHING_UNIT_CREDITS` | `CreditsController#index` (`GET /credits`) for a signed-in user: Rails' 404 when billing is off for them, else the credits page with its signup-bonus write (see Billing) |
+| Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -227,7 +229,7 @@ Phase 3b: `GET /resumes/:id/edit` (`app/src/units/resume_edit.rs`), which `edit`
 | Rust serves | Rails keeps |
 | --- | --- |
 | a `step` query key (the redirect from `/resumes/new` adds it; nothing on the server reads it) | any other key but `locale`, `utm_*`, `gclid`, `fbclid`, `ref` |
-| a user Coach, Seera Apply and Billing are off for (`*_ENABLED` not `true`, the email not in `*_TESTERS`, read at start) | a tester or everyone once a flag is on: the header's coach and jobs links and credit chip (`header_credit_balance`) and the form's `data-billing-enabled` are not ported; an email that is not ASCII |
+| a user Coach and Seera Apply are off for (`*_ENABLED` not `true`, the email not in `*_TESTERS`, read at start); Billing may be on (Phase 5: the header's credit chip and `data-billing-enabled="true"`, below) | a tester or everyone once Coach or Seera Apply is on: the header's coach and jobs links are not ported; an email that is not ASCII |
 | a host of letters, digits, dots and dashes in the last `X-Forwarded-Host` entry or `Host` (`request.base_url` for `og:url` and `og:image`, 443 left out) | none, two of a header, IPv6 or anything to escape |
 | the résumé and its rows as `to_json` prints them | a float in `draft_data` or a section's `json` column, as for the sections |
 
@@ -506,6 +508,61 @@ a show page's table page, `12abc`, credentials without `:`.
 Stays in Rails: every write (create, update, destroy, `regenerate_all_pdfs`), `new` and `edit`, the
 other resources (CV generations, translations, skills, work experiences, certifications,
 educations, languages), the email load test and the Sidekiq web UI (`/sidekiq`).
+
+## Billing
+
+Phase 5 (packs/billing): `GET /credits` (`app/src/units/credits.rs`, `RUST_ANYTHING_UNIT_CREDITS`)
+and the header's credit chip on the résumé edit page, for the users billing is on for
+(`BILLING_ENABLED=true`, or the email in `BILLING_TESTERS`, read at start).
+`app/src/units/billing.rs` holds what they share: `Ledger`, the app's database with writes allowed
+(its own pool, as config/database.yml's production block says), and the wallet write
+`Billing::Credits.record!` makes, in one transaction: the user's row `FOR UPDATE`, the idempotency
+key looked up, then `users.credit_balance` (no `updated_at`) and the `credit_ledger_entries` row
+(`balance_after`, reason, key, jsonb metadata, `created_at` = `updated_at` to the microsecond, UTC).
+Rails and Rust writers wait on the same row lock, and a repeated key writes nothing. The only
+write Rust makes so far is the signup bonus (`signup_bonus:<id>`, `SIGNUP_BONUS_CREDITS`, plain
+integers only, else billing stays with Rails), which `Billing::Credits.balance` grants the first
+time billing looks at a user.
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| `GET /credits` for a signed-in user billing is off for: Rails' 404 page (`require_billing!`) | signed out (Rails' redirect to the login page), a session without `session_id` (Rails sees nobody signed in) |
+| `GET /credits` with billing on: balance (after the bonus), the two packs (prices, per-credit price, `data-delay`), the newest 20 ledger entries (`created_at DESC, id DESC`, `%Y-%m-%d %H:%M` UTC), the purchase forms' per-form tokens, the chip | a flash (`complete` and `purchase` leave one), a reason outside `CreditLedgerEntry::REASONS`, Coach or Seera Apply on, a locale Rails would save, another query key, JSON (406), the browsers `allow_browser` refuses |
+| the résumé edit page with billing on: the chip (`header_credit_balance`: the balance when positive, else `Billing::Credits.balance`, which may grant the bonus; only after the résumé is found) and `data-billing-enabled="true"` | as the edit page above |
+
+Moyasar's callback, `POST /credits/moyasar/callback` (`app/src/units/moyasar_callback.rs`,
+`RUST_ANYTHING_UNIT_MOYASAR_SHADOW`), runs in **shadow mode**: Rails answers every call and does
+every write; Rust reads the invoice ids as `callback_invoice_ids` does (`id`, `data[invoice_id]`,
+`data[id]`; JSON, form or query; anything else is skipped), reads the purchases they name and their
+`purchase:<id>` ledger entries, lets Rails answer, then reads them again and checks the change
+against `Checkout#settle!`'s rules (paid stays paid; `503` changes nothing; pending or failed to
+paid with `paid_at` and exactly one entry of the purchase's credits, reason and metadata;
+pending to failed with no entry; nothing else). It logs one line per call after the response
+has gone out: `front door: moyasar shadow: ok ...` or `... DIFF ...` (grep the container log for
+`DIFF`). Rust does not answer it because `settle!` reads the invoice from Moyasar's API, which Rust
+does not call yet; a second fetch from the shadow would be a second outbound call.
+
+Stay in Rails: `POST /credits/purchase` and coupon redemption (`POST /profile/redeem_coupon`), both
+behind `rate_limit` counters in Solid Cache (`cvcraft_production_cache`), which Rust does not write
+yet (the OTP port is adding that effect; reuse it), and `purchase` creates the Moyasar invoice;
+`GET /credits/complete` (the invoice fetch, the flash).
+
+Recording: `rust/fixtures/billing.rb` (`RustBilling`, loaded by `seed.rb`; `seed.rb
+--billing-inputs rust/inputs/billing.jsonl`) seeds five billing testers (`rails-server` names them
+in `BILLING_TESTERS`), a 22-row ledger, purchases and three résumés. `bin/rust-record` and replay
+reset the database before every server start (`fixtures/db-reset.sh`, `--db-reset`, every seed) and print the
+testers' balances, ledger and purchases after every case (`fixtures/db-dump.sql`, `--db-dump`, with the résumé rows), so a
+replay compares Rust's wallet writes with Rails' row for row. `rails-server` blanks
+`POSTHOG_API_KEY` (unset, the initializer falls back on a built-in key and posthog-ruby sends from
+a background thread, which lands in a random case's HTTP effects). Moyasar is the HTTP effect sink:
+`bin/rust-record` sets `MOYASAR_API_URL` (`--effect-env`, read by `Billing::MoyasarClient`; unset in
+production) and answers each fixture invoice with its `rust/fixtures/moyasar/<invoice>.json`
+(`--effect-response`), `rails-server` a dummy `MOYASAR_SECRET_KEY`. The 19 `callback-*` cases
+settle every branch (paid, expired, amount, currency or id mismatch, lowercase currency, numeric
+webhook id, form body, query id, Moyasar down, already paid, unknown, blank, array). The shadow's
+log is not part of a replay; check it by hand: start `rust/front-door PORT` with `MOYASAR_API_URL`
+at a server answering those files, post the `callback-*` cases, and expect only `ok` lines (all 19
+were).
 
 ## Browsers
 
