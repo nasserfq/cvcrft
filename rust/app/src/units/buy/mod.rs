@@ -191,6 +191,13 @@ fn rate_limit_key(scope: &str, name: &str, user_id: i64) -> Option<String> {
     namespaced(RAILS_ENV, &format!("rate-limit:{scope}:{name}:{user_id}"))
 }
 
+/// An incoming `sentry-trace` or `baggage`: even with no DSN, Rails' Sentry middleware continues
+/// that trace (`continue_trace` sets the propagation context from them), and Net::HTTP sends it on
+/// to Moyasar. Purchase and complete leave such a request to Rails.
+pub(super) fn incoming_trace(headers: &HeaderMap) -> bool {
+    headers.contains_key("sentry-trace") || headers.contains_key("baggage")
+}
+
 /// Where `render_rate_limited`'s `redirect_back fallback_location: root_path` goes, decided before
 /// any write: the `Referer` when it is on the request's host (`_url_host_allowed?`), else `/`.
 /// `None` (Rails answers) for a `Referer` Rust does not read as Ruby's `URI` does: repeated, not

@@ -89,7 +89,7 @@ type CompleteVisit = (Visit, crate::rails_session::WardenUser, String, i64);
 fn read_complete(payments: &Payments, req: &Request) -> Option<CompleteVisit> {
     let keys = payments.buy.site.keys();
     let (visit, warden) = Visit::read_signed_in_with(req, keys, &["purchase_id"])?;
-    if visit.path != COMPLETE_PATH {
+    if visit.path != COMPLETE_PATH || super::incoming_trace(req.headers()) {
         return None;
     }
     let base_url = crate::units::html::base_url(req.headers())?;

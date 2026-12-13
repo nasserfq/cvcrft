@@ -112,6 +112,7 @@ async fn purchase(
         || write.json_body
         || write.visit.format != Format::Html
         || write.analytics_consent
+        || super::incoming_trace(headers)
     {
         return None;
     }

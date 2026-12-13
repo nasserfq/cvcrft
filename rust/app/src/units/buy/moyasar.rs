@@ -5,7 +5,7 @@
 //!   with Net::HTTP's headers (`Accept-Encoding`, `Accept: application/json`, `User-Agent: Ruby`,
 //!   `Host`, Basic auth of `MOYASAR_SECRET_KEY` and an empty password, `Content-Type` with a body)
 //!   and the `sentry-trace` and `baggage` sentry-ruby's Net::HTTP patch adds while Sentry has no DSN
-//!   (`effects::sentry`); 5 s to connect, 15 s to read, no redirects followed;
+//!   (`effects::sentry`, for a request with no incoming trace: `super::incoming_trace`); 5 s to connect, 15 s to read, no redirects followed;
 //! - the answer: the body inflated as Net::HTTP inflates `gzip` and `deflate`, `presence || "{}"`,
 //!   `JSON.parse` as json 2.18 parses (comments, big numbers, invalid UTF-8 in strings, nesting
 //!   past 101 refused), a 2xx returned, anything else raised as `MoyasarClient::Error` once
@@ -546,7 +546,7 @@ impl Moyasar {
 
     async fn request(&self, method: reqwest::Method, path: &str, body: Option<String>) -> Answer {
         // No DSN (`from_env`): the new propagation context Rails' Sentry middleware makes for a
-        // request; the sampler, the one reader of the
+        // request with no incoming trace (`incoming_trace`); the sampler, the one reader of the
         // request's headers, runs only with a DSN.
         let trace = self
             .sentry
@@ -675,6 +675,17 @@ mod tests {
         assert!(Moyasar::from_env(&env("  ")).is_ok());
         let on = Moyasar::from_env(&env("https://key@o1.ingest.sentry.io/2"));
         assert!(on.err().is_some_and(|why| why.contains("SENTRY_DSN")));
+    }
+
+    #[test]
+    fn leaves_an_incoming_trace_to_rails() {
+        let mut headers = HeaderMap::new();
+        assert!(!super::super::incoming_trace(&headers));
+        headers.insert("baggage", "sentry-trace_id=abc".parse().unwrap());
+        assert!(super::super::incoming_trace(&headers));
+        headers.clear();
+        headers.insert("sentry-trace", "abc-def".parse().unwrap());
+        assert!(super::super::incoming_trace(&headers));
     }
 
     #[test]
