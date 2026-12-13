@@ -12,9 +12,9 @@
 //!   the model's list stays with Rails. `Profile#consented?` checks the box and names the button.
 //!
 //! `Profile::VISA_STATUSES`, `NOTICE_PERIODS`, `JobApplications::CONSENT_VERSION` and `CITIES` are read from
-//! the pack's Ruby at start, so they cannot drift. Every write (`PATCH /my-jobs/preferences`,
-//! `/my-jobs/setup`, `/my-jobs/sending`, the applications' approve, skip and answer) and the
-//! documents (`cv`, `proof`) stay with Rails.
+//! the pack's Ruby at start, so they cannot drift. The writes (`PATCH /my-jobs/preferences`,
+//! `/my-jobs/setup`, `/my-jobs/sending`, the applications' approve and skip) are
+//! `units::ai_writes::apply`; the answer and the documents (`cv`, `proof`) stay with Rails.
 
 use std::path::Path;
 use std::sync::Arc;

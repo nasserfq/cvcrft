@@ -780,12 +780,9 @@ key, Safari 15.
 
 Stays in Rails, and why:
 
-- Every write: `POST /coach/chats` (a chat, or an import that parses a PDF and starts a model turn),
-  `POST /coach/chats/:id/message` (single flight under the chat's row lock, `Coach.charge!` into the
-  credit ledger, `Coach::TurnJob`), `accept`, `reject`, `send_to_seera`, and Seera Apply's `PATCH`
-  routes. Each is behind `rate_limit_per_user` (counters in Solid Cache) or `AiCircuit.busy?` (Solid
-  Cache and the Sidekiq queue's length in Redis), which Rust does not read or write yet; porting them
-  means writing those cache rows and Sidekiq's job JSON exactly.
+- The writes Rust does not answer (see Coach and Seera Apply writes): an import, an `accept` that
+  finds its proposal, a `send_to_seera` that makes the résumé, the application's `answer`.
+- The ready dashboard (tracker and matches): not ported yet.
 - The documents (`GET /my-jobs/applications/:id/cv`, `proof`).
 - `/cable` (Action Cable, `Coach::ChatChannel`) and `Coach::TurnJob`'s Bedrock stream: the front door
   tunnels the WebSocket to Rails, and Rails broadcasts each chunk.
@@ -1107,3 +1104,36 @@ The purchase sequence restarts at `NEXT_PURCHASE_ID` so a new purchase has the s
 purchase Rust created (`purchase-02`) when only `CREDITS_COMPLETE` is `original`, and the other way;
 `coupon-23` (Rust) finds the redemption Rails made in `coupon-18`, and `coupon-24` (Rails) the one
 Rust made in `coupon-07`.
+
+## Coach and Seera Apply writes
+
+Phases 6 and 8, the writes: `app/src/units/ai_writes/coach.rs` (`RUST_ANYTHING_UNIT_COACH_WRITES`)
+and `app/src/units/ai_writes/apply.rs` (`RUST_ANYTHING_UNIT_MY_JOBS_WRITES`), on `AiWrites` (see AI
+requests: who Rust serves, `rate_limit_per_user` in Solid Cache, `AiCircuit.busy?`, Sidekiq's job
+JSON). The unit files list each action as Rails runs it; `docs/state-machines.md` says which
+transitions Rust makes.
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| `POST /coach/chats/:id/message`: the rate limit, the breaker, the daily cap (429), the turn under the chat's `FOR UPDATE` (409 while one runs, `head 422` for blank or long text), the message encrypted, `Coach::TurnJob` on `coach`, `head 202` | `content` that is not text, a JSON request for a missing chat, `Sentry-Trace` or `baggage` |
+| `POST /coach/chats` with `path=scratch`: the chat and its encrypted opening question with the two name fields, the redirect | `path=import` (a PDF and a model turn), any other `path` |
+| `reject` (every equal proposal removed, `head 200`), `accept`/`reject` of a missing proposal (`head 404`) | an `accept` that finds its proposal (`Coach::Draft.rewrite`, the broadcast) |
+| `send_to_seera`: a blank draft (the alert), a résumé still the user's (the redirect) | one that makes the résumé (`create_from_draft`) |
+| `PATCH /my-jobs/preferences`: titles and cities as `preference_params` reads them; the row; `MatchJob` when changed and not busy | what the model refuses (an unknown city, a long title, more than ten) |
+| `PATCH /my-jobs/setup`: the six answers, the consent, `give_consent!` | what the model refuses, no consent, a `linkedin_url` that is not a plain `https://host/path` |
+| `PATCH /my-jobs/sending`, `approve` (`SendJob`, `retry: false`, `apply_browser`), `skip`, the `stale` alert | `answer`, the documents |
+
+Charges: `Coach.charge!` is `:free` for every user Rust serves (billing off, no coupon), so the
+ledger is not touched. `/cable` and `Coach::TurnJob` stay in Rails: the front door tunnels the
+WebSocket, and `fixtures/coach-writes-cross-check` (in `fixtures/cross-check`) subscribes through it
+to a chat whose message Rust saved and whose job Rust pushed, runs Rails' worker code on that job
+(the model's reply stubbed), and receives the chunks and `done`. It also checks that Rails reads
+every row Rust wrote and that Sidekiq normalizes Rust's three jobs to the same keys.
+
+Recording: `fixtures/coach_writes.rb` (run by `db-reset.sh` and `db-dump.sh`; users
+`*@cw.rust.test`, named in `rails-server`'s `COACH_TESTERS` and `SEERA_APPLY_TESTERS`) seeds the
+chats, messages, proposals, preferences, profiles, applications and pre-filled rate limits, and
+dumps them decrypted with the three jobs. 67 `cw-*` cases in `inputs/coach_writes.jsonl` (`ruby
+rust/fixtures/coach_writes.rb --inputs`); 51 are Rust's, 16 Rails' on purpose (listed in the table's
+right column).
+

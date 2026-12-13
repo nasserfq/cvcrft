@@ -12,8 +12,8 @@
 //! content Rust cannot decrypt (plain text from before encryption), a float in a `jsonb` column,
 //! two résumés updated at the same instant (their order in the picker is the database's).
 //!
-//! The writes (`create`, `message`, `accept`, `reject`, `send_to_seera`) and the Action Cable
-//! stream (`/cable`, `Coach::ChatChannel`) stay with Rails, and so does `Coach::TurnJob`.
+//! The writes are `units::ai_writes::coach`; the Action Cable stream (`/cable`,
+//! `Coach::ChatChannel`) stays with Rails, and so does `Coach::TurnJob`.
 
 use std::path::Path;
 use std::sync::Arc;
