@@ -54,6 +54,10 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/job_applications/profiles/edit.html"),
     ),
     (
+        "credits/index.html",
+        include_str!("../../templates/credits/index.html"),
+    ),
+    (
         "home/index.html",
         include_str!("../../templates/home/index.html"),
     ),
@@ -88,6 +92,10 @@ const TEMPLATES: &[(&str, &str)] = &[
     (
         "resumes/new.html",
         include_str!("../../templates/resumes/new.html"),
+    ),
+    (
+        "resumes/show.html",
+        include_str!("../../templates/resumes/show.html"),
     ),
     (
         "seo/cities_index.html",
@@ -343,6 +351,19 @@ impl Views {
     /// `I18n.t(key, locale:)` for a text, as the controller calls it.
     pub fn text(&self, locale: &str, key: &str) -> Result<String, String> {
         match self.i18n.translate(locale, key, &[])? {
+            Translation::Text(text) => Ok(text),
+            Translation::List(_) => Err(format!("{locale}.{key} is a list")),
+        }
+    }
+
+    /// `I18n.t(key, locale:, **values)` for a text, as the controller calls it.
+    pub fn text_with(
+        &self,
+        locale: &str,
+        key: &str,
+        values: &[(&str, String)],
+    ) -> Result<String, String> {
+        match self.i18n.translate(locale, key, values)? {
             Translation::Text(text) => Ok(text),
             Translation::List(_) => Err(format!("{locale}.{key} is a list")),
         }

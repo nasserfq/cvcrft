@@ -10,26 +10,38 @@
 pub mod admin;
 pub mod ai_tools;
 pub mod app_page;
+pub mod billing;
 pub mod coach;
+pub mod credits;
 pub mod home;
 pub mod html;
 pub mod imports;
 pub mod json_api;
 pub mod login;
 pub mod logout;
+pub mod moyasar_callback;
 pub mod my_jobs;
+pub mod otp;
 pub mod pages;
+pub mod resume_drafts;
 pub mod resume_edit;
+pub mod resume_index;
+pub mod resume_items;
+pub mod resume_show;
+pub mod resume_update;
+pub mod resume_writes;
 pub mod resumes;
 pub mod robots;
 pub mod seo;
 pub mod sitemap;
 pub mod trailing_slash;
+pub mod writes;
 
 use std::path::Path;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::http::Method;
 use axum::routing::any;
 
 use crate::headers::Rails;
@@ -150,6 +162,43 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", logout::SWITCH),
         }
     }
+    // The email code's POSTs write (rate limits, codes, users, jobs): their own pools.
+    let send_otp = on(otp::send::SWITCH);
+    let verify_otp = on(otp::verify::SWITCH);
+    if send_otp || verify_otp {
+        let databases = crate::effects::pg::Databases::from_env();
+        let loaded = site().and_then(|site| {
+            otp::Otp::load(root, site, databases, |name| std::env::var(name).ok())
+        });
+        match loaded {
+            Ok(codes) => {
+                let codes = Arc::new(codes);
+                if send_otp {
+                    let codes = codes.clone();
+                    router = router.route(
+                        otp::send::PATH,
+                        any(move |state, req| otp::send::serve(codes.clone(), state, req)),
+                    );
+                }
+                if verify_otp {
+                    router = router.route(
+                        otp::verify::PATH,
+                        any(move |state, req| otp::verify::serve(codes.clone(), state, req)),
+                    );
+                }
+            }
+            Err(why) => {
+                for (switch, on) in [
+                    (otp::send::SWITCH, send_otp),
+                    (otp::verify::SWITCH, verify_otp),
+                ] {
+                    if on {
+                        eprintln!("front door: {switch} off: {why}");
+                    }
+                }
+            }
+        }
+    }
     if on(resumes::SWITCH) {
         match site().and_then(|site| resumes::Resumes::load(root, site, db.clone())) {
             Ok(resumes) => {
@@ -165,9 +214,18 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", resumes::SWITCH),
         }
     }
+    // The pages that show or change the credit wallet write it through their own pool
+    // (`billing::Ledger`); without one they leave billing testers to Rails.
+    let ledger = billing::Ledger::from_env(|name| std::env::var(name).ok());
+    if let Err(why) = &ledger {
+        eprintln!("front door: billing off: {why}");
+    }
     if on(resume_edit::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
-        match site().and_then(|site| resume_edit::ResumeEdit::load(root, site, db.clone(), &vars)) {
+        let ledger = ledger.clone().ok();
+        match site()
+            .and_then(|site| resume_edit::ResumeEdit::load(root, site, db.clone(), ledger, &vars))
+        {
             Ok(edit) => {
                 let edit = Arc::new(edit);
                 router = router.route(
@@ -177,6 +235,124 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_edit::SWITCH),
         }
+    }
+    // `/resumes/:id`: show (GET, HEAD) and the writes (DELETE, PATCH, PUT, a form's POST) are
+    // separate units on one path.
+    let mut show = None;
+    if on(resume_show::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match site().and_then(|site| resume_show::ResumeShow::load(root, site, db.clone(), &vars)) {
+            Ok(loaded) => show = Some(Arc::new(loaded)),
+            Err(why) => eprintln!("front door: {} off: {why}", resume_show::SWITCH),
+        }
+    }
+    // One writable pool for every unit that writes (it connects on first use).
+    let writer = crate::rails_session::PgUsers::writer_from_env();
+    let mut resume_writes = None;
+    if on(resume_writes::SWITCH) {
+        match site().and_then(|site| {
+            resume_writes::ResumeWrites::load(root, site, db.clone(), writer.clone())
+        }) {
+            Ok(loaded) => resume_writes = Some(Arc::new(loaded)),
+            Err(why) => eprintln!("front door: {} off: {why}", resume_writes::SWITCH),
+        }
+    }
+    let mut resume_update = None;
+    if on(resume_update::SWITCH) {
+        match site() {
+            Ok(site) => {
+                resume_update = Some(Arc::new(resume_update::ResumeUpdate::load(
+                    site,
+                    db.clone(),
+                    writer.clone(),
+                )))
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", resume_update::SWITCH),
+        }
+    }
+    if show.is_some() || resume_writes.is_some() || resume_update.is_some() {
+        let update = resume_update.clone();
+        router = router.route(
+            resume_show::PATH,
+            any(move |state, req: axum::extract::Request| {
+                let read = matches!(*req.method(), Method::GET | Method::HEAD);
+                let (show, writes, update) = (show.clone(), resume_writes.clone(), update.clone());
+                async move {
+                    match (read, show) {
+                        (true, Some(show)) => resume_show::serve(show, state, req).await,
+                        (true, None) => original::proxy(state, req).await,
+                        (false, _) => resume_update::serve(update, writes, state, req).await,
+                    }
+                }
+            }),
+        );
+    }
+    if on(resume_drafts::SWITCH) {
+        match site().and_then(|site| {
+            resume_drafts::ResumeDrafts::load(root, site, db.clone(), writer.clone())
+        }) {
+            Ok(drafts) => {
+                let drafts = Arc::new(drafts);
+                for path in resume_drafts::PATHS {
+                    let drafts = drafts.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| resume_drafts::serve(drafts, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", resume_drafts::SWITCH),
+        }
+    }
+    if on(resume_items::SWITCH) {
+        match site().and_then(|site| {
+            resume_items::ResumeItems::load(root, site, db.clone(), writer.clone())
+        }) {
+            Ok(items) => {
+                let items = Arc::new(items);
+                for path in resume_items::PATHS {
+                    let items = items.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| resume_items::serve(items, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", resume_items::SWITCH),
+        }
+    }
+    let mut index = None;
+    if on(resume_index::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match site().and_then(|site| {
+            resume_index::ResumeIndex::load(root, site, db.clone(), writer.clone(), &vars)
+        }) {
+            Ok(loaded) => index = Some(Arc::new(loaded)),
+            Err(why) => eprintln!("front door: {} off: {why}", resume_index::SWITCH),
+        }
+    }
+    // `/resumes`: the list (GET) and create (POST) are separate units on one path.
+    for path in resume_index::PATHS {
+        let (index, update) = (index.clone(), resume_update.clone());
+        if index.is_none() && (path != "/resumes" || update.is_none()) {
+            continue;
+        }
+        router = router.route(
+            path,
+            any(move |state, req: axum::extract::Request| {
+                let create = path == "/resumes" && req.method() == Method::POST;
+                let (index, update) = (index.clone(), update.clone());
+                async move {
+                    match (create, index) {
+                        (true, _) if update.is_some() => {
+                            resume_update::serve(update, None, state, req).await
+                        }
+                        (false, Some(index)) => resume_index::serve(index, state, req).await,
+                        _ => original::proxy(state, req).await,
+                    }
+                }
+            }),
+        );
     }
     // The admin panel's read pages: three switches over one `Admin` (credentials, assets).
     let admin_on = [
@@ -280,6 +456,33 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 }
             }
             Err(why) => eprintln!("front door: {} off: {why}", my_jobs::SWITCH),
+        }
+    }
+    if on(credits::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match ledger.clone().and_then(|ledger| {
+            site().and_then(|site| credits::Credits::load(root, site, db.clone(), ledger, &vars))
+        }) {
+            Ok(credits) => {
+                let credits = Arc::new(credits);
+                router = router.route(
+                    credits::PATH,
+                    any(move |state, req| credits::serve(credits.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", credits::SWITCH),
+        }
+    }
+    if on(moyasar_callback::SWITCH) {
+        match ledger.clone() {
+            Ok(ledger) => {
+                let shadow = Arc::new(moyasar_callback::Shadow::new(ledger));
+                router = router.route(
+                    moyasar_callback::PATH,
+                    any(move |state, req| moyasar_callback::serve(shadow.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", moyasar_callback::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

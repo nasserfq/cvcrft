@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Prints the seeded users' rows (fixtures/db-dump.sql: seed.rb's résumé users, billing.rb's
+# wallets): bin/rust-record's --db-dump, run after every request, so replay checks that Rust leaves
+# the database as Rails does.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+url="${DATABASE_URL%/}"
+[[ "${url#*://}" == */* ]] || url="$url/${DATABASE_NAME:-cvcraft_rust_record}"
+psql "$url" -X -q -A -t -v ON_ERROR_STOP=1 -f rust/fixtures/db-dump.sql
+# The email code cases' rows, cache entries and jobs (fixtures/otp_state.rb).
+ruby rust/fixtures/otp_state.rb dump

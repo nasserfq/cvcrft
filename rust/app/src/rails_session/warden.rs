@@ -129,6 +129,19 @@ impl PgUsers {
         Self { pool }
     }
 
+    /// A writable pool on the same database, for the units that write rows as Rails would
+    /// (`units::writes`). Its own connections, at most 4, connected on first use.
+    pub fn writer_from_env() -> PgPool {
+        Self::writer_with_options(connect_options(|name| std::env::var(name).ok()))
+    }
+
+    pub fn writer_with_options(options: PgConnectOptions) -> PgPool {
+        PgPoolOptions::new()
+            .max_connections(4)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect_lazy_with(options.application_name("seera-front-door-writes"))
+    }
+
     /// The pool, for units that read other tables through the same read-only connections.
     pub fn pool(&self) -> &PgPool {
         &self.pool
@@ -162,8 +175,14 @@ impl PgUsers {
     }
 }
 
+/// config/database.yml's production block, as `PgUsers::from_env` connects, for the units that
+/// write (`units::billing`), which open their own pool without `default_transaction_read_only`.
+pub fn connect_options_from_env() -> PgConnectOptions {
+    connect_options(|name| std::env::var(name).ok())
+}
+
 /// config/database.yml's production block.
-pub(super) fn connect_options(env: impl Fn(&str) -> Option<String>) -> PgConnectOptions {
+pub(crate) fn connect_options(env: impl Fn(&str) -> Option<String>) -> PgConnectOptions {
     let port = env("DATABASE_PORT")
         .and_then(|p| p.parse().ok())
         .unwrap_or(5432);

@@ -108,13 +108,18 @@ pub struct Visit {
     pub first_visit: Option<bool>,
     /// `request.session_options[:skip]`: the session cookie is not written.
     skip_session: bool,
+    /// `request.format`, as `respond_to` reads it.
+    pub format: Format,
+    /// A POST, PATCH, PUT or DELETE (`read_signed_in_write`).
+    write: bool,
+    /// The flash this answer leaves in the session for the next request (`flash[:notice]` before a
+    /// redirect).
+    flash: Option<(&'static str, String)>,
     /// The query parameters a unit let through (`harmless`), as `params` reads them.
     params: Vec<(String, Option<String>)>,
-    /// `request.format` as Rails negotiates it (`Format::Html` for the page units).
-    pub format: Format,
 }
 
-/// `request.format` for a JSON endpoint, as `formats` reads it: the path's `.json`
+/// `request.format` as `respond_to` and `formats` read it: the path's `.json`
 /// (`params[:format]`), else `Accept`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -124,13 +129,18 @@ pub enum Format {
     Any,
 }
 
-/// What a unit lets `Accept` (and the path's format) be.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// The requests a unit lets through: the method, and what `Accept` (and the path's format) may
+/// be. Any other request goes to Rails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Accepts {
-    /// A page: an HTML `Accept` only (`html_accept`).
+    /// A page (GET or HEAD, no body): an HTML `Accept` only (`html_accept`).
     Html,
-    /// A JSON endpoint; `true` when the path ended in `.json`.
+    /// A JSON endpoint (GET or HEAD, no body); `true` when the path ended in `.json`
+    /// (`Accept` unread, no `Vary`), else the format `json_accept` reads.
     Json(bool),
+    /// A write (POST, PATCH, PUT or DELETE, with a body or none) in the format `json_accept`
+    /// reads, as `Json(false)`.
+    Write,
     /// A form posted with POST or DELETE whose answer is a redirect: no format read, no `Vary`.
     Form,
 }
@@ -233,6 +243,52 @@ impl Visit {
         Some((visit, user?))
     }
 
+    /// A form a visitor who is not signed in posts (the login page's email and code forms): a
+    /// POST whose body the unit has read and checks itself, with any `Accept` (the answer is a
+    /// redirect), and a session `read_flashed` would serve but without a flash. The session's
+    /// CSRF token is left as it is (`None` when it has none: no token can pass then).
+    pub fn read_anonymous_form(req: &Request, keys: &Keys) -> Option<Self> {
+        if req.method() != Method::POST {
+            return None;
+        }
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Flashed, &[], Accepts::Form)?;
+        if visit.session.contains_key("flash") {
+            return None;
+        }
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some(visit)
+    }
+
+    /// The session's `key` when it holds a string.
+    pub fn session_string(&self, key: &str) -> Option<&str> {
+        self.session.get(key).and_then(Json::as_str)
+    }
+
+    /// `session.delete(key)`.
+    pub fn take(&mut self, key: &str) -> Option<Json> {
+        self.session.shift_remove(key)
+    }
+
+    /// Devise's `sign_in(:user, user)` on a session with no user: Warden stores `[[id], salt]`
+    /// and asks the store to renew the session (a new `session_id`, in the old one's place). Keys
+    /// starting with `devise.` go (`expire_data_after_sign_in!`). The CSRF token stays where it
+    /// was, unchanged: after a POST that passed the forgery check, Rails' session still holds the
+    /// request's token (rust/fixtures/otp_cross_check.rb checks it), so forms already on the page
+    /// keep working.
+    pub fn sign_in_user(&mut self, id: i64, encrypted_password: &str) {
+        self.session.retain(|key, _| !key.starts_with("devise."));
+        self.session.insert(
+            WARDEN_USER_KEY.into(),
+            WardenUser::to_value(id, encrypted_password),
+        );
+        if let Some(id) = self.session.get_mut("session_id") {
+            *id = Json::String(rails_session::new_session_id());
+        }
+    }
+
     /// A signed-in visit and the user its session names, still unchecked: the user must be found
     /// (`rails_session::PgUsers::session_user`) and the locale settled with `sign_in` before
     /// answering. `None` when Rails should answer: no user in the session, a flash or any other
@@ -275,6 +331,27 @@ impl Visit {
         Some((visit, user?))
     }
 
+    /// A signed-in write (POST, PATCH, PUT or DELETE, with a body or none), read as
+    /// `read_signed_in_json(.., false)` reads a GET, `*/*` as HTML (every write's `respond_to`
+    /// lists `format.html` first). The unit still checks its CSRF token (`verified`) before
+    /// writing anything: a request that fails it goes to Rails, which refuses it.
+    pub fn read_signed_in_write(req: &Request, keys: &Keys) -> Option<(Self, WardenUser)> {
+        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Write)?;
+        visit.html_first();
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, user?))
+    }
+
+    /// `respond_to` with `format.html` listed first: `*/*` (`Format::Any`) is answered as HTML.
+    pub fn html_first(&mut self) {
+        if self.format == Format::Any {
+            self.format = Format::Html;
+        }
+    }
+
     fn read_as(
         req: &Request,
         keys: &Keys,
@@ -285,10 +362,14 @@ impl Visit {
         let started = Instant::now();
         let now = SystemTime::now();
         let (method, headers) = (req.method(), req.headers());
-        let method_ok = if accepts == Accepts::Form {
-            method == Method::POST || method == Method::DELETE
-        } else {
-            (method == Method::GET || method == Method::HEAD) && !headers::has_body(headers)
+        let method_ok = match accepts {
+            Accepts::Write => {
+                [Method::POST, Method::PATCH, Method::PUT, Method::DELETE].contains(method)
+            }
+            Accepts::Form => method == Method::POST || method == Method::DELETE,
+            Accepts::Html | Accepts::Json(_) => {
+                (method == Method::GET || method == Method::HEAD) && !headers::has_body(headers)
+            }
         };
         if !method_ok
             || headers::upgrades(headers)
@@ -300,7 +381,7 @@ impl Visit {
         let (format, vary_accept) = match accepts {
             Accepts::Html => (Format::Html, html_accept(headers)?),
             Accepts::Json(true) => (Format::Json, false),
-            Accepts::Json(false) => json_accept(headers)?,
+            Accepts::Json(false) | Accepts::Write => json_accept(headers)?,
             // A form's answer is a redirect, which reads no format and sends no `Vary`.
             Accepts::Form => (Format::Html, false),
         };
@@ -377,8 +458,10 @@ impl Visit {
             vary_accept,
             first_visit,
             skip_session: false,
-            params: query.params,
             format,
+            write: matches!(accepts, Accepts::Write | Accepts::Form),
+            flash: None,
+            params: query.params,
         };
         Some((visit, user))
     }
@@ -437,6 +520,17 @@ impl Visit {
             .map(|token| token.form_authenticity_token_for(action, method, &self.path))
     }
 
+    /// The session's CSRF token, if it holds one (for `rails_session::verified_request`).
+    pub fn real_token(&self) -> Option<&RealToken> {
+        self.real_token.as_ref()
+    }
+
+    /// `flash[name] = text` (`redirect_to ..., notice:`): the session the answer writes carries it,
+    /// as `ActionDispatch::Flash` stores it, for the next request.
+    pub fn set_flash(&mut self, name: &'static str, text: String) {
+        self.flash = Some((name, text));
+    }
+
     /// `params[name]` for a key the unit let through: `None` when absent, `Some(None)` for a key
     /// with no `=` (nil to Rails), the last one when it repeats.
     pub fn param(&self, name: &str) -> Option<Option<&str>> {
@@ -465,18 +559,6 @@ impl Visit {
     pub fn sign_out(&mut self) {
         self.session.shift_remove("warden.user.user.session");
         self.session.shift_remove(WARDEN_USER_KEY);
-    }
-
-    /// `redirect_to` to an absolute `location`: 302, `Cache-Control: no-cache`, an empty HTML
-    /// body, the locale and session cookies and the controller's headers, as Rails sends it.
-    pub fn redirect(self, site: &Site, location: &str) -> Option<Response> {
-        let mut response = Response::new(Body::empty());
-        *response.status_mut() = StatusCode::FOUND;
-        let out = response.headers_mut();
-        out.insert(header::CONTENT_TYPE, HeaderValue::from_static(HTML));
-        out.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-        out.insert(header::LOCATION, HeaderValue::from_str(location).ok()?);
-        self.cookies_and_headers(site, StatusCode::FOUND, response)
     }
 
     /// `request.session_options[:skip] = true`: the answer carries no session cookie.
@@ -517,37 +599,20 @@ impl Visit {
         preload_link: bool,
     ) -> Option<Response> {
         let link = preload_link.then(|| site.views.preload_link.clone());
-        self.respond_as(site, body, HTML, cache_control, link)
+        self.respond_as(site, body, HTML, cache_control, link, StatusCode::OK)
     }
 
     /// A page whose `Link` header lists more than the stylesheet (`preload_links`), with Rails'
     /// default `Cache-Control`.
     pub fn respond_with_links(self, site: &Site, body: String, link: String) -> Option<Response> {
-        self.respond_as(site, body, HTML, PRIVATE, Some(link))
+        self.respond_as(site, body, HTML, PRIVATE, Some(link), StatusCode::OK)
     }
 
     /// `render json:` of an encoded body (`rails_session::as_json_encode`), with what `respond`
     /// adds around a page except the stylesheet's `Link`, which only a page's
     /// `stylesheet_link_tag` sends.
     pub fn respond_json(self, site: &Site, body: String) -> Option<Response> {
-        self.respond_as(site, body, JSON, PRIVATE, None)
-    }
-
-    /// `render json:, status:` of an encoded body for a status other than 200 or 201: no ETag
-    /// (Rack::ETag tags only those), so no 304 either, and Rack::ETag's `no-cache`.
-    pub fn respond_json_status(
-        mut self,
-        site: &Site,
-        body: String,
-        status: StatusCode,
-    ) -> Option<Response> {
-        self.if_none_match = None;
-        let mut response = self.respond_as(site, body, JSON, NO_CACHE, None)?;
-        *response.status_mut() = status;
-        response.headers_mut().remove(header::ETAG);
-        site.rails
-            .controller_headers(status, response.headers_mut());
-        Some(response)
+        self.respond_as(site, body, JSON, PRIVATE, None, StatusCode::OK)
     }
 
     fn respond_as(
@@ -557,18 +622,22 @@ impl Visit {
         content_type: &'static str,
         cache_control: &'static str,
         link: Option<String>,
+        status: StatusCode,
     ) -> Option<Response> {
         let digest = Sha256::digest(body.as_bytes());
         let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
         let etag = HeaderValue::from_str(&format!("W/\"{}\"", &hex[..32])).ok()?;
-        let fresh = self
-            .if_none_match
-            .as_ref()
-            .is_some_and(|tag| tag.as_bytes() == etag.as_bytes());
+        // Rack::ConditionalGet answers only GET and HEAD.
+        let fresh = !self.write
+            && status == StatusCode::OK
+            && self
+                .if_none_match
+                .as_ref()
+                .is_some_and(|tag| tag.as_bytes() == etag.as_bytes());
         let status = if fresh {
             StatusCode::NOT_MODIFIED
         } else {
-            StatusCode::OK
+            status
         };
         let mut response = Response::new(if fresh || self.head {
             Body::empty()
@@ -591,17 +660,60 @@ impl Visit {
         if let Some(link) = link {
             out.insert(header::LINK, HeaderValue::from_str(&link).ok()?);
         }
-        self.cookies_and_headers(site, status, response)
+        self.finish(site, status, response)
     }
 
-    /// The locale cookie, then the session cookie, the controller's security headers, the request
-    /// id and the runtime.
-    fn cookies_and_headers(
+    /// `redirect_to location` (302, `Cache-Control: no-cache`, an empty HTML body), with the
+    /// flash, the locale and session cookies and the controller's headers. `location` is
+    /// absolute, as `redirect_to` makes it from `request.base_url`.
+    pub fn redirect(self, site: &Site, location: &str) -> Option<Response> {
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = StatusCode::FOUND;
+        let out = response.headers_mut();
+        out.insert(header::CONTENT_TYPE, HeaderValue::from_static(HTML));
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
+        out.insert(header::LOCATION, HeaderValue::from_str(location).ok()?);
+        self.finish(site, StatusCode::FOUND, response)
+    }
+
+    /// `render json: body, status:`: with an ETag for 200 and 201 (Rack::ETag), `no-cache` and
+    /// none (so no 304 either) for any other status; no body for a HEAD.
+    pub fn respond_json_status(
         self,
         site: &Site,
+        body: String,
         status: StatusCode,
-        mut response: Response,
     ) -> Option<Response> {
+        if status == StatusCode::OK || status == StatusCode::CREATED {
+            return self.respond_as(site, body, JSON, PRIVATE, None, status);
+        }
+        let mut response = Response::new(if self.head {
+            Body::empty()
+        } else {
+            Body::from(body)
+        });
+        *response.status_mut() = status;
+        let out = response.headers_mut();
+        out.insert(header::CONTENT_TYPE, HeaderValue::from_static(JSON));
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
+        if self.vary_accept {
+            out.insert(header::VARY, HeaderValue::from_static("Accept"));
+        }
+        self.finish(site, status, response)
+    }
+
+    /// `head :no_content`: no body, no type.
+    pub fn no_content(self, site: &Site) -> Option<Response> {
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = StatusCode::NO_CONTENT;
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
+        self.finish(site, StatusCode::NO_CONTENT, response)
+    }
+
+    /// The cookies, the controller's headers, the request id and the runtime on an answer.
+    fn finish(self, site: &Site, status: StatusCode, mut response: Response) -> Option<Response> {
         let out = response.headers_mut();
         if let Some(cookie) = &self.set_locale {
             out.append(header::SET_COOKIE, HeaderValue::from_str(cookie).ok()?);
@@ -617,9 +729,18 @@ impl Visit {
     }
 
     /// The session as the cookie store writes it: with its `session_id`, a new one the first
-    /// time (added last, as `write_session` does).
+    /// time (added last, as `write_session` does), and the flash this answer sets
+    /// (`Flash::FlashHash#to_session_value`: no keys discarded, the one message).
     fn session_to_write(&self) -> Option<Map<String, Json>> {
         let mut session = self.session.clone();
+        if let Some((name, text)) = &self.flash {
+            let mut flashes = Map::new();
+            flashes.insert((*name).to_string(), Json::String(text.clone()));
+            let mut flash = Map::new();
+            flash.insert("discard".into(), Json::Array(Vec::new()));
+            flash.insert("flashes".into(), Json::Object(flashes));
+            session.insert("flash".into(), Json::Object(flash));
+        }
         if !session.contains_key("session_id") {
             session.insert(
                 "session_id".into(),
@@ -640,9 +761,11 @@ fn anonymous(session: &Map<String, Json>) -> bool {
 
 /// A signed-in session Rust may serve: a Warden user (checked later), the entries `anonymous`
 /// allows, and a `user_return_to` the app saved before sign-in (kept as it is). No flash: the
-/// next page Rails renders shows it.
+/// next page Rails renders shows it. It must hold its `session_id`: Rails finds nobody signed in
+/// in a session cookie without one (`credits-no-session-id`).
 fn signed_in(session: &Map<String, Json>) -> bool {
     session.contains_key(WARDEN_USER_KEY)
+        && session.contains_key("session_id")
         && session.iter().all(|(key, value)| match key.as_str() {
             WARDEN_USER_KEY => WardenUser::from_session(session).is_some(),
             "user_return_to" => value.is_string(),
@@ -681,12 +804,24 @@ pub fn not_found(
     request_id: Option<HeaderValue>,
     started: Instant,
 ) -> Response {
+    public_exception(StatusCode::NOT_FOUND, page, head, request_id, started)
+}
+
+/// What `not_found` sends, for any status PublicExceptions answers with a `public/<status>.html`
+/// page (500 for an exception the action does not rescue).
+pub fn public_exception(
+    status: StatusCode,
+    page: &Bytes,
+    head: bool,
+    request_id: Option<HeaderValue>,
+    started: Instant,
+) -> Response {
     let mut response = Response::new(if head {
         Body::empty()
     } else {
         Body::from(page.clone())
     });
-    *response.status_mut() = StatusCode::NOT_FOUND;
+    *response.status_mut() = status;
     let out = response.headers_mut();
     out.insert(
         header::CONTENT_TYPE,
@@ -1128,14 +1263,14 @@ mod tests {
 
         // The cookie or parameter differs from the user's saved locale: Rails saves it on the user.
         let (mut visit, _) = visit_with(
-            serde_json::json!({"warden.user.user.key": user}),
+            serde_json::json!({"session_id": "abc", "warden.user.user.key": user}),
             "",
             "; locale=en",
         )
         .expect("signed in");
         assert_eq!(visit.sign_in("ar"), None);
         let (mut visit, _) = visit_with(
-            serde_json::json!({"warden.user.user.key": user}),
+            serde_json::json!({"session_id": "abc", "warden.user.user.key": user}),
             "?locale=ar",
             "",
         )
@@ -1143,7 +1278,7 @@ mod tests {
         assert_eq!(visit.sign_in("ar"), Some(()));
         assert!(visit.set_locale.is_some());
         let (mut visit, _) = visit_with(
-            serde_json::json!({"warden.user.user.key": user}),
+            serde_json::json!({"session_id": "abc", "warden.user.user.key": user}),
             "",
             "; locale=ar",
         )
@@ -1153,6 +1288,8 @@ mod tests {
 
         for refused in [
             serde_json::json!({"session_id": "abc"}),
+            // No session_id: Rails finds nobody signed in.
+            serde_json::json!({"warden.user.user.key": user}),
             serde_json::json!({"warden.user.user.key": [7, "salt"]}),
             serde_json::json!({"warden.user.user.key": user, "flash": {"discard": [], "flashes": {"notice": "x"}}}),
             serde_json::json!({"warden.user.user.key": user, "social_return_to": "/x"}),

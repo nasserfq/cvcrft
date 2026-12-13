@@ -61,8 +61,17 @@ export BILLING_ENABLED=false COACH_ENABLED=false SEERA_APPLY_ENABLED=false
 # sees them off, as before.
 export COACH_TESTERS="${COACH_TESTERS-rust-coach@example.test,rust-coach-en@example.test,rust-coach-jobs@example.test}"
 export SEERA_APPLY_TESTERS="${SEERA_APPLY_TESTERS-rust-coach@example.test,rust-coach-en@example.test,rust-coach-jobs@example.test}"
+# Billing is on for the users rust/fixtures/billing.rb seeds (and no one else).
+export BILLING_TESTERS="rust-billing-new@example.test,rust-billing-en@example.test,rust-billing-zero@example.test,rust-billing-switch@example.test,rust-billing-edit@example.test"
+# A dummy key (Moyasar is the recording's HTTP sink, MOYASAR_API_URL): without one the client raises.
+export MOYASAR_SECRET_KEY=sk_test_rust_record_not_a_secret
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE \
   POSTHOG_API_KEY SENTRY_DSN AZURE_OPENAI_API_KEY JEV_API_KEY
+# A blank key turns the server-side PostHog client off (posthog-ruby trims it, then disables
+# itself; unset, config/initializers/posthog.rb falls back on a built-in key). Left on, it reports
+# every exception Rails rescues (404, 422) from a background thread with retries, so its CONNECTs
+# land in whichever recorded case happens to be running.
+export POSTHOG_API_KEY=" "
 
 case "${RUST_RECORD_ENV:-production}" in
   production)
@@ -99,6 +108,21 @@ case "${RUST_RECORD_ENV:-production}" in
     # that process), as in the image.
     TARGET_PORT=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
     export HTTP_PORT="$arg" TARGET_PORT PIDFILE="tmp/pids/rust-anything-$arg.pid"
+    # Under rust-anything (record and replay set RUST_ANYTHING_FALLBACK_LOG): it sends every
+    # case to the first loopback address that took its connect probe, 127.0.0.1 then [::1],
+    # and names that address in Host, which Rails puts in every absolute URL (Location, og:url,
+    # the admin's "Back to app"). Thruster binds both at once, so a bind landing between the two
+    # probes sent a whole run to [::1] and failed every such case (CI, Ubuntu with IPv6). The
+    # probe is answered on 127.0.0.1 alone first, so a run always goes there; then Thruster
+    # takes the port, and /up (--ready) waits for it.
+    if [ -n "${RUST_ANYTHING_FALLBACK_LOG:-}" ]; then
+      ruby -rsocket -e '
+        port = Integer(ARGV[0])
+        probe = TCPServer.new("127.0.0.1", port)
+        abort "rust/rails-server: no probe on 127.0.0.1:#{port} in 120s" unless IO.select([probe], nil, nil, 120)
+        probe.accept.close
+        probe.close' "$arg"
+    fi
     if [ -n "$front_door" ]; then
       export SEERA_RAILS_SERVER=bin/rails-behind-front-door
       exec bin/thrust "$seera"

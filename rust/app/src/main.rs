@@ -1,4 +1,5 @@
 mod allow_browser;
+mod effects;
 #[cfg(test)]
 mod front_door_tests;
 mod headers;

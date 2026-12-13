@@ -138,6 +138,73 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - Production: as 3a, off until `SECRET_KEY_BASE` is a deploy secret; with `BILLING_TESTERS`,
   `COACH_TESTERS` and `SEERA_APPLY_TESTERS` naming one tester, that tester's edits stay with Rails.
 
+## Phase 3c status
+
+- Rust answers the résumé page, `GET /resumes/:id` (`RUST_ANYTHING_UNIT_RESUME_SHOW`,
+  `rust/README.md`, Résumé page): show.html.erb in the app layout, and its JSON
+  (`/resumes/:id.json` or `Accept: application/json`: `as_json(only:, methods: [:pdf_url])`), for the
+  same signed-in users as 3b. The page's Ruby (dates through ResumesHelper, skills grouped by
+  category, the location, the LinkedIn edit link, the ATS template list read from the presets) is
+  ported; a date only `Date.parse` reads, odd skill names, `?format=` or another user's résumé in
+  JSON stay with Rails.
+- Recording: 33 `resume-show-*` cases, two new seeded résumés (odd dates and grouped skills; a
+  `Date.parse` date) and LinkedIn imports. Replay 286/286, fallback 29.0% (83/286);
+  `RUST_ANYTHING_UNIT_RESUME_SHOW=original`: 286/286, 35.7%; every switch `original`: 286/286,
+  97.2% (the rest Thruster cache hits).
+- Left in Rails: `/resumes`, `/resumes/new`, `generate_pdf`, every write.
+
+## Phase 3d status
+
+- Rust answers the builder's draft endpoints and résumé deletion (`RUST_ANYTHING_UNIT_RESUME_DRAFTS`,
+  `RUST_ANYTHING_UNIT_RESUME_WRITES`, `rust/README.md`, Résumé writes): `save_draft` (lock, 409 when
+  stale, validations ported, `draft_data` and `updated_at` written as Active Record writes them),
+  `resume_draft` (redirect with the flash, or JSON), `destroy` (sections deleted, imports let go of,
+  in one transaction). `units/writes.rs` reads a write as Rails does: Rack's nested form keys and
+  `_method`, a JSON body, `verified_request?`, and ResumesController's CSRF skip for every JSON
+  request (its `only:` + `if:` skip is an OR).
+- Left in Rails: a résumé with AI translations or generated CVs, the analytics consent cookie,
+  another user's résumé in JSON, `save_draft` for `new`, a résumé the validations refuse, and
+  every CSRF failure.
+- Recording: `--db-reset` seeds before each run, `--db-dump` checks the rows after every request,
+  cases run sorted by name (`write-NN-*` last); four seeded résumés for the deletes; the server-side
+  PostHog client is off while recording (its retried exception reports landed in random cases).
+  38 `write-*` cases. Replay 324/324, fallback 30.6% (99/324); both switches `original`: 324/324,
+  36.7% (Rust serves 20 write cases); every switch `original`: 324/324, 97.5%.
+  `fixtures/cross-check`: Rails reads a Rust redirect's flash and shows it (58 checks).
+- Left in Rails: `/resumes`, `/resumes/new`, `generate_pdf` (a Prawn PDF cannot be matched byte
+  for byte), `update`, `create`, the section items' writes.
+
+## Phase 3e status
+
+- Rust answers the résumé page's item forms (`RUST_ANYTHING_UNIT_RESUME_ITEMS`, `rust/README.md`,
+  Résumé items): WorkExperiencesController `update`/`destroy`, SkillsController
+  `create`/`update`/`destroy`, as forms (`_method`) or bare requests. Validations ported, partial
+  updates (changed columns and `updated_at` only; `skill_names` rewritten when its stored text is
+  not the JSON coder's), 404 page for another user's résumé or item. `units/writes.rs`: the query
+  string now wins over the body key by key, and `_method` is read from a form body only, as Rack does.
+- Left in Rails: a JSON body, a missing or empty item hash (400), `ats_keywords`, odd
+  `skill_names`, JSON for a missing item, every CSRF failure.
+- Recording: one seeded résumé with items, `CLUSTER` on the résumé tables after each seed (section
+  reads have no ORDER BY, so row order must not drift between runs), 24 new `write-*` cases.
+  Replay 348/348, fallback 31.0% (108/348); `RUST_ANYTHING_UNIT_RESUME_ITEMS=original`: 348/348,
+  35.9% (Rust serves 17 item cases); every switch `original`: 348/348, 97.7%.
+  `fixtures/flash-check.rb`: 62 write cases, the same status and flash from Rails and Rust.
+
+## Phase 3f status
+
+- Rust answers the résumé list in JSON and `/resumes/new` (`RUST_ANYTHING_UNIT_RESUME_INDEX`,
+  `rust/README.md`, Résumé list and new) for a user with none or one draft (so
+  `ResumeDraftDeduplicator` has nothing to delete): the index JSON, the empty starter draft's
+  redirect, or a new draft (committed only after its page renders) and new.html.erb, as the edit
+  page renders it. `empty_starter_draft?` and `current_draft_step` ported; drafts Ruby would read
+  differently go to Rails.
+- Left in Rails: the HTML index, two drafts or more, HEAD on `new`, a flash, the flag testers.
+- Recording: 13 new `write-*` cases. Replay 361/361, fallback 31.3% (113/361);
+  `RUST_ANYTHING_UNIT_RESUME_INDEX=original`: 361/361, 33.2%; every switch `original`: 361/361,
+  97.8%. `fixtures/flash-check.rb`: 75 write cases, the same status and flash. After merging
+  Phase 7 (login, logout): 410/410, 32.2% (132/410); `RESUME_INDEX=original` 33.9%; every switch
+  `original` 98.0%; cross-check 68 checks.
+
 ## Phase 7 status
 
 - Rust answers the login page, `GET /login` (`RUST_ANYTHING_UNIT_LOGIN`, `rust/README.md`, Sign-in): the
@@ -240,6 +307,91 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   SEO 37.1%, sitemap 32.7%, trailing slash 31.1%); every switch `original`: 453/453, 98.2% (the rest
   Thruster cache hits); Thruster -> Puma: 453/453. `home-*` cases still flake when another
   checkout's seed clears the shared `cvcraft_production_cache` mid-run; replay again.
+
+## Phase 3g status
+
+- Rust answers `update` (`PATCH`/`PUT /resumes/:id`, JSON `finish_resume` and the HTML form) and
+  `create` (`POST /resumes`) with nested section attributes (`RUST_ANYTHING_UNIT_RESUME_UPDATE`,
+  `rust/README.md`, Résumé update and create): `resume_params` permitted and cast as Active Record
+  does, every model validation ported, rows replaced (finish) or added, in one transaction, and
+  `as_json` in the attribute order Active Record keeps for a found record.
+- Left in Rails: what the models refuse (422 / the form), PostHog consent on finish of a draft and
+  create, non-ASCII `responsibilities` (Ruby's `inspect`), odd types, a wrapped JSON body, another
+  user's résumé, every CSRF failure. Also left: `optimize_ats` (an AI call), `generate_pdf` (a Prawn
+  PDF cannot be matched byte for byte), and the HTML `/resumes` page.
+- Recording: two seeded résumés, 23 new `write-*` cases. Replay 433/433, fallback 34.4%
+  (149/433); `RUST_ANYTHING_UNIT_RESUME_UPDATE=original`: 433/433, 35.8% (Rust serves 6 cases);
+  every switch `original`: 433/433, 98.2%. `fixtures/flash-check.rb`: 98 write cases, the same
+  status and flash.
+
+## Phase 5 status
+
+- Rust answers `GET /credits` (`RUST_ANYTHING_UNIT_CREDITS`, `rust/README.md`, Billing) for a signed-in
+  user: Rails' 404 page when billing is off for them (`require_billing!`); with billing on
+  (`BILLING_ENABLED`, `BILLING_TESTERS`), the balance after `Billing::Credits.balance`, the packs, the
+  newest 20 ledger entries, the purchase forms' per-form tokens and the header's credit chip.
+- The résumé edit page (`RUST_ANYTHING_UNIT_RESUME_EDIT`) now serves billing testers too: the chip
+  (`header_credit_balance`) and `data-billing-enabled="true"`.
+- One wallet write in Rust: the signup bonus (`units/billing.rs`, `Ledger`), as `Credits.record!` makes it
+  (user row `FOR UPDATE`, key lookup, `update_column`, ledger row, one transaction), so Rails and Rust
+  writers serialize on the same lock and the unique key. `docs/state-machines.md` says so.
+- Moyasar callback in SHADOW mode (`RUST_ANYTHING_UNIT_MOYASAR_SHADOW`): Rails answers and settles;
+  Rust reads the invoice ids as Rails does, re-reads the purchase and its ledger entry after Rails
+  answers, checks the transition against `settle!`'s rules and logs `moyasar shadow: ok|DIFF`. Taking
+  the answer needs Moyasar's invoice fetch from Rust (an outbound call to record and match) first.
+- Rails keeps: signed out, sessions without `session_id`, flashes, Coach or Seera Apply testers, a
+  locale to save, other query keys, JSON, `GET /credits/complete`, and the rate-limited writes:
+  `POST /credits/purchase` and coupon redemption (Solid Cache `rate_limit` counters, which the OTP
+  port is adding to Rust; then coupons, `emails:` digests and `unlimited_coach` can follow).
+- Rails change: `Billing::MoyasarClient` reads `MOYASAR_API_URL` (default Moyasar's API; unset in
+  production) so the recording can answer from its HTTP sink.
+- Recording: 23 `credits-*` and 19 `callback-*` cases in `rust/inputs/billing.jsonl` (`seed.rb --billing-inputs`), with the
+  database reset before each server start (`fixtures/db-reset.sh`, every seed) and the testers' users, ledger and
+  purchases dumped after every case (`fixtures/db-dump.sql`), so replay compares wallet writes row for row;
+  replay 344/344, fallback 32.6% (112/344, the 19 callbacks included: Rails answers them);
+  `RUST_ANYTHING_UNIT_CREDITS=original`: 36.0%; `RUST_ANYTHING_UNIT_MOYASAR_SHADOW=original`: 344/344;
+  every switch `original`: 97.7%. The shadow logged `ok` for all 19 callbacks (checked by hand).
+- Production: as the other page units, off until `SECRET_KEY_BASE` is a deploy secret; the unit needs a
+  writable database connection (the read-only `PgUsers` pool is not used for the wallet).
+## Phase 7b status
+
+- Rust answers the email code's POSTs for a visitor who is not signed in (`rust/README.md`, Email
+  code): `POST /auth/send_otp` (`RUST_ANYTHING_UNIT_SEND_OTP`) and `POST /auth/verify_otp`
+  (`RUST_ANYTHING_UNIT_VERIFY_OTP`), with Rails' effects: the three `rate_limit` counters as Solid
+  Cache rows (cache coder 7.1, `key_hash`, locked upsert, a live entry keeps its expiry), `generate_for`'s
+  transaction, `SendOtpEmailJob` as ActiveJob-on-Sidekiq JSON in Redis (Rails' worker sends the
+  mail), `verify!` (attempt reserved first, constant-time compare, conditional consume, burned
+  after 5), `find_or_create_by!` (BCrypt cost 12) and the PDPL consent columns, Devise's sign-in on
+  the session (new session id, Warden user, CSRF token kept as Rails keeps it). Codes are never
+  logged.
+- Stay in Rails: verify with analytics consent (PostHog), a failed forgery check, signed-in
+  visitors, a flash in the session, non-ASCII emails, other fields, an incoming Sentry trace, and
+  both routes whenever `SENTRY_DSN` is set. Production sets it, so the units log `off` there and
+  Rails keeps answering until Rust can carry the request's Sentry transaction into the job.
+  OmniAuth (Google, Apple, LinkedIn) stays in Rails: its state, nonce and token exchange are not
+  ported.
+- Recording: 52 `send-otp-*` and `verify-otp-*` cases (`seed.rb --auth-inputs`) with
+  `fixtures/otp_state.rb` as `--db-reset`/`--db-dump`, so replay compares Rust's writes (codes,
+  users, consent, rate-limit rows, queued jobs) with Rails'. After merging Phase 9: replay 505/505,
+  fallback 27.7% (140/505); both OTP switches `original` 502/505 and every switch `original`
+  503/505, the misses Rails to Rails: `admin-users-order-only` and `admin-users-per-page` order
+  seed.rb's users, which share a `created_at`, in heap order, and a Rails-answered case updates one
+  of them mid-replay; `home-session-signed-in` is the fragment-cache flake. `fixtures/otp-cross-check` (run by `fixtures/cross-check`): Rails'
+  worker mails a code Rust queued and Rails signs in with it; Rust signs in with a code Rails sent
+  and Rails reads the session as signed in; one send limit and one attempt count between them.
+- Checkouts recording side by side: `CACHE_DATABASE_NAME` (config/database.yml, default
+  `cvcraft_production_cache`) gives a checkout its own Solid Cache, since another checkout's
+  `seed.rb` clears the shared one mid-run. PostHog batches leave Rails 5 s after an event, in
+  whatever case runs then: the `posthog-flush` normalizer drops their effect line.
+- Combined with Phases 3c-3g (résumé page and writes) and 5 (billing): one `--db-reset`
+  (`fixtures/db-reset.sh`: every seed, then `otp_state.rb reset`) and one `--db-dump`
+  (`fixtures/db-dump.sh`: `db-dump.sql`, then `otp_state.rb dump`); `Visit` keeps one `set_flash`,
+  `redirect` and `respond_json_status`. Replay 678/678, fallback 33.5% (227/678); both OTP switches
+  `original` 678/678, 39.2%; every switch `original` 678/678, 98.8% (670/678, the rest Thruster
+  cache hits); Thruster -> Puma 678/678; `fixtures/cross-check` 68 checks and the OTP cross-check
+  pass. `otp_state.rb` reads the cached rate-limit count by hand instead of `Marshal.load`
+  (Brakeman). Billing's `POST /credits/purchase` and coupons stay in Rails; when ported they use
+  `effects/solid_cache.rs`.
 
 ## Rollback (every phase)
 

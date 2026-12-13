@@ -162,6 +162,19 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - `save_draft` never turns a finished resume back into a draft. Saving renders no PDF; PDFs are drawn
   on request by `Api::TranslationsController#export_pdf` → `CvBuilderPdfJob#perform` (inline).
 - Background writers (translation job) must not fail on a draft's missing fields; see AI translation.
+- The Rust front door (`rust/app/src/units/resume_drafts.rs`, switch `RUST_ANYTHING_UNIT_RESUME_DRAFTS`)
+  also serves autosave and open a draft, with the same lock, 409 rule and model validations, and sends
+  anything else to Rails. A change to `Resume#save_draft`, its validations or `resume_draft` must change
+  it too, or set the switch to `original` (rust/README.md, Résumé writes).
+- `ResumesController#new` is served by the front door too (`rust/app/src/units/resume_index.rs`, switch
+  `RUST_ANYTHING_UNIT_RESUME_INDEX`) for a user with at most one draft: the empty starter redirect or a
+  new draft with the same columns. A change to `new`, `empty_starter_draft?`, `current_draft_step` or
+  `ResumeDraftDeduplicator` must change it too, or set the switch to `original`.
+- draft → finished (`finish_resume`) and the HTML `update`/`create` are served by the front door too
+  (`rust/app/src/units/resume_update.rs`, switch `RUST_ANYTHING_UNIT_RESUME_UPDATE`), with the same
+  validations, sections replaced in one transaction, and Rails for anything the models refuse. A change
+  to `finish_resume`, `resume_params` or the section models' validations must change it too, or set the
+  switch to `original`.
 
 ## Coach turn and send_to_seera
 
@@ -251,6 +264,10 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   id/amount/currency, then under `with_lock` grants credits (key `purchase:<id>`) and sets paid.
 - failed: `fail!` when Moyasar says expired/failed/canceled; only from pending.
 - Terminal: paid, failed. No sweeper: a pending row changes only when settle! sees a final invoice.
+- The Rust front door checks every Moyasar callback against these rules in shadow
+  (`rust/app/src/units/moyasar_callback.rs`): Rails settles, Rust re-reads the purchase and its
+  `purchase:<id>` entry and logs `moyasar shadow: DIFF` on a transition not listed here. Change both
+  together. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
 
 ## Credit wallet and ledger
 
@@ -258,6 +275,10 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
 every change is `insert!` under `user.with_lock`; a repeated key is a no-op. `spend!` refuses overspend.
 `ensure_signup_bonus!` (key `signup_bonus:<user id>`, skipped when `SIGNUP_BONUS_CREDITS=0`).
 Refunds are `grant!` with key `refund:<charge key>`. Reasons: `CreditLedgerEntry::REASONS`.
+The Rust front door (`rust/app/src/units/billing.rs`, `Ledger`) makes one of these writes too: the
+signup bonus, when `GET /credits` or the résumé edit page's credit chip asks for the balance, as `record!`
+does (user row `FOR UPDATE`, key looked up, `update_column` then the entry, one transaction). Any other
+wallet change stays in Rails; change both together.
 
 ## Free-tier counters
 
@@ -274,6 +295,7 @@ Derived states: pending (`scope :valid`), verified, expired, burned.
 - verify: `verify!` reserves an attempt atomically, compares, then `verified: false → true` conditionally.
 - `SendOtpEmailJob` takes the id and sends only if the code is still `valid`.
 - `DataRetentionJob` deletes codes after 1 day.
+- The Rust front door does `generate_for`, `verify!` and the enqueue too (`rust/app/src/units/otp/`, rust/README.md Email code): change both together.
 
 ## Coupons (unchanged by owner decision)
 
@@ -286,6 +308,6 @@ are left as they are on purpose; don't "fix" them without the owner.
 ## Privacy consent
 
 `users.privacy_accepted_at`, `privacy_policy_version`, written only by `User#record_privacy_consent!`.
-OTP: `send_otp` needs the consent flag; `verify_otp` records it when the flag is sent. Social sign-in
+OTP: `send_otp` needs the consent flag; `verify_otp` records it when the flag is sent. The Rust `verify_otp` (`rust/app/src/units/otp/verify.rs`) writes the same two columns. Social sign-in
 (`accounts/app/services/social_sign_in.rb`) needs consent or an earlier `privacy_accepted_at`. The
 version is stored but not yet compared with `PrivacyPolicy::VERSION` (no re-consent on a policy bump).

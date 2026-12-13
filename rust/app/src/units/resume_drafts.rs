@@ -1,0 +1,509 @@
+//! The résumé builder's draft endpoints, for a signed-in user: ResumesController#save_draft
+//! (`POST /resumes/:id/save_draft`, the builder's autosave) and #resume_draft
+//! (`POST /resumes/:id/resume_draft`, which reopens a draft in the builder).
+//!
+//! Who Rust serves is who `units::writes` reads (session, user, locale, CSRF), and:
+//! - `save_draft` for a résumé of the user's (not `new`, which may create one): the draft fields
+//!   as text or absent, `base_updated_at` absent or as the builder writes it (`Time.iso8601` of
+//!   `YYYY-MM-DDTHH:MM:SS[.frac](Z|+HH:MM)`). Under the row's lock (`with_lock`) it answers 409
+//!   when the row is newer than `base_updated_at`, or runs `Resume#save_draft` (`update!`): the
+//!   model's validations ported (`writes::resume_valid`; a résumé they refuse goes to Rails, which
+//!   answers 422), then `draft_data` (only when its value changed) and `updated_at` written as
+//!   Active Record writes them, in one transaction.
+//! - `resume_draft`: no write; a draft's step from `draft_data` (text, a whole number, or none),
+//!   the redirect to the builder or the JSON.
+//!
+//! Another user's résumé or none: Rails' 404 page for HTML (`resume_draft`); JSON, and any
+//! `save_draft` (its `rescue` answers 422 with the exception's text), go to Rails. HTML answers are
+//! redirects with the flash in the session, as Rails leaves it for the next page.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::{Request, State};
+use axum::http::{Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde_json::{Map, Value as Json};
+use sqlx::PgPool;
+
+use super::html::{self, Format, Site};
+use super::resume_show::plain_id;
+use super::resumes::Kind;
+use super::writes::{self, Csrf, Stamp, Write};
+use crate::original::{self, Original};
+use crate::rails_session::{self, PgUsers};
+
+/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_DRAFTS=original` leaves both draft endpoints to Rails.
+pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_DRAFTS";
+
+/// The routes, as `config/routes.rb`'s `resources :resumes` member POSTs.
+pub const PATHS: [&str; 2] = ["/resumes/{id}/save_draft", "/resumes/{id}/resume_draft"];
+
+/// The draft fields `save_draft` stores, in the order of its hash, besides `professional_summary`
+/// and `professional_summary_english` (each falls back on the other) and `saved_at`.
+const DRAFT_FIELDS: [&str; 13] = [
+    "complete_name",
+    "email",
+    "phone_number",
+    "city",
+    "country",
+    "professional_summary",
+    "professional_summary_english",
+    "education",
+    "work_experience",
+    "skills",
+    "certifications",
+    "languages",
+    "current_step",
+];
+
+/// The résumé's columns `save_draft` reads under the lock: what the model validates, the draft
+/// and `updated_at`.
+const LOCK_SQL: &str = "SELECT row_to_json(r)::text FROM (SELECT \"id\", \"user_id\", \"title\", \
+     \"target_position\", \"summary\", \"ats_score\", \"professional_summary\", \"complete_name\", \
+     \"email\", \"phone_number\", \"city\", \"country\", \"professional_summary_english\", \
+     \"draft_data\", \"updated_at\" FROM \"resumes\" WHERE \"resumes\".\"user_id\" = $1 AND \
+     \"resumes\".\"id\" = $2 LIMIT 1 FOR UPDATE) r";
+
+pub struct ResumeDrafts {
+    site: Arc<Site>,
+    db: PgUsers,
+    writer: PgPool,
+    /// public/404.html, Rails' answer to `RecordNotFound`.
+    not_found: Bytes,
+}
+
+impl ResumeDrafts {
+    pub fn load(root: &Path, site: Arc<Site>, db: PgUsers, writer: PgPool) -> Result<Self, String> {
+        let path = root.join("public/404.html");
+        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Self {
+            site,
+            db,
+            writer,
+            not_found: Bytes::from(not_found),
+        })
+    }
+
+    async fn answer(&self, mut write: Write, path: &str) -> Option<Response> {
+        if write.method != Method::POST {
+            return None;
+        }
+        let (id, action) = route(path)?;
+        let user = self
+            .db
+            .session_user(&write.user)
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
+            .ok()??;
+        write.visit.sign_in(&user.locale)?;
+        match action {
+            Action::ResumeDraft => self.resume_draft(write, user.id, id).await,
+            Action::SaveDraft => self.save_draft(write, user.id, id).await,
+        }
+    }
+
+    /// `resume_draft`: the builder's step for a draft, or "can't be resumed".
+    async fn resume_draft(&self, write: Write, user_id: i64, id: i64) -> Option<Response> {
+        let row: Option<(bool, Option<String>)> = sqlx::query_as(
+            "SELECT \"is_draft\", \"draft_data\"::text FROM \"resumes\" \
+             WHERE \"resumes\".\"user_id\" = $1 AND \"resumes\".\"id\" = $2 LIMIT 1",
+        )
+        .bind(user_id)
+        .bind(id)
+        .fetch_optional(self.db.pool())
+        .await
+        .map_err(|why| eprintln!("front door: {SWITCH}: finding the résumé: {why}"))
+        .ok()?;
+        let Write {
+            mut visit,
+            base_url,
+            ..
+        } = write;
+        let Some((is_draft, draft_data)) = row else {
+            return (visit.format == Format::Html).then(|| {
+                html::not_found(
+                    &self.not_found,
+                    false,
+                    Some(visit.request_id()),
+                    visit.started(),
+                )
+            });
+        };
+        let views = &self.site.views;
+        let locale = visit.locale;
+        if !is_draft {
+            return match visit.format {
+                Format::Html | Format::Any => {
+                    let text = views
+                        .text(locale, "ux_i18n.resumes.draft_not_resumable_flash")
+                        .ok()?;
+                    visit.set_flash("alert", text);
+                    visit.redirect(&self.site, &format!("{base_url}/resumes"))
+                }
+                Format::Json => {
+                    let error = views
+                        .text(locale, "ux_i18n.resumes.draft_not_resumable")
+                        .ok()?;
+                    let body = rails_session::as_json_encode(&serde_json::json!({
+                        "success": false,
+                        "error": error,
+                    }));
+                    visit.respond_json_status(&self.site, body, StatusCode::UNPROCESSABLE_ENTITY)
+                }
+            };
+        }
+        let step = draft_step(draft_data.as_deref())?;
+        let step_text = match &step {
+            Json::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        let edit_path = format!("/resumes/{id}/edit?step={}", writes::cgi_escape(&step_text));
+        match visit.format {
+            Format::Html | Format::Any => {
+                let text = views
+                    .text_with(
+                        locale,
+                        "ux_i18n.resumes.draft_resumed_flash",
+                        &[("step", step_text)],
+                    )
+                    .ok()?;
+                visit.set_flash("notice", text);
+                visit.redirect(&self.site, &format!("{base_url}{edit_path}"))
+            }
+            Format::Json => {
+                let message = views.text(locale, "ux_i18n.resumes.draft_resumed").ok()?;
+                let body = rails_session::as_json_encode(&serde_json::json!({
+                    "success": true,
+                    "message": message,
+                    "resume_id": id,
+                    "step_number": step,
+                    "redirect_url": edit_path,
+                }));
+                visit.respond_json(&self.site, body)
+            }
+        }
+    }
+
+    /// `save_draft` for an existing résumé, in one transaction under the row's lock.
+    async fn save_draft(&self, write: Write, user_id: i64, id: i64) -> Option<Response> {
+        let now = Stamp::now();
+        let draft = draft_data(&write.params, now)?;
+        let base = match write.params.get("base_updated_at") {
+            None | Some(Json::Null) => None,
+            Some(Json::String(text)) if writes::blank(Some(text)) => None,
+            Some(Json::String(text)) => Some(Stamp::parse_iso8601(text)?),
+            Some(_) => return None,
+        };
+        let mut tx = self
+            .writer
+            .begin()
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
+            .ok()?;
+        let outcome = save_locked(&mut tx, user_id, id, base, &draft, now).await;
+        let outcome = match outcome {
+            Ok(Some(outcome)) => outcome,
+            Ok(None) => {
+                let _ = tx.rollback().await;
+                return None;
+            }
+            Err(why) => {
+                eprintln!("front door: {SWITCH}: saving résumé {id}: {why}");
+                let _ = tx.rollback().await;
+                return None;
+            }
+        };
+        if let Err(why) = tx.commit().await {
+            eprintln!("front door: {SWITCH}: saving résumé {id}: {why}");
+            return None;
+        }
+        let Write {
+            mut visit,
+            base_url,
+            ..
+        } = write;
+        let views = &self.site.views;
+        match outcome {
+            Saved::Stale {
+                updated_at,
+                saved_at,
+            } => {
+                let body = rails_session::as_json_encode(&serde_json::json!({
+                    "error": "stale",
+                    "updated_at": updated_at.iso8601(6),
+                    "saved_at": saved_at,
+                }));
+                visit.respond_json_status(&self.site, body, StatusCode::CONFLICT)
+            }
+            Saved::Saved => match visit.format {
+                Format::Html | Format::Any => {
+                    let text = views
+                        .text(visit.locale, "ux_i18n.resumes.draft_saved_flash")
+                        .ok()?;
+                    visit.set_flash("notice", text);
+                    visit.redirect(&self.site, &format!("{base_url}/resumes"))
+                }
+                Format::Json => {
+                    let message = views
+                        .text(visit.locale, "ux_i18n.resumes.draft_saved")
+                        .ok()?;
+                    let mut body = Map::new();
+                    body.insert("success".into(), Json::Bool(true));
+                    body.insert("message".into(), Json::String(message));
+                    body.insert("resume_id".into(), Json::from(id));
+                    body.insert("updated_at".into(), Json::String(now.iso8601(6)));
+                    body.insert("draft_data".into(), Json::Object(draft));
+                    let body = rails_session::as_json_encode(&Json::Object(body));
+                    visit.respond_json(&self.site, body)
+                }
+            },
+        }
+    }
+}
+
+enum Saved {
+    /// 409: the row's `updated_at` and the stored draft's `saved_at`.
+    Stale {
+        updated_at: Stamp,
+        saved_at: Json,
+    },
+    Saved,
+}
+
+/// Under the row's lock: the staleness check, the validations, the write. `Ok(None)` when Rails
+/// should answer (the transaction is rolled back).
+async fn save_locked(
+    tx: &mut sqlx::PgConnection,
+    user_id: i64,
+    id: i64,
+    base: Option<Stamp>,
+    draft: &Map<String, Json>,
+    now: Stamp,
+) -> Result<Option<Saved>, String> {
+    let row = sqlx::query_scalar::<_, String>(LOCK_SQL)
+        .bind(user_id)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let Json::Object(row) = serde_json::from_str::<Json>(&row).map_err(|e| e.to_string())? else {
+        return Err("a row that is not an object".into());
+    };
+    let updated_at = row
+        .get("updated_at")
+        .and_then(Json::as_str)
+        .and_then(Stamp::from_row)
+        .ok_or("updated_at")?;
+    let stored = match row.get("draft_data") {
+        None | Some(Json::Null) => None,
+        Some(value) => Some(
+            super::resumes::attribute(Kind::Json, value.clone())
+                .map_err(|why| format!("draft_data: {why}"))?,
+        ),
+    };
+    if let Some(base) = base
+        && updated_at.floor_micros() > base
+    {
+        // `draft_data.to_h.with_indifferent_access[:saved_at]`.
+        let saved_at = match &stored {
+            None => Json::Null,
+            Some(Json::Object(fields)) => fields.get("saved_at").cloned().unwrap_or(Json::Null),
+            Some(_) => return Ok(None),
+        };
+        return Ok(Some(Saved::Stale {
+            updated_at,
+            saved_at,
+        }));
+    }
+    if writes::resume_valid(&row) != Some(true) {
+        return Ok(None);
+    }
+    let new = Json::Object(draft.clone());
+    let changed = stored.as_ref() != Some(&new);
+    let result = if changed {
+        sqlx::query(
+            "UPDATE \"resumes\" SET \"draft_data\" = $1::json, \"updated_at\" = $2::timestamp \
+             WHERE \"resumes\".\"id\" = $3",
+        )
+        .bind(serde_json::to_string(&new).map_err(|e| e.to_string())?)
+        .bind(now.column())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+    } else {
+        sqlx::query(
+            "UPDATE \"resumes\" SET \"updated_at\" = $1::timestamp WHERE \"resumes\".\"id\" = $2",
+        )
+        .bind(now.column())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+    };
+    result.map_err(|e| e.to_string())?;
+    Ok(Some(Saved::Saved))
+}
+
+/// `save_draft`'s hash, as `draft_data` holds it once cast: each field's text or nil, the two
+/// summaries each falling back on the other (`presence`), and `saved_at` (`presence`, else
+/// `Time.current.iso8601`). `None` for a field that is not text.
+fn draft_data(params: &Map<String, Json>, now: Stamp) -> Option<Map<String, Json>> {
+    let field = |name: &str| -> Option<Option<&str>> {
+        match params.get(name) {
+            None | Some(Json::Null) => Some(None),
+            Some(Json::String(text)) => Some(Some(text.as_str())),
+            Some(_) => None,
+        }
+    };
+    let text = |value: Option<&str>| value.map_or(Json::Null, |t| Json::String(t.to_string()));
+    let summary = field("professional_summary")?;
+    let english = field("professional_summary_english")?;
+    let mut out = Map::new();
+    for name in DRAFT_FIELDS {
+        let value = match name {
+            "professional_summary" => presence(summary).or(english),
+            "professional_summary_english" => presence(english).or(summary),
+            _ => field(name)?,
+        };
+        out.insert(name.to_string(), text(value));
+    }
+    let saved_at = match presence(field("saved_at")?) {
+        Some(saved_at) => saved_at.to_string(),
+        None => now.iso8601(0),
+    };
+    out.insert("saved_at".into(), Json::String(saved_at));
+    Some(out)
+}
+
+/// `presence` of a text parameter.
+fn presence(text: Option<&str>) -> Option<&str> {
+    text.filter(|t| !writes::blank(Some(t)))
+}
+
+/// `@resume.draft_data&.dig("current_step") || 1`, for a draft whose data is a map or nil and
+/// whose step is text or a whole number (`false` and nil are 1). `None` for anything else.
+fn draft_step(draft_data: Option<&str>) -> Option<Json> {
+    let data = match draft_data {
+        None => return Some(Json::from(1)),
+        Some(text) => {
+            super::resumes::attribute(Kind::Json, serde_json::from_str::<Json>(text).ok()?).ok()?
+        }
+    };
+    match data {
+        Json::Null => Some(Json::from(1)),
+        Json::Object(fields) => match fields.get("current_step") {
+            None | Some(Json::Null) | Some(Json::Bool(false)) => Some(Json::from(1)),
+            Some(Json::String(text)) if !text.contains(['\n', '\r']) => {
+                Some(Json::String(text.clone()))
+            }
+            Some(n @ Json::Number(_)) if n.is_i64() => Some(n.clone()),
+            Some(_) => None,
+        },
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Action {
+    SaveDraft,
+    ResumeDraft,
+}
+
+/// The résumé id and the action a path names: plain digits only (`new` goes to Rails).
+fn route(path: &str) -> Option<(i64, Action)> {
+    let rest = path.strip_prefix("/resumes/")?;
+    let (id, action) = rest.split_once('/')?;
+    let action = match action {
+        "save_draft" => Action::SaveDraft,
+        "resume_draft" => Action::ResumeDraft,
+        _ => return None,
+    };
+    Some((plain_id(id)?, action))
+}
+
+pub async fn serve(
+    drafts: Arc<ResumeDrafts>,
+    State(original): State<Original>,
+    req: Request,
+) -> Response {
+    let path = req.uri().path().to_string();
+    let (write, sent) = match writes::read(req, drafts.site.keys(), Csrf::SkippedForJson).await {
+        Ok(read) => read,
+        Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
+    };
+    if let Some(write) = write
+        && let Some(response) = drafts.answer(write, &path).await
+    {
+        return response;
+    }
+    original::proxy(State(original), sent.into_request()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_plain_ids_only() {
+        assert_eq!(
+            route("/resumes/12/save_draft"),
+            Some((12, Action::SaveDraft))
+        );
+        assert_eq!(
+            route("/resumes/12/resume_draft"),
+            Some((12, Action::ResumeDraft))
+        );
+        for path in [
+            "/resumes/new/save_draft",
+            "/resumes/12abc/save_draft",
+            "/resumes/12/save_draft.json",
+            "/resumes/12/edit",
+        ] {
+            assert_eq!(route(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn the_draft_as_save_draft_builds_it() {
+        let now = Stamp::from_row("2026-12-12T10:00:00.5").expect("a stamp");
+        let params = serde_json::json!({
+            "complete_name": "Sara", "professional_summary": " ", "professional_summary_english": "Builds.",
+            "education": "[]", "current_step": "2", "authenticity_token": "x",
+        });
+        let draft = draft_data(params.as_object().expect("a map"), now).expect("a draft");
+        assert_eq!(
+            rails_session::as_json_encode(&Json::Object(draft)),
+            r#"{"complete_name":"Sara","email":null,"phone_number":null,"city":null,"country":null,"professional_summary":"Builds.","professional_summary_english":"Builds.","education":"[]","work_experience":null,"skills":null,"certifications":null,"languages":null,"current_step":"2","saved_at":"2026-12-12T10:00:00Z"}"#
+        );
+        let params = serde_json::json!({"professional_summary": "ملخص", "saved_at": "2026-12-12T09:00:00.000Z"});
+        let draft = draft_data(params.as_object().expect("a map"), now).expect("a draft");
+        assert_eq!(draft["professional_summary_english"], "ملخص");
+        assert_eq!(draft["saved_at"], "2026-12-12T09:00:00.000Z");
+        let params = serde_json::json!({"skills": ["a"]});
+        assert!(draft_data(params.as_object().expect("a map"), now).is_none());
+    }
+
+    #[test]
+    fn the_step_as_resume_draft_reads_it() {
+        assert_eq!(draft_step(None), Some(Json::from(1)));
+        assert_eq!(draft_step(Some("{}")), Some(Json::from(1)));
+        assert_eq!(
+            draft_step(Some(r#"{"current_step":"3"}"#)),
+            Some(Json::from("3"))
+        );
+        assert_eq!(
+            draft_step(Some(r#"{"current_step":4}"#)),
+            Some(Json::from(4))
+        );
+        assert_eq!(
+            draft_step(Some(r#"{"current_step":false}"#)),
+            Some(Json::from(1))
+        );
+        assert_eq!(draft_step(Some(r#"{"current_step":[1]}"#)), None);
+        assert_eq!(draft_step(Some("[1]")), None);
+    }
+}

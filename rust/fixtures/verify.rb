@@ -95,6 +95,21 @@ ActiveRecord::Base.transaction do
   status = send.(:get, "/profile", requests["anonymous"])
   check.(status == 302, "GET /profile anonymous: #{status}")
 
+  # A redirect a Rust write unit answered (units::writes): Rails reads its flash, shows the alert
+  # on the page it leads to, and drops it after.
+  flash = requests.fetch("flash")
+  session = RustFixtures.read("_cvcraft_session", raw_value.(flash["set_cookie"]))
+  signed_in = RustFixtures.read("_cvcraft_session", raw_value.(requests["signed_in"]))
+  check.(session == signed_in.merge("flash" => { "discard" => [], "flashes" => { "alert" => flash["alert"] } }),
+         "the redirect's session: Rails read #{session.inspect}")
+  status = send.(:get, "/resumes", flash["set_cookie"])
+  shown = %(<p class="m-0 text-[15px] leading-relaxed">#{ERB::Util.html_escape(flash['alert'])}</p>)
+  check.(status == 200 && app.response.body.include?(shown), "GET /resumes after Rust's redirect: #{status}, the alert not shown")
+  after = Array(app.response.headers["set-cookie"]).join("\n")[/_cvcraft_session=[^;]*/]
+  after = after && RustFixtures.read("_cvcraft_session", Rack::Utils.unescape(after.split("=", 2).last))
+  check.(after.is_a?(Hash) && !after.key?("flash") && after["warden.user.user.key"] == signed_in["warden.user.user.key"],
+         "GET /resumes after Rust's redirect: the session after is #{after.inspect}")
+
   # A page Rust rendered (units::pages): its new session and the tokens on it.
   page = requests.fetch("page")
   session = RustFixtures.read("_cvcraft_session", raw_value.(page["set_cookie"]))
