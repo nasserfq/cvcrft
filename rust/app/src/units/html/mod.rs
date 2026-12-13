@@ -728,6 +728,22 @@ impl Visit {
         self.finish(site, StatusCode::NO_CONTENT, response)
     }
 
+    /// `head status` for a status with content (not 1xx, 204 or 304): no body, `no-cache`, the
+    /// type of the request's format without a charset (`text/html` unless it asked for JSON).
+    pub fn head_status(self, site: &Site, status: StatusCode) -> Option<Response> {
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = status;
+        let out = response.headers_mut();
+        let content_type = if self.format == Format::Json {
+            "application/json"
+        } else {
+            "text/html"
+        };
+        out.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
+        self.finish(site, status, response)
+    }
+
     /// The cookies, the controller's headers, the request id and the runtime on an answer.
     fn finish(self, site: &Site, status: StatusCode, mut response: Response) -> Option<Response> {
         let out = response.headers_mut();

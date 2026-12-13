@@ -12,9 +12,9 @@
 //!   the model's list stays with Rails. `Profile#consented?` checks the box and names the button.
 //!
 //! `Profile::VISA_STATUSES`, `NOTICE_PERIODS`, `JobApplications::CONSENT_VERSION` and `CITIES` are read from
-//! the pack's Ruby at start, so they cannot drift. Every write (`PATCH /my-jobs/preferences`,
-//! `/my-jobs/setup`, `/my-jobs/sending`, the applications' approve, skip and answer) and the
-//! documents (`cv`, `proof`) stay with Rails.
+//! the pack's Ruby at start, so they cannot drift. The writes (`PATCH /my-jobs/preferences`,
+//! `/my-jobs/setup`, `/my-jobs/sending`, the applications' approve and skip) are
+//! `units::ai_writes::apply`; the answer and the documents (`cv`, `proof`) stay with Rails.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -290,7 +290,7 @@ fn new_profile_phone(raw: Option<&str>) -> Option<Option<String>> {
 }
 
 /// `NAME = %w[a b c].freeze` in Ruby source: the words.
-fn ruby_words(source: &str, name: &str) -> Result<Vec<String>, String> {
+pub(super) fn ruby_words(source: &str, name: &str) -> Result<Vec<String>, String> {
     let start = format!("{name} = %w[");
     let at = source
         .find(&start)
@@ -305,7 +305,7 @@ fn ruby_words(source: &str, name: &str) -> Result<Vec<String>, String> {
 }
 
 /// `NAME = "text"` in Ruby source: the text (no escapes or interpolation).
-fn ruby_string(source: &str, name: &str) -> Result<String, String> {
+pub(super) fn ruby_string(source: &str, name: &str) -> Result<String, String> {
     let start = format!("{name} = \"");
     let at = source
         .find(&start)

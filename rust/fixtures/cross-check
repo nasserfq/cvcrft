@@ -49,3 +49,7 @@ rust/fixtures/otp-cross-check
 
 # The AI requests, Rails and Rust in turn through a running front door (release build).
 rust/fixtures/ai-writes-cross-check
+
+# The Coach and Seera Apply writes, Rails and Rust in turn through a running front door (release
+# build), the coach's /cable stream included.
+rust/fixtures/coach-writes-cross-check

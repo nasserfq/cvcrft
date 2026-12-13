@@ -227,6 +227,15 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
 - `send_to_seera`: under the chat lock, returns `coach_chats.resume_id` if that resume still belongs to
   the user, otherwise creates one with `create_from_draft` and stores its id.
 - Client: `CoachChat.jsx` watchdog, 60 s without a chunk → timeout notice with reload.
+- The Rust front door (`rust/app/src/units/ai_writes/coach.rs`, switch `RUST_ANYTHING_UNIT_COACH_WRITES`)
+  also starts a turn, for users billing is off for with no coupon (so `Coach.charge!` is `:free`): the
+  same rate limit, `AiCircuit.busy?` read (queue `coach`), daily cap, chat row lock, `turn_running?`,
+  the message saved with `content` encrypted as `encrypts` does, then `Coach::TurnJob` pushed as
+  `perform_later` pushes it. It also makes a scratch chat, rejects a proposal (`proposals - [proposal]`
+  under the lock, no broadcast) and answers `accept`/`reject` of a missing proposal and the
+  `send_to_seera` redirects that make no résumé. An import, `accept` of a proposal, the credit charge
+  and `TurnJob` stay in Rails. A change to `message`, `turn_running?`, `charge!`, `settle_proposal`,
+  the job's arguments or queue must change it too, or set the switch to `original`.
 
 ## Seera Apply fetch and match
 
@@ -238,7 +247,9 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   writes `last_error` and never stops the run. Retention: closed > 90 days deleted (matches cascade),
   `apply_ai_usages` > 30 days deleted. Then enqueues `MatchJob`.
 - Match: `MatchJob(user_id = nil)`; also enqueued by `PreferencesController#update` (skipped while
-  `AiCircuit.busy?`). A posting is scored once per user (unique `[user_id, posting_id]`, `insert_all`).
+  `AiCircuit.busy?`). The Rust front door makes that enqueue too (`rust/app/src/units/ai_writes/apply.rs`,
+  switch `RUST_ANYTHING_UNIT_MY_JOBS_WRITES`): the preference saved, then `MatchJob` pushed when titles or
+  cities changed and the breaker and the `default` queue allow it. Change both together. A posting is scored once per user (unique `[user_id, posting_id]`, `insert_all`).
   Budget: `DAILY_SCORE_LIMIT` (40) postings per user per day in `apply_ai_usages.scores`, reserved per batch
   before each AI call under a row lock (`AiUsage.reserve!`), so concurrent runs can't exceed it; a failed call
   keeps its reservation. `AiCircuit::OpenError` gives the reservation back and ends the run. No charge.
@@ -275,6 +286,12 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   decision 7); 5 sent or sending today (Asia/Riyadh, by `claimed_at`) → `daily_cap`;
   `UsageGate.available?` false → `no_credits`. Another of the user's rows `sending` leaves it queued
   with no hold. Only one row per user is `sending` at a time.
+- The Rust front door also makes `approve!` and `skip!` (`rust/app/src/units/ai_writes/apply.rs`, switch
+  `RUST_ANYTHING_UNIT_MY_JOBS_WRITES`): the same rate limit, the same conditional `update_all`, and
+  `SendJob` pushed (`retry: false`, queue `apply_browser`) only when `approve!` moved the row. It also
+  writes the profile's consent and switch (`give_consent!`, `pause!`, `turn_off!`) as
+  `ProfilesController#update` and `#sending` do. `answer!` stays in Rails. A change to `transition!`,
+  these methods, `SendJob`'s options or the profile's validations must change it too.
 - Auto-queued rows (from `finish_pack!` or `answer!`) wait for `DispatchJob`, which paces sends; only
   `approve!` enqueues `SendJob` at once.
 - Jobs: `PrepareJob` (`default`, AI retries as in "AI breaker", 3 attempts for other errors),

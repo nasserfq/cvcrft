@@ -273,6 +273,17 @@ impl Job<'_> {
         trace_propagation_headers: Map<String, Value>,
         now: SystemTime,
     ) -> String {
+        self.payload_with_retry(Value::Bool(true), trace_propagation_headers, now)
+    }
+
+    /// `payload` for a job class whose `sidekiq_options` set `retry` (`normalize_item` merges the
+    /// wrapped class's `get_sidekiq_options` over the wrapper's, so only the value changes).
+    pub fn payload_with_retry(
+        &self,
+        retry: Value,
+        trace_propagation_headers: Map<String, Value>,
+        now: SystemTime,
+    ) -> String {
         let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
         let millis = u64::try_from(since.as_millis()).unwrap_or(u64::MAX);
         let mut jid = [0u8; 12];
@@ -293,7 +304,7 @@ impl Job<'_> {
             "scheduled_at": null,
         });
         let mut item = Map::new();
-        item.insert("retry".into(), Value::Bool(true));
+        item.insert("retry".into(), retry);
         item.insert("queue".into(), Value::from(self.queue));
         item.insert("wrapped".into(), Value::from(self.class));
         item.insert("args".into(), Value::Array(vec![active_job]));

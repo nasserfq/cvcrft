@@ -1,0 +1,1014 @@
+//! Seera Apply's writes (packs/job_applications), for a user `AiWrites` serves and
+//! `JobApplications.enabled_for?` lets in, as the dashboard and setup forms send them (a form
+//! post with `_method=patch` and `authenticity_token`):
+//! - `PATCH /my-jobs/preferences` (`PreferencesController#update`): the titles split, squished and
+//!   cut as `preference_params` does, the cities; the row inserted or its changed columns updated;
+//!   then `MatchJob.perform_later(user id)` when they changed and `AiCircuit.busy?` is false (the
+//!   breaker read as `AiWrites::busy`, queue `default`); the redirect with `saved`.
+//! - `PATCH /my-jobs/setup` (`ProfilesController#update`): `rate_limit_per_user`
+//!   `seera-apply-profile` (30 a minute), the six answers stripped (`expected_salary_sar` without
+//!   commas, always assigned), the consent, the profile's validations, then `save!` and
+//!   `give_consent!` unless consented, in one transaction; the redirect with `saved`.
+//! - `PATCH /my-jobs/sending` (`ProfilesController#sending`): the same rate limit; a state outside
+//!   `STATES` is `head :bad_request`; no profile, or no consent for `on`/`paused`, redirects to the
+//!   setup; else `update!(state: "on")`, `pause!` or `turn_off!` (only the columns that change);
+//!   the redirect to the dashboard.
+//! - `PATCH /my-jobs/applications/:id/approve` and `skip` (`ApplicationsController`):
+//!   `rate_limit_per_user` `seera-apply-application` (30 a minute), the user's application (another's
+//!   or none: the 404 page), `approve!` (`needs_approval -> queued` with `approved_at`, then
+//!   `SendJob.perform_later(id)`, `sidekiq_options retry: false`, queue `apply_browser`) or `skip!`
+//!   (`needs_approval`, `needs_answer` or `queued` -> `skipped`), each a conditional `update_all`;
+//!   the redirect with `approved`/`skipped`, or `stale` when the row had moved on.
+//!
+//! Rails keeps: what the models refuse (the preference's titles or cities, the profile's
+//! validations, a missing consent: Rails' 422 or alert), a `linkedin_url` Rust does not parse as
+//! `URI.parse` does (anything but a plain `https://host/path`), values that are not text, a NUL,
+//! `answer`, the documents, and whatever `AiWrites` and `units::writes` leave to it.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use axum::extract::{Request, State};
+use axum::http::{Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde_json::{Map, Value as Json, json};
+
+use super::{AiWrites, Busy, Refusal, Throttle, traced};
+use crate::effects::pg::timestamp;
+use crate::effects::sidekiq::Job;
+use crate::effects::solid_cache;
+use crate::original::{self, Original};
+use crate::units::app_page::plain_id;
+use crate::units::html::{self, Format, Visit};
+use crate::units::my_jobs::{ruby_string, ruby_words};
+use crate::units::resume_edit::Flag;
+use crate::units::writes::{self, Csrf, Write};
+
+/// Kill switch: `RUST_ANYTHING_UNIT_MY_JOBS_WRITES=original` leaves Seera Apply's writes to Rails.
+pub const SWITCH: &str = "RUST_ANYTHING_UNIT_MY_JOBS_WRITES";
+
+/// The routes this unit takes. `/my-jobs/setup` is also the setup page (`units::my_jobs`), which
+/// keeps GET and HEAD.
+pub const PATHS: [&str; 4] = [
+    "/my-jobs/preferences",
+    "/my-jobs/setup",
+    "/my-jobs/sending",
+    "/my-jobs/applications/{id}/{action}",
+];
+
+/// The texts the actions print, checked at start for both locales.
+pub(super) const TEXTS: [&str; 4] = [
+    "seera_apply.flash.saved",
+    "seera_apply.flash.approved",
+    "seera_apply.flash.skipped",
+    "seera_apply.flash.stale",
+];
+
+const PROFILE_THROTTLE: Throttle = Throttle {
+    controller_path: "job_applications/profiles",
+    name: "seera-apply-profile",
+    to: 30,
+    within: Duration::from_secs(60),
+};
+
+const APPLICATION_THROTTLE: Throttle = Throttle {
+    controller_path: "job_applications/applications",
+    name: "seera-apply-application",
+    to: 30,
+    within: Duration::from_secs(60),
+};
+
+/// `Preference::MAX_TITLES`, `MAX_TITLE_LENGTH`.
+const MAX_TITLES: usize = 10;
+const MAX_TITLE_LENGTH: usize = 80;
+/// `Profile::STATES`.
+const STATES: [&str; 3] = ["off", "on", "paused"];
+/// `Profile`'s `length: { maximum: 60 }` on `nationality`.
+const MAX_NATIONALITY: usize = 60;
+/// `ProfilesController::FIELDS`, in order.
+const FIELDS: [&str; 6] = [
+    "nationality",
+    "visa_status",
+    "notice_period",
+    "expected_salary_sar",
+    "phone",
+    "linkedin_url",
+];
+
+/// What Seera Apply's writes load at start, besides `AiWrites`.
+pub struct ApplyWrites {
+    ai: Arc<AiWrites>,
+    jobs: Flag,
+    visa_statuses: Vec<String>,
+    notice_periods: Vec<String>,
+    consent_version: String,
+    cities: Vec<String>,
+    not_found: axum::body::Bytes,
+}
+
+impl ApplyWrites {
+    pub fn load(
+        root: &Path,
+        ai: Arc<AiWrites>,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, String> {
+        let read = |path: &str| {
+            let path = root.join(path);
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+        };
+        let profile = read("packs/job_applications/app/models/job_applications/profile.rb")?;
+        let module = read("packs/job_applications/app/services/job_applications.rb")?;
+        // The parts of the model this unit ports: a change there must change it too.
+        for line in [
+            "PHONE_FORMAT = /\\A\\+?[0-9 ]{8,16}\\z/",
+            "STATES = %w[off on paused].freeze",
+            "validates :nationality, presence: true, length: { maximum: 60 }",
+            "validates :expected_salary_sar, numericality: { only_integer: true, greater_than: 0, less_than: 10_000_000 }, allow_nil: true",
+        ] {
+            if !profile.contains(line) {
+                return Err(format!("profile.rb no longer reads {line:?}"));
+            }
+        }
+        for locale in ["ar", "en"] {
+            for key in TEXTS {
+                ai.site.views.text(locale, key)?;
+            }
+        }
+        let path = root.join("public/404.html");
+        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Self {
+            jobs: Flag::load(&env, "SEERA_APPLY"),
+            visa_statuses: ruby_words(&profile, "VISA_STATUSES")?,
+            notice_periods: ruby_words(&profile, "NOTICE_PERIODS")?,
+            consent_version: ruby_string(&module, "CONSENT_VERSION")?,
+            cities: ruby_words(&module, "CITIES")?,
+            not_found: axum::body::Bytes::from(not_found),
+            ai,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Preferences,
+    Setup,
+    Sending,
+    Approve,
+    Skip,
+}
+
+fn route(path: &str) -> Option<(Action, Option<i64>)> {
+    match path {
+        "/my-jobs/preferences" => return Some((Action::Preferences, None)),
+        "/my-jobs/setup" => return Some((Action::Setup, None)),
+        "/my-jobs/sending" => return Some((Action::Sending, None)),
+        _ => {}
+    }
+    let (id, action) = path
+        .strip_prefix("/my-jobs/applications/")?
+        .split_once('/')?;
+    let action = match action {
+        "approve" => Action::Approve,
+        "skip" => Action::Skip,
+        _ => return None,
+    };
+    Some((action, Some(plain_id(id)?)))
+}
+
+pub async fn serve(
+    apply: Arc<ApplyWrites>,
+    State(original): State<Original>,
+    req: Request,
+) -> Response {
+    let Some((action, id)) = route(req.uri().path()) else {
+        return original::proxy(State(original), req).await;
+    };
+    let headers = req.headers().clone();
+    let (write, sent) = match writes::read(req, apply.ai.site.keys(), Csrf::Always).await {
+        Ok(read) => read,
+        Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
+    };
+    if let Some(write) = write
+        && !traced(&headers)
+        && let Some(response) = answer(&apply, write, action, id, &headers).await
+    {
+        return response;
+    }
+    original::proxy(State(original), sent.into_request()).await
+}
+
+async fn answer(
+    apply: &ApplyWrites,
+    mut write: Write,
+    action: Action,
+    id: Option<i64>,
+    headers: &axum::http::HeaderMap,
+) -> Option<Response> {
+    if write.method != Method::PATCH {
+        return None;
+    }
+    let ai = &apply.ai;
+    let user = ai.user(&mut write, SWITCH).await?;
+    if apply.jobs.off_for(&user.email)? {
+        return None;
+    }
+    let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;
+    match (action, id) {
+        (Action::Preferences, _) => preferences(apply, write, user.id, headers).await,
+        (Action::Setup, _) => setup(apply, write, user.id, &refusal).await,
+        (Action::Sending, _) => sending(apply, write, user.id, &refusal).await,
+        (Action::Approve | Action::Skip, Some(id)) => {
+            application(apply, write, user.id, id, action, &refusal, headers).await
+        }
+        _ => None,
+    }
+}
+
+/// `redirect_to path, notice:` (or `alert:`) as an absolute URL.
+fn redirect(
+    apply: &ApplyWrites,
+    mut visit: Visit,
+    base_url: &str,
+    path: &str,
+    flash: Option<(&'static str, &str)>,
+) -> Option<Response> {
+    if let Some((name, key)) = flash {
+        let text = apply.ai.site.views.text(visit.locale, key).ok()?;
+        visit.set_flash(name, text);
+    }
+    visit.redirect(&apply.ai.site, &format!("{base_url}{path}"))
+}
+
+/// An exception after the first write: Rails' 500 page.
+fn server_error(ai: &AiWrites, visit: &Visit, why: &str) -> Response {
+    eprintln!("front door: {SWITCH}: {why}");
+    html::public_exception(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        &ai.error_page,
+        false,
+        Some(visit.request_id()),
+        visit.started(),
+    )
+}
+
+// --- preferences ---
+
+/// `params.fetch(:preference, {}).permit(:titles, cities: [])` turned into attributes as
+/// `preference_params` does: `None` (Rails) for what Rust does not read the same.
+#[derive(Debug, PartialEq)]
+struct PreferenceParams {
+    titles: Option<Vec<String>>,
+    cities: Option<Vec<String>>,
+}
+
+/// An `apply_preferences` row: id, titles, cities (an element may be NULL in Postgres).
+type PreferenceRow = (i64, Vec<Option<String>>, Vec<Option<String>>);
+
+fn preference_params(params: &Map<String, Json>) -> Option<PreferenceParams> {
+    let fields = match params.get("preference") {
+        None => {
+            return Some(PreferenceParams {
+                titles: None,
+                cities: None,
+            });
+        }
+        Some(Json::Object(fields)) => fields,
+        Some(_) => return None,
+    };
+    let titles = match fields.get("titles") {
+        None => None,
+        Some(Json::String(text)) if !text.contains('\0') => Some(split_titles(text)),
+        Some(Json::Null) => Some(Vec::new()),
+        Some(_) => return None,
+    };
+    let cities = match fields.get("cities") {
+        None => None,
+        Some(Json::Array(items)) => {
+            let mut cities: Vec<String> = Vec::new();
+            for item in items {
+                let Json::String(city) = item else {
+                    return None;
+                };
+                if !writes::blank(Some(city)) && !cities.contains(city) {
+                    cities.push(city.clone());
+                }
+            }
+            Some(cities)
+        }
+        Some(_) => return None,
+    };
+    Some(PreferenceParams { titles, cities })
+}
+
+/// `to_s.split(/[,،\n]/).map(&:squish).compact_blank.uniq.first(MAX_TITLES)`.
+fn split_titles(text: &str) -> Vec<String> {
+    let mut titles: Vec<String> = Vec::new();
+    for part in text.split([',', '،', '\n']) {
+        let squished = part
+            .split(char::is_whitespace)
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !squished.is_empty() && !titles.contains(&squished) {
+            titles.push(squished);
+        }
+    }
+    titles.truncate(MAX_TITLES);
+    titles
+}
+
+async fn preferences(
+    apply: &ApplyWrites,
+    write: Write,
+    user_id: i64,
+    headers: &axum::http::HeaderMap,
+) -> Option<Response> {
+    let ai = &apply.ai;
+    let params = preference_params(&write.params)?;
+    let pool = ai.db.primary();
+    let existing: Option<PreferenceRow> = sqlx::query_as(
+        "SELECT \"id\", \"titles\", \"cities\" FROM \"apply_preferences\" WHERE \
+         \"apply_preferences\".\"user_id\" = $1 LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|why| eprintln!("front door: {SWITCH}: the preference: {why}"))
+    .ok()?;
+    let (row, old_titles, old_cities) = match existing {
+        Some((id, titles, cities)) => (
+            Some(id),
+            titles.into_iter().collect::<Option<Vec<_>>>()?,
+            cities.into_iter().collect::<Option<Vec<_>>>()?,
+        ),
+        None => (None, Vec::new(), Vec::new()),
+    };
+    let titles = params.titles.unwrap_or_else(|| old_titles.clone());
+    let cities = params.cities.unwrap_or_else(|| old_cities.clone());
+    let valid = titles.len() <= MAX_TITLES
+        && titles.iter().all(|t| t.chars().count() <= MAX_TITLE_LENGTH)
+        && cities.iter().all(|c| apply.cities.contains(c));
+    if !valid {
+        return None;
+    }
+    let titles_changed = titles != old_titles;
+    let cities_changed = cities != old_cities;
+    let changed = titles_changed || cities_changed;
+    // `AiCircuit.busy?` runs only when the attributes changed; read now, before any write.
+    let busy = if changed {
+        Some(ai.busy("default", SystemTime::now(), SWITCH).await?)
+    } else {
+        None
+    };
+    let trace = ai.trace(headers)?;
+    let visit = write.visit;
+    let now = timestamp(SystemTime::now());
+    let saved = match row {
+        None => sqlx::query(
+            "INSERT INTO \"apply_preferences\" (\"user_id\", \"titles\", \"cities\", \
+                 \"created_at\", \"updated_at\") VALUES ($1, $2, $3, $4::timestamp, $4::timestamp)",
+        )
+        .bind(user_id)
+        .bind(&titles)
+        .bind(&cities)
+        .bind(&now)
+        .execute(pool)
+        .await
+        .map(|_| ()),
+        Some(id) if changed => {
+            let mut sets = Vec::new();
+            if titles_changed {
+                sets.push("\"titles\" = $2");
+            }
+            if cities_changed {
+                sets.push("\"cities\" = $3");
+            }
+            sets.push("\"updated_at\" = $4::timestamp");
+            // The column names are this function's own constants.
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE \"apply_preferences\" SET {} WHERE \"apply_preferences\".\"id\" = $1",
+                sets.join(", ")
+            )))
+            .bind(id)
+            .bind(&titles)
+            .bind(&cities)
+            .bind(&now)
+            .execute(pool)
+            .await
+            .map(|_| ())
+        }
+        Some(_) => Ok(()),
+    };
+    if let Err(why) = saved {
+        return Some(server_error(ai, &visit, &why.to_string()));
+    }
+    if let Some(busy) = busy {
+        if let Some(expired) = &busy.expired
+            && let Err(why) = solid_cache::delete(ai.db.cache(), expired).await
+        {
+            eprintln!("front door: {SWITCH}: AiCircuit: deleting the expired entry: {why}");
+        }
+        if !busy.busy {
+            let job = Job {
+                class: "JobApplications::MatchJob",
+                queue: "default",
+                arguments: vec![json!(user_id)],
+                locale: visit.locale,
+            };
+            if let Err(why) = ai
+                .redis
+                .push("default", &job.payload(trace, SystemTime::now()))
+                .await
+            {
+                return Some(server_error(ai, &visit, &why));
+            }
+        }
+    }
+    let base_url = write.base_url;
+    redirect(
+        apply,
+        visit,
+        &base_url,
+        "/my-jobs",
+        Some(("notice", "seera_apply.flash.saved")),
+    )
+}
+
+// --- profile ---
+
+/// An `apply_profiles` row as the validations read it.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Profile {
+    nationality: Option<String>,
+    visa_status: Option<String>,
+    notice_period: Option<String>,
+    expected_salary_sar: Option<i32>,
+    phone: Option<String>,
+    linkedin_url: Option<String>,
+    state: String,
+    consent_version: Option<String>,
+    consented: bool,
+}
+
+type ProfileRow = (
+    i64,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<i32>,
+    Option<String>,
+    Option<String>,
+    String,
+    Option<String>,
+    bool,
+);
+
+const PROFILE_SQL: &str = "SELECT \"id\", \"nationality\", \"visa_status\", \"notice_period\", \
+     \"expected_salary_sar\", \"phone\", \"linkedin_url\", \"state\", \"consent_version\", \
+     \"consented_at\" IS NOT NULL FROM \"apply_profiles\" WHERE \"apply_profiles\".\"user_id\" = $1 \
+     LIMIT 1";
+
+async fn find_profile(pool: &sqlx::PgPool, user_id: i64) -> Option<Option<(i64, Profile)>> {
+    let row: Option<ProfileRow> = sqlx::query_as(PROFILE_SQL)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|why| eprintln!("front door: {SWITCH}: the profile: {why}"))
+        .ok()?;
+    Some(row.map(|r| {
+        (
+            r.0,
+            Profile {
+                nationality: r.1,
+                visa_status: r.2,
+                notice_period: r.3,
+                expected_salary_sar: r.4,
+                phone: r.5,
+                linkedin_url: r.6,
+                state: r.7,
+                consent_version: r.8,
+                consented: r.9,
+            },
+        )
+    }))
+}
+
+impl ApplyWrites {
+    /// `consented?`.
+    fn consented(&self, profile: &Profile) -> bool {
+        profile.consent_version.as_deref() == Some(self.consent_version.as_str())
+            && profile.consented
+    }
+
+    /// `valid?`: `None` when Rust cannot tell (a `linkedin_url` outside what it parses).
+    fn valid(&self, profile: &Profile) -> Option<bool> {
+        let nationality = profile.nationality.as_deref();
+        let inside = |value: &Option<String>, list: &[String]| {
+            value
+                .as_deref()
+                .is_some_and(|v| list.iter().any(|item| item == v))
+        };
+        let linkedin = linkedin_valid(profile.linkedin_url.as_deref().unwrap_or(""))?;
+        Some(
+            !writes::blank(nationality)
+                && nationality.is_some_and(|n| n.chars().count() <= MAX_NATIONALITY)
+                && inside(&profile.visa_status, &self.visa_statuses)
+                && inside(&profile.notice_period, &self.notice_periods)
+                && STATES.contains(&profile.state.as_str())
+                && profile
+                    .expected_salary_sar
+                    .is_none_or(|s| s > 0 && s < 10_000_000)
+                && phone_valid(profile.phone.as_deref().unwrap_or(""))
+                && linkedin,
+        )
+    }
+}
+
+/// `PHONE_FORMAT`: `\A\+?[0-9 ]{8,16}\z`.
+fn phone_valid(phone: &str) -> bool {
+    let digits = phone.strip_prefix('+').unwrap_or(phone);
+    (8..=16).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit() || b == b' ')
+}
+
+/// `linkedin_url_is_linkedin` for a plain `https://host[/path]` (no user, port, query or
+/// fragment): `URI.parse` gives a `URI::HTTPS` with that host. `None` for anything else.
+fn linkedin_valid(url: &str) -> Option<bool> {
+    let rest = url.strip_prefix("https://")?;
+    let (host, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    let plain_host = !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
+    let plain_path = path
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"-._~/".contains(&b));
+    if !plain_host || !plain_path {
+        return None;
+    }
+    let host = host.to_ascii_lowercase();
+    Some(host == "linkedin.com" || host.ends_with(".linkedin.com"))
+}
+
+/// Ruby's `String#strip` on text with no NUL: ASCII white space at both ends.
+fn ruby_strip(text: &str) -> &str {
+    text.trim_matches(['\t', '\n', '\x0b', '\x0c', '\r', ' '])
+}
+
+/// `profile_params` applied to `profile` (`assign_attributes`): `None` (Rails) for values that
+/// are not text, a NUL, or a salary Rust does not cast as Active Record does.
+fn assign_profile(params: &Map<String, Json>, profile: &mut Profile) -> Option<()> {
+    let fields = match params.get("profile") {
+        None => Map::new(),
+        Some(Json::Object(fields)) => fields.clone(),
+        Some(_) => return None,
+    };
+    let mut values: Vec<(&str, String)> = Vec::new();
+    for name in FIELDS {
+        match fields.get(name) {
+            None => {}
+            Some(Json::String(text)) if !text.contains('\0') => {
+                values.push((name, ruby_strip(text).to_string()));
+            }
+            Some(_) => return None,
+        }
+    }
+    let mut salary: Option<String> = None;
+    for (name, value) in values {
+        match name {
+            "nationality" => profile.nationality = Some(value),
+            "visa_status" => profile.visa_status = Some(value),
+            "notice_period" => profile.notice_period = Some(value),
+            "phone" => profile.phone = Some(value),
+            "linkedin_url" => profile.linkedin_url = Some(value),
+            _ => salary = Some(value),
+        }
+    }
+    // `attrs["expected_salary_sar"] = attrs["expected_salary_sar"].presence&.delete(",")`: always
+    // assigned, nil when absent or blank.
+    profile.expected_salary_sar = match salary.filter(|s| !writes::blank(Some(s))) {
+        None => None,
+        Some(text) => {
+            let digits = text.replace(',', "");
+            if digits.is_empty() || digits.len() > 9 || !digits.bytes().all(|b| b.is_ascii_digit())
+            {
+                return None;
+            }
+            Some(digits.parse().ok()?)
+        }
+    };
+    Some(())
+}
+
+/// The columns `save!` writes for the changes from `old` to `new`, as SQL text values.
+fn profile_changes(old: &Profile, new: &Profile) -> Vec<(&'static str, Option<String>)> {
+    let mut changes = Vec::new();
+    let mut text = |name, a: &Option<String>, b: &Option<String>| {
+        if a != b {
+            changes.push((name, b.clone()));
+        }
+    };
+    text("nationality", &old.nationality, &new.nationality);
+    text("visa_status", &old.visa_status, &new.visa_status);
+    text("notice_period", &old.notice_period, &new.notice_period);
+    let (a, b) = (
+        old.expected_salary_sar.map(|s| s.to_string()),
+        new.expected_salary_sar.map(|s| s.to_string()),
+    );
+    text("expected_salary_sar", &a, &b);
+    text("phone", &old.phone, &new.phone);
+    text("linkedin_url", &old.linkedin_url, &new.linkedin_url);
+    changes
+}
+
+/// `UPDATE apply_profiles SET <changes>, updated_at WHERE id`, in a transaction.
+async fn update_profile(
+    tx: &mut sqlx::PgConnection,
+    id: i64,
+    changes: &[(&'static str, Option<String>)],
+    now: &str,
+) -> Result<(), sqlx::Error> {
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let mut sets = Vec::new();
+    for (i, (name, _)) in changes.iter().enumerate() {
+        let cast = match *name {
+            "expected_salary_sar" => "::integer",
+            "consented_at" => "::timestamp",
+            _ => "",
+        };
+        sets.push(format!("\"{name}\" = ${}{cast}", i + 2));
+    }
+    sets.push(format!(
+        "\"updated_at\" = ${}::timestamp",
+        changes.len() + 2
+    ));
+    let sql = format!(
+        "UPDATE \"apply_profiles\" SET {} WHERE \"apply_profiles\".\"id\" = $1",
+        sets.join(", ")
+    );
+    // The column names come from this module's constants, never from the request.
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id);
+    for (_, value) in changes {
+        query = query.bind(value.clone());
+    }
+    query.bind(now).execute(tx).await.map(|_| ())
+}
+
+async fn setup(
+    apply: &ApplyWrites,
+    write: Write,
+    user_id: i64,
+    refusal: &Refusal,
+) -> Option<Response> {
+    let ai = &apply.ai;
+    let pool = ai.db.primary();
+    let found = find_profile(pool, user_id).await?;
+    let old = found
+        .as_ref()
+        .map(|(_, p)| p.clone())
+        .unwrap_or_else(|| Profile {
+            state: "off".into(),
+            ..Profile::default()
+        });
+    let mut profile = old.clone();
+    assign_profile(&write.params, &mut profile)?;
+    // Missing consent or an invalid profile renders the form again (422): Rails.
+    if write.params.get("consent") != Some(&Json::String("1".into())) || !apply.valid(&profile)? {
+        return None;
+    }
+    let visit = match ai
+        .gate(
+            write.visit,
+            refusal,
+            &PROFILE_THROTTLE,
+            user_id,
+            &Busy::unread(),
+            SWITCH,
+        )
+        .await?
+    {
+        Ok(visit) => visit,
+        Err(refused) => return Some(refused),
+    };
+    let consented = apply.consented(&profile);
+    let version = apply.consent_version.clone();
+    let saved = async {
+        let mut tx = pool.begin().await?;
+        let now = timestamp(SystemTime::now());
+        let id = match &found {
+            Some((id, _)) => {
+                update_profile(&mut tx, *id, &profile_changes(&old, &profile), &now).await?;
+                *id
+            }
+            None => {
+                sqlx::query_scalar(
+                    "INSERT INTO \"apply_profiles\" (\"user_id\", \"nationality\", \"visa_status\", \
+                     \"notice_period\", \"expected_salary_sar\", \"phone\", \"linkedin_url\", \
+                     \"state\", \"consent_version\", \"consented_at\", \"saved_answers\", \
+                     \"created_at\", \"updated_at\") VALUES ($1, $2, $3, $4, $5, $6, $7, 'off', NULL, \
+                     NULL, '{}', $8::timestamp, $8::timestamp) RETURNING \"id\"",
+                )
+                .bind(user_id)
+                .bind(&profile.nationality)
+                .bind(&profile.visa_status)
+                .bind(&profile.notice_period)
+                .bind(profile.expected_salary_sar)
+                .bind(&profile.phone)
+                .bind(&profile.linkedin_url)
+                .bind(&now)
+                .fetch_one(&mut *tx)
+                .await?
+            }
+        };
+        if !consented {
+            // `give_consent!`: `update!(consent_version:, consented_at: Time.current, state: "on")`,
+            // the columns that change (`consented_at` always does).
+            let now = timestamp(SystemTime::now());
+            let state_was = if found.is_some() { profile.state.as_str() } else { "off" };
+            let mut changes: Vec<(&'static str, Option<String>)> = Vec::new();
+            let version_was = if found.is_some() { profile.consent_version.clone() } else { None };
+            if version_was.as_deref() != Some(version.as_str()) {
+                changes.push(("consent_version", Some(version.clone())));
+            }
+            changes.push(("consented_at", Some(now.clone())));
+            if state_was != "on" {
+                changes.push(("state", Some("on".into())));
+            }
+            update_profile(&mut tx, id, &changes, &now).await?;
+        }
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(())
+    }
+    .await;
+    if let Err(why) = saved {
+        return Some(server_error(ai, &visit, &why.to_string()));
+    }
+    redirect(
+        apply,
+        visit,
+        &write.base_url,
+        "/my-jobs",
+        Some(("notice", "seera_apply.flash.saved")),
+    )
+}
+
+async fn sending(
+    apply: &ApplyWrites,
+    write: Write,
+    user_id: i64,
+    refusal: &Refusal,
+) -> Option<Response> {
+    let ai = &apply.ai;
+    let pool = ai.db.primary();
+    let found = find_profile(pool, user_id).await?;
+    let state = match write.params.get("state") {
+        Some(Json::String(state)) if STATES.contains(&state.as_str()) => Some(state.clone()),
+        _ => None,
+    };
+    // What the action does past the rate limit, decided before it: the update's validations.
+    if let (Some(state), Some((_, profile))) = (&state, &found)
+        && (state == "off" || apply.consented(profile))
+        && !apply.valid(profile)?
+    {
+        return None;
+    }
+    let visit = match ai
+        .gate(
+            write.visit,
+            refusal,
+            &PROFILE_THROTTLE,
+            user_id,
+            &Busy::unread(),
+            SWITCH,
+        )
+        .await?
+    {
+        Ok(visit) => visit,
+        Err(refused) => return Some(refused),
+    };
+    let Some(state) = state else {
+        return visit.head_status(&ai.site, StatusCode::BAD_REQUEST);
+    };
+    let Some((id, profile)) = found.filter(|(_, p)| state == "off" || apply.consented(p)) else {
+        return redirect(apply, visit, &write.base_url, "/my-jobs/setup", None);
+    };
+    let mut changes: Vec<(&'static str, Option<String>)> = Vec::new();
+    if profile.state != state {
+        changes.push(("state", Some(state.clone())));
+    }
+    if state == "off" {
+        if profile.consent_version.is_some() {
+            changes.push(("consent_version", None));
+        }
+        if profile.consented {
+            changes.push(("consented_at", None));
+        }
+    }
+    let updated = async {
+        let mut tx = pool.begin().await?;
+        update_profile(&mut tx, id, &changes, &timestamp(SystemTime::now())).await?;
+        tx.commit().await
+    }
+    .await;
+    if let Err(why) = updated {
+        return Some(server_error(ai, &visit, &why.to_string()));
+    }
+    redirect(apply, visit, &write.base_url, "/my-jobs", None)
+}
+
+// --- applications ---
+
+async fn application(
+    apply: &ApplyWrites,
+    write: Write,
+    user_id: i64,
+    id: i64,
+    action: Action,
+    refusal: &Refusal,
+    headers: &axum::http::HeaderMap,
+) -> Option<Response> {
+    let ai = &apply.ai;
+    let trace = ai.trace(headers)?;
+    let visit = match ai
+        .gate(
+            write.visit,
+            refusal,
+            &APPLICATION_THROTTLE,
+            user_id,
+            &Busy::unread(),
+            SWITCH,
+        )
+        .await?
+    {
+        Ok(visit) => visit,
+        Err(refused) => return Some(refused),
+    };
+    let pool = ai.db.primary();
+    let found: Result<Option<i64>, _> = sqlx::query_scalar(
+        "SELECT \"id\" FROM \"apply_applications\" WHERE \"apply_applications\".\"user_id\" = $1 \
+         AND \"apply_applications\".\"id\" = $2 LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await;
+    match found {
+        Ok(Some(_)) => {}
+        // `RecordNotFound` after the counter: the HTML 404 page (a JSON one is Rails' own).
+        Ok(None) if visit.format != Format::Json => {
+            return Some(html::not_found(
+                &apply.not_found,
+                false,
+                Some(visit.request_id()),
+                visit.started(),
+            ));
+        }
+        Ok(None) => return None,
+        Err(why) => return Some(server_error(ai, &visit, &why.to_string())),
+    }
+    let now = timestamp(SystemTime::now());
+    let moved = match action {
+        Action::Approve => {
+            sqlx::query(
+                "UPDATE \"apply_applications\" SET \"approved_at\" = $2::timestamp, \"hold\" = NULL, \
+                 \"status\" = 'queued', \"updated_at\" = $2::timestamp WHERE \
+                 \"apply_applications\".\"id\" = $1 AND \"apply_applications\".\"status\" = 'needs_approval'",
+            )
+            .bind(id)
+            .bind(&now)
+            .execute(pool)
+            .await
+        }
+        _ => {
+            sqlx::query(
+                "UPDATE \"apply_applications\" SET \"hold\" = NULL, \"status\" = 'skipped', \
+                 \"updated_at\" = $2::timestamp WHERE \"apply_applications\".\"id\" = $1 AND \
+                 \"apply_applications\".\"status\" IN ('needs_approval', 'needs_answer', 'queued')",
+            )
+            .bind(id)
+            .bind(&now)
+            .execute(pool)
+            .await
+        }
+    };
+    let moved = match moved {
+        Ok(done) => done.rows_affected() == 1,
+        Err(why) => return Some(server_error(ai, &visit, &why.to_string())),
+    };
+    if moved && action == Action::Approve {
+        let job = Job {
+            class: "JobApplications::SendJob",
+            queue: "apply_browser",
+            arguments: vec![json!(id)],
+            locale: visit.locale,
+        };
+        let payload = job.payload_with_retry(Json::Bool(false), trace, SystemTime::now());
+        if let Err(why) = ai.redis.push("apply_browser", &payload).await {
+            return Some(server_error(ai, &visit, &why));
+        }
+    }
+    let flash = match (moved, action) {
+        (false, _) => ("alert", "seera_apply.flash.stale"),
+        (true, Action::Approve) => ("notice", "seera_apply.flash.approved"),
+        (true, _) => ("notice", "seera_apply.flash.skipped"),
+    };
+    redirect(apply, visit, &write.base_url, "/my-jobs", Some(flash))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes() {
+        assert_eq!(route("/my-jobs/sending"), Some((Action::Sending, None)));
+        assert_eq!(
+            route("/my-jobs/applications/5/approve"),
+            Some((Action::Approve, Some(5)))
+        );
+        assert_eq!(route("/my-jobs/applications/5/answer"), None);
+        assert_eq!(route("/my-jobs/applications/x/skip"), None);
+    }
+
+    #[test]
+    fn titles_as_preference_params_cuts_them() {
+        assert_eq!(
+            split_titles(" Backend  Engineer ,مطور، Backend Engineer\n\u{3000}Data\tLead ,, "),
+            vec!["Backend Engineer", "مطور", "Data Lead"]
+        );
+        let many: Vec<String> = (0..12).map(|i| format!("t{i}")).collect();
+        assert_eq!(split_titles(&many.join(",")).len(), 10);
+    }
+
+    #[test]
+    fn preference_params_as_permit_reads_them() {
+        let params = |v: Json| v.as_object().cloned().unwrap();
+        assert_eq!(
+            preference_params(&params(
+                json!({ "preference": { "titles": "a, b", "cities": ["", "riyadh", "riyadh", " "] } })
+            )),
+            Some(PreferenceParams {
+                titles: Some(vec!["a".into(), "b".into()]),
+                cities: Some(vec!["riyadh".into()]),
+            })
+        );
+        assert_eq!(
+            preference_params(&params(json!({ "preference": "x" }))),
+            None
+        );
+        assert_eq!(
+            preference_params(&params(json!({ "preference": { "cities": "riyadh" } }))),
+            None
+        );
+    }
+
+    #[test]
+    fn phones_and_linkedin_urls() {
+        assert!(phone_valid("+966 50 123 4567"));
+        assert!(phone_valid("05012345"));
+        assert!(!phone_valid("0501234"));
+        assert!(!phone_valid("+966-50"));
+        assert!(!phone_valid(""));
+        assert_eq!(
+            linkedin_valid("https://www.linkedin.com/in/sara"),
+            Some(true)
+        );
+        assert_eq!(linkedin_valid("https://LinkedIn.com"), Some(true));
+        assert_eq!(linkedin_valid("https://evil.com/linkedin.com"), Some(false));
+        assert_eq!(linkedin_valid("https://notlinkedin.com/in/x"), Some(false));
+        assert_eq!(linkedin_valid("http://linkedin.com"), None);
+        assert_eq!(linkedin_valid("https://linkedin.com/in/x?a=1"), None);
+        assert_eq!(linkedin_valid(""), None);
+    }
+
+    #[test]
+    fn salaries_as_the_action_reads_them() {
+        let mut profile = Profile::default();
+        let params = |v: Json| v.as_object().cloned().unwrap();
+        assign_profile(
+            &params(json!({ "profile": { "expected_salary_sar": " 25,000 " } })),
+            &mut profile,
+        )
+        .unwrap();
+        assert_eq!(profile.expected_salary_sar, Some(25_000));
+        assign_profile(
+            &params(json!({ "profile": { "nationality": " Saudi " } })),
+            &mut profile,
+        )
+        .unwrap();
+        assert_eq!(profile.expected_salary_sar, None);
+        assert_eq!(profile.nationality.as_deref(), Some("Saudi"));
+        assert_eq!(
+            assign_profile(
+                &params(json!({ "profile": { "expected_salary_sar": "1e3" } })),
+                &mut profile
+            ),
+            None
+        );
+    }
+}
