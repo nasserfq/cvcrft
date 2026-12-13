@@ -128,7 +128,7 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | AI translate | `RUST_ANYTHING_UNIT_AI_TRANSLATE` | `Api::TranslationsController#translate_professional_summary` and `#translate_job_descriptions` (`POST /api/translate_*`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the row and `AiTranslationJob` in Sidekiq. See AI requests |
 | AI generate | `RUST_ANYTHING_UNIT_AI_GENERATE` | `CvGenerationsController#create` (JSON, as the new page posts it), `#retry`, `#cancel` and `#regenerate` where no AI runs (`POST /cv_generations`, `/cv_generations/:id/retry`, `/cv_generations/:id/cancel`, `/cv_generations/:id/regenerate`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the `cv_generations` row and `CvGeneratorJob` in Sidekiq. See AI requests |
 | Coupons | `RUST_ANYTHING_UNIT_REDEEM_COUPON` | `ProfilesController#redeem_coupon` (`POST /profile/redeem_coupon`) for a signed-in user: the rate limit, `CouponService.redeem` (config/coupons.yml, the Redis redemption set, the bonus grant), the flash and the redirect. See Buying |
-| Buy credits | `RUST_ANYTHING_UNIT_CREDITS_PURCHASE` | `CreditsController#purchase` (`POST /credits/purchase`): the rate limit, the pending purchase, Moyasar's invoice, the redirect to its checkout. Off unless `MOYASAR_API_URL` is plain `http://` and `SENTRY_DSN` unset. See Buying |
+| Buy credits | `RUST_ANYTHING_UNIT_CREDITS_PURCHASE` | `CreditsController#purchase` (`POST /credits/purchase`): the rate limit, the pending purchase, Moyasar's invoice, the redirect to its checkout, over HTTPS (or plain `http://`). Off while `SENTRY_DSN` is set. See Buying and Buying over HTTPS |
 | Purchase complete | `RUST_ANYTHING_UNIT_CREDITS_COMPLETE` | `CreditsController#complete` (`GET /credits/complete`): `Checkout#settle!` (the invoice fetch, the grant, paid or failed) and the flash. Off as Buy credits. See Buying |
 | LinkedIn writes | `RUST_ANYTHING_UNIT_LINKEDIN_WRITES` | `LinkedinImportsController#update`, `#save_to_cv` (when the résumé exists) and `#destroy` (`PATCH`/`DELETE /linkedin-import/:id`, `POST /linkedin-import/:id/save-to-cv`). See LinkedIn import writes |
 | CV import | `RUST_ANYTHING_UNIT_CV_IMPORT` | `CvImportsController#create` (`POST /cv-import`, the builder's import dialog) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the PDF's text (`pdf_reader`), the encrypted `cv_imports` row, the free use (or the row destroyed at the limit) and `CvImportJob` in Sidekiq. See CV uploads |
@@ -1083,13 +1083,9 @@ Moyasar's error message → `failed` and "checkout failed"; anything raised → 
 `complete` reads the user's purchase; paid or without an invoice → the flash; else `settle!`: the
 invoice fetch, then under `FOR UPDATE` `failed` (expired, failed, canceled, from pending) or the
 grant (`purchase:<id>`, metadata pack and invoice id) and `paid`; then "credits added" or "pending".
-Both units stay off (`off:` in the log, Rails answers) unless `MOYASAR_API_URL` is plain `http://`
-and `SENTRY_DSN` is unset: Rust has no TLS client for Moyasar, and with a DSN Rails reports these
-actions' exceptions and `Rails.logger.error` lines to Sentry (and Net::HTTP's `sentry-trace` names an
-`http.client` span), which Rust does not send. `effects/sentry.rs` gives the email code's job
-headers with a DSN, but the job headers are all Rails reads there; here Sentry itself would miss a
-failed checkout, so the guard stays. Production sets neither, so there Rails keeps both until they
-are ported.
+Both units speak HTTPS to Moyasar (see Buying over HTTPS) and stay off (`off:` in the log, Rails
+answers) while `SENTRY_DSN` is set: with a DSN Rails reports these actions' exceptions to Sentry as
+error events Rust cannot give. Production sets one, so there Rails keeps both.
 The callback stays in shadow (see Billing).
 
 Recording: 24 `coupon-*`, 14 `credits-purchase-*` and 21 `credits-settle-*` cases in
@@ -1137,3 +1133,49 @@ dumps them decrypted with the three jobs. 67 `cw-*` cases in `inputs/coach_write
 rust/fixtures/coach_writes.rb --inputs`); 51 are Rust's, 16 Rails' on purpose (listed in the table's
 right column).
 
+## Buying over HTTPS
+
+`units/buy/moyasar.rs` talks to Moyasar over TLS as `Billing::MoyasarClient`'s Net::HTTP does with
+`use_ssl: true` and nothing else: `MOYASAR_API_URL` unset means `https://api.moyasar.com/v1`
+(production), `https://` or `http://` either way (`http://` is the recording's sink). reqwest's
+rustls with ring (`rustls-tls-manual-roots`; no OpenSSL, no aws-lc), its `ClientConfig` built in
+`tls_config`:
+
+| | Net::HTTP (Ruby 3.3, OpenSSL) | Rust |
+| --- | --- | --- |
+| trust | OpenSSL's default store: `SSL_CERT_FILE`, `SSL_CERT_DIR`, else the system bundle | the same places through `rustls-native-certs`, read once at start; an unreadable certificate skipped |
+| checks | the chain and the host name (`verify_hostname`) | the same (webpki) |
+| versions, ALPN, sessions | TLS 1.2+, no ALPN, a new session per `Net::HTTP.start` | TLS 1.2 and 1.3, no ALPN, resumption off |
+| timeouts | `open_timeout: 5` (TCP and handshake), `read_timeout: 15` | `connect_timeout` 5 s (the handshake included), `read_timeout` 15 s |
+| `Host` | the port only when not the scheme's (443, 80) | the same |
+| proxy | `http_proxy` (then `HTTP_PROXY`) for both schemes, `no_proxy`, loopback skipped | none: `http_proxy` or `HTTP_PROXY` set turns both units `off` |
+
+The request is the one Moyasar got before over `http://` (request line, Net::HTTP's headers in its
+order, Basic auth, the JSON body, `sentry-trace`/`baggage` as Rails sends them with no DSN); a
+failed handshake or an untrusted peer is an exception Rails does not rescue: the purchase `failed`
+and Rails' 500 page, as before for a refused connection. `cargo test` runs a TLS Moyasar on
+`localhost` with a CA made in the test (rcgen, tokio-rustls): the bytes it reads, and a peer outside
+the trusted roots refused.
+
+`SENTRY_DSN` keeps both units off. With a DSN, Rails' answer to an exception it does not rescue (a
+refused connection, a timeout, a TLS error, a bad invoice) is a Sentry error event that carries the
+Ruby backtrace (106 frames with source context for a refused connection), the cause chain
+(`Errno::ECONNREFUSED` and Net::HTTP's "Failed to open TCP connection" wrapper), 37 breadcrumbs
+(29 of them the request's SQL), the 246 loaded gems, the request as sentry-rails filters it, the
+`request_id` tag and the transaction's trace: what was captured from Rails with
+`fixtures/sentry_sink.rb`. Rust could send the class, message, tags, user and request, but not the
+backtrace or the SQL breadcrumbs, and Sentry groups by the backtrace, so Rust's events would form
+other issues, less useful than Rails'. The rescued paths (the `Rails.logger.error` log items,
+Net::HTTP's `http.client` span id in `sentry-trace`) could be matched; the guard is for the 500s,
+which cannot be told apart before the first write.
+
+Cross-check: `fixtures/moyasar-tls-cross-check` makes a CA and a `localhost` certificate (openssl),
+runs `fixtures/moyasar_tls_sink.rb` (a TLS Moyasar: invoices of 1900 made, others 503, every fetch
+paid) and the front door with `MOYASAR_API_URL=https://localhost:<port>/v1` and
+`SSL_CERT_FILE` on that CA (only those processes trust it), once with the units on and once with
+both `original`; `fixtures/moyasar_tls_cross_check.rb` buys as a fresh user on each side (a
+purchase, its completion, a purchase Moyasar refuses) and compares: the three requests Moyasar read
+(request line, headers in order with names case aside, Basic auth, body; each `baggage` what
+sentry-ruby gives for its `sentry-trace`), the answers (status, location, flash), the purchase and
+ledger rows and the balance, and that only Rails' side is in the fallback journal.
+`fixtures/cross-check` runs it. `rails-server` takes `BILLING_TESTERS` from the environment when set.

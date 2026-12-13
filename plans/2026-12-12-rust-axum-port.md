@@ -534,6 +534,24 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   test` 229; billing, coupon and OTP Rails tests 98 + 151 runs, no failures; packwerk, rubocop,
   brakeman clean.
 
+## Phase 5d status (buying over HTTPS)
+
+- `units/buy/moyasar.rs` speaks HTTPS: reqwest with rustls and ring (no OpenSSL, no aws-lc), the
+  system CA store read as OpenSSL reads it (`SSL_CERT_FILE`, `SSL_CERT_DIR`, the bundle) through
+  `rustls-native-certs`, host name verified, no ALPN, no resumption, `Host` without the scheme's
+  port, Net::HTTP's 5 s connect (handshake included) and 15 s read. `MOYASAR_API_URL` unset now
+  means Moyasar itself, as in Rails; `http://` stays for the recording. New `off:`: `http_proxy` or
+  `HTTP_PROXY` set (Net::HTTP would use it); CI's docker boot sets neither.
+- Kept: the `SENTRY_DSN` guard. Captured from Rails with the Sentry sink, a refused connection's
+  error event carries 106 Ruby frames with source context, the cause chain, 37 breadcrumbs (29 SQL),
+  246 modules: Rust could match class, message, tags, user and request, not the backtrace that
+  Sentry groups by, so its events would be other, poorer issues. Production sets a DSN, so Rails
+  still answers purchase and complete there; this removes the TLS blocker only.
+- Checked: `cargo test` (a TLS Moyasar with a CA made in the test: the request bytes, an untrusted
+  peer refused; the base and proxy rules), `fixtures/moyasar-tls-cross-check` (HTTPS sink, CA
+  trusted through `SSL_CERT_FILE` only; Rust and Rails send Moyasar the same three requests, answer
+  the same and write the same purchase and ledger rows), replay and the switch runs below.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

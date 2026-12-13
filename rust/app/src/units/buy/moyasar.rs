@@ -5,7 +5,9 @@
 //!   with Net::HTTP's headers (`Accept-Encoding`, `Accept: application/json`, `User-Agent: Ruby`,
 //!   `Host`, Basic auth of `MOYASAR_SECRET_KEY` and an empty password, `Content-Type` with a body)
 //!   and the `sentry-trace` and `baggage` sentry-ruby's Net::HTTP patch adds while Sentry has no DSN
-//!   (`effects::sentry`, for a request with no incoming trace: `super::incoming_trace`); 5 s to connect, 15 s to read, no redirects followed;
+//!   (`effects::sentry`, for a request with no incoming trace: `super::incoming_trace`); 5 s to connect
+//!   (TLS handshake included), 15 s to read, no redirects followed, no proxy; over HTTPS (the
+//!   default base) with the peer verified against the system's CA store (`tls_config`);
 //! - the answer: the body inflated as Net::HTTP inflates `gzip` and `deflate`, `presence || "{}"`,
 //!   `JSON.parse` as json 2.18 parses (comments, big numbers, invalid UTF-8 in strings, nesting
 //!   past 101 refused), a 2xx returned, anything else raised as `MoyasarClient::Error` once
@@ -465,9 +467,9 @@ pub fn url_encode(text: &str) -> String {
 
 /// The client, as `MoyasarClient.new` reads its settings.
 pub struct Moyasar {
-    /// `MOYASAR_API_URL`: `http://host[:port][/path]`.
+    /// `MOYASAR_API_URL`: `http[s]://host[:port][/path]`, the port always written.
     base: String,
-    /// `Host` as Net::HTTP writes it: the port only when it is not 80.
+    /// `Host` as Net::HTTP writes it: the port only when it is not the scheme's (80, 443).
     host: String,
     authorization: String,
     sentry: Sentry,
@@ -476,25 +478,37 @@ pub struct Moyasar {
 
 impl Moyasar {
     /// `Err` (the units stay off) for a blank `MOYASAR_SECRET_KEY` (`MoyasarClient.new` raises,
-    /// which the actions answer before any write Rust could share), an HTTPS base (Rust has no
-    /// TLS client yet: production's default), a base Ruby's `URI` might read otherwise, or Sentry
-    /// with a DSN (Net::HTTP's `sentry-trace` would name the request's span).
+    /// which the actions answer before any write Rust could share), a base Ruby's `URI` might
+    /// read otherwise, an `http_proxy` (Net::HTTP would go through it), or Sentry with a DSN
+    /// (Rails reports these actions' exceptions and logs to Sentry).
     pub fn from_env(env: &impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        Self::with_roots(env, native_roots)
+    }
+
+    /// `from_env` trusting the CAs `roots` gives (read only once the rest is settled).
+    fn with_roots(
+        env: &impl Fn(&str) -> Option<String>,
+        roots: impl FnOnce() -> rustls::RootCertStore,
+    ) -> Result<Self, String> {
         let key = env("MOYASAR_SECRET_KEY").unwrap_or_default();
         if key.chars().all(char::is_whitespace) {
             return Err("MOYASAR_SECRET_KEY is not set".into());
         }
         let base = env("MOYASAR_API_URL").unwrap_or_else(|| BASE_URL.into());
-        let rest = base.strip_prefix("http://").ok_or_else(|| {
-            format!("MOYASAR_API_URL {base:?}: Rust speaks plain http:// only (no TLS yet)")
-        })?;
+        let (scheme, rest, default_port) = if let Some(rest) = base.strip_prefix("https://") {
+            ("https", rest, 443)
+        } else if let Some(rest) = base.strip_prefix("http://") {
+            ("http", rest, 80)
+        } else {
+            return Err(format!("MOYASAR_API_URL {base:?}: not http:// or https://"));
+        };
         let (authority, path) = match rest.find('/') {
             Some(at) => rest.split_at(at),
             None => (rest, ""),
         };
         let (host, port) = match authority.rsplit_once(':') {
             Some((host, port)) => (host, port.parse::<u16>().map_err(|e| e.to_string())?),
-            None => (authority, 80),
+            None => (authority, default_port),
         };
         let plain = |text: &str, extra: &[u8]| {
             text.bytes()
@@ -503,16 +517,26 @@ impl Moyasar {
         if host.is_empty() || !plain(host, b"") || !plain(path, b"/_~") || path.ends_with('/') {
             return Err(format!("MOYASAR_API_URL {base:?}: not a plain URL"));
         }
+        // `Net::HTTP#proxy_uri` reads `http_proxy` (then `HTTP_PROXY`) for both schemes; Rust
+        // connects directly, as Net::HTTP does with neither set.
+        for name in ["http_proxy", "HTTP_PROXY"] {
+            if env(name).is_some_and(|v| !v.is_empty()) {
+                return Err(format!(
+                    "{name} is set: Net::HTTP would reach Moyasar through it"
+                ));
+            }
+        }
         let sentry = Sentry::from_env(env)?;
         if sentry.has_dsn() {
-            // With a DSN, Rails reports what these actions raise and log (`Rails.logger.error`)
-            // to Sentry, and Net::HTTP's `sentry-trace` names an `http.client` span of the
-            // request's transaction (none when the DSN's host is Moyasar's): Rust sends Sentry
-            // nothing, so it leaves both actions to Rails.
+            // With a DSN, Rails reports what these actions raise to Sentry as an error event
+            // (the Ruby backtrace, SQL and HTTP breadcrumbs, the loaded gems) Rust cannot give
+            // (rust/README.md, Buying over HTTPS): it leaves both actions to Rails.
             return Err("SENTRY_DSN is set: Rails reports Moyasar's errors to Sentry".into());
         }
         let credentials = base64::engine::general_purpose::STANDARD.encode(format!("{key}:"));
         let client = reqwest::Client::builder()
+            .use_preconfigured_tls(tls_config(roots()))
+            .no_proxy()
             .connect_timeout(Duration::from_secs(5))
             .read_timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
@@ -520,12 +544,12 @@ impl Moyasar {
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Self {
-            host: if port == 80 {
+            host: if port == default_port {
                 host.to_string()
             } else {
                 format!("{host}:{port}")
             },
-            base: format!("http://{host}:{port}{path}"),
+            base: format!("{scheme}://{host}:{port}{path}"),
             authorization: format!("Basic {credentials}"),
             sentry,
             client,
@@ -595,6 +619,36 @@ impl Moyasar {
             None => Answer::Raised("Moyasar: Zlib::DataError".into()),
         }
     }
+}
+
+/// OpenSSL's default store, as Net::HTTP trusts it with no `ca_file`: `SSL_CERT_FILE` and
+/// `SSL_CERT_DIR`, else the system's bundle (`rustls-native-certs` reads the same places). A
+/// certificate it cannot read is skipped, as OpenSSL skips it.
+fn native_roots() -> rustls::RootCertStore {
+    let mut roots = rustls::RootCertStore::empty();
+    let found = rustls_native_certs::load_native_certs();
+    for why in &found.errors {
+        eprintln!("front door: buy: Moyasar's CA store: {why}");
+    }
+    roots.add_parsable_certificates(found.certs);
+    roots
+}
+
+/// TLS as Net::HTTP sets it up with `use_ssl: true` and nothing else: the peer and its host name
+/// verified against `roots`, no ALPN, a fresh session every time (each `Net::HTTP.start` is a new
+/// connection object). TLS 1.2 and 1.3 through rustls and ring.
+fn tls_config(roots: rustls::RootCertStore) -> rustls::ClientConfig {
+    // ring, not aws-lc (no OpenSSL, no cmake); rustls marks it deprecated for having no
+    // post-quantum key exchange, which the image's OpenSSL 3.0 does not offer either.
+    #[allow(deprecated)]
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let mut config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("ring supports TLS 1.2 and 1.3")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    config.resumption = rustls::client::Resumption::disabled();
+    config
 }
 
 /// Net::HTTP's `inflater`: `gzip`, `x-gzip` and `deflate` through zlib (gzip or zlib headers
@@ -675,6 +729,196 @@ mod tests {
         assert!(Moyasar::from_env(&env("  ")).is_ok());
         let on = Moyasar::from_env(&env("https://key@o1.ingest.sentry.io/2"));
         assert!(on.err().is_some_and(|why| why.contains("SENTRY_DSN")));
+    }
+
+    #[test]
+    fn reads_the_base_as_net_http_does() {
+        let env = |base: Option<&'static str>, proxy: Option<&'static str>| {
+            move |name: &str| match name {
+                "MOYASAR_SECRET_KEY" => Some("sk_test".to_string()),
+                "MOYASAR_API_URL" => base.map(str::to_string),
+                "http_proxy" => proxy.map(str::to_string),
+                "RAILS_ENV" => Some("production".to_string()),
+                _ => None,
+            }
+        };
+        let read = |base, proxy| {
+            Moyasar::from_env(&env(base, proxy)).map(|m| (m.base.clone(), m.host.clone()))
+        };
+        // Production: no MOYASAR_API_URL, `BASE_URL` over HTTPS.
+        assert_eq!(
+            read(None, None),
+            Ok((
+                "https://api.moyasar.com:443/v1".to_string(),
+                "api.moyasar.com".to_string()
+            ))
+        );
+        assert_eq!(
+            read(Some("https://localhost:8443/v1"), None),
+            Ok((
+                "https://localhost:8443/v1".to_string(),
+                "localhost:8443".to_string()
+            ))
+        );
+        // The port Net::HTTP leaves out of `Host` is the scheme's.
+        assert_eq!(
+            read(Some("https://h.test:80"), None).map(|(_, host)| host),
+            Ok("h.test:80".to_string())
+        );
+        assert_eq!(
+            read(Some("http://127.0.0.1:4010/v1"), None),
+            Ok((
+                "http://127.0.0.1:4010/v1".to_string(),
+                "127.0.0.1:4010".to_string()
+            ))
+        );
+        assert_eq!(
+            read(Some("http://h.test"), None).map(|(_, host)| host),
+            Ok("h.test".to_string())
+        );
+        for refused in [
+            "ftp://h.test/v1",
+            "HTTPS://h.test/v1",
+            "https://u@h.test/v1",
+            "https://h.test/v1/",
+            "https://h.test:x/v1",
+            "https://[::1]/v1",
+            "https://h.test/v1?a",
+        ] {
+            assert!(read(Some(refused), None).is_err(), "{refused}");
+        }
+        assert!(read(None, Some("")).is_ok());
+        assert!(
+            read(None, Some("http://proxy.test:3128")).is_err_and(|why| why.contains("http_proxy"))
+        );
+    }
+
+    /// A Moyasar over TLS on 127.0.0.1 for `localhost`, its certificate from a CA made here: the
+    /// CA, and one request's bytes as the server read them once it has answered `answer`.
+    async fn tls_moyasar(
+        answer: &'static str,
+    ) -> (
+        u16,
+        rustls::pki_types::CertificateDer<'static>,
+        tokio::task::JoinHandle<Vec<u8>>,
+    ) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let ca_key = rcgen::KeyPair::generate().expect("a key");
+        let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
+        ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let ca = rcgen::CertifiedIssuer::self_signed(ca_params, ca_key).expect("a CA");
+        let key = rcgen::KeyPair::generate().expect("a key");
+        let cert = rcgen::CertificateParams::new(vec!["localhost".to_string()])
+            .expect("params")
+            .signed_by(&key, &ca)
+            .expect("a certificate");
+        #[allow(deprecated)]
+        let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+        let server = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("versions")
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![cert.der().clone()],
+                rustls::pki_types::PrivateKeyDer::Pkcs8(key.serialize_der().into()),
+            )
+            .expect("a server config");
+        let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(server));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bound");
+        let port = listener.local_addr().expect("an address").port();
+        let task = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.expect("a connection");
+            let Ok(mut tls) = acceptor.accept(tcp).await else {
+                return Vec::new();
+            };
+            let mut seen = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                let n = tls.read(&mut chunk).await.expect("read");
+                seen.extend_from_slice(&chunk[..n]);
+                let Some(end) = seen.windows(4).position(|w| w == b"\r\n\r\n") else {
+                    continue;
+                };
+                let head = String::from_utf8_lossy(&seen[..end]).to_ascii_lowercase();
+                let length = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length: "))
+                    .map_or(0, |n| n.parse::<usize>().expect("a length"));
+                if seen.len() >= end + 4 + length || n == 0 {
+                    break;
+                }
+            }
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{answer}",
+                answer.len()
+            );
+            tls.write_all(reply.as_bytes()).await.expect("written");
+            tls.shutdown().await.ok();
+            seen
+        });
+        (port, ca.der().clone(), task)
+    }
+
+    fn tls_env(port: u16) -> impl Fn(&str) -> Option<String> {
+        move |name: &str| match name {
+            "MOYASAR_SECRET_KEY" => Some("sk_test_tls".to_string()),
+            "MOYASAR_API_URL" => Some(format!("https://localhost:{port}/v1")),
+            "RAILS_ENV" => Some("production".to_string()),
+            _ => None,
+        }
+    }
+
+    #[tokio::test]
+    async fn speaks_tls_as_net_http_does() {
+        let (port, ca, server) = tls_moyasar(r#"{"id":"inv_tls","url":"u"}"#).await;
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(ca).expect("the CA");
+        let moyasar = Moyasar::with_roots(&tls_env(port), || roots).expect("loads");
+        let answer = moyasar
+            .create_invoice(r#"{"amount":1900}"#.to_string())
+            .await;
+        assert_eq!(
+            answer,
+            Answer::Data(hash(&[("id", s("inv_tls")), ("url", s("u"))]))
+        );
+        let seen = String::from_utf8(server.await.expect("served")).expect("text");
+        let (head, body) = seen.split_once("\r\n\r\n").expect("a head");
+        assert_eq!(body, r#"{"amount":1900}"#);
+        let mut lines = head.split("\r\n");
+        assert_eq!(lines.next(), Some("POST /v1/invoices HTTP/1.1"));
+        // Net::HTTP's headers in its order (case aside, which HTTP ignores), then the body's length.
+        let auth = base64::engine::general_purpose::STANDARD.encode("sk_test_tls:");
+        let expected = [
+            "accept-encoding: gzip;q=1.0,deflate;q=0.6,identity;q=0.3".to_string(),
+            "accept: application/json".to_string(),
+            "user-agent: Ruby".to_string(),
+            format!("host: localhost:{port}"),
+            format!("authorization: Basic {auth}"),
+            "content-type: application/json".to_string(),
+        ];
+        let lines: Vec<String> = lines.map(str::to_string).collect();
+        assert_eq!(&lines[..expected.len()], &expected[..], "{head}");
+        let rest: Vec<&str> = lines[expected.len()..]
+            .iter()
+            .map(|l| l.split_once(": ").map_or(l.as_str(), |(name, _)| name))
+            .collect();
+        assert_eq!(
+            rest,
+            ["sentry-trace", "baggage", "content-length"],
+            "{head}"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_peer_it_does_not_trust() {
+        let (port, _, server) = tls_moyasar("{}").await;
+        let moyasar =
+            Moyasar::with_roots(&tls_env(port), rustls::RootCertStore::empty).expect("loads");
+        let answer = moyasar.fetch_invoice("inv_tls").await;
+        assert!(matches!(answer, Answer::Raised(_)), "{answer:?}");
+        assert!(server.await.expect("served").is_empty());
     }
 
     #[test]

@@ -53,3 +53,7 @@ rust/fixtures/ai-writes-cross-check
 # The Coach and Seera Apply writes, Rails and Rust in turn through a running front door (release
 # build), the coach's /cable stream included.
 rust/fixtures/coach-writes-cross-check
+
+# Buying over HTTPS, Rails and Rust in turn through a running front door (release build), Moyasar
+# a local TLS sink whose CA only those processes trust.
+rust/fixtures/moyasar-tls-cross-check
