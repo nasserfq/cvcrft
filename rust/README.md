@@ -15,7 +15,7 @@ answer itself (see Units). Plan:
 | `app/src/units/admin/` | The admin panel's read pages: Administrate's views as strings (`page.rs`), the Basic auth and queries (`mod.rs`), the Health page and its Redis client (`health.rs`). See Admin. |
 | `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
-| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `auth.jsonl` the login page, logout and the email code (`fixtures/seed.rb --auth-inputs`, see Sign-in and Email code), `admin.jsonl` the admin pages (`fixtures/seed.rb --admin-inputs`), `ai.jsonl` the imports and AI tools polling endpoints (written by `fixtures/seed_ai.rb --inputs`), `coach.jsonl` the Coach and Seera Apply pages (`fixtures/seed_coach.rb --inputs`). |
+| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `auth.jsonl` the login page, logout and the email code (`fixtures/seed.rb --auth-inputs`, see Sign-in and Email code), `admin.jsonl` the admin pages (`fixtures/seed.rb --admin-inputs`), `ai.jsonl` the imports and AI tools polling endpoints (written by `fixtures/seed_ai.rb --inputs`), `coach.jsonl` the Coach and Seera Apply pages (`fixtures/seed_coach.rb --inputs`), `ai_writes.jsonl` the AI requests (`fixtures/ai_writes.rb --inputs`). |
 | `rails-server` | Starts Rails for record, replay and a local front door: production env behind Thruster (or `RUST_RECORD_ENV=test`), feature flags off, no cloud keys. `--front-door` puts the front door between Thruster and Puma. `--prepare` sets up its database and Vite build. `--runner FILE` runs `bin/rails runner FILE` in the same environment. |
 | `front-door` | The build replay tests: `rails-server --front-door`, Thruster → front door → Puma as in the image. |
 | `app-cases/` | The recording. Git-ignored: `bin/rust-record` writes it again. |
@@ -117,6 +117,7 @@ back.
 | Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
 | Send code | `RUST_ANYTHING_UNIT_SEND_OTP` | `AuthController#send_otp` (`POST /auth/send_otp`) for a visitor who is not signed in: both rate limits in Solid Cache, the code's row, `SendOtpEmailJob` in Sidekiq, the flash and the redirect. See Email code |
 | Verify code | `RUST_ANYTHING_UNIT_VERIFY_OTP` | `AuthController#verify_otp` (`POST /auth/verify_otp`) for a visitor who is not signed in: the rate limit, `verify!`, the user and their consent, Devise's sign-in on the session, the flash and the redirect. See Email code |
+| AI translate | `RUST_ANYTHING_UNIT_AI_TRANSLATE` | `Api::TranslationsController#translate_professional_summary` and `#translate_job_descriptions` (`POST /api/translate_*`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the row and `AiTranslationJob` in Sidekiq. See AI requests |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -831,3 +832,47 @@ sends each request to Rust or to Rails on purpose: a code Rust sends is mailed b
 running Rust's job and signs in through Rails; a code Rails sends signs in through Rust and Rails
 reads that session as signed in (`GET /auth/status`), with a new session id and the same CSRF
 token; Rails and Rust count one send limit and one attempt count between them.
+
+## AI requests
+
+Phase 4b: the POSTs that start AI work, with every effect Rails has before its Sidekiq worker
+takes over (`app/src/units/ai_writes/`, shared parts in `mod.rs`). Rails' worker then calls the AI
+provider on a job Rust queued exactly as on its own.
+
+| Effect | As Rails writes it |
+| --- | --- |
+| `rate_limit_per_user` (`translate`: 20 a minute per user) | `Rails.cache.increment` on Solid Cache (`effects/solid_cache.rs`), key `production:rate-limit:api/translations:translate:<user id>`, as the email code's counters. Past the limit: 429 JSON for `Accept: application/json`, else `redirect_back` (no `Referer`: `/`; a `Referer` on the request's own base URL: itself) with the `ux_i18n.rate_limited` flash |
+| `refuse_when_ai_busy` (`AiCircuit.busy?`) | read before the counter: the `production:ai_circuit:open_until` row (`solid_cache::read`; live: busy; expired: deleted after the counter, as `Rails.cache.read` deletes it), then `LLEN queue:default` against `AI_QUEUE_LIMIT` (default 200). Busy: as the rate limit, with `ux_i18n.ai_busy` and `Retry-After: 60` |
+| the free use (`UsageGate.allow!` → `UserUsageLimits#consume!`) | the user row `FOR UPDATE`, the count again (5 less the higher of the counter and the completed rows), the counter `+ 1` without `updated_at` (`update_counters`), one transaction. None left: `render_translation_limit`'s 429 (`limit_reached`) |
+| the row | `ai_translations`: `pending`, `AiModel.default` (`AI_MODEL`, default `gpt-4.1-mini`), `metadata` with the request's options and a new 24-hex `job_id` |
+| the job | `AiTranslationJob.perform_async(text, user id, résumé id, metadata + translation_id)` (`effects/sidekiq.rs`, `NativeJob`): `get_sidekiq_options` (`retry: 3`, `queue`, `backtrace: true`), `args`, `class`, `jid`, `created_at`, sentry-sidekiq's `trace_propagation_headers`, `enqueued_at`, in Sidekiq's order |
+
+Who Rust serves, besides what `units::writes` reads (session, CSRF token, a JSON or form body):
+no `analytics_consent` cookie (`track_event` sends to PostHog), no `Sentry-Trace` or `baggage`
+header, billing off for the user (`BILLING_ENABLED`, `BILLING_TESTERS`: credit charges, refunds and
+`credits_upsell` stay in Rails), no redeemed coupon (Redis; coupons change the allowance), a résumé
+id that is blank or the user's own, text without NUL, job descriptions that are objects of text.
+The texts Rails checks give its 422s (`Arabic text is required`, the job descriptions' two, the
+model's `too short`/`too long` in English, as `i18n.fallbacks` gives them in Arabic too).
+Everything that could send a request to Rails is decided before the first write.
+
+Stays in Rails, and why: a résumé that is not the user's (the `rescue` prints the exception's
+message), billing testers and coupon users, the uploads (`POST /cv-import`, `/linkedin-import`,
+`/cv-analysis`: see below), CV generation (create, retry, cancel, regenerate, resume_draft), and
+every job. A push that fails after the row is saved fails the row as `translation_enqueue_failed`
+does, but its 500's `message` is Rust's error text, not Ruby's (Redis was answering `LLEN` a moment
+before, so this needs Redis to fail between two calls). The units are off while `SENTRY_DSN` is
+set, as the email code's are.
+
+Recording: `fixtures/ai_writes.rb` (`reset` in `db-reset.sh`, `dump` in `db-dump.sh`) seeds a user
+per case under `@ai4b.rust.test` (a rate-limit entry lives a minute, so cases never share one),
+their résumés, legacy completed rows and pre-filled rate limits, a coupon redemption, and prints the
+counters, rows, rate-limit entries and jobs after every request (random ids, times and trace ids as
+checks). `ai_writes.rb --inputs` writes the 26 cases of `inputs/ai_writes.jsonl` (`ai-write-*`).
+The `translation-job-id` normalizer hides the answer's random `job_id`. The AI breaker is global, so
+replay cannot hold it open for one case: `fixtures/ai-writes-cross-check` (run by
+`fixtures/cross-check`) checks it with Rails' own code: a translation Rust queued is read by Rails
+and completed by `AiTranslationJob` (the AI reply stubbed); Rails and Rust share one free counter and
+one rate-limit count; Rust refuses while Rails' breaker is open or the queue is full, and deletes an
+expired breaker entry.
+

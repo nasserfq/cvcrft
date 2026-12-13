@@ -46,3 +46,6 @@ rust/rails-server --runner rust/fixtures/verify.rb rust/fixtures/rust.json
 
 # The email code, Rails and Rust in turn through a running front door (release build).
 rust/fixtures/otp-cross-check
+
+# The AI requests, Rails and Rust in turn through a running front door (release build).
+rust/fixtures/ai-writes-cross-check

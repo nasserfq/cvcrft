@@ -138,6 +138,60 @@ impl Redis {
     }
 }
 
+impl Redis {
+    /// `Sidekiq::Queue.new(queue).size`: `LLEN queue:<queue>`, which `AiCircuit.queue_size` reads.
+    pub async fn queue_size(&self, queue: &str) -> Result<i64, String> {
+        tokio::time::timeout(TIMEOUT, self.queue_size_now(queue))
+            .await
+            .map_err(|_| "Redis did not answer in time".to_string())?
+    }
+
+    async fn queue_size_now(&self, queue: &str) -> Result<i64, String> {
+        let stream = TcpStream::connect((self.host.as_str(), self.port))
+            .await
+            .map_err(|e| format!("Redis {}:{}: {e}", self.host, self.port))?;
+        let mut stream = BufReader::new(stream);
+        let db = self.db.to_string();
+        let mut setup: Vec<Vec<&[u8]>> = Vec::new();
+        match (&self.username, &self.password) {
+            (Some(user), Some(password)) => {
+                setup.push(vec![b"AUTH", user.as_bytes(), password.as_bytes()]);
+            }
+            (None, Some(password)) => setup.push(vec![b"AUTH", password.as_bytes()]),
+            _ => {}
+        }
+        if self.db != 0 {
+            setup.push(vec![b"SELECT", db.as_bytes()]);
+        }
+        if !setup.is_empty() {
+            send(&mut stream, &setup).await?;
+        }
+        let list = format!("queue:{queue}");
+        let command: [&[u8]; 2] = [b"LLEN", list.as_bytes()];
+        let mut out = Vec::new();
+        out.extend_from_slice(b"*2\r\n");
+        for arg in command {
+            out.extend_from_slice(format!("${}\r\n", arg.len()).as_bytes());
+            out.extend_from_slice(arg);
+            out.extend_from_slice(b"\r\n");
+        }
+        stream
+            .get_mut()
+            .write_all(&out)
+            .await
+            .map_err(|e| format!("Redis: {e}"))?;
+        let mut line = String::new();
+        stream
+            .read_line(&mut line)
+            .await
+            .map_err(|e| format!("Redis: {e}"))?;
+        line.trim_end()
+            .strip_prefix(':')
+            .and_then(|n| n.parse().ok())
+            .ok_or_else(|| format!("Redis: unexpected reply {line:?}"))
+    }
+}
+
 /// Writes `commands` in one go (a pipeline) and reads one reply each: `Err` on an error reply.
 async fn send(stream: &mut BufReader<TcpStream>, commands: &[Vec<&[u8]>]) -> Result<(), String> {
     let mut out = Vec::new();
@@ -209,6 +263,52 @@ impl Job<'_> {
         item.insert("wrapped".into(), Value::from(self.class));
         item.insert("args".into(), Value::Array(vec![active_job]));
         item.insert("class".into(), Value::from("Sidekiq::ActiveJob::Wrapper"));
+        item.insert("jid".into(), Value::String(jid));
+        item.insert("created_at".into(), Value::from(millis));
+        item.insert(
+            "trace_propagation_headers".into(),
+            Value::Object(sentry.trace_propagation_headers()),
+        );
+        item.insert("enqueued_at".into(), Value::from(millis));
+        Value::Object(item).to_string()
+    }
+}
+
+/// `SomeJob.perform_async(*args)` for a plain `Sidekiq::Job` (no ActiveJob): Sidekiq 8.1's
+/// `normalize_item` merges the class's `get_sidekiq_options` (Sidekiq's defaults `retry` and
+/// `queue`, then the keys `sidekiq_options` added, in that order) with `args` and `class`, adds
+/// `jid` and `created_at`; sentry-sidekiq adds `trace_propagation_headers` and `atomic_push`
+/// `enqueued_at`.
+pub struct NativeJob<'a> {
+    pub class: &'a str,
+    /// `get_sidekiq_options` as the class sets them, in their order (`queue` among them).
+    pub options: &'a [(&'a str, Value)],
+    pub args: Vec<Value>,
+}
+
+impl NativeJob<'_> {
+    /// The queue `options` name.
+    pub fn queue(&self) -> &str {
+        self.options
+            .iter()
+            .find(|(key, _)| *key == "queue")
+            .and_then(|(_, queue)| queue.as_str())
+            .unwrap_or("default")
+    }
+
+    /// The JSON Sidekiq pushes, at `now`, with `trace_propagation_headers` from `sentry`.
+    pub fn payload(&self, sentry: &Sentry, now: SystemTime) -> String {
+        let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
+        let millis = u64::try_from(since.as_millis()).unwrap_or(u64::MAX);
+        let mut jid = [0u8; 12];
+        getrandom::fill(&mut jid).expect("the system's random numbers");
+        let jid: String = jid.iter().map(|b| format!("{b:02x}")).collect();
+        let mut item = Map::new();
+        for (key, value) in self.options {
+            item.insert((*key).into(), value.clone());
+        }
+        item.insert("args".into(), Value::Array(self.args.clone()));
+        item.insert("class".into(), Value::from(self.class));
         item.insert("jid".into(), Value::String(jid));
         item.insert("created_at".into(), Value::from(millis));
         item.insert(
@@ -320,5 +420,46 @@ mod tests {
         assert_eq!(payload["created_at"], json!(1_797_112_341_250u64));
         assert_eq!(payload["jid"].as_str().map(str::len), Some(24));
         assert_eq!(args["job_id"].as_str().map(str::len), Some(36));
+    }
+
+    #[test]
+    fn native_payload_as_sidekiq_pushes_it() {
+        let sentry = Sentry::from_env(|name| (name == "RAILS_ENV").then(|| "production".into()))
+            .expect("no DSN");
+        let options = [
+            ("retry", json!(3)),
+            ("queue", json!("default")),
+            ("backtrace", json!(true)),
+        ];
+        let job = NativeJob {
+            class: "AiTranslationJob",
+            options: &options,
+            args: vec![
+                json!("نص"),
+                json!(7),
+                Value::Null,
+                json!({"temperature": 0.7}),
+            ],
+        };
+        assert_eq!(job.queue(), "default");
+        let now = UNIX_EPOCH + Duration::new(1_797_112_341, 250_978_834);
+        let payload: Value = serde_json::from_str(&job.payload(&sentry, now)).expect("json");
+        let keys: Vec<&String> = payload.as_object().expect("an object").keys().collect();
+        assert_eq!(
+            keys,
+            [
+                "retry",
+                "queue",
+                "backtrace",
+                "args",
+                "class",
+                "jid",
+                "created_at",
+                "trace_propagation_headers",
+                "enqueued_at"
+            ]
+        );
+        assert_eq!(payload["args"][3]["temperature"], json!(0.7));
+        assert_eq!(payload["created_at"], payload["enqueued_at"]);
     }
 }

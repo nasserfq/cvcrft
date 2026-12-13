@@ -10,3 +10,5 @@ url="${DATABASE_URL%/}"
 psql "$url" -X -q -A -t -v ON_ERROR_STOP=1 -f rust/fixtures/db-dump.sql
 # The email code cases' rows, cache entries and jobs (fixtures/otp_state.rb).
 ruby rust/fixtures/otp_state.rb dump
+# The AI requests' users, rows, rate limits and jobs (fixtures/ai_writes.rb).
+ruby rust/fixtures/ai_writes.rb dump

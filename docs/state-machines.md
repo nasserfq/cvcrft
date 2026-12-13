@@ -52,6 +52,10 @@ States: closed → open (5 provider failures — throttling, 5xx, timeouts, lost
 - Coach: `TurnJob` never re-raises, so an `OpenError` ends the turn and refunds it like any other error
   (not sent to Sentry).
 - Regenerate runs inline: an `OpenError` refunds, releases the claim and shows `ux_i18n.ai_busy`.
+- The Rust front door's AI requests (`rust/app/src/units/ai_writes/`) read the same state before
+  answering: the `ai_circuit:open_until` Solid Cache row (an expired one deleted, as `Rails.cache.read`
+  does) and `LLEN queue:<queue>` against `AI_QUEUE_LIMIT`. They never write the breaker. A change to
+  `OPEN_KEY`, the cache format or `busy?` must change them too.
 
 ## StaleWorkSweeperJob
 
@@ -126,6 +130,12 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `sidekiq_retries_exhausted` / the sweeper (refunds via `AiTranslationJob.refund_overage`).
 - Terminal: completed, failed (job returns early on both).
 - Job: `retry: 3`, backoff `5 * (count + 1)` s.
+- The Rust front door also makes the pending row (`rust/app/src/units/ai_writes/translations.rs`, switch
+  `RUST_ANYTHING_UNIT_AI_TRANSLATE`; rust/README.md, AI requests) for a user billing is off for: the same
+  rate limit, `AiCircuit.busy?` read, free use taken under the user row lock, row, then
+  `AiTranslationJob` pushed with Rails' arguments. A failed push fails the row as
+  `translation_enqueue_failed` does. A change to the request actions, `build_translation`, the job's
+  arguments or `sidekiq_options` must change it too, or set the switch to `original`.
 - Status: `GET /api/translation_status/:job_id`, answered from the row; 404 `not_found` if none.
 - Pollers: `pollTranslation` in `app/frontend/components/MultiStepResumeForm.jsx` — 1 s × 30, then 5 s,
   up to 45 min; the result is applied to form state even after the "taking longer" notice.
@@ -285,6 +295,9 @@ wallet change stays in Rails; change both together.
 `users.summary_translations_count`, `jobs_translations_count`, `job_based_generations_count`,
 `document_ai_count`, `job_applications_count` (Seera Apply sends, consumed only after a confirmed send). Only increase, only via `UserUsageLimits#consume!` (`accounts/app/services/user_usage_limits.rb`)
 under the user row lock. `UsageGate.allow!` uses them before credits. Never decremented on failure.
+The Rust front door's translation requests take a free use the same way (row `FOR UPDATE`, the count
+again, `+ 1` with no `updated_at`), only for users billing is off for and with no coupon; credit
+charges stay in Rails.
 
 ## OTP
 

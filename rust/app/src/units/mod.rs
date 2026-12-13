@@ -9,6 +9,7 @@
 
 pub mod admin;
 pub mod ai_tools;
+pub mod ai_writes;
 pub mod app_page;
 pub mod billing;
 pub mod coach;
@@ -426,6 +427,31 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 }
             }
             Err(why) => eprintln!("front door: {} off: {why}", ai_tools::SWITCH),
+        }
+    }
+    // The POSTs that start AI work: rate limits, the breaker, free counters, rows and jobs.
+    if on(ai_writes::translations::SWITCH) {
+        let loaded = site().and_then(|site| {
+            ai_writes::AiWrites::load(
+                root,
+                site,
+                db.clone(),
+                crate::effects::pg::Databases::from_env(),
+                |name| std::env::var(name).ok(),
+            )
+        });
+        match loaded {
+            Ok(writes) => {
+                let writes = Arc::new(writes);
+                for path in ai_writes::translations::PATHS {
+                    let writes = writes.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| ai_writes::translations::serve(writes, state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", ai_writes::translations::SWITCH),
         }
     }
     if on(coach::SWITCH) {

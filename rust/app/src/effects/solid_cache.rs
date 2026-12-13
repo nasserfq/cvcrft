@@ -191,6 +191,72 @@ fn load_marshal_fixnum(bytes: &[u8]) -> Option<i64> {
     (marshal_fixnum(value)?.as_slice() == bytes).then_some(value)
 }
 
+/// What `Rails.cache.read(key)` finds, as far as `AiCircuit.open?` asks (`read(key).present?`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Read {
+    /// No row for the key (or a row for another key with the same hash).
+    Missing,
+    /// A live entry whose value is an Integer (`present?`).
+    Live,
+    /// An entry past its `expires_at`: `Store#read` deletes it (`delete_entry`) and answers nil.
+    Expired,
+    /// Anything else (a version, compression, a value that is not an Integer): Rails answers.
+    Unknown,
+}
+
+/// The entry's state at `now`, from the coder's header: an uncompressed Marshal payload with no
+/// version, whose value is a Fixnum (`i`) or a positive Bignum (`l+`), as `Integer#to_i` writes.
+pub fn read_payload(payload: &[u8], now: SystemTime) -> Read {
+    if payload.len() < HEADER + 3 || payload[..2] != SIGNATURE {
+        return Read::Unknown;
+    }
+    let expires_at = f64::from_le_bytes(payload[3..11].try_into().expect("8 bytes"));
+    let version_length = i32::from_le_bytes(payload[11..15].try_into().expect("4 bytes"));
+    let value = &payload[HEADER..];
+    let integer =
+        value.starts_with(&[0x04, 0x08, b'i']) || value.starts_with(&[0x04, 0x08, b'l', b'+']);
+    if payload[2] != OBJECT_DUMP_TYPE || version_length != -1 || !integer {
+        return Read::Unknown;
+    }
+    let Ok(now) = now.duration_since(UNIX_EPOCH) else {
+        return Read::Unknown;
+    };
+    // `Entry#expired?`: `expires_at` set and not after now.
+    if expires_at >= 0.0 && expires_at <= now.as_secs_f64() {
+        Read::Expired
+    } else {
+        Read::Live
+    }
+}
+
+/// `SolidCache::Entry.read(key)`: the row by `key_hash`, kept only when its key is this one.
+pub async fn read(pool: &sqlx::PgPool, key: &str, now: SystemTime) -> Result<Read, sqlx::Error> {
+    let row: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT \"solid_cache_entries\".\"key\", \"solid_cache_entries\".\"value\" \
+         FROM \"solid_cache_entries\" WHERE \"solid_cache_entries\".\"key_hash\" = $1",
+    )
+    .bind(key_hash(key))
+    .fetch_optional(pool)
+    .await?;
+    Ok(match row {
+        Some((stored_key, value)) if stored_key.as_slice() == key.as_bytes() => {
+            read_payload(&value, now)
+        }
+        _ => Read::Missing,
+    })
+}
+
+/// `SolidCache::Entry.delete_by_key(key)`, as `Store#read` runs it on an expired entry.
+pub async fn delete(pool: &sqlx::PgPool, key: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM \"solid_cache_entries\" WHERE \"solid_cache_entries\".\"key_hash\" = $1",
+    )
+    .bind(key_hash(key))
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,5 +358,39 @@ mod tests {
             namespaced("production", "rate-limit:auth:otp-send-ip:1.2.3.4").as_deref(),
             Some("production:rate-limit:auth:otp-send-ip:1.2.3.4")
         );
+    }
+
+    #[test]
+    fn reads_the_breaker_entry() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_000_000);
+        // `Rails.cache.write(k, 1_000_060, expires_in: 60)`: a Bignum past 2**30.
+        let mut payload = SIGNATURE.to_vec();
+        payload.push(OBJECT_DUMP_TYPE);
+        payload.extend_from_slice(&1_000_060.0f64.to_le_bytes());
+        payload.extend_from_slice(&(-1i32).to_le_bytes());
+        payload.extend_from_slice(&[
+            0x04, 0x08, b'l', b'+', 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00,
+        ]);
+        assert_eq!(read_payload(&payload, now), Read::Live);
+        assert_eq!(
+            read_payload(&payload, now + Duration::from_secs(60)),
+            Read::Expired
+        );
+        assert_eq!(
+            read_payload(&dump(3, 1_000_001.0).expect("a value"), now),
+            Read::Live
+        );
+        assert_eq!(
+            read_payload(&dump(3, -1.0).expect("a value"), now),
+            Read::Live
+        );
+        let mut versioned = payload.clone();
+        versioned[11..15].copy_from_slice(&3i32.to_le_bytes());
+        assert_eq!(read_payload(&versioned, now), Read::Unknown);
+        let mut text = payload[..HEADER].to_vec();
+        text.extend_from_slice(b"\x04\x08I\"\x06x\x06:\x06ET");
+        assert_eq!(read_payload(&text, now), Read::Unknown);
+        assert_eq!(read_payload(b"", now), Read::Unknown);
     }
 }
