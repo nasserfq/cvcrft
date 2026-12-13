@@ -27,7 +27,7 @@ module MoyasarTlsCrossCheck
 
   def run(side, *paths)
     if side == "compare"
-      rust, rails = paths.map { |path| Marshal.load(File.binread(path)) }
+      rust, rails = paths.map { |path| JSON.parse(File.read(path), symbolize_names: true) }
       compare(rust, rails)
       ActiveRecord::Base.uncached { clean! }
       pp rust[:requests] if ENV["MOYASAR_TLS_SHOW"]
@@ -44,7 +44,7 @@ module MoyasarTlsCrossCheck
     ActiveRecord::Base.uncached do
       clean! if side == "rust"
       seen = buy(user(side), rails: side == "rails")
-      File.binwrite(paths.fetch(0), Marshal.dump(seen.except(:user, :purchases).merge(statuses: seen[:purchases].map(&:status))))
+      File.write(paths.fetch(0), seen.except(:user, :purchases).merge(statuses: seen[:purchases].map(&:status)).to_json)
     end
   ensure
     @http&.finish
