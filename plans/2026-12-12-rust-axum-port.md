@@ -447,8 +447,13 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   keys derived from `SECRET_KEY_BASE` (off when the credentials hold keys of their own), the
   `document_ai` free use, and `CvImportJob`/`CvAnalysisJob` pushed. Both ways: the Rust tests
   decrypt Rails' messages, `ai-writes-cross-check` G has Rails decrypt Rust's and compare with its
-  own services. 27 `up-write-*` cases (`fixtures/upload_writes.rb`); replay 841/841, fallback
-  32.2% (271/841).
+  own services. 27 `up-write-*` cases (`fixtures/upload_writes.rb`, 16 answered by Rust); replay
+  841/841, fallback 32.2% (271/841); both upload switches `original` 841/841, 34.1% (287/841);
+  every switch `original` 841/841, 833 to Rails (the rest Thruster cache hits). `cross-check`
+  (both passes, G included), `multipart-cross-check` (3000 bodies, 0 different) and
+  `pdf-text-cross-check` (720 PDFs, 903 reads as the gem, 537 left to Rails, 0 different) ok.
+  `ai_writes_cross_check.rb` now starts the AI tables' sequences past every row: `seed.rb`
+  restarts them below the legacy translations a replay's last `db-reset.sh` leaves.
 
 ## Sentry status (email code with `SENTRY_DSN`)
 

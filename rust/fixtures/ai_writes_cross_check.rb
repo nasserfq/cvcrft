@@ -48,6 +48,9 @@ module AiWritesCrossCheck
     base = URI(ENV.fetch("FRONT_DOOR_URL"))
     @http = Net::HTTP.start(base.host, base.port)
     ActiveRecord::Base.uncached do
+      # seed.rb restarts these sequences below rows a replay's db-reset left (ai_writes.rb's legacy
+      # translations): start them past every row, as the created ids are not checked here.
+      %w[ai_translations cv_generations cv_imports cv_analyses].each { |t| ActiveRecord::Base.connection.reset_pk_sequence!(t) }
       clean!
       queued_by_rust
       shared_counters
