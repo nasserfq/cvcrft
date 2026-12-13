@@ -120,6 +120,13 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Job: `CvAnalysisJob.perform(cv_analysis_id)`, `retry: 3`, returns early on completed/failed.
 - No refund (nothing charged in credits). `progress` is written with `update_column` from the job's threads.
 - Pollers: `SeeraProgress.poll` (`app/views/shared/_ai_progress.html.erb`), default 180 s then "taking longer" + "Check again".
+- The Rust front door also makes the pending row (`rust/app/src/units/ai_writes/cv_analysis.rs`, switch
+  `RUST_ANYTHING_UNIT_CV_ANALYSIS`; rust/README.md, AI requests: CV uploads) for a user billing is off
+  for: the same rate limit, `AiCircuit.busy?` read, the PDF read by `rust/app/src/pdf_reader/` (the
+  gem's text, or the request goes to Rails), `consume!(:document_ai)` under the user row lock, the row
+  (`extracted_text` encrypted as `encrypts` does), then `CvAnalysisJob` pushed. A failed push fails the
+  row as the action's `rescue` does (`fail_unfinished!`). A change to `create`, the model's defaults or
+  validations, the job's arguments or `sidekiq_options` must change it too, or set the switch to `original`.
 
 ## AI translation
 
@@ -168,6 +175,12 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   answers LinkedIn `update` (writes `parsed_data` and `updated_at` only when the permitted hash differs,
   never the status), `save_to_cv` when the résumé already exists (the same row lock, no write), and
   `destroy` (the row deleted, whatever its status). Making the résumé stays in Rails. Change both together.
+- The Rust front door also makes the pending CV import (`rust/app/src/units/ai_writes/cv_import.rs`, switch
+  `RUST_ANYTHING_UNIT_CV_IMPORT`) for a user billing is off for and with no `cv_import` credit charge in
+  the ledger: the row saved (`extracted_text` encrypted), `allow!` as a free use or blocked (the row
+  destroyed, 429), `CvImportJob` pushed with the id alone; a failed push is `fail_active!` (nothing to
+  refund). The PDF is read by `rust/app/src/pdf_reader/` or the request goes to Rails. A change to
+  `create`, `charge_key`, `fail_active!`, the job's arguments or `sidekiq_options` must change it too.
 - Pollers: `CvImportModal.jsx` 2 s, after 3 min "taking longer" + "Check again" and 10 s polls (never a
   false failure); LinkedIn `status.html.erb` via `SeeraProgress.poll` (180 s, then "Check again").
 
@@ -317,7 +330,8 @@ wallet change stays in Rails; change both together.
 `users.summary_translations_count`, `jobs_translations_count`, `job_based_generations_count`,
 `document_ai_count`, `job_applications_count` (Seera Apply sends, consumed only after a confirmed send). Only increase, only via `UserUsageLimits#consume!` (`accounts/app/services/user_usage_limits.rb`)
 under the user row lock. `UsageGate.allow!` uses them before credits. Never decremented on failure.
-The Rust front door's translation requests and job-based CV generation (create, retry) take a free use the same way (row `FOR UPDATE`, the count
+The Rust front door's translation requests, job-based CV generation (create, retry), CV import and CV
+analysis take a free use the same way (row `FOR UPDATE`, the count
 again, `+ 1` with no `updated_at`), only for users billing is off for and with no coupon; credit
 charges stay in Rails.
 

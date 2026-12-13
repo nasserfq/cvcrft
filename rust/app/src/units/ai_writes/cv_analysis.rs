@@ -1,0 +1,350 @@
+//! `POST /cv-analysis` and `POST /cv-analysis.json`: CvAnalysesController#create (packs/ai_tools),
+//! as the analysis page posts its form (`FormData` with `pdf_file`, `target_job`,
+//! `target_industry`, `language` and the form's token, `X-CSRF-Token`, `Accept: application/json`
+//! to the `.json` path) or the form itself without JavaScript (HTML), for a user `AiWrites` serves.
+//!
+//! In Rails' order: `rate_limit_per_user` `cv-analysis` (5 a minute), `refuse_when_ai_busy`, then
+//! the action: the file (at most 10 MB) read by `LinkedinPdfParserService` (Rust's `pdf_reader`,
+//! the gem's text to the byte); no text is `text_extraction_failed` (422 JSON, or a redirect to the
+//! page with the alert); `usage_limits.consume!(:document_ai)` (the user's row locked, the counter
+//! up by one), none left is `limit_reached` (429 JSON, or the redirect); the `cv_analyses` row
+//! (`pending`, the text encrypted, the targets, the language); `CvAnalysisJob` pushed with its id;
+//! the JSON, or a redirect to the analysis.
+//!
+//! Rails keeps: a PDF `pdf_reader` leaves to it, a file over 10 MB or not sent as
+//! `multipart::parse` reads it, targets or a language the row would store otherwise or refuse
+//! (not text, a NUL, a language other than `ar` or `en`), and whatever `AiWrites` and
+//! `units::writes` leave to it.
+//!
+//! A write that fails after the counter is answered as the action's `rescue` does
+//! (`processing_error`; a saved row failed with `fail_unfinished!` and Rust's error text).
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde_json::{Map, Value as Json, json};
+
+use super::uploads::{MAX_PDF, Uploads, pdf_file};
+use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume, traced};
+use crate::effects::pg::timestamp;
+use crate::effects::sidekiq::NativeJob;
+use crate::original::{self, Original};
+use crate::pdf_reader;
+use crate::units::html::{Format, Visit};
+use crate::units::writes::{self, Csrf, Write};
+
+/// Kill switch: `RUST_ANYTHING_UNIT_CV_ANALYSIS=original` leaves CV analysis uploads to Rails.
+pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CV_ANALYSIS";
+
+pub const PATHS: [&str; 2] = ["/cv-analysis", "/cv-analysis.json"];
+
+/// The texts the action prints, checked at start.
+pub(super) const TEXTS: [&str; 3] = [
+    "ux_i18n.cv_analyses.text_extraction_failed",
+    "ux_i18n.cv_analyses.limit_reached",
+    "ux_i18n.cv_analyses.processing_error",
+];
+
+const THROTTLE: Throttle = Throttle {
+    controller_path: "cv_analyses",
+    name: "cv-analysis",
+    to: 5,
+    within: Duration::from_secs(60),
+};
+
+/// `CvAnalysisJob`'s `get_sidekiq_options`: Sidekiq's `retry` and `queue`, merged with
+/// `sidekiq_options queue: :default, retry: 3` (the queue a string once pushed).
+fn sidekiq_options() -> [(&'static str, Json); 2] {
+    [("retry", json!(3)), ("queue", json!("default"))]
+}
+
+/// `CvAnalysis::LANGUAGES`.
+const LANGUAGES: [&str; 2] = ["ar", "en"];
+
+pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Request) -> Response {
+    let json_path = match req.uri().path() {
+        "/cv-analysis" => false,
+        "/cv-analysis.json" => true,
+        _ => return original::proxy(State(original), req).await,
+    };
+    if req.method() != Method::POST {
+        return original::proxy(State(original), req).await;
+    }
+    let headers = req.headers().clone();
+    let (write, sent) =
+        match writes::read_upload(req, up.ai.site.keys(), Csrf::Always, json_path).await {
+            Ok(read) => read,
+            Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
+        };
+    if let Some(write) = write
+        && !traced(&headers)
+        && let Some(trace) = up.ai.trace(&headers)
+        && let Some(response) = create(&up, write, &headers, &trace).await
+    {
+        return response;
+    }
+    original::proxy(State(original), sent.into_request()).await
+}
+
+/// The row's fields from the parameters: `params[name].presence`.
+struct Fields {
+    target_job: Option<String>,
+    target_industry: Option<String>,
+    language: &'static str,
+}
+
+/// `None` when the row would store or refuse them otherwise: a value that is not text (a list or
+/// hash from a query), a NUL (Postgres refuses it), a language the model's `inclusion` refuses
+/// (after the counter: Rails answers).
+fn fields(params: &Map<String, Json>) -> Option<Fields> {
+    let text = |name: &str| -> Option<Option<String>> {
+        match params.get(name) {
+            None => Some(None),
+            Some(Json::String(text)) if text.contains('\0') => None,
+            Some(Json::String(text)) if writes::blank(Some(text)) => Some(None),
+            Some(Json::String(text)) => Some(Some(text.clone())),
+            Some(_) => None,
+        }
+    };
+    let language = match text("language")? {
+        None => "ar",
+        Some(language) => LANGUAGES.into_iter().find(|l| *l == language)?,
+    };
+    Some(Fields {
+        target_job: text("target_job")?,
+        target_industry: text("target_industry")?,
+        language,
+    })
+}
+
+async fn create(
+    up: &Uploads,
+    mut write: Write,
+    headers: &HeaderMap,
+    trace: &Trace,
+) -> Option<Response> {
+    let ai = &up.ai;
+    if write.method != Method::POST {
+        return None;
+    }
+    let file = pdf_file(&write)?;
+    if file.data.len() > MAX_PDF {
+        return None;
+    }
+    let text = pdf_reader::analysis_text(&file.data).ok()?;
+    let filename = file.filename.clone();
+    let fields = fields(&write.params)?;
+    let user = ai.user(&mut write, SWITCH).await?;
+    let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;
+    let busy = ai.busy("default", SystemTime::now(), SWITCH).await?;
+    let base_url = write.base_url.clone();
+    let visit = match ai
+        .gate(write.visit, &refusal, &THROTTLE, user.id, &busy, SWITCH)
+        .await?
+    {
+        Ok(visit) => visit,
+        Err(refused) => return Some(refused),
+    };
+    // From here Rust answers whatever happens: the counter is written.
+    let page = format!("{base_url}/cv-analysis");
+    if writes::blank(Some(&text)) {
+        return reject(
+            ai,
+            visit,
+            &page,
+            "ux_i18n.cv_analyses.text_extraction_failed",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        );
+    }
+    let pool = ai.db.primary();
+    match consume(pool, user.id, Usage::DocumentAi).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return reject(
+                ai,
+                visit,
+                &page,
+                "ux_i18n.cv_analyses.limit_reached",
+                StatusCode::TOO_MANY_REQUESTS,
+            );
+        }
+        Err(why) => return processing_error(ai, visit, &page, &why),
+    }
+    let stored = up.encryption.encrypt(&text);
+    let id = match insert(ai, user.id, &filename, &stored, &fields).await {
+        Ok(id) => id,
+        Err(why) => return processing_error(ai, visit, &page, &why),
+    };
+    let options = sidekiq_options();
+    let job = NativeJob {
+        class: "CvAnalysisJob",
+        options: &options,
+        args: vec![json!(id)],
+    };
+    if let Err(why) = ai
+        .redis
+        .push(job.queue(), &job.payload(trace.clone(), SystemTime::now()))
+        .await
+    {
+        if let Err(failed) = fail_unfinished(pool, id, &why).await {
+            eprintln!("front door: {SWITCH}: failing analysis {id}: {failed}");
+        }
+        return processing_error(ai, visit, &page, &why);
+    }
+    match visit.format {
+        Format::Json => ai.json(
+            visit,
+            &json!({
+                "success": true,
+                "analysis_id": id,
+                "status_url": format!("/cv-analysis/{id}/status.json"),
+            }),
+            StatusCode::OK,
+        ),
+        _ => visit.redirect(&ai.site, &format!("{base_url}/cv-analysis/{id}")),
+    }
+}
+
+/// `reject_upload(message, status)` (and the same `respond_to` for no text): JSON with the status,
+/// or the alert and a redirect to the page.
+fn reject(
+    ai: &AiWrites,
+    mut visit: Visit,
+    page: &str,
+    key: &str,
+    status: StatusCode,
+) -> Option<Response> {
+    let message = ai.site.views.text(visit.locale, key).ok()?;
+    match visit.format {
+        Format::Json => ai.json(
+            visit,
+            &json!({ "success": false, "error": message }),
+            status,
+        ),
+        _ => {
+            visit.set_flash("alert", message);
+            visit.redirect(&ai.site, page)
+        }
+    }
+}
+
+/// The action's last `rescue`: `processing_error`, as JSON (422) or the redirect.
+fn processing_error(ai: &AiWrites, visit: Visit, page: &str, why: &str) -> Option<Response> {
+    eprintln!("front door: {SWITCH}: CV Analysis creation error: {why}");
+    reject(
+        ai,
+        visit,
+        page,
+        "ux_i18n.cv_analyses.processing_error",
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+}
+
+/// `current_user.cv_analyses.create!(...)`: the row as the model makes it (`set_defaults`).
+async fn insert(
+    ai: &AiWrites,
+    user_id: i64,
+    filename: &str,
+    extracted_text: &str,
+    fields: &Fields,
+) -> Result<i64, String> {
+    let now = timestamp(SystemTime::now());
+    sqlx::query_scalar(
+        "INSERT INTO \"cv_analyses\" (\"user_id\", \"status\", \"original_filename\", \
+         \"extracted_text\", \"analysis_results\", \"target_job\", \"target_industry\", \
+         \"language\", \"metadata\", \"created_at\", \"updated_at\", \"progress\") \
+         VALUES ($1, 'pending', $2, $3, '{}'::jsonb, $4, $5, $6, '{}'::jsonb, $7::timestamp, \
+         $7::timestamp, 0) RETURNING \"id\"",
+    )
+    .bind(user_id)
+    .bind(filename)
+    .bind(extracted_text)
+    .bind(&fields.target_job)
+    .bind(&fields.target_industry)
+    .bind(fields.language)
+    .bind(&now)
+    .fetch_one(ai.db.primary())
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// `CvAnalysis#fail_unfinished!(message)`: under the row's lock, `pending` or `processing` to
+/// `failed` with the message.
+async fn fail_unfinished(pool: &sqlx::PgPool, id: i64, message: &str) -> Result<(), String> {
+    let result = async {
+        let mut tx = pool.begin().await?;
+        let status: Option<String> = sqlx::query_scalar(
+            "SELECT \"status\" FROM \"cv_analyses\" WHERE \"cv_analyses\".\"id\" = $1 \
+             LIMIT 1 FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if matches!(status.as_deref(), Some("pending" | "processing")) {
+            sqlx::query(
+                "UPDATE \"cv_analyses\" SET \"status\" = 'failed', \"error_message\" = $1, \
+                 \"updated_at\" = $2::timestamp WHERE \"cv_analyses\".\"id\" = $3",
+            )
+            .bind(message)
+            .bind(timestamp(SystemTime::now()))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(())
+    }
+    .await;
+    result.map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params(pairs: &[(&str, Json)]) -> Map<String, Json> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), v.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn reads_the_fields_as_the_action() {
+        let f = fields(&params(&[])).unwrap();
+        assert_eq!(
+            (f.target_job, f.target_industry, f.language),
+            (None, None, "ar")
+        );
+        let f = fields(&params(&[
+            ("target_job", json!("  ")),
+            ("target_industry", json!("Tech")),
+            ("language", json!("en")),
+        ]))
+        .unwrap();
+        assert_eq!(
+            (f.target_job, f.target_industry.as_deref(), f.language),
+            (None, Some("Tech"), "en")
+        );
+        assert_eq!(
+            fields(&params(&[("language", json!(" "))]))
+                .unwrap()
+                .language,
+            "ar"
+        );
+        for bad in [
+            ("language", json!("fr")),
+            ("language", json!(["en"])),
+            ("target_job", json!("a\0b")),
+            ("target_job", json!({"a": "b"})),
+        ] {
+            assert!(
+                fields(&params(std::slice::from_ref(&bad))).is_none(),
+                "{bad:?}"
+            );
+        }
+    }
+}

@@ -16,3 +16,5 @@ ruby rust/fixtures/ai_writes.rb dump
 ruby rust/fixtures/buy_state.rb dump
 # The LinkedIn import writes' imports and résumés (fixtures/linkedin_writes.rb).
 ruby rust/fixtures/linkedin_writes.rb dump
+# The CV uploads' users, rows with their decrypted text, rate limits and jobs (fixtures/upload_writes.rb).
+ruby rust/fixtures/upload_writes.rb dump

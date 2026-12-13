@@ -468,9 +468,10 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     let translate_on = on(ai_writes::translations::SWITCH);
     let generate_on = on(ai_writes::generations::SWITCH);
     let import_on = on(ai_writes::cv_import::SWITCH);
+    let analysis_on = on(ai_writes::cv_analysis::SWITCH);
     let mut ai_writes: Option<Arc<ai_writes::AiWrites>> = None;
     let mut templates: Option<Arc<ai_writes::generations::Templates>> = None;
-    if translate_on || generate_on || import_on {
+    if translate_on || generate_on || import_on || analysis_on {
         let loaded = site().and_then(|site| {
             ai_writes::AiWrites::load(
                 root,
@@ -487,6 +488,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                     (ai_writes::translations::SWITCH, translate_on),
                     (ai_writes::generations::SWITCH, generate_on),
                     (ai_writes::cv_import::SWITCH, import_on),
+                    (ai_writes::cv_analysis::SWITCH, analysis_on),
                 ] {
                     if on {
                         eprintln!("front door: {switch} off: {why}");
@@ -602,7 +604,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         }
     }
     // The PDF uploads that start AI work: the same, with the file read in Rust (`pdf_reader`).
-    if let Some(writes) = ai_writes.filter(|_| import_on) {
+    if let Some(writes) = ai_writes.filter(|_| import_on || analysis_on) {
         match ai_writes::uploads::Uploads::load(root, writes) {
             Ok(uploads) => {
                 let uploads = Arc::new(uploads);
@@ -615,9 +617,23 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                         }),
                     );
                 }
+                if analysis_on {
+                    for path in ai_writes::cv_analysis::PATHS {
+                        let uploads = uploads.clone();
+                        router = router.route(
+                            path,
+                            any(move |state, req| {
+                                ai_writes::cv_analysis::serve(uploads.clone(), state, req)
+                            }),
+                        );
+                    }
+                }
             }
             Err(why) => {
-                for (switch, on) in [(ai_writes::cv_import::SWITCH, import_on)] {
+                for (switch, on) in [
+                    (ai_writes::cv_import::SWITCH, import_on),
+                    (ai_writes::cv_analysis::SWITCH, analysis_on),
+                ] {
                     if on {
                         eprintln!("front door: {switch} off: {why}");
                     }

@@ -24,6 +24,7 @@
 //! The jobs carry sentry-sidekiq's `trace_propagation_headers` for the trace Rails would start for
 //! the request (`effects::sentry`), with or without `SENTRY_DSN`, as the email code's do.
 
+pub mod cv_analysis;
 pub mod cv_import;
 pub mod generations;
 pub mod translations;
@@ -111,7 +112,8 @@ impl AiWrites {
                 .iter()
                 .chain(&translations::TEXTS)
                 .chain(&generations::TEXTS)
-                .chain(&cv_import::TEXTS);
+                .chain(&cv_import::TEXTS)
+                .chain(&cv_analysis::TEXTS);
             for key in texts {
                 site.views.text_with(locale, key, &[("max", "5".into())])?;
             }

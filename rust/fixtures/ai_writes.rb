@@ -602,12 +602,15 @@ module AiWritesState
   end
 end
 
-case ARGV.first
-when "reset" then AiWritesState.reset
-when "dump" then AiWritesState.dump
-when "--inputs"
-  out = ARGV.fetch(1)
-  File.write(out, AiWritesState.inputs.map { |c| JSON.generate(c) }.join("\n") + "\n")
-  puts "#{out}: #{File.readlines(out).size} requests"
-else abort "usage: ruby rust/fixtures/ai_writes.rb reset|dump, or --inputs FILE under rust/rails-server --runner"
+# upload_writes.rb loads this file for its helpers only.
+unless defined?(AI_WRITES_HELPERS_ONLY)
+  case ARGV.first
+  when "reset" then AiWritesState.reset
+  when "dump" then AiWritesState.dump
+  when "--inputs"
+    out = ARGV.fetch(1)
+    File.write(out, AiWritesState.inputs.map { |c| JSON.generate(c) }.join("\n") + "\n")
+    puts "#{out}: #{File.readlines(out).size} requests"
+  else abort "usage: ruby rust/fixtures/ai_writes.rb reset|dump, or --inputs FILE under rust/rails-server --runner"
+  end
 end

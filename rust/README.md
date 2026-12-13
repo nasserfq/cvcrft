@@ -131,6 +131,8 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Buy credits | `RUST_ANYTHING_UNIT_CREDITS_PURCHASE` | `CreditsController#purchase` (`POST /credits/purchase`): the rate limit, the pending purchase, Moyasar's invoice, the redirect to its checkout. Off unless `MOYASAR_API_URL` is plain `http://` and `SENTRY_DSN` unset. See Buying |
 | Purchase complete | `RUST_ANYTHING_UNIT_CREDITS_COMPLETE` | `CreditsController#complete` (`GET /credits/complete`): `Checkout#settle!` (the invoice fetch, the grant, paid or failed) and the flash. Off as Buy credits. See Buying |
 | LinkedIn writes | `RUST_ANYTHING_UNIT_LINKEDIN_WRITES` | `LinkedinImportsController#update`, `#save_to_cv` (when the résumé exists) and `#destroy` (`PATCH`/`DELETE /linkedin-import/:id`, `POST /linkedin-import/:id/save-to-cv`). See LinkedIn import writes |
+| CV import | `RUST_ANYTHING_UNIT_CV_IMPORT` | `CvImportsController#create` (`POST /cv-import`, the builder's import dialog) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the PDF's text (`pdf_reader`), the encrypted `cv_imports` row, the free use (or the row destroyed at the limit) and `CvImportJob` in Sidekiq. See CV uploads |
+| CV analysis | `RUST_ANYTHING_UNIT_CV_ANALYSIS` | `CvAnalysesController#create` (`POST /cv-analysis` and `/cv-analysis.json`, JSON or the form's redirects) for the same users: the rate limit, the AI breaker and queue, the PDF's text, the free use, the encrypted `cv_analyses` row and `CvAnalysisJob`. See CV uploads |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -871,8 +873,8 @@ redirects and the `new` page), a `cancel` whose `metadata` holds an `overage_key
 through the credit ledger), `metadata` with floats Rust would not print back as Ruby does
 (`printable`), a temperature that is not a plain decimal, a `regenerate` with a free use left (it
 runs `CvGeneratorJob` inline: the AI call happens in the request) or a `regenerating_at` that is not
-an integer, `resume_draft`, the uploads (`POST /cv-import`,
-`/linkedin-import`, `/cv-analysis`: see PDF text below), and every job. A push that fails after the row is saved fails the row as `translation_enqueue_failed`
+an integer, `resume_draft`, the LinkedIn upload (`POST /linkedin-import`; CV import and CV analysis: see CV
+uploads below), and every job. A push that fails after the row is saved fails the row as `translation_enqueue_failed`
 does, but its 500's `message` is Rust's error text, not Ruby's (Redis was answering `LLEN` a moment
 before, so this needs Redis to fail between two calls). With `SENTRY_DSN` set the jobs carry the
 `trace_propagation_headers` of the trace Rails would start for the request, as the email code's do
@@ -910,13 +912,31 @@ regenerate with a text `regenerating_at` cases).
 
 ### PDF text
 
-The uploads (CV import, LinkedIn import, CV analysis) read the PDF with the `pdf-reader` gem before
-they save a row or queue a job, and the text goes into the row and the prompt. `pdf-extract` 0.12.1
-does not give the same text: `pdf-reader` lays text out by position (leading spaces, blank lines
-between blocks), `pdf-extract` does not. The app's own English CV (`public/generated_cvs/john-doe_generated_cv.pdf`,
-as `CvGenerator::PdfRenderer` draws it) already differs in leading spaces and blank lines, and
-`test/fixtures/files/cv.pdf` is not a PDF either reads. A Rust answer would save different text, so
-the three uploads stay in Rails, and no PDF fixtures were added for a crate that fails the first one.
+The uploads read the PDF with the `pdf-reader` gem (2.16) before they save a row or queue a job, and
+the text goes into the row and the prompt. No crate gives the same text (`pdf-extract` 0.12.1 lays
+text out otherwise, on the app's own English CV already), so `app/src/pdf_reader/` ports the gem's
+text path line by line: the buffer and parser, the xref (tables, streams, object streams, the
+first entry kept), FlateDecode (to the stream's end), ASCII85, PNG predictors, the fonts (standard
+encodings, `Differences`, the glyph list, `ToUnicode` CMaps, AFM and `Widths` metrics, Type 0 and
+Type 3), the page's text state and operators, form XObjects, and `PageLayout` (runs merged, sorted,
+deduplicated and placed on the grid). Ruby's numbers are kept (`Num`: Integer or Float, `round(n)`
+as `float.c` rounds, mixed comparisons exact). Tables come from the gem (`fixtures/pdf_reader_tables.rb`
+writes `pdf_reader/tables/`). Then `CvPdfImportService` (20 pages, 60 000 characters, the language)
+and `LinkedinPdfParserService` (the cleaned text) as the app runs them.
+
+Rust reads a PDF only when it is sure to read it as the gem: anything Ruby would do dynamically
+(an Integer past 64 bits, a sort whose equal runs Ruby could order either way, encryption, TIFF
+predictors, a TrueType font's own widths, a cycle, an unknown filter or a damaged stream) is
+`Unsupported`, and the whole request goes to Rails before anything is written. A PDF the import
+service calls corrupted goes to Rails too.
+
+Checked: `cargo test` reads the 19 fixture PDFs of `fixtures/pdf_text/files/` (ReportLab, Prawn,
+Chrome, LibreOffice; English, Arabic, mixed; `make.sh` makes them) and the app's three
+`public/generated_cvs/` against `fixtures/pdf_text/expected.json` (`expected.rb`: the two services
+under Rails): all the same, but for a rotated page Rust leaves to Rails. `fixtures/pdf-text-cross-check`
+damages and edits them (cuts, flipped bytes and digits, lost lines, and content streams, fonts and
+CMaps rewritten through incremental updates) and compares both services: 2595 PDFs, 3404 reads as
+the gem, 1786 left to Rails, none different.
 
 ### LinkedIn import writes
 
@@ -945,6 +965,42 @@ user per case under `@li4b.rust.test` with their imports and résumé, and print
 `linkedin_writes.rb --inputs` writes the 13 cases of `inputs/linkedin_writes.jsonl` (`li-write-*`):
 13/13 pass, 4 answered by Rails on purpose (a stored float, a hash for a list, a blank
 `parsed_data`, no `original_filename`).
+
+### CV uploads
+
+`POST /cv-import` (`app/src/units/ai_writes/cv_import.rs`, switch `RUST_ANYTHING_UNIT_CV_IMPORT`)
+and `POST /cv-analysis` and `/cv-analysis.json` (`cv_analysis.rs`, switch
+`RUST_ANYTHING_UNIT_CV_ANALYSIS`) take a `multipart/form-data` upload, read it with `pdf_reader`,
+save the row and queue the job. `units/multipart.rs` reads only a strict subset of what Rack
+accepts (one boundary, no preamble, `Content-Disposition` and a file's `Content-Type` only, at most
+16 parts and one file); anything else goes to Rails.
+
+| Effect | As Rails writes it |
+| --- | --- |
+| the file | `pdf_file`; the import wants `application/pdf` exactly, both 10 MB at most |
+| the gates | `AiCircuit` (`default` queue) and the Solid Cache rate limit (`cv_imports` / `cv_analyses`, 5 a minute), JSON 429 or `redirect_back` |
+| the import | Arabic text: 422 `arabic_content`. Else the row (`pending`, the filename, `extracted_text` encrypted as Active Record does, `parsed_data` `{}`, the language), `UsageGate.allow!` (`document_ai_count`, 20 free); blocked: the row deleted, 429 `limit_reached`. Then `CvImportJob` |
+| the analysis | `target_job`, `target_industry`, `language` (`ar` or `en`) as the action reads them; blank text: 422 `text_extraction_failed`; `UsageGate` as above; the row (`pending`, progress 0) and `CvAnalysisJob`; JSON or a redirect to `/cv-analysis/ID` |
+
+The key: Active Record's encryption keys are derived from `SECRET_KEY_BASE` only when the
+credentials hold no `active_record_encryption.primary_key`; `rails_session::derived_column_keys`
+decrypts `config/credentials/<env>.yml.enc` (or `credentials.yml.enc`) with the master key as Rails
+does and both switches stay off when it finds keys there or cannot tell.
+
+Stays in Rails: a PDF `pdf_reader` will not read as the gem (rotated pages, see PDF text), a
+corrupted or blank PDF for the import, another content type, a missing file, a query key that
+names the file, a user with an overage `cv_import` charge in the ledger (credits), analytics
+consent, a traced request, a bad CSRF token, and an invalid language.
+
+Checked: `fixtures/multipart-cross-check` (3000 bodies, 558 read as Rack, 2442 left to Rails,
+none different), and section G of `fixtures/ai-writes-cross-check`: an import and an analysis by
+Rust and by Rails, the text Rails decrypts equal to the services' text, the rows, jobs, counters and
+rate limits the same, and `CvImportJob` run on the row Rust wrote.
+
+Recording: `fixtures/upload_writes.rb` (`reset` in `db-reset.sh`, `dump` in `db-dump.sh`, which
+decrypts `extracted_text` in plain Ruby) seeds a user per case under `@up4b.rust.test`;
+`upload_writes.rb --inputs` writes the 27 cases of `inputs/upload_writes.jsonl` (fixture PDFs as
+multipart bodies): 27/27 pass, 11 answered by Rails on purpose.
 
 ## Email code with Sentry
 

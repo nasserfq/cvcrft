@@ -18,6 +18,11 @@
 #   F. LinkedIn import writes Rust answered: for each payload, the `parsed_data` Rails reads is what
 #      the controller's own `parsed_data_params` permits; an unchanged payload keeps `updated_at`;
 #      `save_to_cv` gives the import's résumé; `destroy` leaves nothing for Rails to find.
+#   G. CV uploads Rust answered: Rails decrypts the `extracted_text` Rust encrypted (deflated, as
+#      a CV is) and it is the text its own CvPdfImportService / LinkedinPdfParserService gives the file;
+#      the rows are valid, the counter and rate limit are Rails' to read, the jobs find their rows and
+#      CvImportJob completes Rust's import (the AI reply stubbed); the same upload through Rails
+#      (a `Sentry-Trace` keeps it there) writes the same row and job but for ids and ciphertext.
 #   E. Only with Sentry on (AI_WRITES_CROSS_CHECK_SENTRY_ENVELOPES, the sink's file): the jobs'
 #      `trace_propagation_headers` Rust and Rails write for the same requests both equal what
 #      sentry-ruby's own `Transaction` gives for their trace id (sampled, and sampled out for `oha/`);
@@ -52,6 +57,8 @@ module AiWritesCrossCheck
       clean!
       linkedin_by_rust
       clean!
+      uploads_by_rust
+      clean!
       if sentry?
         traced
         clean!
@@ -81,6 +88,20 @@ module AiWritesCrossCheck
         r.call("LREM", "queue:default", 0, raw) if stale
       end
     end
+    ids.each do |id|
+      Rails.cache.delete("rate-limit:cv_imports:cv-import:#{id}")
+      Rails.cache.delete("rate-limit:cv_analyses:cv-analysis:#{id}")
+    end
+    Sidekiq.redis do |r|
+      r.call("LRANGE", "queue:default", 0, -1).each do |raw|
+        job = JSON.parse(raw) rescue {}
+        mine = (job["class"] == "CvImportJob" && CvImport.where(id: job.dig("args", 0), user_id: ids).exists?) ||
+               (job["class"] == "CvAnalysisJob" && CvAnalysis.where(id: job.dig("args", 0), user_id: ids).exists?)
+        r.call("LREM", "queue:default", 0, raw) if mine
+      end
+    end
+    CvImport.where(user_id: ids).delete_all
+    CvAnalysis.where(user_id: ids).delete_all
     LinkedinImport.where(user_id: ids).delete_all
     AiTranslation.where(user_id: ids).delete_all
     CvGeneration.where(user_id: ids).delete_all
@@ -276,6 +297,63 @@ module AiWritesCrossCheck
           "E: Rails' job names its request's controller span"
     check sent.none? { |e| rust_traces.include?(e.dig("contexts", "trace", "trace_id")) && e.dig("contexts", "trace", "op") == "http.server" },
           "E: Rust answered (no request transaction for its traces)"
+  end
+
+  # G. The uploads: Rails reads what Rust wrote, and writes the same itself.
+  def uploads_by_rust
+    files = Rails.root.join("rust/fixtures/pdf_text/files")
+    user, = user("g", document_ai_count: 1)
+    [ [ "prawn-helvetica.pdf", nil ], [ "reportlab-forms.pdf", RAILS_TRACE ] ].each do |name, headers|
+      path = files.join(name)
+      res = upload(user, "/cv-import", path, headers: headers || {})
+      check res.code == "200", "G: import #{name}: #{res.code} #{res.body}"
+      import = CvImport.find(JSON.parse(res.body)["id"])
+      expected = CvPdfImportService.new(path.to_s).parse
+      check import.extracted_text == expected[:text] && import.detected_language == expected[:language] && import.pending? &&
+            import.original_filename == "سيرة #{name}" && import.valid?, "G: Rails reads the import #{import.attributes.except('extracted_text')}"
+      job = queued_jobs.find { |j| j["class"] == "CvImportJob" && j["args"] == [ import.id ] } or check(false, "G: no CvImportJob for #{name}")
+      check Sidekiq::Client.new.send(:normalize_item, job.merge("class" => CvImportJob)).keys - %w[trace_propagation_headers enqueued_at] ==
+            job.keys - %w[trace_propagation_headers enqueued_at], "G: the import job's keys"
+    end
+    stored = CvImport.where(user_id: user.id).order(:id).map { |i| JSON.parse(i.extracted_text_before_type_cast)["h"].keys }
+    check stored == [ %w[iv at c] ] * 2, "G: the stored messages (deflated) #{stored}"
+    check user.reload.document_ai_count == 3 && Rails.cache.read("rate-limit:cv_imports:cv-import:#{user.id}") == 2, "G: counter and limit"
+    rust, rails = CvImport.where(user_id: user.id).order(:id).to_a
+    same = ->(row) { row.attributes.except("id", "extracted_text", "created_at", "updated_at", "original_filename", "detected_language") }
+    check same.(rust) == same.(rails), "G: Rust's and Rails' imports #{same.(rust)} / #{same.(rails)}"
+
+    # CvImportJob completes Rust's import.
+    AiModel.singleton_class.alias_method(:cross_check_import_complete, :complete)
+    AiModel.define_singleton_method(:complete) { |**| Reply.new({ complete_name: "Khalid" }.to_json, Tokens.new(1, 1)) }
+    CvImportJob.new.perform(rust.id)
+    check rust.reload.completed?, "G: CvImportJob on Rust's import: #{rust.status} #{rust.error_message}"
+    AiModel.singleton_class.alias_method(:complete, :cross_check_import_complete)
+
+    [ [ "chrome-cv_en.pdf", nil ], [ "reportlab-helvetica.pdf", RAILS_TRACE ] ].each do |name, headers|
+      path = files.join(name)
+      res = upload(user, "/cv-analysis.json", path, fields: { "target_job" => "Data <Eng>", "target_industry" => "", "language" => "en" },
+                                                     headers: headers || {})
+      check res.code == "200", "G: analysis #{name}: #{res.code} #{res.body}"
+      analysis = CvAnalysis.find(JSON.parse(res.body)["analysis_id"])
+      check analysis.extracted_text == LinkedinPdfParserService.new(path.to_s).parse && analysis.pending? && analysis.valid? &&
+            analysis.target_job == "Data <Eng>" && analysis.target_industry.nil? && analysis.language == "en",
+            "G: Rails reads the analysis #{analysis.attributes.except('extracted_text')}"
+      queued_jobs.find { |j| j["class"] == "CvAnalysisJob" && j["args"] == [ analysis.id ] } or check(false, "G: no CvAnalysisJob for #{name}")
+    end
+    rust, rails = CvAnalysis.where(user_id: user.id).order(:id).to_a
+    same = ->(row) { row.attributes.except("id", "extracted_text", "created_at", "updated_at", "original_filename") }
+    check same.(rust) == same.(rails), "G: Rust's and Rails' analyses #{same.(rust)} / #{same.(rails)}"
+    check user.reload.document_ai_count == 5, "G: the counter after the analyses"
+  end
+
+  def upload(user, path, file, fields: {}, headers: {})
+    boundary = "----WebKitFormBoundary#{SecureRandom.hex(8)}"
+    body = +"".b
+    fields.each { |k, v| body << "--#{boundary}\r\nContent-Disposition: form-data; name=\"#{k}\"\r\n\r\n#{v}\r\n".b }
+    body << "--#{boundary}\r\nContent-Disposition: form-data; name=\"pdf_file\"; filename=\"سيرة #{file.basename}\"\r\n".b
+    body << "Content-Type: application/pdf\r\n\r\n".b << File.binread(file) << "\r\n--#{boundary}--\r\n".b
+    post(user, path, body, headers: headers, accept: path.end_with?(".json") ? "application/json" : "*/*",
+                           type: "multipart/form-data; boundary=#{boundary}")
   end
 
   def sentry?

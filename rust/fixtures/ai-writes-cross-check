@@ -29,7 +29,7 @@ pass() {
     if ! kill -0 "$server" 2>/dev/null; then cat "$log"; exit 1; fi
     sleep 1
   done
-  if grep -E "UNIT_AI_[A-Z_]+ off" "$log"; then exit 1; fi
+  if grep -E "UNIT_(AI|CV)_[A-Z_]+ off" "$log"; then exit 1; fi
   FRONT_DOOR_URL="http://127.0.0.1:$port" rust/rails-server --runner rust/fixtures/ai_writes_cross_check.rb || { tail -40 "$log"; exit 1; }
   kill "$server" 2>/dev/null
   wait "$server" 2>/dev/null || true

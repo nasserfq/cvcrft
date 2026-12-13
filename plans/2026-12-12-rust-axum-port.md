@@ -408,8 +408,9 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   Sidekiq push (`AiTranslationJob`, `CvGeneratorJob`) that Rails' worker runs against Bedrock.
   `docs/state-machines.md` notes each transition Rust makes. None of these columns is encrypted; the
   one encrypted column on these paths, `cv_analyses.extracted_text`, belongs to an upload.
-- Stay in Rails: the uploads (CV import, LinkedIn import, CV analysis: `pdf-extract` 0.12.1 does
-  not give `pdf-reader`'s text, already on the app's own English CV), `regenerate` (the AI call runs
+- Stay in Rails: the LinkedIn upload and the uploads Rust cannot read exactly (CV import and CV
+  analysis: see the last bullet; `pdf-extract` 0.12.1 does not give `pdf-reader`'s text, so the gem
+  is ported), `regenerate` (the AI call runs
   in the request), `resume_draft`, HTML `create`, a charged `cancel` (refund through the ledger),
   billing testers and coupon users, analytics consent, an incoming Sentry trace, other users' rows.
 - With `SENTRY_DSN` set, as production sets it, the units stay in Rust: the jobs carry the trace
@@ -438,6 +439,16 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   an empty JSON body as no parameters, as Rails does (the editor's save posts none).
   `ai-writes-cross-check` F: Rails reads what Rust wrote and its own `parsed_data_params` gives the
   same hash.
+- CV uploads (`RUST_ANYTHING_UNIT_CV_IMPORT`, `RUST_ANYTHING_UNIT_CV_ANALYSIS`; rust/README.md,
+  CV uploads): `POST /cv-import` and `POST /cv-analysis(.json)` with the PDF read by
+  `rust/app/src/pdf_reader/` (the `pdf-reader` 2.16 text path, ported; identical to the gem on all
+  fixture PDFs and on 2595 damaged/edited copies, anything else goes to Rails), `units/multipart.rs`
+  (a strict subset, checked against Rack), `extracted_text` encrypted as `encrypts` does with the
+  keys derived from `SECRET_KEY_BASE` (off when the credentials hold keys of their own), the
+  `document_ai` free use, and `CvImportJob`/`CvAnalysisJob` pushed. Both ways: the Rust tests
+  decrypt Rails' messages, `ai-writes-cross-check` G has Rails decrypt Rust's and compare with its
+  own services. 27 `up-write-*` cases (`fixtures/upload_writes.rb`); replay 841/841, fallback
+  32.2% (271/841).
 
 ## Sentry status (email code with `SENTRY_DSN`)
 
