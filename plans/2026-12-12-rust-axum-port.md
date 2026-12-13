@@ -260,8 +260,11 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   ported.
 - Recording: 52 `send-otp-*` and `verify-otp-*` cases (`seed.rb --auth-inputs`) with
   `fixtures/otp_state.rb` as `--db-reset`/`--db-dump`, so replay compares Rust's writes (codes,
-  users, consent, rate-limit rows, queued jobs) with Rails'. Replay 354/354, fallback 28.2%
-  (100/354); both OTP switches `original` 353/354 (the one miss is `home-session-signed-in`, Rails to Rails: its fragment cache state), every switch `original` 354/354. `fixtures/otp-cross-check` (run by `fixtures/cross-check`): Rails'
+  users, consent, rate-limit rows, queued jobs) with Rails'. After merging Phase 9: replay 505/505,
+  fallback 27.7% (140/505); both OTP switches `original` 502/505 and every switch `original`
+  503/505, the misses Rails to Rails: `admin-users-order-only` and `admin-users-per-page` order
+  seed.rb's users, which share a `created_at`, in heap order, and a Rails-answered case updates one
+  of them mid-replay; `home-session-signed-in` is the fragment-cache flake. `fixtures/otp-cross-check` (run by `fixtures/cross-check`): Rails'
   worker mails a code Rust queued and Rails signs in with it; Rust signs in with a code Rails sent
   and Rails reads the session as signed in; one send limit and one attempt count between them.
 - Checkouts recording side by side: `CACHE_DATABASE_NAME` (config/database.yml, default

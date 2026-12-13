@@ -25,7 +25,8 @@ module OtpState
   DOMAIN = "otp.rust.test"
   # BCrypt of "rust-record" at cost 4 (the seeded users' password in seed.rb).
   PASSWORD = "$2a$04$Mmb4uL7.3i.F9llQbC4uaO09QoCE7wwwnq8JYfrqkSUCWYTUShBN."
-  EXISTING_USER_ID = 3_000_000_021
+  # Clear of the ids seed.rb, seed_ai.rb and seed_coach.rb use.
+  EXISTING_USER_ID = 3_000_000_701
   # A visitor who has used up the verify limit (20 in 10 minutes) when the recording starts.
   VERIFY_LIMITED_IP = "198.51.100.30"
   # Codes the verify cases post, by email (`<name>@otp.rust.test`): [code, failed attempts, state].
