@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The Coach and Seera Apply writes with Rails and Rust in turn (coach_writes_cross_check.rb): starts
+# the front door as replay does (rust/front-door, the release build) with a fallback journal, runs
+# the checks through it (a WebSocket to /cable included), stops it.
+#
+#   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/coach-writes-cross-check
+#
+# rust/fixtures/cross-check runs it, with its dummy SECRET_KEY_BASE.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+export SECRET_KEY_BASE="${SECRET_KEY_BASE:-rust-fixtures-not-a-secret-$(printf '0123456789abcdef%.0s' 1 2 3 4 5 6)}"
+# The checks' own users, and no one else, see Coach and Seera Apply.
+testers="coach@cross.cw.rust.test,chat@cross.cw.rust.test,apply@cross.cw.rust.test"
+export COACH_TESTERS="$testers" SEERA_APPLY_TESTERS="$testers"
+dir=$(mktemp -d)
+server=
+trap '[ -n "$server" ] && { kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; }; rm -rf "$dir"' EXIT
+
+port=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
+log="$dir/front-door.log"
+RUST_ANYTHING_FALLBACK_JOURNAL="$dir/journal" rust/front-door "$port" >"$log" 2>&1 &
+server=$!
+for _ in $(seq 120); do
+  if curl -fsS -o /dev/null "http://127.0.0.1:$port/up" 2>/dev/null; then break; fi
+  if ! kill -0 "$server" 2>/dev/null; then cat "$log"; exit 1; fi
+  sleep 1
+done
+if grep -E "UNIT_(COACH_WRITES|MY_JOBS_WRITES) off" "$log"; then exit 1; fi
+FRONT_DOOR_URL="http://127.0.0.1:$port" FRONT_DOOR_JOURNAL="$dir/journal" \
+  rust/rails-server --runner rust/fixtures/coach_writes_cross_check.rb || { tail -40 "$log"; exit 1; }
