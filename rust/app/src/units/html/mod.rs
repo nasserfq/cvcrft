@@ -744,6 +744,77 @@ impl Visit {
         self.finish(site, status, response)
     }
 
+    /// `send_data bytes, type:, disposition:, filename:` (`disposition` is the whole
+    /// `Content-Disposition`): with what `respond_json` adds around a body, Rack::ETag's weak ETag
+    /// and a 304 for exactly that `If-None-Match`, and `Content-Transfer-Encoding: binary`.
+    pub fn send_data(
+        self,
+        site: &Site,
+        body: Vec<u8>,
+        content_type: &'static str,
+        disposition: &str,
+    ) -> Option<Response> {
+        let digest = Sha256::digest(&body);
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        let etag = HeaderValue::from_str(&format!("W/\"{}\"", &hex[..32])).ok()?;
+        let disposition = HeaderValue::from_str(disposition).ok()?;
+        let fresh = self
+            .if_none_match
+            .as_ref()
+            .is_some_and(|tag| tag.as_bytes() == etag.as_bytes());
+        let status = if fresh {
+            StatusCode::NOT_MODIFIED
+        } else {
+            StatusCode::OK
+        };
+        let mut response = Response::new(if fresh || self.head {
+            Body::empty()
+        } else {
+            Body::from(body)
+        });
+        *response.status_mut() = status;
+        let out = response.headers_mut();
+        if !fresh {
+            out.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+            out.insert(header::CONTENT_DISPOSITION, disposition);
+            out.insert(
+                "content-transfer-encoding",
+                HeaderValue::from_static("binary"),
+            );
+        }
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static(PRIVATE));
+        out.insert(header::ETAG, etag);
+        if self.vary_accept {
+            out.insert(header::VARY, HeaderValue::from_static("Accept"));
+        }
+        self.finish(site, status, response)
+    }
+
+    /// `render plain: text, status:` for a status Rack::ETag does not tag: `no-cache`, no ETag.
+    pub fn render_plain_status(
+        self,
+        site: &Site,
+        text: String,
+        status: StatusCode,
+    ) -> Option<Response> {
+        let mut response = Response::new(if self.head {
+            Body::empty()
+        } else {
+            Body::from(text)
+        });
+        *response.status_mut() = status;
+        let out = response.headers_mut();
+        out.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/plain; charset=utf-8"),
+        );
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
+        if self.vary_accept {
+            out.insert(header::VARY, HeaderValue::from_static("Accept"));
+        }
+        self.finish(site, status, response)
+    }
+
     /// The cookies, the controller's headers, the request id and the runtime on an answer.
     fn finish(self, site: &Site, status: StatusCode, mut response: Response) -> Option<Response> {
         let out = response.headers_mut();
