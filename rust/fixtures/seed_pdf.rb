@@ -437,6 +437,11 @@ module RustSeedPdf
       ->(key, action, query = nil) { "/cv_generations/#{GENERATIONS.fetch(key)}/#{action}#{"?#{query}" if query}" } ]
   end
 
+  # The bytes ResumePdfService wrote to its temporary file.
+  def prawn_pdf(resume, key)
+    Pathname(ResumePdfService.generate_pdf(resume, template: key).fetch(:path)).binread
+  end
+
   # Prawn's PDF of every résumé in every template, as GET /resumes/:id/generate_pdf draws it.
   def write_rails(dir)
     FileUtils.mkdir_p(dir)
@@ -446,8 +451,7 @@ module RustSeedPdf
       keys.each do |key|
         base = File.join(dir, "#{name}-#{key}")
         begin
-          result = ResumePdfService.generate_pdf(resume, template: key)
-          FileUtils.cp(result[:path], "#{base}.pdf")
+          File.binwrite("#{base}.pdf", prawn_pdf(resume, key))
         rescue => e
           File.write("#{base}.error", "#{e.class}: #{e.message}")
         end
