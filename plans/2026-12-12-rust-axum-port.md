@@ -393,6 +393,36 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   (Brakeman). Billing's `POST /credits/purchase` and coupons stay in Rails; when ported they use
   `effects/solid_cache.rs`.
 
+## Phase 4b status
+
+- Rust answers the POSTs that start AI work, for a signed-in user billing is off for with no
+  redeemed coupon (`rust/README.md`, AI requests; `rust/app/src/units/ai_writes/`): the two
+  translation requests (`RUST_ANYTHING_UNIT_AI_TRANSLATE`) and job-based CV generation `create`
+  (JSON), `retry` and `cancel` (`RUST_ANYTHING_UNIT_AI_GENERATE`). Each does what Rails does before
+  its worker takes over: `rate_limit_per_user` in Solid Cache, `AiCircuit.busy?` (the breaker row,
+  an expired one deleted as `Rails.cache.read` deletes it, and `LLEN` against `AI_QUEUE_LIMIT`),
+  `UserUsageLimits#consume!` under the user row lock, the row (`ai_translations` jsonb metadata;
+  `cv_generations` metadata as the `json` column stores it, `encode_without_escape`), and the native
+  Sidekiq push (`AiTranslationJob`, `CvGeneratorJob`) that Rails' worker runs against Bedrock.
+  `docs/state-machines.md` notes each transition Rust makes. None of these columns is encrypted; the
+  one encrypted column on these paths, `cv_analyses.extracted_text`, belongs to an upload.
+- Stay in Rails: the uploads (CV import, LinkedIn import, CV analysis: `pdf-extract` 0.12.1 does
+  not give `pdf-reader`'s text, already on the app's own English CV), `regenerate` (the AI call runs
+  in the request), `resume_draft`, HTML `create`, a charged `cancel` (refund through the ledger),
+  billing testers and coupon users, analytics consent, an incoming Sentry trace, other users' rows,
+  and everything while `SENTRY_DSN` is set, the email code's guard: production keeps Rails until
+  Rust carries the Sentry transaction into the job.
+- Recording: 55 `ai-write-*` cases (`fixtures/ai_writes.rb --inputs`) with `ai_writes.rb reset`/`dump`
+  in `db-reset.sh`/`db-dump.sh` (counters, rows, rate-limit entries, jobs with random ids as checks;
+  `cv_generations_id_seq` reset so created ids match). `db-reset.sh` now warms the landing after the
+  resets, so the user count Rails caches is the one the front door counts (the email code's users
+  from a previous run were in it). Replay 733/733, fallback 32.9% (241/733); both AI switches
+  `original` 733/733, 38.5%; every switch `original` R3. `fixtures/ai-writes-cross-check`: Rails
+  reads and completes a translation Rust queued (stubbed AI), Rails and Rust share one counter and
+  one rate limit, Rust refuses on Rails' open breaker or a full queue, Rails reads a generation Rust
+  created (row, `json` text, counter, job that finds it), Rust's retry pushes Rails' `OPTION_KEYS`
+  slice and its cancel is final for Rails.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

@@ -414,23 +414,19 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", imports::SWITCH),
         }
     }
+    // `/cv_generations/{id}/{action}` is both a poller (AI tools) and retry/cancel (AI generate).
+    let mut tools: Option<Arc<ai_tools::AiTools>> = None;
     if on(ai_tools::SWITCH) {
         match site().and_then(|site| ai_tools::AiTools::load(root, site, db.clone())) {
-            Ok(tools) => {
-                let tools = Arc::new(tools);
-                for path in ai_tools::PATHS {
-                    let tools = tools.clone();
-                    router = router.route(
-                        path,
-                        any(move |state, req| ai_tools::serve(tools, state, req)),
-                    );
-                }
-            }
+            Ok(loaded) => tools = Some(Arc::new(loaded)),
             Err(why) => eprintln!("front door: {} off: {why}", ai_tools::SWITCH),
         }
     }
-    // The POSTs that start AI work: rate limits, the breaker, free counters, rows and jobs.
-    if on(ai_writes::translations::SWITCH) {
+    let translate_on = on(ai_writes::translations::SWITCH);
+    let generate_on = on(ai_writes::generations::SWITCH);
+    let mut ai_writes: Option<Arc<ai_writes::AiWrites>> = None;
+    let mut templates: Option<Arc<ai_writes::generations::Templates>> = None;
+    if translate_on || generate_on {
         let loaded = site().and_then(|site| {
             ai_writes::AiWrites::load(
                 root,
@@ -441,17 +437,56 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             )
         });
         match loaded {
-            Ok(writes) => {
-                let writes = Arc::new(writes);
-                for path in ai_writes::translations::PATHS {
-                    let writes = writes.clone();
-                    router = router.route(
-                        path,
-                        any(move |state, req| ai_writes::translations::serve(writes, state, req)),
-                    );
+            Ok(writes) => ai_writes = Some(Arc::new(writes)),
+            Err(why) => {
+                for (switch, on) in [
+                    (ai_writes::translations::SWITCH, translate_on),
+                    (ai_writes::generations::SWITCH, generate_on),
+                ] {
+                    if on {
+                        eprintln!("front door: {switch} off: {why}");
+                    }
                 }
             }
-            Err(why) => eprintln!("front door: {} off: {why}", ai_writes::translations::SWITCH),
+        }
+        if generate_on && ai_writes.is_some() {
+            match ai_writes::generations::Templates::load(root) {
+                Ok(loaded) => templates = Some(Arc::new(loaded)),
+                Err(why) => eprintln!("front door: {} off: {why}", ai_writes::generations::SWITCH),
+            }
+        }
+    }
+    let generate = ai_writes.clone().zip(templates);
+    if let Some(tools) = &tools {
+        for path in ai_tools::PATHS {
+            if generate.is_some() && path == "/cv_generations/{id}/{action}" {
+                continue;
+            }
+            let tools = tools.clone();
+            router = router.route(
+                path,
+                any(move |state, req| ai_tools::serve(tools, state, req)),
+            );
+        }
+    }
+    if let Some((writes, templates)) = generate {
+        for path in ai_writes::generations::PATHS {
+            let (writes, templates, tools) = (writes.clone(), templates.clone(), tools.clone());
+            router = router.route(
+                path,
+                any(move |state, req: axum::extract::Request| {
+                    let (writes, templates, tools) =
+                        (writes.clone(), templates.clone(), tools.clone());
+                    async move {
+                        match tools {
+                            Some(tools) if req.method() != Method::POST => {
+                                ai_tools::serve(tools, state, req).await
+                            }
+                            _ => ai_writes::generations::serve(writes, templates, state, req).await,
+                        }
+                    }
+                }),
+            );
         }
     }
     if on(coach::SWITCH) {
@@ -509,6 +544,16 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", moyasar_callback::SWITCH),
+        }
+    }
+    // The POSTs that start AI work: rate limits, the breaker, free counters, rows and jobs.
+    if let Some(writes) = ai_writes.filter(|_| translate_on) {
+        for path in ai_writes::translations::PATHS {
+            let writes = writes.clone();
+            router = router.route(
+                path,
+                any(move |state, req| ai_writes::translations::serve(writes, state, req)),
+            );
         }
     }
     let mut router = router.fallback(original::proxy);

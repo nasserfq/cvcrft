@@ -94,6 +94,13 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Stale PDFs: `download_pdf`/`view_pdf` call `CvGenerationPdfRegenerator.refresh_if_stale`, which redraws a
   completed generation whose `metadata["pdf_version"]` isn't `CvGenerator::PdfRenderer::VERSION` (no AI, no
   charge, status unchanged); a failed redraw keeps serving the old PDF.
+- The Rust front door (`rust/app/src/units/ai_writes/generations.rs`, switch
+  `RUST_ANYTHING_UNIT_AI_GENERATE`) makes three of these transitions for users with billing off and no
+  coupon: new → processing (JSON `create`: free use, the row with its `metadata` as the `json` column
+  stores it, `CvGeneratorJob`), failed → processing (`retry`: the same conditional UPDATE, a free use or
+  back to failed, `metadata` without `overage_key`, the job with `OPTION_KEYS`), and processing →
+  cancelled (`cancel`, only when `metadata` has no `overage_key`: a refund stays in Rails). Regenerate
+  and resume_draft stay in Rails. Change both together.
 - Pollers: `cv_generations/new.html.erb` (2 s → 5 s after 1 min → 10 s after 5 min, up to
   `MAX_PROCESSING_TIME`, then "taking longer" linking to the generation); `show.html.erb` every 4 s up
   to `MAX_PROCESSING_TIME`.
@@ -295,7 +302,7 @@ wallet change stays in Rails; change both together.
 `users.summary_translations_count`, `jobs_translations_count`, `job_based_generations_count`,
 `document_ai_count`, `job_applications_count` (Seera Apply sends, consumed only after a confirmed send). Only increase, only via `UserUsageLimits#consume!` (`accounts/app/services/user_usage_limits.rb`)
 under the user row lock. `UsageGate.allow!` uses them before credits. Never decremented on failure.
-The Rust front door's translation requests take a free use the same way (row `FOR UPDATE`, the count
+The Rust front door's translation requests and job-based CV generation (create, retry) take a free use the same way (row `FOR UPDATE`, the count
 again, `+ 1` with no `updated_at`), only for users billing is off for and with no coupon; credit
 charges stay in Rails.
 

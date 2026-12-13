@@ -23,6 +23,7 @@
 //!
 //! Every unit stays off while `SENTRY_DSN` is set (`effects::sentry`), as the email code's do.
 
+pub mod generations;
 pub mod translations;
 
 use std::path::Path;
@@ -68,6 +69,8 @@ pub struct AiWrites {
     ai_model: String,
     /// `AiCircuit.queue_limit`: `ENV.fetch("AI_QUEUE_LIMIT", 200).to_i`.
     queue_limit: i64,
+    /// public/500.html, what Rails sends when an HTML action raises.
+    error_page: axum::body::Bytes,
 }
 
 impl AiWrites {
@@ -98,12 +101,18 @@ impl AiWrites {
             Some(text) => ruby_to_i(&text).ok_or_else(|| format!("AI_QUEUE_LIMIT {text:?}"))?,
         };
         for locale in ["ar", "en"] {
-            let texts = TEXTS.iter().chain(&translations::TEXTS);
+            let texts = TEXTS
+                .iter()
+                .chain(&translations::TEXTS)
+                .chain(&generations::TEXTS);
             for key in texts {
                 site.views.text_with(locale, key, &[("max", "5".into())])?;
             }
         }
+        let path = root.join("public/500.html");
+        let error_page = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Self {
+            error_page: axum::body::Bytes::from(error_page),
             coupons: Coupons::load(root, env("REDIS_URL"))?,
             billing: Flag::load(&env, "BILLING"),
             site,
@@ -268,6 +277,16 @@ struct Busy {
     expired: Option<String>,
 }
 
+impl Busy {
+    /// A `before_action` halted the chain before `refuse_when_ai_busy`: nothing read.
+    fn unread() -> Self {
+        Self {
+            busy: false,
+            expired: None,
+        }
+    }
+}
+
 /// One `rate_limit_per_user`: `rate-limit:<controller_path>:<name>:<user id>`, `to` per `within`.
 struct Throttle {
     controller_path: &'static str,
@@ -314,6 +333,7 @@ impl Refusal {
 enum Usage {
     SummaryTranslation,
     JobsTranslation,
+    JobBasedGeneration,
 }
 
 impl Usage {
@@ -321,6 +341,7 @@ impl Usage {
     fn base(self) -> i64 {
         match self {
             Self::SummaryTranslation | Self::JobsTranslation => 5,
+            Self::JobBasedGeneration => 20,
         }
     }
 
@@ -339,6 +360,12 @@ impl Usage {
                  AND (metadata->>'job_descriptions' = 'true') \
                  AND \"ai_translations\".\"status\" = 'completed') FROM \"users\" u WHERE u.id = $1"
             }
+            Self::JobBasedGeneration => {
+                "SELECT u.\"job_based_generations_count\", (SELECT COUNT(*) FROM \"cv_generations\" \
+                 WHERE \"cv_generations\".\"user_id\" = u.id \
+                 AND (metadata->>'source' = 'job_description') \
+                 AND \"cv_generations\".\"status\" = 'completed') FROM \"users\" u WHERE u.id = $1"
+            }
         }
     }
 
@@ -352,6 +379,10 @@ impl Usage {
             Self::JobsTranslation => {
                 "UPDATE \"users\" SET \"jobs_translations_count\" = \
                  COALESCE(\"jobs_translations_count\", 0) + $1 WHERE \"users\".\"id\" = $2"
+            }
+            Self::JobBasedGeneration => {
+                "UPDATE \"users\" SET \"job_based_generations_count\" = \
+                 COALESCE(\"job_based_generations_count\", 0) + $1 WHERE \"users\".\"id\" = $2"
             }
         }
     }

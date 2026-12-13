@@ -264,6 +264,7 @@ module AiWritesState
       generations[gid.to_i] = email
       out << "  #{[ gid, email, *rest ].join("|")}"
     end
+    # No "still live": an entry lives a minute, and the later cases run at other speeds in record and replay.
     out << "ai writes rate limits:"
     psql(cache_database, <<~SQL).each_line do |line|
       SELECT encode(key, 'hex'), encode(value, 'hex'), key_hash, byte_size
@@ -277,7 +278,7 @@ module AiWritesState
       type, expires_at, version = value.unpack("@2CEl<")
       count = marshal_integer(value.byteslice(15..))
       ttl = expires_at - now
-      out << "  #{key} count=#{count} type=#{type} version=#{version} live=#{ttl.positive?} " \
+      out << "  #{key} count=#{count} type=#{type} version=#{version} " \
              "ttl<=60=#{ttl <= 60} hash_ok=#{hash.to_i == key_hash(key)} size_ok=#{size.to_i == key.bytesize + value.bytesize + 140}"
     end
     out << "ai writes jobs:"

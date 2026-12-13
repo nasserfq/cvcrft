@@ -1,0 +1,859 @@
+//! CvGenerationsController's writes that start or stop a job-based CV (packs/ai_tools), for a user
+//! `AiWrites` serves:
+//!
+//! - `create` (`POST /cv_generations`) as the new page posts it (a form body, `Accept:
+//!   application/json`, CSRF skipped for JSON): `rate_limit_per_user` `cv-generation` (5 a minute),
+//!   `ensure_user_has_resume` (422), `refuse_when_ai_busy`, the 150 finished CVs cap (422), the free
+//!   generations left (429), `cv_generation` params, the résumé (422 when blank), the job
+//!   description checked with the model's rule (422), `UsageGate.allow!` (a free use, or 429), then
+//!   `CvGenerationService#generate_cv`: the `processing` row with its options as `metadata` and
+//!   `CvGeneratorJob` pushed, and the 201 JSON.
+//! - `retry` (`POST /cv_generations/:id/retry`, the page's button): the same rate limit,
+//!   `require_saved_resume`, `refuse_when_ai_busy`, then `retry_cv_generation`: `failed ->
+//!   processing` (conditional), a free use or back to `failed`, the `metadata` written again without
+//!   `overage_key`, `CvGeneratorJob` with `OPTION_KEYS`; the redirect and its flash.
+//! - `cancel` (`POST /cv_generations/:id/cancel`): `cancel!` (`processing -> cancelled`,
+//!   conditional); the redirect and its flash.
+//!
+//! Rails keeps: an HTML `create` (its redirects and the `new` page), `regenerate` (it runs
+//! `CvGeneratorJob` inline: the AI call happens in the request) and `resume_draft`, another user's
+//! generation or résumé (404), a generation whose `metadata` holds `overage_key` on cancel (the
+//! refund goes through the credit ledger), `metadata` Rust would not print back as Active Support
+//! does (floats outside plain decimals), parameters Rails reads differently, and what `AiWrites`
+//! and `units::writes` leave to it.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use axum::extract::{Request, State};
+use axum::http::{Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde_json::{Map, Value as Json, json};
+
+use super::{AiWrites, Busy, Refusal, Throttle, Usage, consume, remaining, traced};
+use crate::effects::pg::timestamp;
+use crate::effects::sidekiq::NativeJob;
+use crate::original::{self, Original};
+use crate::units::html::{Format, Visit};
+use crate::units::json_api;
+use crate::units::writes::{self, Csrf, Write};
+
+/// Kill switch: `RUST_ANYTHING_UNIT_AI_GENERATE=original` leaves create, retry and cancel to Rails.
+pub const SWITCH: &str = "RUST_ANYTHING_UNIT_AI_GENERATE";
+
+pub const PATHS: [&str; 2] = ["/cv_generations", "/cv_generations/{id}/{action}"];
+
+/// The texts the actions print, checked at start.
+pub(super) const TEXTS: [&str; 5] = [
+    "ux_i18n2.cv_generations.need_resume_first",
+    "ux_i18n2.cv_generations.overall_limit_reached",
+    "ux_i18n2.cv_generations.job_credits_used_with_max",
+    "ux_i18n2.cv_generations.job_credits_used",
+    "cv_generation.choose_resume",
+];
+
+const THROTTLE: Throttle = Throttle {
+    controller_path: "cv_generations",
+    name: "cv-generation",
+    to: 5,
+    within: Duration::from_secs(60),
+};
+
+/// `CvGenerationsController::MAX_CV_GENERATIONS`.
+const MAX_CV_GENERATIONS: i64 = 150;
+/// `CvGeneratorJob::OPTION_KEYS`, in order (`Hash#slice` keeps the order asked for).
+const OPTION_KEYS: [&str; 7] = [
+    "complete_name",
+    "email",
+    "temperature",
+    "max_tokens",
+    "ats_template",
+    "source",
+    "overage_key",
+];
+
+/// `CvGeneratorJob`'s `get_sidekiq_options`.
+fn sidekiq_options() -> [(&'static str, Json); 3] {
+    [
+        ("retry", json!(3)),
+        ("queue", json!("default")),
+        ("backtrace", json!(true)),
+    ]
+}
+
+/// The ATS templates `AtsTemplatePdfService.normalize_template_key` knows, the default first
+/// (`AtsStylePresets::AtsStyleCatalog.styles` and each preset's `def self.key = "..."`).
+pub struct Templates(Vec<String>);
+
+impl Templates {
+    pub fn load(root: &Path) -> Result<Self, String> {
+        let dir = root.join("packs/resume_builder/app/services/ats_style_presets");
+        let read = |name: &str| {
+            let path = dir.join(name);
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+        };
+        let catalog = read("ats_style_catalog.rb")?;
+        let list = catalog
+            .split_once("@styles ||= [")
+            .and_then(|(_, rest)| rest.split_once(']'))
+            .ok_or("ats_style_catalog.rb: no `@styles ||= [...]`")?
+            .0;
+        let mut keys = Vec::new();
+        for class in list.split(',').map(str::trim).filter(|c| !c.is_empty()) {
+            if !class.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                return Err(format!(
+                    "ats_style_catalog.rb: a style Rust cannot read: {class}"
+                ));
+            }
+            let file = snake_case(class) + ".rb";
+            let source = read(&file)?;
+            let key = source
+                .lines()
+                .find_map(|line| {
+                    let value = line.trim().strip_prefix("def self.key = \"")?;
+                    let value = value.strip_suffix('"')?;
+                    (!value.contains(['"', '\\', '#'])).then(|| value.to_string())
+                })
+                .ok_or_else(|| format!("{file}: no `def self.key = \"...\"`"))?;
+            keys.push(key);
+        }
+        if keys.is_empty() {
+            return Err("ats_style_catalog.rb: no styles".into());
+        }
+        Ok(Self(keys))
+    }
+
+    /// `normalize_template_key(param.to_s)`: a known key, else the default.
+    fn normalize(&self, key: Option<&str>) -> String {
+        let key = key.unwrap_or_default();
+        if self.0.iter().any(|known| known == key) {
+            key.to_string()
+        } else {
+            self.0[0].clone()
+        }
+    }
+}
+
+/// `"BlueMinimalProfessional".underscore`.
+fn snake_case(class: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in class.chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Create,
+    Retry(i64),
+    Cancel(i64),
+}
+
+fn route(path: &str) -> Option<Action> {
+    if path == "/cv_generations" {
+        return Some(Action::Create);
+    }
+    let (id, action) = path.strip_prefix("/cv_generations/")?.split_once('/')?;
+    let id = json_api::plain_id(id)?;
+    match action {
+        "retry" => Some(Action::Retry(id)),
+        "cancel" => Some(Action::Cancel(id)),
+        _ => None,
+    }
+}
+
+pub async fn serve(
+    ai: Arc<AiWrites>,
+    templates: Arc<Templates>,
+    State(original): State<Original>,
+    req: Request,
+) -> Response {
+    let Some(action) = route(req.uri().path()) else {
+        return original::proxy(State(original), req).await;
+    };
+    let headers = req.headers().clone();
+    let csrf = match action {
+        Action::Create => Csrf::SkippedForJson,
+        Action::Retry(_) | Action::Cancel(_) => Csrf::Always,
+    };
+    let (write, sent) = match writes::read(req, ai.site.keys(), csrf).await {
+        Ok(read) => read,
+        Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
+    };
+    if let Some(mut write) = write
+        && write.method == Method::POST
+        && !traced(&headers)
+        && let Some(user) = ai.user(&mut write, SWITCH).await
+    {
+        let answer = match action {
+            Action::Create => {
+                let refusal = Refusal::read(&write.visit, &headers, &write.base_url);
+                match refusal {
+                    Some(refusal) => create(&ai, &templates, write, user.id, refusal).await,
+                    None => None,
+                }
+            }
+            Action::Retry(id) => {
+                let refusal = Refusal::read(&write.visit, &headers, &write.base_url);
+                match refusal {
+                    Some(refusal) => retry(&ai, write, user.id, id, refusal).await,
+                    None => None,
+                }
+            }
+            Action::Cancel(id) => cancel(&ai, write, user.id, id).await,
+        };
+        if let Some(response) = answer {
+            return response;
+        }
+    }
+    original::proxy(State(original), sent.into_request()).await
+}
+
+/// `cv_generation_params`, as far as `create` reads them.
+struct Params {
+    resume_id: Option<i64>,
+    job_description: String,
+    complete_name: Option<String>,
+    email: Option<String>,
+    temperature: f64,
+    max_tokens: i64,
+    ats_template: Option<String>,
+}
+
+/// `params.require(:cv_generation).permit(...)`: `None` when Rails reads it otherwise (missing,
+/// not a hash, a nested value, a NUL in a name, a temperature that is not a plain decimal).
+fn params(write: &Write) -> Option<Params> {
+    let Some(Json::Object(fields)) = write.params.get("cv_generation") else {
+        return None;
+    };
+    if fields.is_empty() {
+        return None;
+    }
+    let text = |name: &str| -> Option<Option<String>> {
+        match fields.get(name) {
+            None | Some(Json::Null) => Some(None),
+            Some(Json::String(text)) => Some(Some(text.clone())),
+            Some(Json::Number(n)) if n.is_i64() => Some(Some(n.to_string())),
+            Some(_) => None,
+        }
+    };
+    let resume_id = match text("resume_id")? {
+        None => None,
+        Some(id) if writes::blank(Some(&id)) => None,
+        Some(id) => Some(json_api::plain_id(&id)?),
+    };
+    // `.to_s.delete("\u0000").strip`: Ruby's `strip` takes ASCII white space (and NUL) from the ends.
+    let job_description = text("job_description")?
+        .unwrap_or_default()
+        .replace('\0', "")
+        .trim_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r'])
+        .to_string();
+    let complete_name = text("complete_name")?;
+    let email = text("email")?;
+    if complete_name.iter().chain(&email).any(|t| t.contains('\0')) {
+        return None;
+    }
+    // `(temperature.presence || 0.7).to_f.clamp(0.0, 1.0)`, for plain decimals only.
+    let temperature = match text("temperature")? {
+        Some(t) if !writes::blank(Some(&t)) => plain_decimal(&t)?.clamp(0.0, 1.0),
+        _ => 0.7,
+    };
+    // `(max_tokens.presence || 10000).to_i.clamp(1000, 10000)`.
+    let max_tokens = match text("max_tokens")? {
+        Some(t) if !writes::blank(Some(&t)) => super::ruby_to_i(&t)?.clamp(1000, 10000),
+        _ => 10000,
+    };
+    Some(Params {
+        resume_id,
+        job_description,
+        complete_name,
+        email,
+        temperature,
+        max_tokens,
+        ats_template: text("ats_template")?,
+    })
+}
+
+/// A `to_f` Rust and Ruby print the same after the clamp: digits, an optional point and up to
+/// four decimals (so none below 0.0001 but 0).
+fn plain_decimal(text: &str) -> Option<f64> {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    (!whole.is_empty()
+        && whole.len() <= 3
+        && digits(whole)
+        && fraction.len() <= 4
+        && digits(fraction))
+    .then(|| text.parse().ok())
+    .flatten()
+}
+
+/// `job_description_error`: the model's first error on `job_description`, in English (no
+/// `activerecord` texts in config/locales; `i18n.fallbacks` is `[:en]`).
+fn job_description_error(text: &str) -> Option<&'static str> {
+    if writes::blank(Some(text)) {
+        return Some("Job description can't be blank");
+    }
+    match text.chars().count() {
+        0..=9 => Some("Job description is too short (minimum is 10 characters)"),
+        5001.. => Some("Job description is too long (maximum is 5000 characters)"),
+        _ => None,
+    }
+}
+
+async fn create(
+    ai: &AiWrites,
+    templates: &Templates,
+    write: Write,
+    user_id: i64,
+    refusal: Refusal,
+) -> Option<Response> {
+    // Only the JSON answers: an HTML create redirects or renders `new`.
+    if write.visit.format != Format::Json {
+        return None;
+    }
+    let params = params(&write)?;
+    let pool = ai.db.primary();
+    let read = async {
+        let has_resume: Option<i32> = sqlx::query_scalar(
+            "SELECT 1 FROM \"resumes\" WHERE \"resumes\".\"user_id\" = $1 \
+             AND \"resumes\".\"is_draft\" = FALSE LIMIT 1",
+        )
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+        let owned = match params.resume_id {
+            None => true,
+            Some(id) => sqlx::query_scalar::<_, i64>(
+                "SELECT \"resumes\".\"id\" FROM \"resumes\" WHERE \"resumes\".\"user_id\" = $1 \
+                 AND \"resumes\".\"id\" = $2 LIMIT 1",
+            )
+            .bind(user_id)
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+            .is_some(),
+        };
+        Ok::<_, sqlx::Error>((has_resume.is_some(), owned))
+    }
+    .await
+    .map_err(|why| eprintln!("front door: {SWITCH}: reading: {why}"))
+    .ok()?;
+    let (has_resume, owned) = read;
+    // Another user's résumé: `find` raises after the checks (Rails' 404). With no saved résumé,
+    // `ensure_user_has_resume` answers first.
+    if has_resume && !owned {
+        return None;
+    }
+    // `ensure_user_has_resume` halts before `refuse_when_ai_busy` reads the breaker.
+    let busy = if has_resume {
+        ai.busy("default", SystemTime::now(), SWITCH).await?
+    } else {
+        Busy::unread()
+    };
+    let visit = match ai
+        .gate(write.visit, &refusal, &THROTTLE, user_id, &busy, SWITCH)
+        .await?
+    {
+        Ok(visit) => visit,
+        Err(refused) => return Some(refused),
+    };
+    let locale = visit.locale;
+    let text = |key: &str, max: Option<i64>| {
+        let values: Vec<(&str, String)> = max.map(|m| ("max", m.to_string())).into_iter().collect();
+        ai.site.views.text_with(locale, key, &values).ok()
+    };
+    if !has_resume {
+        return ai.json(
+            visit,
+            &json!({
+                "error": text("ux_i18n2.cv_generations.need_resume_first", None)?,
+                "redirect_url": "/resumes/new",
+            }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        );
+    }
+    let completed: i64 = match sqlx::query_scalar(
+        "SELECT COUNT(*) FROM \"cv_generations\" WHERE \"cv_generations\".\"user_id\" = $1 \
+         AND (cv_generations.ai_model IS DISTINCT FROM 'cv_builder') \
+         AND \"cv_generations\".\"status\" = 'completed'",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    {
+        Ok(count) => count,
+        Err(why) => return server_error(ai, visit, &why.to_string()),
+    };
+    if completed >= MAX_CV_GENERATIONS {
+        return ai.json(
+            visit,
+            &json!({
+                "error": text("ux_i18n2.cv_generations.overall_limit_reached", Some(MAX_CV_GENERATIONS))?,
+                "limit_reached": true,
+            }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        );
+    }
+    let usage = Usage::JobBasedGeneration;
+    let left = match remaining(pool, user_id, usage).await {
+        Ok(left) => left,
+        Err(why) => return server_error(ai, visit, &why),
+    };
+    if left <= 0 {
+        return ai.json(
+            visit,
+            &json!({
+                "error": text("ux_i18n2.cv_generations.job_credits_used_with_max", Some(usage.base()))?,
+                "limit_reached": true,
+                "remaining": 0,
+            }),
+            StatusCode::TOO_MANY_REQUESTS,
+        );
+    }
+    let Some(resume_id) = params.resume_id else {
+        return ai.json(
+            visit,
+            &json!({ "error": text("cv_generation.choose_resume", None)? }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        );
+    };
+    if let Some(error) = job_description_error(&params.job_description) {
+        return ai.json(
+            visit,
+            &json!({ "error": error }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        );
+    }
+    match consume(pool, user_id, usage).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return ai.json(
+                visit,
+                &json!({
+                    "error": text("ux_i18n2.cv_generations.job_credits_used", None)?,
+                    "limit_reached": true,
+                    "remaining": 0,
+                }),
+                StatusCode::TOO_MANY_REQUESTS,
+            );
+        }
+        Err(why) => return server_error(ai, visit, &why),
+    }
+    // `generate_cv`'s options, `.compact`ed, keys as strings, in the controller's order.
+    let mut options = Map::new();
+    if let Some(name) = params.complete_name {
+        options.insert("complete_name".into(), Json::String(name));
+    }
+    if let Some(email) = params.email {
+        options.insert("email".into(), Json::String(email));
+    }
+    options.insert("temperature".into(), json!(params.temperature));
+    options.insert("max_tokens".into(), json!(params.max_tokens));
+    options.insert(
+        "ats_template".into(),
+        Json::String(templates.normalize(params.ats_template.as_deref())),
+    );
+    options.insert("force_pdf_regeneration".into(), Json::Bool(true));
+    options.insert("source".into(), Json::String("job_description".into()));
+    let metadata = json_column(&Json::Object(options.clone()));
+    let now = timestamp(SystemTime::now());
+    let id: i64 = match sqlx::query_scalar(
+        "INSERT INTO \"cv_generations\" (\"user_id\", \"resume_id\", \"job_description\", \
+         \"ai_model\", \"status\", \"metadata\", \"created_at\", \"updated_at\") \
+         VALUES ($1, $2, $3, $4, 'processing', $5::json, $6::timestamp, $6::timestamp) RETURNING \"id\"",
+    )
+    .bind(user_id)
+    .bind(resume_id)
+    .bind(&params.job_description)
+    .bind(&ai.ai_model)
+    .bind(&metadata)
+    .bind(&now)
+    .fetch_one(pool)
+    .await
+    {
+        Ok(id) => id,
+        Err(why) => return server_error(ai, visit, &why.to_string()),
+    };
+    options.insert("cv_generation_id".into(), json!(id));
+    let job_args = vec![
+        Json::String(params.job_description),
+        json!(user_id),
+        json!(resume_id),
+        Json::Object(options),
+    ];
+    if let Err(why) = push(ai, job_args).await {
+        // `reset_to_failed`, then the exception (Rails' JSON 500).
+        if let Err(failed) = reset_to_failed(pool, id).await {
+            eprintln!("front door: {SWITCH}: failing generation {id}: {failed}");
+        }
+        return server_error(ai, visit, &why);
+    }
+    let path = format!("/cv_generations/new?cv_generation_id={id}");
+    ai.json(
+        visit,
+        &json!({ "redirect_url": path, "cv_generation_id": id }),
+        StatusCode::CREATED,
+    )
+}
+
+/// What a `json` column stores: `ActiveRecord::Type::Json#serialize` is
+/// `ActiveSupport::JSON::Encoding.encode_without_escape`, the JSON gem's compact output with no
+/// HTML or U+2028/U+2029 escapes, which serde_json prints alike (`\b \t \n \f \r`, other
+/// control characters as lowercase `\u00xx`, floats as `0.7` and `1.0`).
+fn json_column(value: &Json) -> String {
+    serde_json::to_string(value).expect("a serde_json::Value always serializes")
+}
+
+/// An exception the action does not rescue, for a JSON request: PublicExceptions' JSON 500.
+fn server_error(ai: &AiWrites, visit: Visit, why: &str) -> Option<Response> {
+    eprintln!("front door: {SWITCH}: {why}");
+    ai.json(
+        visit,
+        &json!({ "status": 500, "error": "Internal Server Error" }),
+        StatusCode::INTERNAL_SERVER_ERROR,
+    )
+}
+
+/// `CvGeneratorJob.perform_async(*args)`.
+async fn push(ai: &AiWrites, args: Vec<Json>) -> Result<(), String> {
+    let options = sidekiq_options();
+    let job = NativeJob {
+        class: "CvGeneratorJob",
+        options: &options,
+        args,
+    };
+    ai.redis
+        .push(job.queue(), &job.payload(&ai.sentry, SystemTime::now()))
+        .await
+}
+
+/// `reset_to_failed`: `processing -> failed`, conditional.
+async fn reset_to_failed(pool: &sqlx::PgPool, id: i64) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE \"cv_generations\" SET \"status\" = 'failed', \"updated_at\" = $1::timestamp \
+         WHERE \"cv_generations\".\"id\" = $2 AND \"cv_generations\".\"status\" = 'processing'",
+    )
+    .bind(timestamp(SystemTime::now()))
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// A generation of the user's, as `set_cv_generation` finds it.
+struct Generation {
+    job_description: Option<String>,
+    resume_id: Option<i64>,
+    /// `metadata` parsed in its stored order (`None` for SQL NULL).
+    metadata: Option<Map<String, Json>>,
+}
+
+async fn find(pool: &sqlx::PgPool, user_id: i64, id: i64) -> Result<Option<Generation>, String> {
+    let row: Option<(Option<String>, Option<i64>, Option<String>)> = sqlx::query_as(
+        "SELECT \"job_description\", \"resume_id\", \"metadata\"::text FROM \"cv_generations\" \
+         WHERE \"cv_generations\".\"user_id\" = $1 AND \"cv_generations\".\"id\" = $2 LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some((job_description, resume_id, metadata)) = row else {
+        return Ok(None);
+    };
+    let metadata = match metadata {
+        None => None,
+        Some(text) => match serde_json::from_str::<Json>(&text) {
+            Ok(Json::Object(map)) if printable(&Json::Object(map.clone()), 0) => Some(map),
+            Ok(Json::Null) => None,
+            _ => return Err(format!("generation {id}: metadata Rust does not read")),
+        },
+    };
+    Ok(Some(Generation {
+        job_description,
+        resume_id,
+        metadata,
+    }))
+}
+
+/// Whether Active Support would print `value` back as `json_column` does: integers within
+/// `i64`, floats that are plain decimals both print alike (`0.7`, `1.0`), nesting under
+/// `JSON.parse`'s 100.
+fn printable(value: &Json, depth: usize) -> bool {
+    if depth > 99 {
+        return false;
+    }
+    match value {
+        Json::Number(n) if n.is_f64() => n.as_f64().is_some_and(|f| {
+            let text = n.to_string();
+            !text.contains(['e', 'E']) && (f == 0.0 || (1e-4..1e15).contains(&f.abs()))
+        }),
+        Json::Number(n) => n.is_i64(),
+        Json::Array(items) => items.iter().all(|item| printable(item, depth + 1)),
+        Json::Object(fields) => fields.values().all(|v| printable(v, depth + 1)),
+        _ => true,
+    }
+}
+
+async fn retry(
+    ai: &AiWrites,
+    write: Write,
+    user_id: i64,
+    id: i64,
+    refusal: Refusal,
+) -> Option<Response> {
+    let pool = ai.db.primary();
+    let generation = find(pool, user_id, id)
+        .await
+        .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
+        .ok()??;
+    // `require_saved_resume` halts before `refuse_when_ai_busy` reads the breaker.
+    let busy = if generation.resume_id.is_some() {
+        ai.busy("default", SystemTime::now(), SWITCH).await?
+    } else {
+        Busy::unread()
+    };
+    let Write {
+        visit, base_url, ..
+    } = write;
+    let mut visit = match ai
+        .gate(visit, &refusal, &THROTTLE, user_id, &busy, SWITCH)
+        .await?
+    {
+        Ok(visit) => visit,
+        Err(refused) => return Some(refused),
+    };
+    let locale = visit.locale;
+    let show = format!("{base_url}/cv_generations/{id}");
+    let Some(resume_id) = generation.resume_id else {
+        // `require_saved_resume`.
+        let error = ai
+            .site
+            .views
+            .text(locale, "cv_generation.choose_resume")
+            .ok()?;
+        return match visit.format {
+            Format::Json => ai.json(
+                visit,
+                &json!({ "success": false, "error": error }),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            _ => {
+                visit.set_flash("alert", error);
+                visit.redirect(&ai.site, &format!("{base_url}/cv_generations/new"))
+            }
+        };
+    };
+    let now = timestamp(SystemTime::now());
+    let claimed = sqlx::query(
+        "UPDATE \"cv_generations\" SET \"status\" = 'processing', \"updated_at\" = $1::timestamp \
+         WHERE \"cv_generations\".\"id\" = $2 AND \"cv_generations\".\"status\" = 'failed'",
+    )
+    .bind(&now)
+    .bind(id)
+    .execute(pool)
+    .await;
+    let claimed = match claimed {
+        Ok(done) => done.rows_affected() == 1,
+        Err(why) => {
+            eprintln!("front door: {SWITCH}: claiming {id}: {why}");
+            return Some(html_error(ai, &visit));
+        }
+    };
+    if !claimed {
+        visit.set_flash("alert", "CV generation is not in failed status".into());
+        return visit.redirect(&ai.site, &show);
+    }
+    let charged = consume(pool, user_id, Usage::JobBasedGeneration).await;
+    match charged {
+        Ok(true) => {}
+        Ok(false) | Err(_) => {
+            if let Err(why) = &charged {
+                eprintln!("front door: {SWITCH}: charging {id}: {why}");
+            }
+            if let Err(why) = reset_to_failed(pool, id).await {
+                eprintln!("front door: {SWITCH}: resetting {id}: {why}");
+            }
+            if charged.is_err() {
+                return Some(html_error(ai, &visit));
+            }
+            let error = ai
+                .site
+                .views
+                .text(locale, "ux_i18n2.cv_generations.job_credits_used")
+                .ok()?;
+            visit.set_flash("alert", error);
+            return visit.redirect(&ai.site, &show);
+        }
+    }
+    // `metadata.except("overage_key").merge({})`, written back (`update_columns`, no `updated_at`).
+    let mut metadata = generation.metadata.unwrap_or_default();
+    metadata.shift_remove("overage_key");
+    let written = sqlx::query(
+        "UPDATE \"cv_generations\" SET \"metadata\" = $1::json WHERE \"cv_generations\".\"id\" = $2",
+    )
+    .bind(json_column(&Json::Object(metadata.clone())))
+    .bind(id)
+    .execute(pool)
+    .await;
+    let mut options = Map::new();
+    for key in OPTION_KEYS {
+        if let Some(value) = metadata.get(key) {
+            options.insert(key.into(), value.clone());
+        }
+    }
+    options.insert("cv_generation_id".into(), json!(id));
+    let args = vec![
+        generation.job_description.map_or(Json::Null, Json::String),
+        json!(user_id),
+        json!(resume_id),
+        Json::Object(options),
+    ];
+    let pushed = match written {
+        Ok(_) => push(ai, args).await,
+        Err(why) => Err(why.to_string()),
+    };
+    if let Err(why) = pushed {
+        eprintln!("front door: {SWITCH}: retrying {id}: {why}");
+        if let Err(why) = reset_to_failed(pool, id).await {
+            eprintln!("front door: {SWITCH}: resetting {id}: {why}");
+        }
+        return Some(html_error(ai, &visit));
+    }
+    visit.set_flash("notice", "CV generation job has been re-queued".into());
+    visit.redirect(&ai.site, &show)
+}
+
+/// An exception after the first write in an HTML action: Rails' 500 page.
+fn html_error(ai: &AiWrites, visit: &Visit) -> Response {
+    crate::units::html::public_exception(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        &ai.error_page,
+        false,
+        Some(visit.request_id()),
+        visit.started(),
+    )
+}
+
+async fn cancel(ai: &AiWrites, write: Write, user_id: i64, id: i64) -> Option<Response> {
+    let pool = ai.db.primary();
+    let generation = find(pool, user_id, id)
+        .await
+        .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
+        .ok()??;
+    // A charged run's refund goes through the credit ledger: Rails.
+    if generation
+        .metadata
+        .as_ref()
+        .is_some_and(|m| m.get("overage_key").is_some_and(|k| !is_blank_json(k)))
+    {
+        return None;
+    }
+    let Write {
+        mut visit,
+        base_url,
+        ..
+    } = write;
+    let cancelled = sqlx::query(
+        "UPDATE \"cv_generations\" SET \"status\" = 'cancelled', \"updated_at\" = $1::timestamp \
+         WHERE \"cv_generations\".\"id\" = $2 AND \"cv_generations\".\"status\" = 'processing'",
+    )
+    .bind(timestamp(SystemTime::now()))
+    .bind(id)
+    .execute(pool)
+    .await;
+    let cancelled = match cancelled {
+        Ok(done) => done.rows_affected() == 1,
+        Err(why) => {
+            eprintln!("front door: {SWITCH}: cancelling {id}: {why}");
+            return Some(html_error(ai, &visit));
+        }
+    };
+    if cancelled {
+        visit.set_flash("notice", "CV generation has been cancelled".into());
+    } else {
+        visit.set_flash("alert", "CV generation cannot be cancelled".into());
+    }
+    visit.redirect(&ai.site, &format!("{base_url}/cv_generations/{id}"))
+}
+
+/// `value.presence` is nil: null, false, or blank text.
+fn is_blank_json(value: &Json) -> bool {
+    match value {
+        Json::Null | Json::Bool(false) => true,
+        Json::String(text) => writes::blank(Some(text)),
+        Json::Array(items) => items.is_empty(),
+        Json::Object(fields) => fields.is_empty(),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_the_three_writes() {
+        assert_eq!(route("/cv_generations"), Some(Action::Create));
+        assert_eq!(route("/cv_generations/12/retry"), Some(Action::Retry(12)));
+        assert_eq!(route("/cv_generations/12/cancel"), Some(Action::Cancel(12)));
+        assert_eq!(route("/cv_generations/12/regenerate"), None);
+        assert_eq!(route("/cv_generations/012/cancel"), None);
+    }
+
+    #[test]
+    fn reads_the_catalog() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let templates = Templates::load(&root).expect("the catalog");
+        assert_eq!(templates.normalize(None), "original_classic");
+        assert_eq!(templates.normalize(Some("nope")), "original_classic");
+        assert_eq!(
+            snake_case("BlueMinimalProfessional"),
+            "blue_minimal_professional"
+        );
+        let other = templates.0[1].clone();
+        assert_eq!(templates.normalize(Some(&other)), other);
+    }
+
+    #[test]
+    fn checks_job_descriptions_as_the_model() {
+        assert_eq!(
+            job_description_error(" \u{a0}"),
+            Some("Job description can't be blank")
+        );
+        assert_eq!(
+            job_description_error("short"),
+            Some("Job description is too short (minimum is 10 characters)")
+        );
+        assert_eq!(job_description_error("مهندس برمجيات أول"), None);
+        assert_eq!(
+            job_description_error(&"x".repeat(5001)),
+            Some("Job description is too long (maximum is 5000 characters)")
+        );
+    }
+
+    #[test]
+    fn plain_decimals_only() {
+        assert_eq!(plain_decimal("0.7"), Some(0.7));
+        assert_eq!(plain_decimal("1"), Some(1.0));
+        assert_eq!(plain_decimal("0.00001"), None);
+        assert_eq!(plain_decimal("1e-5"), None);
+        assert_eq!(plain_decimal(".5"), None);
+        assert!(printable(
+            &json!({"temperature": 0.7, "max_tokens": 10000}),
+            0
+        ));
+        assert!(!printable(&json!({"t": 1e-5}), 0));
+        assert!(!printable(&json!({"t": 1e20}), 0));
+    }
+}
