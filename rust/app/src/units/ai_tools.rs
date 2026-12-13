@@ -156,7 +156,7 @@ impl Coupons {
     }
 
     /// Whether the user redeemed any coupon (`redeemed_codes_for(user_id).any?`).
-    async fn any_redeemed(&self, user_id: i64) -> Result<bool, String> {
+    pub async fn any_redeemed(&self, user_id: i64) -> Result<bool, String> {
         if self.codes.is_empty() {
             return Ok(false);
         }

@@ -52,6 +52,10 @@ States: closed → open (5 provider failures — throttling, 5xx, timeouts, lost
 - Coach: `TurnJob` never re-raises, so an `OpenError` ends the turn and refunds it like any other error
   (not sent to Sentry).
 - Regenerate runs inline: an `OpenError` refunds, releases the claim and shows `ux_i18n.ai_busy`.
+- The Rust front door's AI requests (`rust/app/src/units/ai_writes/`) read the same state before
+  answering: the `ai_circuit:open_until` Solid Cache row (an expired one deleted, as `Rails.cache.read`
+  does) and `LLEN queue:<queue>` against `AI_QUEUE_LIMIT`. They never write the breaker. A change to
+  `OPEN_KEY`, the cache format or `busy?` must change them too.
 
 ## StaleWorkSweeperJob
 
@@ -90,6 +94,16 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Stale PDFs: `download_pdf`/`view_pdf` call `CvGenerationPdfRegenerator.refresh_if_stale`, which redraws a
   completed generation whose `metadata["pdf_version"]` isn't `CvGenerator::PdfRenderer::VERSION` (no AI, no
   charge, status unchanged); a failed redraw keeps serving the old PDF.
+- The Rust front door (`rust/app/src/units/ai_writes/generations.rs`, switch
+  `RUST_ANYTHING_UNIT_AI_GENERATE`) makes three of these transitions for users with billing off and no
+  coupon: new → processing (JSON `create`: free use, the row with its `metadata` as the `json` column
+  stores it, `CvGeneratorJob`), failed → processing (`retry`: the same conditional UPDATE, a free use or
+  back to failed, `metadata` without `overage_key`, the job with `OPTION_KEYS`), and processing →
+  cancelled (`cancel`, only when `metadata` has no `overage_key`: a refund stays in Rails). It also
+  answers `regenerate` where no AI runs: not completed (redirect), no résumé, a live claim, and no free
+  use left, where it claims and releases as Rails does (`regenerating_at` merged in under the row lock,
+  then `metadata.except("regenerating_at")`, both `update_columns`). A free use left runs the job
+  inline: Rails, decided before the first write. resume_draft stays in Rails. Change both together.
 - Pollers: `cv_generations/new.html.erb` (2 s → 5 s after 1 min → 10 s after 5 min, up to
   `MAX_PROCESSING_TIME`, then "taking longer" linking to the generation); `show.html.erb` every 4 s up
   to `MAX_PROCESSING_TIME`.
@@ -106,6 +120,13 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Job: `CvAnalysisJob.perform(cv_analysis_id)`, `retry: 3`, returns early on completed/failed.
 - No refund (nothing charged in credits). `progress` is written with `update_column` from the job's threads.
 - Pollers: `SeeraProgress.poll` (`app/views/shared/_ai_progress.html.erb`), default 180 s then "taking longer" + "Check again".
+- The Rust front door also makes the pending row (`rust/app/src/units/ai_writes/cv_analysis.rs`, switch
+  `RUST_ANYTHING_UNIT_CV_ANALYSIS`; rust/README.md, AI requests: CV uploads) for a user billing is off
+  for: the same rate limit, `AiCircuit.busy?` read, the PDF read by `rust/app/src/pdf_reader/` (the
+  gem's text, or the request goes to Rails), `consume!(:document_ai)` under the user row lock, the row
+  (`extracted_text` encrypted as `encrypts` does), then `CvAnalysisJob` pushed. A failed push fails the
+  row as the action's `rescue` does (`fail_unfinished!`). A change to `create`, the model's defaults or
+  validations, the job's arguments or `sidekiq_options` must change it too, or set the switch to `original`.
 
 ## AI translation
 
@@ -126,6 +147,12 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `sidekiq_retries_exhausted` / the sweeper (refunds via `AiTranslationJob.refund_overage`).
 - Terminal: completed, failed (job returns early on both).
 - Job: `retry: 3`, backoff `5 * (count + 1)` s.
+- The Rust front door also makes the pending row (`rust/app/src/units/ai_writes/translations.rs`, switch
+  `RUST_ANYTHING_UNIT_AI_TRANSLATE`; rust/README.md, AI requests) for a user billing is off for: the same
+  rate limit, `AiCircuit.busy?` read, free use taken under the user row lock, row, then
+  `AiTranslationJob` pushed with Rails' arguments. A failed push fails the row as
+  `translation_enqueue_failed` does. A change to the request actions, `build_translation`, the job's
+  arguments or `sidekiq_options` must change it too, or set the switch to `original`.
 - Status: `GET /api/translation_status/:job_id`, answered from the row; 404 `not_found` if none.
 - Pollers: `pollTranslation` in `app/frontend/components/MultiStepResumeForm.jsx` — 1 s × 30, then 5 s,
   up to 45 min; the result is applied to form state even after the "taking longer" notice.
@@ -144,6 +171,16 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Jobs: `retry: 3`, backoff `10 * (count + 1)` s.
 - LinkedIn: `update` and `save_to_cv` only on completed; `save_to_cv` is idempotent (row lock, returns
   the resume already linked).
+- The Rust front door (`rust/app/src/units/linkedin_writes.rs`, switch `RUST_ANYTHING_UNIT_LINKEDIN_WRITES`)
+  answers LinkedIn `update` (writes `parsed_data` and `updated_at` only when the permitted hash differs,
+  never the status), `save_to_cv` when the résumé already exists (the same row lock, no write), and
+  `destroy` (the row deleted, whatever its status). Making the résumé stays in Rails. Change both together.
+- The Rust front door also makes the pending CV import (`rust/app/src/units/ai_writes/cv_import.rs`, switch
+  `RUST_ANYTHING_UNIT_CV_IMPORT`) for a user billing is off for and with no `cv_import` credit charge in
+  the ledger: the row saved (`extracted_text` encrypted), `allow!` as a free use or blocked (the row
+  destroyed, 429), `CvImportJob` pushed with the id alone; a failed push is `fail_active!` (nothing to
+  refund). The PDF is read by `rust/app/src/pdf_reader/` or the request goes to Rails. A change to
+  `create`, `charge_key`, `fail_active!`, the job's arguments or `sidekiq_options` must change it too.
 - Pollers: `CvImportModal.jsx` 2 s, after 3 min "taking longer" + "Check again" and 10 s polls (never a
   false failure); LinkedIn `status.html.erb` via `SeeraProgress.poll` (180 s, then "Check again").
 
@@ -293,6 +330,10 @@ wallet change stays in Rails; change both together.
 `users.summary_translations_count`, `jobs_translations_count`, `job_based_generations_count`,
 `document_ai_count`, `job_applications_count` (Seera Apply sends, consumed only after a confirmed send). Only increase, only via `UserUsageLimits#consume!` (`accounts/app/services/user_usage_limits.rb`)
 under the user row lock. `UsageGate.allow!` uses them before credits. Never decremented on failure.
+The Rust front door's translation requests, job-based CV generation (create, retry), CV import and CV
+analysis take a free use the same way (row `FOR UPDATE`, the count
+again, `+ 1` with no `updated_at`), only for users billing is off for and with no coupon; credit
+charges stay in Rails.
 
 ## OTP
 

@@ -18,8 +18,14 @@ done
 # (seed_coach.rb clears the cache it writes the rate limits into). Before the landing: it removes the
 # users the last run's verify cases created, which the landing's cached user count would keep.
 ruby rust/fixtures/otp_state.rb reset
+# The AI requests' users, rows, rate limits and jobs (fixtures/ai_writes.rb), also before the landing.
+ruby rust/fixtures/ai_writes.rb reset
 # The buying cases' coupon redemptions and rate limits (fixtures/buy_state.rb).
 ruby rust/fixtures/buy_state.rb reset
+# The LinkedIn import writes' users, imports and résumés (fixtures/linkedin_writes.rb), before the landing.
+ruby rust/fixtures/linkedin_writes.rb reset
+# The CV uploads' users, rate limits, rows and jobs (fixtures/upload_writes.rb).
+ruby rust/fixtures/upload_writes.rb reset
 # seed_coach.rb clears Rails.cache, which takes the landing's fragments seed.rb rendered with it.
 RAILS_LOG_LEVEL=error rust/rails-server --runner rust/fixtures/seed.rb --warm-home
 url="${DATABASE_URL%/}"

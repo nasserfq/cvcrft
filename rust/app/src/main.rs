@@ -4,6 +4,7 @@ mod effects;
 mod front_door_tests;
 mod headers;
 mod original;
+mod pdf_reader;
 // Read by the units that render pages (Phase 3 on); only its tests use it until then.
 #[allow(dead_code, unused_imports)]
 mod rails_session;

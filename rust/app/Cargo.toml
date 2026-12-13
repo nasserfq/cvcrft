@@ -21,6 +21,7 @@ getrandom = "0.4.4"
 hmac = "0.13.0"
 hyper = { version = "1", features = ["http1"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+memchr = "2.8"
 minijinja = { version = "2.24", features = ["preserve_order"] }
 pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
 redis = { version = "0.32", default-features = false, features = ["tokio-comp"] }

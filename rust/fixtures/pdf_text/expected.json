@@ -1,0 +1,208 @@
+{
+  "rust/fixtures/pdf_text/files/chrome-cv_ar.pdf": {
+    "import": {
+      "ok": {
+        "text": "يناطحقلا هللادبع دمحم\n\nmohammed@example.com · ضايرلا · لوأ تايجمرب سدنهم\n\nصخلملا\n\nنم قرف داق .ةجمربلا تاهجاوو ةيلاملا ةمظنلأا ريوطت يف تاونس ينامث ةربخب تايجمرب سدنهم\n.نيروطم ةسمخ\n\nتاربخلا\n\n)نلآا - 2018( ةيمقرلا لولحلا ةكرش يف قيرف دئاق\nمدختسم نويلم مدخي تاعوفدم ماظن ر ط\n%40 ةبسنب ةباجتسلاا نمز ض خ\n\nميلعتلا\n\n2014 ،دوعس كلملا ةعماج ،بساحلا مولع سويرولاكب\n\nتاراهملا\n\nAWS و PostgreSQL و Python و Ruby",
+        "language": "ar"
+      }
+    },
+    "analysis": {
+      "ok": "يناطحقلا هللادبع دمحم\n\nmohammed@example.com · ضايرلا · لوأ تايجمرب سدنهم\n\nصخلملا\n\nنم قرف داق .ةجمربلا تاهجاوو ةيلاملا ةمظنلأا ريوطت يف تاونس ينامث ةربخب تايجمرب سدنهم\n.نيروطم ةسمخ\n\nتاربخلا\n\n)نلآا - 2018( ةيمقرلا لولحلا ةكرش يف قيرف دئاق\nمدختسم نويلم مدخي تاعوفدم ماظن ر ط\n%40 ةبسنب ةباجتسلاا نمز ض خ\n\nميلعتلا\n\n2014 ،دوعس كلملا ةعماج ،بساحلا مولع سويرولاكب\n\nتاراهملا\n\nAWS و PostgreSQL و Python و Ruby"
+    }
+  },
+  "rust/fixtures/pdf_text/files/chrome-cv_en.pdf": {
+    "import": {
+      "ok": {
+        "text": "Jane Smith\n\nSenior Software Engineer · jane.smith@example.com · +966 50 123 4567 · Riyadh, Saudi\nArabia\n\nSummary\n\nEngineer with 9 years of experience building payment systems, APIs and data pipelines. Led\nteams of 4–8 people; shipped products used by 2M+ customers. Fluent in English and\nArabic.\n\nExperience\n\nLead Engineer — Acme Payments 2019 – Present\n\nDesigned a ledger service handling 40k transactions/minute with 99.99% uptime.\nCut card-processing latency by 35% by moving fraud checks off the hot path.\nMentored six engineers; two promoted to senior.\n\nSoftware Engineer — Globex 2015 – 2019\n\nBuilt the first mobile API (Ruby on Rails, PostgreSQL, Redis).\nIntroduced CI/CD and cut release time from 2 days to 30 minutes.\n\nEducation\n\nB.Sc. Computer Science, King Saud University 2011 – 2015\n\nSkills\n\nRuby, Rust, Go, SQL, Kubernetes, AWS, Terraform, Kafka, system design, “quotes” &\n‘apostrophes’ — dashes… €100 naïve café façade\n\nLanguage Level\n\nEnglish Native\nArabic Fluent",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "Jane Smith\n\nSenior Software Engineer · jane.smith@example.com · +966 50 123 4567 · Riyadh, Saudi\nArabia\n\nSummary\n\nEngineer with 9 years of experience building payment systems, APIs and data pipelines. Led\nteams of 4–8 people; shipped products used by 2M+ customers. Fluent in English and\nArabic.\n\nExperience\n\nLead Engineer — Acme Payments 2019 – Present\n\nDesigned a ledger service handling 40k transactions/minute with 99.99% uptime.\nCut card-processing latency by 35% by moving fraud checks off the hot path.\nMentored six engineers; two promoted to senior.\n\nSoftware Engineer — Globex 2015 – 2019\n\nBuilt the first mobile API (Ruby on Rails, PostgreSQL, Redis).\nIntroduced CI/CD and cut release time from 2 days to 30 minutes.\n\nEducation\n\nB.Sc. Computer Science, King Saud University 2011 – 2015\n\nSkills\n\nRuby, Rust, Go, SQL, Kubernetes, AWS, Terraform, Kafka, system design, “quotes” &\n‘apostrophes’ — dashes… €100 naïve café façade\n\nLanguage Level\n\nEnglish Native\nArabic Fluent"
+    }
+  },
+  "rust/fixtures/pdf_text/files/chrome-cv_mixed.pdf": {
+    "import": {
+      "ok": {
+        "text": "Omar Al-Harbi | يبرحلا رمع\n\nProduct Manager — تاجتنم ريدم\n\nTools: Jira, Figma, Amplitude, SQL. Certifications: PMP\nOwned the roadmap for a B2B invoicing product (ZA(2021), CSPO.\ninvoicing phase 2). Ran 60+ customer interviews. Grew\nARR from SAR 3M to SAR 11M. Languages: English (fluent), )ملأا ةغللا( ةيبرعلا, French\n(basic).\nةلباقم نيتس نم رثكأ ىرجأو ةينورتكللإا ةرتوفلا جتنمل قيرطلا ةطراخ رادأ\nءلامعلا عم.\n\nSmall print line with tiny text to vary sizes.\n\nSPACED HEADING\n\nfthepage.\ninthem idleo\nttedtextblck\nRo",
+        "language": "mixed"
+      }
+    },
+    "analysis": {
+      "ok": "Omar Al-Harbi | يبرحلا رمع\n\nProduct Manager — تاجتنم ريدم\n\nTools: Jira, Figma, Amplitude, SQL. Certifications: PMP\nOwned the roadmap for a B2B invoicing product (ZA(2021), CSPO.\ninvoicing phase 2). Ran 60+ customer interviews. Grew\nARR from SAR 3M to SAR 11M. Languages: English (fluent), )ملأا ةغللا( ةيبرعلا, French\n(basic).\nةلباقم نيتس نم رثكأ ىرجأو ةينورتكللإا ةرتوفلا جتنمل قيرطلا ةطراخ رادأ\nءلامعلا عم.\n\nSmall print line with tiny text to vary sizes.\n\nSPACED HEADING\n\nfthepage.\ninthem idleo\nttedtextblck\nRo"
+    }
+  },
+  "rust/fixtures/pdf_text/files/libreoffice-cv_ar.pdf": {
+    "import": {
+      "ok": {
+        "text": "ناطحقلا هللادبع دمحم\n\nmohammed@example.com · ضايرلا · لوأ تايجمرب سدنهم\n\nصخلملا\n.نيروطم ةسمخ نم قرف داق .ةجمبرلا تاهجاوو ةيلاملا ةمظنلأا ريوطت يف تاونس ينامث ةبرخب تايجمرب سدنهم\n\nتابرخلا\n\n)نلآا - 2018( ةيمقرلا لولحلا ةكرش يف قيرف دئاق•\nمدختسم نويلم مدخي تاعوفدم ماظن ر ط•\n%40 ةبسنب ةباجتسلاا نمز ض خ•\n\nم لعتلا\n\n2014 ،دوعس كلملا ةعماج ،بساحلا مولع سويرولاكب\n\nتاراهملا\n\nAWS و PostgreSQL و Python و Ruby",
+        "language": "ar"
+      }
+    },
+    "analysis": {
+      "ok": "ناطحقلا هللادبع دمحم\n\nmohammed@example.com · ضايرلا · لوأ تايجمرب سدنهم\n\nصخلملا\n.نيروطم ةسمخ نم قرف داق .ةجمبرلا تاهجاوو ةيلاملا ةمظنلأا ريوطت يف تاونس ينامث ةبرخب تايجمرب سدنهم\n\nتابرخلا\n\n)نلآا - 2018( ةيمقرلا لولحلا ةكرش يف قيرف دئاق•\nمدختسم نويلم مدخي تاعوفدم ماظن ر ط•\n%40 ةبسنب ةباجتسلاا نمز ض خ•\n\nم لعتلا\n\n2014 ،دوعس كلملا ةعماج ،بساحلا مولع سويرولاكب\n\nتاراهملا\n\nAWS و PostgreSQL و Python و Ruby"
+    }
+  },
+  "rust/fixtures/pdf_text/files/libreoffice-cv_en.pdf": {
+    "import": {
+      "ok": {
+        "text": "Jane Smith\n\nSenior Software Engineer · jane.smith@example.com · +966 50 123 4567 · Riyadh,\nSaudi Arabia\n\nSummary\nEngineer with 9 years of experience building payment systems, APIs and data\npipelines. Led teams of 4–8 people; shipped products used by 2M+ customers.\n\nFluent in English and Arabic.\n\nExperience\nLead Engineer — Acme Payments2019 – Present\n\n• Designed a ledger service handling 40k transactions/minute with 99.99%\nuptime.\n• Cut card-processing latency by 35% by moving fraud checks off the hot path.\n• Mentored six engineers; two promoted to senior.\n\nSoftware Engineer — Globex2015 – 2019\n\n• Built the first mobile API (Ruby on Rails, PostgreSQL, Redis).\n• Introduced CI/CD and cut release time from 2 days to 30 minutes.\n\nEducation\n\nB.Sc. Computer Science, King Saud University2011 – 2015\n\nSkills\n\nRuby, Rust, Go, SQL, Kubernetes, AWS, Terraform, Kafka, system design, “quotes”\n& ‘apostrophes’ — dashes… €100 naïve café façade\n\nL\nLan e\n\ngua v\nge e\nl\n\nN\na\nEngli t\nsh i\nv\ne\n\nArab F\nic l\nu\ne\n\nn\n\nt",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "Jane Smith\n\nSenior Software Engineer · jane.smith@example.com · +966 50 123 4567 · Riyadh,\nSaudi Arabia\n\nSummary\nEngineer with 9 years of experience building payment systems, APIs and data\npipelines. Led teams of 4–8 people; shipped products used by 2M+ customers.\n\nFluent in English and Arabic.\n\nExperience\nLead Engineer — Acme Payments2019 – Present\n\n• Designed a ledger service handling 40k transactions/minute with 99.99%\nuptime.\n• Cut card-processing latency by 35% by moving fraud checks off the hot path.\n• Mentored six engineers; two promoted to senior.\n\nSoftware Engineer — Globex2015 – 2019\n\n• Built the first mobile API (Ruby on Rails, PostgreSQL, Redis).\n• Introduced CI/CD and cut release time from 2 days to 30 minutes.\n\nEducation\n\nB.Sc. Computer Science, King Saud University2011 – 2015\n\nSkills\n\nRuby, Rust, Go, SQL, Kubernetes, AWS, Terraform, Kafka, system design, “quotes”\n& ‘apostrophes’ — dashes… €100 naïve café façade\n\nL\nLan e\n\ngua v\nge e\nl\n\nN\na\nEngli t\nsh i\nv\ne\n\nArab F\nic l\nu\ne\n\nn\n\nt"
+    }
+  },
+  "rust/fixtures/pdf_text/files/prawn-blank.pdf": {
+    "import": {
+      "error": "CvPdfImportService::CorruptedFileError"
+    },
+    "analysis": {
+      "ok": ""
+    }
+  },
+  "rust/fixtures/pdf_text/files/prawn-helvetica.pdf": {
+    "import": {
+      "ok": {
+        "text": "Khalid Al-Zahrani\nMechanical Engineer · khalid@example.com\n\nExperience\n• Maintained 30 compressors at a gas plant; downtime down 12%.\n• Led a 5-person shutdown team over 21 days.\n\nYear Role\n\n2019 Engineer\n2023 Senior Engineer\n\nBoxed text at a fixed place\n\nDrawn text",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "Khalid Al-Zahrani\nMechanical Engineer · khalid@example.com\n\nExperience\n• Maintained 30 compressors at a gas plant; downtime down 12%.\n• Led a 5-person shutdown team over 21 days.\n\nYear Role\n\n2019 Engineer\n2023 Senior Engineer\n\nBoxed text at a fixed place\n\nDrawn text"
+    }
+  },
+  "rust/fixtures/pdf_text/files/prawn-liberation.pdf": {
+    "import": {
+      "ok": {
+        "text": "Noura Al-Saud\n\nHR Business Partner — Riyadh — noura@example.com\nRésumé with accents: naïve, café, Zürich, “quotes”, €, ±, ½\nSummary\nTen years across talent acquisition, performance reviews and Saudization programmes. Ten years\n\nacross talent acquisition, performance reviews and Saudization programmes. Ten years across talent\nacquisition, performance reviews and Saudization programmes. Ten years across talent acquisition,\nperformance reviews and Saudization programmes.\nColumn text keeps flowing across two columns\nfor layout checks. Column text keeps flowing\nacross two columns for layout checks. Column\ntext keeps flowing across two columns for layout\nchecks. Column text keeps flowing across two\ncolumns for layout checks. Column text keeps\n\nflowing across two columns for layout checks.\nColumn text keeps flowing across two columns\nfor layout checks. Column text keeps flowing\nacross two columns for layout checks. Column\ntext keeps flowing across two columns for layout\nchecks. Column text keeps flowing across two\ncolumns for layout checks. Column text keeps\nflowing across two columns for layout checks.\nColumn text keeps flowing across two columns\nfor layout checks. Column text keeps flowing\nacross two columns for layout checks. Column\ntext keeps flowing across two columns for layout\nchecks. Column text keeps flowing across two\ncolumns for layout checks. Column text keeps\nflowing across two columns for layout checks.\nColumn text keeps flowing across two columns\nfor layout checks. Column text keeps flowing\nacross two columns for layout checks. Column\n\ntext keeps flowing across two columns for layout\nchecks. Column text keeps flowing across two\ncolumns for layout checks. Column text keeps\nflowing across two columns for layout checks.",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "Noura Al-Saud\n\nHR Business Partner — Riyadh — noura@example.com\nRésumé with accents: naïve, café, Zürich, “quotes”, €, ±, ½\nSummary\nTen years across talent acquisition, performance reviews and Saudization programmes. Ten years\n\nacross talent acquisition, performance reviews and Saudization programmes. Ten years across talent\nacquisition, performance reviews and Saudization programmes. Ten years across talent acquisition,\nperformance reviews and Saudization programmes.\nColumn text keeps flowing across two columns\nfor layout checks. Column text keeps flowing\nacross two columns for layout checks. Column\ntext keeps flowing across two columns for layout\nchecks. Column text keeps flowing across two\ncolumns for layout checks. Column text keeps\n\nflowing across two columns for layout checks.\nColumn text keeps flowing across two columns\nfor layout checks. Column text keeps flowing\nacross two columns for layout checks. Column\ntext keeps flowing across two columns for layout\nchecks. Column text keeps flowing across two\ncolumns for layout checks. Column text keeps\nflowing across two columns for layout checks.\nColumn text keeps flowing across two columns\nfor layout checks. Column text keeps flowing\nacross two columns for layout checks. Column\ntext keeps flowing across two columns for layout\nchecks. Column text keeps flowing across two\ncolumns for layout checks. Column text keeps\nflowing across two columns for layout checks.\nColumn text keeps flowing across two columns\nfor layout checks. Column text keeps flowing\nacross two columns for layout checks. Column\n\ntext keeps flowing across two columns for layout\nchecks. Column text keeps flowing across two\ncolumns for layout checks. Column text keeps\nflowing across two columns for layout checks."
+    }
+  },
+  "rust/fixtures/pdf_text/files/reportlab-columns.pdf": {
+    "import": {
+      "ok": {
+        "text": "Sara Al-Otaibi - Data Analyst Certifications\nsara@example.com | +966 55 000 1111 | Jeddah AWS Certified Data Analytics\nGoogle Data Analytics\nEXPERIENCE\n\nData Analyst, Northwind Retail (2020 - 2024) Languages\n* Built weekly sales dashboards in Power BI used by 40 store ma Anrbeicrs(.native)\n* Automated the stock forecast with Python; error down 18%. English (C1)\nJunior Analyst, Contoso Bank (2018 - 2020)\n\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\n\nBIG\n\ntiny footnote text",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "Sara Al-Otaibi - Data Analyst Certifications\nsara@example.com | +966 55 000 1111 | Jeddah AWS Certified Data Analytics\nGoogle Data Analytics\nEXPERIENCE\n\nData Analyst, Northwind Retail (2020 - 2024) Languages\n* Built weekly sales dashboards in Power BI used by 40 store ma Anrbeicrs(.native)\n* Automated the stock forecast with Python; error down 18%. English (C1)\nJunior Analyst, Contoso Bank (2018 - 2020)\n\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\n\nBIG\n\ntiny footnote text"
+    }
+  },
+  "rust/fixtures/pdf_text/files/reportlab-courier-plain.pdf": {
+    "import": {
+      "ok": {
+        "text": "Sara Al-Otaibi - Data Analyst\nsara@example.com | +966 55 000 1111 | Jeddah\n\nEXPERIENCE\n\nData Analyst, Northwind Retail (2020 - 2024)\n* Built weekly sales dashboards in Power BI used by 40 store managers.\n\n* Automated the stock forecast with Python; error down 18%.\nJunior Analyst, Contoso Bank (2018 - 2020)\n\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\n\nPage two: references available on request.\n\n2 / 2",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "Sara Al-Otaibi - Data Analyst\nsara@example.com | +966 55 000 1111 | Jeddah\n\nEXPERIENCE\n\nData Analyst, Northwind Retail (2020 - 2024)\n* Built weekly sales dashboards in Power BI used by 40 store managers.\n\n* Automated the stock forecast with Python; error down 18%.\nJunior Analyst, Contoso Bank (2018 - 2020)\n\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\n\nPage two: references available on request.\n\n2 / 2"
+    }
+  },
+  "rust/fixtures/pdf_text/files/reportlab-dejavu.pdf": {
+    "import": {
+      "ok": {
+        "text": "Sara Al-Otaibi - Data Analyst\n\nsara@example.com | +966 55 000 1111 | Jeddah\n\nEXPERIENCE\nData Analyst, Northwind Retail (2020 - 2024)\n* Built weekly sales dashboards in Power BI used by 40 store managers.\n\n* Automated the stock forecast with Python; error down 18%.\nJunior Analyst, Contoso Bank (2018 - 2020)\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\n\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\nCharacter spaced line\nWord spaced line here\n\nraisedntallyscaledline\nand back\nLeading changed\n\nDone: naïve café — “quoted”",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "Sara Al-Otaibi - Data Analyst\n\nsara@example.com | +966 55 000 1111 | Jeddah\n\nEXPERIENCE\nData Analyst, Northwind Retail (2020 - 2024)\n* Built weekly sales dashboards in Power BI used by 40 store managers.\n\n* Automated the stock forecast with Python; error down 18%.\nJunior Analyst, Contoso Bank (2018 - 2020)\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\n\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\nCharacter spaced line\nWord spaced line here\n\nraisedntallyscaledline\nand back\nLeading changed\n\nDone: naïve café — “quoted”"
+    }
+  },
+  "rust/fixtures/pdf_text/files/reportlab-forms.pdf": {
+    "import": {
+      "ok": {
+        "text": "Header drawn from a form XObject\n\nEXPERIENCE\nData Analyst, Northwind Retail (2020 - 2024)\n* Automated the stock forecast with Python; error down 18%.e managers.\nJunior Analyst, Contoso Bank (2018 - 2020)\n* Cleaned and joined 12 data sources into one warehouse.\n\ncm\ndwit\nott\nR\n\nHeader drawn from a form XObject",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "Header drawn from a form XObject\n\nEXPERIENCE\nData Analyst, Northwind Retail (2020 - 2024)\n* Automated the stock forecast with Python; error down 18%.e managers.\nJunior Analyst, Contoso Bank (2018 - 2020)\n* Cleaned and joined 12 data sources into one warehouse.\n\ncm\ndwit\nott\nR\n\nHeader drawn from a form XObject"
+    }
+  },
+  "rust/fixtures/pdf_text/files/reportlab-helvetica.pdf": {
+    "import": {
+      "ok": {
+        "text": "Sara Al-Otaibi - Data Analyst\nsara@example.com | +966 55 000 1111 | Jeddah\n\nEXPERIENCE\n\nData Analyst, Northwind Retail (2020 - 2024)\n* Built weekly sales dashboards in Power BI used by 40 store managers.\n\n* Automated the stock forecast with Python; error down 18%.\nJunior Analyst, Contoso Bank (2018 - 2020)\n\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\n\nPage two: references available on request.\n\n2 / 2",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "Sara Al-Otaibi - Data Analyst\nsara@example.com | +966 55 000 1111 | Jeddah\n\nEXPERIENCE\n\nData Analyst, Northwind Retail (2020 - 2024)\n* Built weekly sales dashboards in Power BI used by 40 store managers.\n\n* Automated the stock forecast with Python; error down 18%.\nJunior Analyst, Contoso Bank (2018 - 2020)\n\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\n\nPage two: references available on request.\n\n2 / 2"
+    }
+  },
+  "rust/fixtures/pdf_text/files/reportlab-liberation-serif.pdf": {
+    "import": {
+      "ok": {
+        "text": "Sara Al-Otaibi - Data Analyst\n\nsara@example.com | +966 55 000 1111 | Jeddah\n\nEXPERIENCE\nData Analyst, Northwind Retail (2020 - 2024)\n* Built weekly sales dashboards in Power BI used by 40 store managers.\n\n* Automated the stock forecast with Python; error down 18%.\nJunior Analyst, Contoso Bank (2018 - 2020)\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\n\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\nCharacter spaced line\nWord spaced line here\n\nraisedntallyscaledline\nand back\nLeading changed\n\nDone: naïve café — “quoted”",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "Sara Al-Otaibi - Data Analyst\n\nsara@example.com | +966 55 000 1111 | Jeddah\n\nEXPERIENCE\nData Analyst, Northwind Retail (2020 - 2024)\n* Built weekly sales dashboards in Power BI used by 40 store managers.\n\n* Automated the stock forecast with Python; error down 18%.\nJunior Analyst, Contoso Bank (2018 - 2020)\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\n\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\nCharacter spaced line\nWord spaced line here\n\nraisedntallyscaledline\nand back\nLeading changed\n\nDone: naïve café — “quoted”"
+    }
+  },
+  "rust/fixtures/pdf_text/files/reportlab-rotated.pdf": {
+    "import": {
+      "ok": {
+        "text": "u D E a S\ni A B t P a a\nr u i A E @ A\nA om t a I x O\nl a e y N m a\ns d k , C e b\nC h y o E c -\no s l t m a\no o s w | a\no k a n 9 A\nB o h R 6 l\nk c o t 5 s\n( s d li 0 t\n0 w i 2\n8 h n 2 1\n2 P o -\n2 h e 2 J\n) n B 2 d\ne I ) a\nr e h\nr d\no y\nn 0 4\n1 s t\n% r\n. m\nn\ng\nr\n.",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "u D E a S\ni A B t P a a\nr u i A E @ A\nA om t a I x O\nl a e y N m a\ns d k , C e b\nC h y o E c -\no s l t m a\no o s w | a\no k a n 9 A\nB o h R 6 l\nk c o t 5 s\n( s d li 0 t\n0 w i 2\n8 h n 2 1\n2 P o -\n2 h e 2 J\n) n B 2 d\ne I ) a\nr e h\nr d\no y\nn 0 4\n1 s t\n% r\n. m\nn\ng\nr\n."
+    }
+  },
+  "rust/fixtures/pdf_text/files/reportlab-times.pdf": {
+    "import": {
+      "ok": {
+        "text": "Sara Al-Otaibi - Data Analyst\n\nsara@example.com | +966 55 000 1111 | Jeddah\n\nEXPERIENCE\nData Analyst, Northwind Retail (2020 - 2024)\n\n* Built weekly sales dashboards in Power BI used by 40 store managers.\n\n* Automated the stock forecast with Python; error down 18%.\nJunior Analyst, Contoso Bank (2018 - 2020)\n\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\n\nPage two: references available on request.\n\n2 / 2",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "Sara Al-Otaibi - Data Analyst\n\nsara@example.com | +966 55 000 1111 | Jeddah\n\nEXPERIENCE\nData Analyst, Northwind Retail (2020 - 2024)\n\n* Built weekly sales dashboards in Power BI used by 40 store managers.\n\n* Automated the stock forecast with Python; error down 18%.\nJunior Analyst, Contoso Bank (2018 - 2020)\n\n* Cleaned and joined 12 data sources into one warehouse.\n\nEDUCATION\nB.Sc. Statistics, King Abdulaziz University, 2018\n\nSKILLS: SQL, Python (pandas), R, Tableau, Excel, A/B testing\n\nPage two: references available on request.\n\n2 / 2"
+    }
+  },
+  "public/generated_cvs/john-doe_generated_cv.pdf": {
+    "import": {
+      "ok": {
+        "text": "JOHN DOE\n\njohn.doe@example.com | | ,\n\nPROFESSIONAL SUMMARY\n\nSenior Software Engineer with over 5 years of expertise in Ruby on Rails development and\nadvanced proficiency in JavaScript and React, complemented by strong experience with AWS\n\ncloud platforms and database design optimization. Proven leader and mentor skilled in Agile\nmethodologies, dedicated to delivering scalable solutions and fostering team growth, holding a\nBachelor's degree in Computer Science.\n\nWORK EXPERIENCE\n\nEDUCATION\n\nSKILLS\n\nCERTIFICATES\n\nLANGUAGES",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "JOHN DOE\n\njohn.doe@example.com | | ,\n\nPROFESSIONAL SUMMARY\n\nSenior Software Engineer with over 5 years of expertise in Ruby on Rails development and\nadvanced proficiency in JavaScript and React, complemented by strong experience with AWS\n\ncloud platforms and database design optimization. Proven leader and mentor skilled in Agile\nmethodologies, dedicated to delivering scalable solutions and fostering team growth, holding a\nBachelor's degree in Computer Science.\n\nWORK EXPERIENCE\n\nEDUCATION\n\nSKILLS\n\nCERTIFICATES\n\nLANGUAGES"
+    }
+  },
+  "public/generated_cvs/nasser-alqahtani_generated_cv.pdf": {
+    "import": {
+      "ok": {
+        "text": "NASSER ALQAHTANI\n\nn@gmail.com | +966505570007 | Riyadh, Saudi Arabia\n\nPROFESSIONAL SUMMARY\n\nExperienced Technical Project Manager with a proven track record in overseeing and delivering\n\ncomplex technology projects. Certified Project Management Professional (PMP), demonstrating\nexpertise in project planning, execution, and stakeholder management. Adept at coordinating\ncross-functional teams to achieve project goals within scope, time, and budget constraints.\n\nWORK EXPERIENCE\n\nTPM 2024-01 - Present\n\ncv\nDeveloping AI agents with a React frontend and Supabase backend, alongside responsibilities in\nbusiness analysis and product management\n\n2024-01 - 2025-09\nFounder\ncv\nDeveloping AI agents with a React frontend and Supabase backend, alongside responsibilities in\nbusiness analysis and product management\n\nEDUCATION\n\nBachelor of computer science 2024-01 - Present\n(GPA: 2.95/4)\nAvila University\n\nSKILLS\n\ntechnical skillsProject Management, Technical Project Management, Project Planning and Execution\n\ndomain: PMP Certification\nsoft skill Stakeholder Management, Team Coordination\n\nCERTIFICATES\n\nPMP PMI 2025-09\n\nLANGUAGES\n\nArabic Native\nEnglish Fluent",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "NASSER ALQAHTANI\n\nn@gmail.com | +966505570007 | Riyadh, Saudi Arabia\n\nPROFESSIONAL SUMMARY\n\nExperienced Technical Project Manager with a proven track record in overseeing and delivering\n\ncomplex technology projects. Certified Project Management Professional (PMP), demonstrating\nexpertise in project planning, execution, and stakeholder management. Adept at coordinating\ncross-functional teams to achieve project goals within scope, time, and budget constraints.\n\nWORK EXPERIENCE\n\nTPM 2024-01 - Present\n\ncv\nDeveloping AI agents with a React frontend and Supabase backend, alongside responsibilities in\nbusiness analysis and product management\n\n2024-01 - 2025-09\nFounder\ncv\nDeveloping AI agents with a React frontend and Supabase backend, alongside responsibilities in\nbusiness analysis and product management\n\nEDUCATION\n\nBachelor of computer science 2024-01 - Present\n(GPA: 2.95/4)\nAvila University\n\nSKILLS\n\ntechnical skillsProject Management, Technical Project Management, Project Planning and Execution\n\ndomain: PMP Certification\nsoft skill Stakeholder Management, Team Coordination\n\nCERTIFICATES\n\nPMP PMI 2025-09\n\nLANGUAGES\n\nArabic Native\nEnglish Fluent"
+    }
+  },
+  "public/generated_cvs/test-user_generated_cv.pdf": {
+    "import": {
+      "ok": {
+        "text": "TEST USER\n\ntest@example.com | 1234567890 | Test City, Test Country\n\nPROFESSIONAL SUMMARY\n\nSenior Software Engineer with over 5 years of expertise in Ruby on Rails development and\n\nmodern frontend frameworks including JavaScript and React. Skilled in designing and optimizing\nrelational databases, architecting scalable cloud solutions on AWS and Azure, and leading Agile\nteams with strong mentorship and communication abilities. Holds a Bachelor’s degree in\nComputer Science and excels at delivering high-quality, scalable software aligned with business\nobjectives.\n\nWORK EXPERIENCE\n\nSenior Software Engineer 2019-06 - Present\nTech Solutions Inc.\nDevelop and maintain scalable web applications using Ruby on Rails and React., Lead the design and\noptimization of relational databases to improve application performance., Implement cloud-based\nsolutions on AWS and Azure platforms to enhance deployment and scalability., Drive Agile ceremonies\nincluding sprint planning, retrospectives, and daily stand-ups to ensure team productivity., Mentor junior\ndevelopers, fostering best practices in coding, testing, and deployment., Collaborate cross-functionally\nwith product managers, designers, and QA teams to deliver high-quality software.\n\nSoftware Engineer 2017-05 - 2019-05\nInnovatech Corp.\nBuilt web applications using Ruby on Rails and integrated modern frontend frameworks., Contributed to\ndatabase schema design and query optimization for performance improvements., Participated in Agile\ndevelopment cycles and collaborated with team members to meet project deadlines., Assisted in the\nmigration of applications to AWS cloud infrastructure., Provided code reviews and knowledge sharing\nsessions to junior team members.\n\nEDUCATION\n\nBachelor of Computer Science 2020-01-01 - 2024-01-01\nTest University (GPA: 3.5/4.0)\n\nBachelor of Computer Science 2020-01 - 2024-01\nTest University\n\nSKILLS\n\ntechnical: Ruby on Rails, JavaScript, React, AWS, Azure, Database Design, Database Optimization\n\ndomain: Agile Methodologies\n\nsoft:Leadership, Mentoring, Communication\n\nCERTIFICATES\n\nLANGUAGES",
+        "language": "en"
+      }
+    },
+    "analysis": {
+      "ok": "TEST USER\n\ntest@example.com | 1234567890 | Test City, Test Country\n\nPROFESSIONAL SUMMARY\n\nSenior Software Engineer with over 5 years of expertise in Ruby on Rails development and\n\nmodern frontend frameworks including JavaScript and React. Skilled in designing and optimizing\nrelational databases, architecting scalable cloud solutions on AWS and Azure, and leading Agile\nteams with strong mentorship and communication abilities. Holds a Bachelor’s degree in\nComputer Science and excels at delivering high-quality, scalable software aligned with business\nobjectives.\n\nWORK EXPERIENCE\n\nSenior Software Engineer 2019-06 - Present\nTech Solutions Inc.\nDevelop and maintain scalable web applications using Ruby on Rails and React., Lead the design and\noptimization of relational databases to improve application performance., Implement cloud-based\nsolutions on AWS and Azure platforms to enhance deployment and scalability., Drive Agile ceremonies\nincluding sprint planning, retrospectives, and daily stand-ups to ensure team productivity., Mentor junior\ndevelopers, fostering best practices in coding, testing, and deployment., Collaborate cross-functionally\nwith product managers, designers, and QA teams to deliver high-quality software.\n\nSoftware Engineer 2017-05 - 2019-05\nInnovatech Corp.\nBuilt web applications using Ruby on Rails and integrated modern frontend frameworks., Contributed to\ndatabase schema design and query optimization for performance improvements., Participated in Agile\ndevelopment cycles and collaborated with team members to meet project deadlines., Assisted in the\nmigration of applications to AWS cloud infrastructure., Provided code reviews and knowledge sharing\nsessions to junior team members.\n\nEDUCATION\n\nBachelor of Computer Science 2020-01-01 - 2024-01-01\nTest University (GPA: 3.5/4.0)\n\nBachelor of Computer Science 2020-01 - 2024-01\nTest University\n\nSKILLS\n\ntechnical: Ruby on Rails, JavaScript, React, AWS, Azure, Database Design, Database Optimization\n\ndomain: Agile Methodologies\n\nsoft:Leadership, Mentoring, Communication\n\nCERTIFICATES\n\nLANGUAGES"
+    }
+  }
+}

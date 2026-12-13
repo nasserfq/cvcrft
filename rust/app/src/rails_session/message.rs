@@ -107,6 +107,26 @@ pub(super) fn gcm_decrypt(key: &[u8; 32], message: &str) -> Result<Vec<u8>, Refu
         .map_err(|_| Refused::Format)
 }
 
+/// `MessageEncryptor#decrypt` with `aes-128-gcm` (`ActiveSupport::EncryptedFile`, the credentials),
+/// as `gcm_decrypt`.
+pub(super) fn gcm128_decrypt(key: &[u8; 16], message: &str) -> Result<Vec<u8>, Refused> {
+    let [data, iv, tag] = split_from_end(message, &[24, 16])?;
+    let (data, iv, tag) = (
+        strict_decode(data).ok_or(Refused::Format)?,
+        strict_decode(iv).ok_or(Refused::Format)?,
+        strict_decode(tag).ok_or(Refused::Format)?,
+    );
+    if tag.len() != AUTH_TAG_LENGTH || iv.len() != GCM_IV_LENGTH {
+        return Err(Refused::Format);
+    }
+    let iv: [u8; GCM_IV_LENGTH] = iv.try_into().map_err(|_| Refused::Format)?;
+    let cipher = aes_gcm::Aes128Gcm::new_from_slice(key).map_err(|_| Refused::Format)?;
+    let sealed = [data, tag].concat();
+    cipher
+        .decrypt(&iv.into(), sealed.as_slice())
+        .map_err(|_| Refused::Format)
+}
+
 /// The legacy cookie format Rails still reads when `use_authenticated_cookie_encryption` is on
 /// (`EncryptedKeyRotatingCookieJar#upgrade_legacy_hmac_aes_cbc_cookies?`): `aes-256-cbc` inside a
 /// `MessageVerifier` with HMAC-SHA1, `base64("data--iv")--hexdigest`.

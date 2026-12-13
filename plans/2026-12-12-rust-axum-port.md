@@ -353,6 +353,7 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   every switch `original`: 97.7%. The shadow logged `ok` for all 19 callbacks (checked by hand).
 - Production: as the other page units, off until `SECRET_KEY_BASE` is a deploy secret; the unit needs a
   writable database connection (the read-only `PgUsers` pool is not used for the wallet).
+
 ## Phase 7b status
 
 - Rust answers the email code's POSTs for a visitor who is not signed in (`rust/README.md`, Email
@@ -394,6 +395,66 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   (Brakeman). Billing's `POST /credits/purchase` and coupons stay in Rails; when ported they use
   `effects/solid_cache.rs`.
 
+## Phase 4b status
+
+- Rust answers the POSTs that start AI work, for a signed-in user billing is off for with no
+  redeemed coupon (`rust/README.md`, AI requests; `rust/app/src/units/ai_writes/`): the two
+  translation requests (`RUST_ANYTHING_UNIT_AI_TRANSLATE`) and job-based CV generation `create`
+  (JSON), `retry` and `cancel` (`RUST_ANYTHING_UNIT_AI_GENERATE`). Each does what Rails does before
+  its worker takes over: `rate_limit_per_user` in Solid Cache, `AiCircuit.busy?` (the breaker row,
+  an expired one deleted as `Rails.cache.read` deletes it, and `LLEN` against `AI_QUEUE_LIMIT`),
+  `UserUsageLimits#consume!` under the user row lock, the row (`ai_translations` jsonb metadata;
+  `cv_generations` metadata as the `json` column stores it, `encode_without_escape`), and the native
+  Sidekiq push (`AiTranslationJob`, `CvGeneratorJob`) that Rails' worker runs against Bedrock.
+  `docs/state-machines.md` notes each transition Rust makes. None of these columns is encrypted; the
+  one encrypted column on these paths, `cv_analyses.extracted_text`, belongs to an upload.
+- Stay in Rails: the LinkedIn upload and the uploads Rust cannot read exactly (CV import and CV
+  analysis: see the last bullet; `pdf-extract` 0.12.1 does not give `pdf-reader`'s text, so the gem
+  is ported), `regenerate` (the AI call runs
+  in the request), `resume_draft`, HTML `create`, a charged `cancel` (refund through the ledger),
+  billing testers and coupon users, analytics consent, an incoming Sentry trace, other users' rows.
+- With `SENTRY_DSN` set, as production sets it, the units stay in Rust: the jobs carry the trace
+  headers Rails' traced request gives them (`effects::sentry`, from the email code's Sentry port),
+  checked by the second pass of `fixtures/ai-writes-cross-check` (E: Rust's and Rails' headers
+  equal sentry-ruby's for translations sampled and sampled out and for a generation; Rails' worker
+  continues Rust's trace; no request transaction for Rust's traces).
+- Recording: 55 `ai-write-*` cases (`fixtures/ai_writes.rb --inputs`) with `ai_writes.rb reset`/`dump`
+  in `db-reset.sh`/`db-dump.sh` (counters, rows, rate-limit entries, jobs with random ids as checks;
+  `cv_generations_id_seq` reset so created ids match). `db-reset.sh` now warms the landing after the
+  resets, so the user count Rails caches is the one the front door counts (the email code's users
+  from a previous run were in it). Replay 733/733, fallback 32.9% (241/733); both AI switches
+  `original` 733/733, 38.5%; every switch `original` R3. `fixtures/ai-writes-cross-check`: Rails
+  reads and completes a translation Rust queued (stubbed AI), Rails and Rust share one counter and
+  one rate limit, Rust refuses on Rails' open breaker or a full queue, Rails reads a generation Rust
+  created (row, `json` text, counter, job that finds it), Rust's retry pushes Rails' `OPTION_KEYS`
+  slice and its cancel is final for Rails.
+- Regenerate (`RUST_ANYTHING_UNIT_AI_GENERATE`): Rust answers where no AI runs (not completed, no
+  résumé, a live `regenerating_at` claim, and no free use left: claimed and released under the row
+  lock as Rails does); a free use left runs `CvGeneratorJob` inline in Rails, decided before the
+  first write. A free use that comes back between Rust's read and its claim (a completed generation
+  deleted in between) sends the request to Rails after Rust counted the rate limit once.
+- LinkedIn import writes (`RUST_ANYTHING_UNIT_LINKEDIN_WRITES`, `rust/app/src/units/linkedin_writes.rs`):
+  the editor's autosave (`update`, strong-parameter `permit` ported for JSON, a write only when
+  the `jsonb` differs), `save_to_cv` once the résumé exists, `destroy`. `units::writes` now reads
+  an empty JSON body as no parameters, as Rails does (the editor's save posts none).
+  `ai-writes-cross-check` F: Rails reads what Rust wrote and its own `parsed_data_params` gives the
+  same hash.
+- CV uploads (`RUST_ANYTHING_UNIT_CV_IMPORT`, `RUST_ANYTHING_UNIT_CV_ANALYSIS`; rust/README.md,
+  CV uploads): `POST /cv-import` and `POST /cv-analysis(.json)` with the PDF read by
+  `rust/app/src/pdf_reader/` (the `pdf-reader` 2.16 text path, ported; identical to the gem on all
+  fixture PDFs and on 2595 damaged/edited copies, anything else goes to Rails), `units/multipart.rs`
+  (a strict subset, checked against Rack), `extracted_text` encrypted as `encrypts` does with the
+  keys derived from `SECRET_KEY_BASE` (off when the credentials hold keys of their own), the
+  `document_ai` free use, and `CvImportJob`/`CvAnalysisJob` pushed. Both ways: the Rust tests
+  decrypt Rails' messages, `ai-writes-cross-check` G has Rails decrypt Rust's and compare with its
+  own services. 27 `up-write-*` cases (`fixtures/upload_writes.rb`, 16 answered by Rust); replay
+  841/841, fallback 32.2% (271/841); both upload switches `original` 841/841, 34.1% (287/841);
+  every switch `original` 841/841, 833 to Rails (the rest Thruster cache hits). `cross-check`
+  (both passes, G included), `multipart-cross-check` (3000 bodies, 0 different) and
+  `pdf-text-cross-check` (720 PDFs, 903 reads as the gem, 537 left to Rails, 0 different) ok.
+  `ai_writes_cross_check.rb` now starts the AI tables' sequences past every row: `seed.rb`
+  restarts them below the legacy translations a replay's last `db-reset.sh` leaves.
+
 ## Sentry status (email code with `SENTRY_DSN`)
 
 - The email code units run with `SENTRY_DSN` set (`rust/README.md`, Email code with Sentry):
@@ -426,6 +487,7 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   is the same in all three, a recording flake: `login-email-array`'s two recording runs drew CSRF
   tokens that both began with `_` (the form's `id=` attribute keeps the normalizer off it), so
   the recording wants a token starting with `_`. `fixtures/otp-cross-check`, both passes, ok.
+
 ## Phase 5c status
 
 - Rust answers the three writes that buy credits (`rust/README.md`, Buying; `units/buy/`), each with

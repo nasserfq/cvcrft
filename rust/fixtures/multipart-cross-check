@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# units::multipart against Rack 3.2 and ActionDispatch (multipart/cross_check.rb): browser-shaped
+# bodies and seeded variations of them; wherever Rust reads a body, Rails' params must hold the same
+# fields and file. Fails on any body Rust reads differently.
+#
+#   rust/fixtures/multipart-cross-check [COUNT]    (default 3000)
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+
+bundle exec ruby rust/fixtures/multipart/cross_check.rb make "$dir/bodies" "${1:-3000}"
+(
+  cd rust/app
+  MULTIPART_DIR="$dir/bodies" MULTIPART_OUT="$dir/rust.json" \
+    cargo test -q units::multipart::tests::dump_forms -- --ignored --exact >/dev/null
+)
+bundle exec ruby rust/fixtures/multipart/cross_check.rb check "$dir/bodies" "$dir/rust.json"

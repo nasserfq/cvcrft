@@ -9,6 +9,7 @@
 
 pub mod admin;
 pub mod ai_tools;
+pub mod ai_writes;
 pub mod app_page;
 pub mod billing;
 pub mod buy;
@@ -18,9 +19,11 @@ pub mod home;
 pub mod html;
 pub mod imports;
 pub mod json_api;
+pub mod linkedin_writes;
 pub mod login;
 pub mod logout;
 pub mod moyasar_callback;
+pub mod multipart;
 pub mod my_jobs;
 pub mod otp;
 pub mod pages;
@@ -399,34 +402,138 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             }
         }
     }
+    // `/linkedin-import/{id}/{action}` is both a poller (imports, GET) and save-to-cv (LinkedIn
+    // writes, POST).
+    let mut imports_unit: Option<Arc<imports::Imports>> = None;
     if on(imports::SWITCH) {
         match site() {
-            Ok(site) => {
-                let imports = Arc::new(imports::Imports::new(site, db.clone()));
-                for path in imports::PATHS {
-                    let imports = imports.clone();
-                    router = router.route(
-                        path,
-                        any(move |state, req| imports::serve(imports, state, req)),
-                    );
-                }
-            }
+            Ok(site) => imports_unit = Some(Arc::new(imports::Imports::new(site, db.clone()))),
             Err(why) => eprintln!("front door: {} off: {why}", imports::SWITCH),
         }
     }
+    let mut linkedin: Option<Arc<linkedin_writes::LinkedinWrites>> = None;
+    if on(linkedin_writes::SWITCH) {
+        match site() {
+            Ok(site) => {
+                linkedin = Some(Arc::new(linkedin_writes::LinkedinWrites::new(
+                    site,
+                    db.clone(),
+                    crate::effects::pg::Databases::from_env(),
+                )));
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", linkedin_writes::SWITCH),
+        }
+    }
+    if let Some(imports_unit) = &imports_unit {
+        for path in imports::PATHS {
+            if linkedin.is_some() && linkedin_writes::PATHS.contains(&path) {
+                continue;
+            }
+            let imports_unit = imports_unit.clone();
+            router = router.route(
+                path,
+                any(move |state, req| imports::serve(imports_unit, state, req)),
+            );
+        }
+    }
+    if let Some(linkedin) = linkedin {
+        for path in linkedin_writes::PATHS {
+            let (linkedin, imports_unit) = (linkedin.clone(), imports_unit.clone());
+            router = router.route(
+                path,
+                any(move |state, req: axum::extract::Request| {
+                    let (linkedin, imports_unit) = (linkedin.clone(), imports_unit.clone());
+                    async move {
+                        match imports_unit {
+                            Some(imports_unit)
+                                if req.method() == Method::GET || req.method() == Method::HEAD =>
+                            {
+                                imports::serve(imports_unit, state, req).await
+                            }
+                            _ => linkedin_writes::serve(linkedin, state, req).await,
+                        }
+                    }
+                }),
+            );
+        }
+    }
+    // `/cv_generations/{id}/{action}` is both a poller (AI tools) and retry/cancel (AI generate).
+    let mut tools: Option<Arc<ai_tools::AiTools>> = None;
     if on(ai_tools::SWITCH) {
         match site().and_then(|site| ai_tools::AiTools::load(root, site, db.clone())) {
-            Ok(tools) => {
-                let tools = Arc::new(tools);
-                for path in ai_tools::PATHS {
-                    let tools = tools.clone();
-                    router = router.route(
-                        path,
-                        any(move |state, req| ai_tools::serve(tools, state, req)),
-                    );
+            Ok(loaded) => tools = Some(Arc::new(loaded)),
+            Err(why) => eprintln!("front door: {} off: {why}", ai_tools::SWITCH),
+        }
+    }
+    let translate_on = on(ai_writes::translations::SWITCH);
+    let generate_on = on(ai_writes::generations::SWITCH);
+    let import_on = on(ai_writes::cv_import::SWITCH);
+    let analysis_on = on(ai_writes::cv_analysis::SWITCH);
+    let mut ai_writes: Option<Arc<ai_writes::AiWrites>> = None;
+    let mut templates: Option<Arc<ai_writes::generations::Templates>> = None;
+    if translate_on || generate_on || import_on || analysis_on {
+        let loaded = site().and_then(|site| {
+            ai_writes::AiWrites::load(
+                root,
+                site,
+                db.clone(),
+                crate::effects::pg::Databases::from_env(),
+                |name| std::env::var(name).ok(),
+            )
+        });
+        match loaded {
+            Ok(writes) => ai_writes = Some(Arc::new(writes)),
+            Err(why) => {
+                for (switch, on) in [
+                    (ai_writes::translations::SWITCH, translate_on),
+                    (ai_writes::generations::SWITCH, generate_on),
+                    (ai_writes::cv_import::SWITCH, import_on),
+                    (ai_writes::cv_analysis::SWITCH, analysis_on),
+                ] {
+                    if on {
+                        eprintln!("front door: {switch} off: {why}");
+                    }
                 }
             }
-            Err(why) => eprintln!("front door: {} off: {why}", ai_tools::SWITCH),
+        }
+        if generate_on && ai_writes.is_some() {
+            match ai_writes::generations::Templates::load(root) {
+                Ok(loaded) => templates = Some(Arc::new(loaded)),
+                Err(why) => eprintln!("front door: {} off: {why}", ai_writes::generations::SWITCH),
+            }
+        }
+    }
+    let generate = ai_writes.clone().zip(templates);
+    if let Some(tools) = &tools {
+        for path in ai_tools::PATHS {
+            if generate.is_some() && path == "/cv_generations/{id}/{action}" {
+                continue;
+            }
+            let tools = tools.clone();
+            router = router.route(
+                path,
+                any(move |state, req| ai_tools::serve(tools, state, req)),
+            );
+        }
+    }
+    if let Some((writes, templates)) = generate {
+        for path in ai_writes::generations::PATHS {
+            let (writes, templates, tools) = (writes.clone(), templates.clone(), tools.clone());
+            router = router.route(
+                path,
+                any(move |state, req: axum::extract::Request| {
+                    let (writes, templates, tools) =
+                        (writes.clone(), templates.clone(), tools.clone());
+                    async move {
+                        match tools {
+                            Some(tools) if req.method() != Method::POST => {
+                                ai_tools::serve(tools, state, req).await
+                            }
+                            _ => ai_writes::generations::serve(writes, templates, state, req).await,
+                        }
+                    }
+                }),
+            );
         }
     }
     if on(coach::SWITCH) {
@@ -484,6 +591,54 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", moyasar_callback::SWITCH),
+        }
+    }
+    // The POSTs that start AI work: rate limits, the breaker, free counters, rows and jobs.
+    if let Some(writes) = ai_writes.clone().filter(|_| translate_on) {
+        for path in ai_writes::translations::PATHS {
+            let writes = writes.clone();
+            router = router.route(
+                path,
+                any(move |state, req| ai_writes::translations::serve(writes, state, req)),
+            );
+        }
+    }
+    // The PDF uploads that start AI work: the same, with the file read in Rust (`pdf_reader`).
+    if let Some(writes) = ai_writes.filter(|_| import_on || analysis_on) {
+        match ai_writes::uploads::Uploads::load(root, writes) {
+            Ok(uploads) => {
+                let uploads = Arc::new(uploads);
+                if import_on {
+                    let uploads = uploads.clone();
+                    router = router.route(
+                        ai_writes::cv_import::PATH,
+                        any(move |state, req| {
+                            ai_writes::cv_import::serve(uploads.clone(), state, req)
+                        }),
+                    );
+                }
+                if analysis_on {
+                    for path in ai_writes::cv_analysis::PATHS {
+                        let uploads = uploads.clone();
+                        router = router.route(
+                            path,
+                            any(move |state, req| {
+                                ai_writes::cv_analysis::serve(uploads.clone(), state, req)
+                            }),
+                        );
+                    }
+                }
+            }
+            Err(why) => {
+                for (switch, on) in [
+                    (ai_writes::cv_import::SWITCH, import_on),
+                    (ai_writes::cv_analysis::SWITCH, analysis_on),
+                ] {
+                    if on {
+                        eprintln!("front door: {switch} off: {why}");
+                    }
+                }
+            }
         }
     }
     // Buying credits and redeeming coupons (units/buy): one `Buy` for the three switches.

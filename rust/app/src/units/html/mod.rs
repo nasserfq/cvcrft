@@ -138,9 +138,9 @@ enum Accepts {
     /// A JSON endpoint (GET or HEAD, no body); `true` when the path ended in `.json`
     /// (`Accept` unread, no `Vary`), else the format `json_accept` reads.
     Json(bool),
-    /// A write (POST, PATCH, PUT or DELETE, with a body or none) in the format `json_accept`
-    /// reads, as `Json(false)`.
-    Write,
+    /// A write (POST, PATCH, PUT or DELETE, with a body or none); `true` when the path ended in
+    /// `.json` (as `Json(true)`), else in the format `json_accept` reads, as `Json(false)`.
+    Write(bool),
     /// A form posted with POST or DELETE whose answer is a redirect: no format read, no `Vary`.
     Form,
 }
@@ -336,7 +336,23 @@ impl Visit {
     /// lists `format.html` first). The unit still checks its CSRF token (`verified`) before
     /// writing anything: a request that fails it goes to Rails, which refuses it.
     pub fn read_signed_in_write(req: &Request, keys: &Keys) -> Option<(Self, WardenUser)> {
-        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Write)?;
+        Self::read_signed_in_write_to(req, keys, false)
+    }
+
+    /// As `read_signed_in_write`, for a route whose path may end in `.json`: `json_path` when it
+    /// did (`params[:format]`: JSON whatever the `Accept`, no `Vary`).
+    pub fn read_signed_in_write_to(
+        req: &Request,
+        keys: &Keys,
+        json_path: bool,
+    ) -> Option<(Self, WardenUser)> {
+        let (mut visit, user) = Self::read_as(
+            req,
+            keys,
+            Sessions::SignedIn,
+            &[],
+            Accepts::Write(json_path),
+        )?;
         visit.html_first();
         visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
             Some(token) => Some(RealToken::decode(token.as_str()?)?),
@@ -363,7 +379,7 @@ impl Visit {
         let now = SystemTime::now();
         let (method, headers) = (req.method(), req.headers());
         let method_ok = match accepts {
-            Accepts::Write => {
+            Accepts::Write(_) => {
                 [Method::POST, Method::PATCH, Method::PUT, Method::DELETE].contains(method)
             }
             Accepts::Form => method == Method::POST || method == Method::DELETE,
@@ -380,8 +396,8 @@ impl Visit {
         }
         let (format, vary_accept) = match accepts {
             Accepts::Html => (Format::Html, html_accept(headers)?),
-            Accepts::Json(true) => (Format::Json, false),
-            Accepts::Json(false) | Accepts::Write => json_accept(headers)?,
+            Accepts::Json(true) | Accepts::Write(true) => (Format::Json, false),
+            Accepts::Json(false) | Accepts::Write(false) => json_accept(headers)?,
             // A form's answer is a redirect, which reads no format and sends no `Vary`.
             Accepts::Form => (Format::Html, false),
         };
@@ -459,7 +475,7 @@ impl Visit {
             first_visit,
             skip_session: false,
             format,
-            write: matches!(accepts, Accepts::Write | Accepts::Form),
+            write: matches!(accepts, Accepts::Write(_) | Accepts::Form),
             flash: None,
             params: query.params,
         };
