@@ -39,14 +39,16 @@ use crate::units::html::{Format, Visit};
 use crate::units::json_api;
 use crate::units::writes::{self, Csrf, Write};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_AI_GENERATE=original` leaves create, retry and cancel to Rails.
+/// Kill switch: `RUST_ANYTHING_UNIT_AI_GENERATE=original` leaves create, retry, cancel and
+/// regenerate to Rails.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_AI_GENERATE";
 
 pub const PATHS: [&str; 2] = ["/cv_generations", "/cv_generations/{id}/{action}"];
 
 /// The texts the actions print, checked at start.
-pub(super) const TEXTS: [&str; 5] = [
+pub(super) const TEXTS: [&str; 6] = [
     "ux_i18n2.cv_generations.need_resume_first",
+    "ux_i18n2.cv_generations.show.processing_title",
     "ux_i18n2.cv_generations.overall_limit_reached",
     "ux_i18n2.cv_generations.job_credits_used_with_max",
     "ux_i18n2.cv_generations.job_credits_used",
@@ -59,6 +61,9 @@ const THROTTLE: Throttle = Throttle {
     to: 5,
     within: Duration::from_secs(60),
 };
+
+/// `CvGeneration::REGENERATE_CLAIM_TTL`, in seconds.
+const REGENERATE_CLAIM_TTL: i64 = 600;
 
 /// `CvGenerationsController::MAX_CV_GENERATIONS`.
 const MAX_CV_GENERATIONS: i64 = 150;
@@ -156,6 +161,7 @@ enum Action {
     Create,
     Retry(i64),
     Cancel(i64),
+    Regenerate(i64),
 }
 
 fn route(path: &str) -> Option<Action> {
@@ -167,6 +173,7 @@ fn route(path: &str) -> Option<Action> {
     match action {
         "retry" => Some(Action::Retry(id)),
         "cancel" => Some(Action::Cancel(id)),
+        "regenerate" => Some(Action::Regenerate(id)),
         _ => None,
     }
 }
@@ -183,7 +190,7 @@ pub async fn serve(
     let headers = req.headers().clone();
     let csrf = match action {
         Action::Create => Csrf::SkippedForJson,
-        Action::Retry(_) | Action::Cancel(_) => Csrf::Always,
+        Action::Retry(_) | Action::Cancel(_) | Action::Regenerate(_) => Csrf::Always,
     };
     let (write, sent) = match writes::read(req, ai.site.keys(), csrf).await {
         Ok(read) => read,
@@ -211,6 +218,13 @@ pub async fn serve(
                 }
             }
             Action::Cancel(id) => cancel(&ai, write, user.id, id).await,
+            Action::Regenerate(id) => {
+                let refusal = Refusal::read(&write.visit, &headers, &write.base_url);
+                match refusal {
+                    Some(refusal) => regenerate(&ai, write, user.id, id, refusal).await,
+                    None => None,
+                }
+            }
         };
         if let Some(response) = answer {
             return response;
@@ -554,38 +568,49 @@ async fn reset_to_failed(pool: &sqlx::PgPool, id: i64) -> Result<(), sqlx::Error
 
 /// A generation of the user's, as `set_cv_generation` finds it.
 struct Generation {
+    status: String,
     job_description: Option<String>,
     resume_id: Option<i64>,
     /// `metadata` parsed in its stored order (`None` for SQL NULL).
     metadata: Option<Map<String, Json>>,
 }
 
+/// `status`, `job_description`, `resume_id`, `metadata::text`.
+type GenerationRow = (String, Option<String>, Option<i64>, Option<String>);
+
 async fn find(pool: &sqlx::PgPool, user_id: i64, id: i64) -> Result<Option<Generation>, String> {
-    let row: Option<(Option<String>, Option<i64>, Option<String>)> = sqlx::query_as(
-        "SELECT \"job_description\", \"resume_id\", \"metadata\"::text FROM \"cv_generations\" \
-         WHERE \"cv_generations\".\"user_id\" = $1 AND \"cv_generations\".\"id\" = $2 LIMIT 1",
+    let row: Option<GenerationRow> = sqlx::query_as(
+        "SELECT \"status\", \"job_description\", \"resume_id\", \"metadata\"::text \
+         FROM \"cv_generations\" WHERE \"cv_generations\".\"user_id\" = $1 AND \"cv_generations\".\"id\" = $2 LIMIT 1",
     )
     .bind(user_id)
     .bind(id)
     .fetch_optional(pool)
     .await
     .map_err(|e| e.to_string())?;
-    let Some((job_description, resume_id, metadata)) = row else {
+    let Some((status, job_description, resume_id, metadata)) = row else {
         return Ok(None);
     };
-    let metadata = match metadata {
-        None => None,
-        Some(text) => match serde_json::from_str::<Json>(&text) {
-            Ok(Json::Object(map)) if printable(&Json::Object(map.clone()), 0) => Some(map),
-            Ok(Json::Null) => None,
-            _ => return Err(format!("generation {id}: metadata Rust does not read")),
-        },
-    };
+    let metadata = read_metadata(id, metadata)?;
     Ok(Some(Generation {
+        status,
         job_description,
         resume_id,
         metadata,
     }))
+}
+
+/// The `metadata` column's text, parsed in its stored order: `None` for SQL NULL or JSON `null`,
+/// `Err` for anything but an object Rust prints back as Rails does.
+fn read_metadata(id: i64, text: Option<String>) -> Result<Option<Map<String, Json>>, String> {
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    match serde_json::from_str::<Json>(&text) {
+        Ok(Json::Object(map)) if printable(&Json::Object(map.clone()), 0) => Ok(Some(map)),
+        Ok(Json::Null) => Ok(None),
+        _ => Err(format!("generation {id}: metadata Rust does not read")),
+    }
 }
 
 /// Whether Active Support would print `value` back as `json_column` does: integers within
@@ -737,6 +762,180 @@ async fn retry(
     visit.redirect(&ai.site, &show)
 }
 
+/// What `regenerate` does after the gate, decided from the row as `set_cv_generation` loads it.
+#[derive(Debug, PartialEq, Eq)]
+enum Regeneration {
+    /// `redirect_to(@cv_generation)`: not completed.
+    NotCompleted,
+    /// No résumé: `choose_resume`.
+    NoResume,
+    /// `claim_regeneration!` false: another regenerate claimed it under the TTL.
+    Claimed,
+    /// Claimed, then `UsageGate.allow!` blocked (no free use left, billing off): released.
+    Blocked,
+}
+
+/// `claim_regeneration!`'s test on the row: completed, and `metadata&.dig("regenerating_at").to_i`
+/// older than the TTL. `None` for a `regenerating_at` Rust would not read as `to_i` does.
+fn claimable(status: &str, metadata: Option<&Map<String, Json>>, now: i64) -> Option<bool> {
+    let claimed_at = match metadata.and_then(|m| m.get("regenerating_at")) {
+        None | Some(Json::Null) => 0,
+        Some(Json::Number(n)) => n.as_i64()?,
+        Some(_) => return None,
+    };
+    Some(status == "completed" && claimed_at < now - REGENERATE_CLAIM_TTL)
+}
+
+/// `Time.current.to_i`.
+fn unix_now() -> i64 {
+    let since = SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+}
+
+/// `regenerate` where it calls no AI: not completed, no résumé, already claimed, or no free use
+/// left. A free use left runs `CvGeneratorJob` inline (the AI call in the request): Rails, decided
+/// before the first write.
+async fn regenerate(
+    ai: &AiWrites,
+    write: Write,
+    user_id: i64,
+    id: i64,
+    refusal: Refusal,
+) -> Option<Response> {
+    let pool = ai.db.primary();
+    let log = |why: String| eprintln!("front door: {SWITCH}: {why}");
+    let generation = find(pool, user_id, id).await.map_err(log).ok()??;
+    let step = if generation.status != "completed" {
+        Regeneration::NotCompleted
+    } else if generation.resume_id.is_none() {
+        Regeneration::NoResume
+    } else if !claimable(&generation.status, generation.metadata.as_ref(), unix_now())? {
+        Regeneration::Claimed
+    } else if remaining(pool, user_id, Usage::JobBasedGeneration)
+        .await
+        .map_err(log)
+        .ok()?
+        > 0
+    {
+        return None;
+    } else {
+        Regeneration::Blocked
+    };
+    let busy = ai.busy("default", SystemTime::now(), SWITCH).await?;
+    let Write {
+        visit, base_url, ..
+    } = write;
+    let mut visit = match ai
+        .gate(visit, &refusal, &THROTTLE, user_id, &busy, SWITCH)
+        .await?
+    {
+        Ok(visit) => visit,
+        Err(refused) => return Some(refused),
+    };
+    let locale = visit.locale;
+    let show = format!("{base_url}/cv_generations/{id}");
+    let alert = match step {
+        Regeneration::NotCompleted => return visit.redirect(&ai.site, &show),
+        Regeneration::NoResume => {
+            let error = ai
+                .site
+                .views
+                .text(locale, "cv_generation.choose_resume")
+                .ok()?;
+            visit.set_flash("alert", error);
+            return visit.redirect(&ai.site, &format!("{base_url}/cv_generations/new"));
+        }
+        Regeneration::Claimed => "ux_i18n2.cv_generations.show.processing_title",
+        Regeneration::Blocked => match claim(pool, id, unix_now()).await {
+            Err(why) => {
+                log(format!("claiming {id}: {why}"));
+                return Some(html_error(ai, &visit));
+            }
+            Ok(false) => "ux_i18n2.cv_generations.show.processing_title",
+            Ok(true) => {
+                // `UsageGate.allow!`: no ledger entry for a new key, no free use, billing off.
+                let left = remaining(pool, user_id, Usage::JobBasedGeneration).await;
+                let released = release(pool, id).await;
+                match (left, released) {
+                    (Ok(0), Ok(())) => "ux_i18n2.cv_generations.job_credits_used",
+                    // A free use came back since the first read (a completed generation
+                    // deleted): Rails runs it, after one more count of the rate limit.
+                    (Ok(_), Ok(())) => return None,
+                    (Err(why), _) | (_, Err(why)) => {
+                        log(format!("regenerating {id}: {why}"));
+                        return Some(html_error(ai, &visit));
+                    }
+                }
+            }
+        },
+    };
+    let error = ai.site.views.text(locale, alert).ok()?;
+    visit.set_flash("alert", error);
+    visit.redirect(&ai.site, &show)
+}
+
+/// `claim_regeneration!`: under the row lock (`with_lock` reloads it), the test again, then
+/// `metadata.merge("regenerating_at" => now)` written back (`update_columns`, no `updated_at`).
+async fn claim(pool: &sqlx::PgPool, id: i64, now: i64) -> Result<bool, String> {
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let (status, metadata) = lock(&mut tx, id).await?;
+    if claimable(&status, metadata.as_ref(), now) != Some(true) {
+        tx.rollback().await.map_err(|e| e.to_string())?;
+        return Ok(false);
+    }
+    let mut metadata = metadata.unwrap_or_default();
+    metadata.insert("regenerating_at".into(), json!(now));
+    write_metadata(&mut tx, id, &metadata).await?;
+    tx.commit().await.map_err(|e| e.to_string()).map(|()| true)
+}
+
+/// `release_regeneration!`: under the row lock, `metadata.except("regenerating_at")` written back
+/// when the key is there.
+async fn release(pool: &sqlx::PgPool, id: i64) -> Result<(), String> {
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let (_, metadata) = lock(&mut tx, id).await?;
+    if let Some(mut metadata) = metadata
+        && metadata.shift_remove("regenerating_at").is_some()
+    {
+        write_metadata(&mut tx, id, &metadata).await?;
+    }
+    tx.commit().await.map_err(|e| e.to_string())
+}
+
+/// `lock!`: the row again, `FOR UPDATE`.
+async fn lock(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: i64,
+) -> Result<(String, Option<Map<String, Json>>), String> {
+    let (status, metadata): (String, Option<String>) = sqlx::query_as(
+        "SELECT \"status\", \"metadata\"::text FROM \"cv_generations\" \
+         WHERE \"cv_generations\".\"id\" = $1 LIMIT 1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok((status, read_metadata(id, metadata)?))
+}
+
+async fn write_metadata(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: i64,
+    metadata: &Map<String, Json>,
+) -> Result<(), String> {
+    sqlx::query(
+        "UPDATE \"cv_generations\" SET \"metadata\" = $1::json WHERE \"cv_generations\".\"id\" = $2",
+    )
+    .bind(json_column(&Json::Object(metadata.clone())))
+    .bind(id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// An exception after the first write in an HTML action: Rails' 500 page.
 fn html_error(ai: &AiWrites, visit: &Visit) -> Response {
     crate::units::html::public_exception(
@@ -810,8 +1009,34 @@ mod tests {
         assert_eq!(route("/cv_generations"), Some(Action::Create));
         assert_eq!(route("/cv_generations/12/retry"), Some(Action::Retry(12)));
         assert_eq!(route("/cv_generations/12/cancel"), Some(Action::Cancel(12)));
-        assert_eq!(route("/cv_generations/12/regenerate"), None);
+        assert_eq!(
+            route("/cv_generations/12/regenerate"),
+            Some(Action::Regenerate(12))
+        );
+        assert_eq!(route("/cv_generations/12/resume_draft"), None);
         assert_eq!(route("/cv_generations/012/cancel"), None);
+    }
+
+    #[test]
+    fn claims_as_claim_regeneration() {
+        let now = 1_800_000_000;
+        let meta = |v: Json| json!({ "regenerating_at": v }).as_object().cloned();
+        assert_eq!(claimable("completed", None, now), Some(true));
+        assert_eq!(claimable("failed", None, now), Some(false));
+        assert_eq!(
+            claimable("completed", meta(Json::Null).as_ref(), now),
+            Some(true)
+        );
+        assert_eq!(
+            claimable("completed", meta(json!(now - 601)).as_ref(), now),
+            Some(true)
+        );
+        assert_eq!(
+            claimable("completed", meta(json!(now - 600)).as_ref(), now),
+            Some(false)
+        );
+        assert_eq!(claimable("completed", meta(json!("1")).as_ref(), now), None);
+        assert_eq!(claimable("completed", meta(json!(1.5)).as_ref(), now), None);
     }
 
     #[test]

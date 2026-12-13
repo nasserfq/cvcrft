@@ -74,6 +74,10 @@ module AiWritesState
     "ats_template" => "original_classic", "force_pdf_regeneration" => true, "source" => "job_description",
     "pdf_error" => "boom", "overage_key" => "retry:old"
   }.freeze
+  REGEN_METADATA = {
+    "complete_name" => "سارة <أحمد>", "temperature" => 0.7, "max_tokens" => 10000, "regenerating_at" => 1_700_000_000,
+    "pdf_generated" => true, "source" => "job_description"
+  }.freeze
   GEN_USERS = {
     "gen-create-ok" => [ "ar", 3, 0, :saved, nil, {} ],
     "gen-create-en" => [ "en", 0, 0, :saved, nil, {} ],
@@ -103,7 +107,20 @@ module AiWritesState
     "gen-cancel-done" => [ "ar", 0, 0, :saved, nil, { "done" => [ "completed", { "source" => "job_description" }, true ] } ],
     "gen-cancel-overage" => [ "ar", 0, 0, :saved, nil, { "running" => [ "processing", { "source" => "job_description", "overage_key" => "abc" }, true ] } ],
     "gen-cancel-bad-token" => [ "ar", 0, 0, :saved, nil, { "running" => [ "processing", nil, true ] } ],
-    "gen-cancel-json" => [ "ar", 0, 0, :saved, nil, { "running" => [ "processing", nil, true ] } ]
+    "gen-cancel-json" => [ "ar", 0, 0, :saved, nil, { "running" => [ "processing", nil, true ] } ],
+    # Regenerate where no AI runs: no free use left (claimed and released), not completed, no
+    # résumé, claimed by another regenerate (a claim far in the future stays fresh however slow the run).
+    "gen-regen-blocked" => [ "ar", 20, 0, :saved, nil, { "done" => [ "completed", REGEN_METADATA, true ] } ],
+    "gen-regen-blocked-en" => [ "en", 20, 0, :saved, nil, { "done" => [ "completed", nil, true ] } ],
+    "gen-regen-processing" => [ "ar", 0, 0, :saved, nil, { "running" => [ "processing", { "source" => "job_description" }, true ] } ],
+    "gen-regen-no-resume" => [ "en", 0, 0, :saved, nil, { "done" => [ "completed", { "source" => "job_description" }, false ] } ],
+    "gen-regen-claimed" => [ "ar", 0, 0, :saved, nil,
+                             { "done" => [ "completed", { "source" => "job_description", "regenerating_at" => 4_000_000_000 }, true ] } ],
+    "gen-regen-limited" => [ "ar", 20, 0, :saved, 5, { "done" => [ "completed", nil, true ] } ],
+    "gen-regen-json" => [ "ar", 20, 0, :saved, nil, { "done" => [ "completed", { "source" => "job_description" }, true ] } ],
+    "gen-regen-odd-claim" => [ "ar", 20, 0, :saved, nil,
+                               { "done" => [ "completed", { "source" => "job_description", "regenerating_at" => "1700000000" }, true ] } ],
+    "gen-regen-other" => [ "ar", 0, 0, :saved, nil, {} ]
   }.freeze
   GEN_FIRST_ID = FIRST_ID + 50
   # The seeded generations' ids; the rows a create writes start after NEXT_GENERATION_ID.
@@ -570,6 +587,17 @@ module AiWritesState
     add.("gen-cancel-bad-token", cancel_path.("gen-cancel-bad-token"), {}, headers: button, csrf: nil,
          extra: { "X-CSRF-Token" => token("gen-cancel-ok") })
     add.("gen-cancel-json", cancel_path.("gen-cancel-json"), {}, headers: page)
+    regen_path = ->(name, key = "done") { "/cv_generations/#{generation_id(name, key)}/regenerate" }
+    add.("gen-regen-blocked", regen_path.("gen-regen-blocked"), {}, headers: button, csrf: :form)
+    add.("gen-regen-blocked-en", regen_path.("gen-regen-blocked-en"), {}, headers: button, csrf: :form)
+    add.("gen-regen-processing", regen_path.("gen-regen-processing", "running"), {}, headers: button, csrf: :form)
+    add.("gen-regen-no-resume", regen_path.("gen-regen-no-resume"), {}, headers: button, csrf: :form)
+    add.("gen-regen-claimed", regen_path.("gen-regen-claimed"), {}, headers: button, csrf: :form)
+    add.("gen-regen-limited", regen_path.("gen-regen-limited"), {}, headers: button, csrf: :form)
+    add.("gen-regen-json", regen_path.("gen-regen-json"), {}, headers: page)
+    add.("gen-regen-odd-claim", regen_path.("gen-regen-odd-claim"), {}, headers: button, csrf: :form)
+    add.("gen-regen-other", regen_path.("gen-regen-blocked"), {}, headers: button, csrf: :form,
+         cookie: "#{signed_in('gen-regen-other')}; locale=ar")
     cases
   end
 end
