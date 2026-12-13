@@ -903,9 +903,10 @@ the trace headers Rust and Rails give the same translation request equal sentry-
 sentry-sidekiq's server middleware, continues Rust's trace; and the sink gets no request transaction
 for Rust's traces. With `RUST_ANYTHING_UNIT_AI_TRANSLATE=original` that last check fails.
 
-Replay of the 55 cases: 55/55 pass with every switch on, 15 answered by Rails on purpose (the
+Replay of the 64 cases: 64/64 pass with every switch on, 16 answered by Rails on purpose (the
 coupon, analytics, traced, signed-out, bad token, other résumé or generation, off-host `Referer`,
-HTML create, odd temperature, charged cancel, and the `responsibilities` string element cases).
+HTML create, odd temperature, charged cancel, the `responsibilities` string element, and the
+regenerate with a text `regenerating_at` cases).
 
 ### PDF text
 
@@ -941,7 +942,9 @@ written, as Rails' `update` writes only changed columns.
 Recording: `fixtures/linkedin_writes.rb` (`reset` in `db-reset.sh`, `dump` in `db-dump.sh`) seeds a
 user per case under `@li4b.rust.test` with their imports and résumé, and prints the imports
 (`parsed_data` as stored, whether `updated_at` moved) and résumés after every request.
-`linkedin_writes.rb --inputs` writes the 13 cases of `inputs/linkedin_writes.jsonl` (`li-write-*`).
+`linkedin_writes.rb --inputs` writes the 13 cases of `inputs/linkedin_writes.jsonl` (`li-write-*`):
+13/13 pass, 4 answered by Rails on purpose (a stored float, a hash for a list, a blank
+`parsed_data`, no `original_filename`).
 
 ## Email code with Sentry
 
