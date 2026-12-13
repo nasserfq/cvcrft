@@ -268,6 +268,13 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   (`rust/app/src/units/moyasar_callback.rs`): Rails settles, Rust re-reads the purchase and its
   `purchase:<id>` entry and logs `moyasar shadow: DIFF` on a transition not listed here. Change both
   together. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
+- The Rust front door can do `start!` (`POST /credits/purchase`, switch `RUST_ANYTHING_UNIT_CREDITS_PURCHASE`)
+  and the redirect's `settle!` (`GET /credits/complete`, `RUST_ANYTHING_UNIT_CREDITS_COMPLETE`) in
+  `rust/app/src/units/buy/purchase.rs`: the same pending insert, `failed` on any invoice error, and
+  under `FOR UPDATE` the `purchase:<id>` grant, then `paid`. Both stay in Rails unless `MOYASAR_API_URL`
+  is plain `http://` and `SENTRY_DSN` is unset (no TLS client; with a DSN Rails reports errors to Sentry
+  and Rust does not), and a request with an incoming Sentry trace stays with Rails: off in
+  production today. The callback is always Rails'. Change both together.
 
 ## Credit wallet and ledger
 
@@ -277,7 +284,8 @@ every change is `insert!` under `user.with_lock`; a repeated key is a no-op. `sp
 Refunds are `grant!` with key `refund:<charge key>`. Reasons: `CreditLedgerEntry::REASONS`.
 The Rust front door (`rust/app/src/units/billing.rs`, `Ledger`) makes one of these writes too: the
 signup bonus, when `GET /credits` or the résumé edit page's credit chip asks for the balance, as `record!`
-does (user row `FOR UPDATE`, key looked up, `update_column` then the entry, one transaction). Any other
+does (user row `FOR UPDATE`, key looked up, `update_column` then the entry, one transaction). The
+coupon and purchase grants of `rust/app/src/units/buy/` go through the same `record`. Any other
 wallet change stays in Rails; change both together.
 
 ## Free-tier counters
@@ -295,7 +303,7 @@ Derived states: pending (`scope :valid`), verified, expired, burned.
 - verify: `verify!` reserves an attempt atomically, compares, then `verified: false → true` conditionally.
 - `SendOtpEmailJob` takes the id and sends only if the code is still `valid`.
 - `DataRetentionJob` deletes codes after 1 day.
-- The Rust front door does `generate_for`, `verify!` and the enqueue too (`rust/app/src/units/otp/`, rust/README.md Email code): change both together.
+- The Rust front door does `generate_for`, `verify!` and the enqueue too (`rust/app/src/units/otp/`, rust/README.md Email code), the job's Sentry trace headers included (`rust/app/src/effects/sentry.rs`, rust/README.md Email code with Sentry): change both together, and the Sentry setup (`config/initializers/sentry.rb`, `lib/sentry_traces_sampler.rb`, the sentry gems) with them.
 
 ## Coupons (unchanged by owner decision)
 
@@ -304,6 +312,12 @@ Derived states: pending (`scope :valid`), verified, expired, burned.
 `redeem!` → `Credits.grant!` (key `coupon:<code>:<user id>`). The `coupons` / `coupon_redemptions` tables
 are not used. Known gaps (no global cap, `active: false` does not revoke perks, Redis is the only record)
 are left as they are on purpose; don't "fix" them without the owner.
+
+The Rust front door redeems too (`POST /profile/redeem_coupon`, switch `RUST_ANYTHING_UNIT_REDEEM_COUPON`,
+`rust/app/src/units/buy/coupon.rs`): the same `config/coupons.yml` (or `COUPONS_FILE`), the same Redis
+set (`SISMEMBER`, then `SADD`) and the same `coupon:<code>:<user id>` grant. It answers only when the
+file reads the same in Rust as in Psych; anything else, and `POST /api/redeem_coupon`, stays in Rails.
+Change both together.
 
 ## Privacy consent
 

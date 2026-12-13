@@ -74,13 +74,13 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-`678/678 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (33.5% now, 227/678: the résumé, résumé writes, billing, sign-in,
+`737/737 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (32.6% now, 240/737: the résumé, résumé writes, billing, buying, sign-in,
 email code, admin, imports and AI tools, and Coach and Seera Apply cases include ones Rails must
 keep, such as signed-out visits, flashes, CSRF failures and other formats, the 19 Moyasar
 callbacks Rust only shadows, and the `*-old-safari` cases get Rails' 406).
 For the same cases it only goes down. With
-every kill switch set to `original` it is 98.8% (670/678), not 100%: the 8 cases recorded with
+every kill switch set to `original` it is 98.9% (729/737), not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -125,6 +125,9 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
 | Send code | `RUST_ANYTHING_UNIT_SEND_OTP` | `AuthController#send_otp` (`POST /auth/send_otp`) for a visitor who is not signed in: both rate limits in Solid Cache, the code's row, `SendOtpEmailJob` in Sidekiq, the flash and the redirect. See Email code |
 | Verify code | `RUST_ANYTHING_UNIT_VERIFY_OTP` | `AuthController#verify_otp` (`POST /auth/verify_otp`) for a visitor who is not signed in: the rate limit, `verify!`, the user and their consent, Devise's sign-in on the session, the flash and the redirect. See Email code |
+| Coupons | `RUST_ANYTHING_UNIT_REDEEM_COUPON` | `ProfilesController#redeem_coupon` (`POST /profile/redeem_coupon`) for a signed-in user: the rate limit, `CouponService.redeem` (config/coupons.yml, the Redis redemption set, the bonus grant), the flash and the redirect. See Buying |
+| Buy credits | `RUST_ANYTHING_UNIT_CREDITS_PURCHASE` | `CreditsController#purchase` (`POST /credits/purchase`): the rate limit, the pending purchase, Moyasar's invoice, the redirect to its checkout. Off unless `MOYASAR_API_URL` is plain `http://` and `SENTRY_DSN` unset. See Buying |
+| Purchase complete | `RUST_ANYTHING_UNIT_CREDITS_COMPLETE` | `CreditsController#complete` (`GET /credits/complete`): `Checkout#settle!` (the invoice fetch, the grant, paid or failed) and the flash. Off as Buy credits. See Buying |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -551,11 +554,7 @@ has gone out: `front door: moyasar shadow: ok ...` or `... DIFF ...` (grep the c
 `DIFF`). Rust does not answer it because `settle!` reads the invoice from Moyasar's API, which Rust
 does not call yet; a second fetch from the shadow would be a second outbound call.
 
-Stay in Rails: `POST /credits/purchase` and coupon redemption (`POST /profile/redeem_coupon`), both
-behind `rate_limit` counters in Solid Cache (`cvcraft_production_cache`), which Rust does not write
-yet (the email code's units write them with `app/src/effects/solid_cache.rs`: reuse it), and
-`purchase` creates the Moyasar invoice;
-`GET /credits/complete` (the invoice fetch, the flash).
+`POST /credits/purchase`, `GET /credits/complete` and coupon redemption are in Rust too: see Buying.
 
 Recording: `rust/fixtures/billing.rb` (`RustBilling`, loaded by `seed.rb`; `seed.rb
 --billing-inputs rust/inputs/billing.jsonl`) seeds five billing testers (`rails-server` names them
@@ -797,7 +796,7 @@ who is not signed in, with every effect Rails has. What they write, in Rails' fo
 | --- | --- |
 | `rate_limit` counters (`otp-send-ip` 5, `otp-send-email` 3, `otp-verify-ip` 20, per 10 minutes) | `Rails.cache.increment` on Solid Cache 1.0.10 (`effects/solid_cache.rs`): key `production:rate-limit:auth:<name>:<by>`, `key_hash` (SHA-256's first 8 bytes, signed), the 7.1 cache coder's payload (Marshal integer, `expires_at` kept for a live entry), `byte_size`, the row locked and upserted in one transaction. The IP's count first; the email's only when the IP is under its limit |
 | the code | `OtpVerification.generate_for`: the email's old codes deleted and a uniform random 6-digit code inserted, expiring in 10 minutes, in one transaction. Never logged |
-| the mail | `SendOtpEmailJob.perform_later(id)` (`effects/sidekiq.rs`): Sidekiq 8.1's ActiveJob wrapper JSON, keys in Rails' order, the request's locale, sentry-sidekiq's `trace_propagation_headers` (`effects/sentry.rs`), `SADD queues` and `LPUSH queue:default` on `REDIS_URL`. Rails' worker sends the mail |
+| the mail | `SendOtpEmailJob.perform_later(id)` (`effects/sidekiq.rs`): Sidekiq 8.1's ActiveJob wrapper JSON, keys in Rails' order, the request's locale, sentry-sidekiq's `trace_propagation_headers` with or without `SENTRY_DSN` (`effects/sentry.rs`, see Email code with Sentry), `SADD queues` and `LPUSH queue:default` on `REDIS_URL`. Rails' worker sends the mail |
 | the guess | `verify!`: the newest pending code, one attempt reserved in the database before the compare (burned after 5), SHA-256 digests compared in constant time as `secure_compare`, the code consumed with a conditional update so it signs in once |
 | the user | `find_or_create_by!(email:)`: a new user gets a random password BCrypt-hashed at cost 12 (`$2a$`) and the email's name (or `social_auth.default_name`); a user created at the same moment is found instead (`ON CONFLICT`). With `privacy_consent=1`, `record_privacy_consent!` (`PrivacyPolicy::VERSION`, read at start) |
 | the session | Devise's `sign_in`: `warden.user.user.key` (`[[id], salt]`), a new `session_id`, `devise.*` keys gone, the CSRF token kept as Rails keeps it; `user_return_to` taken out when it is used |
@@ -815,10 +814,10 @@ Stays in Rails, and why:
 - `verify_otp` with the `analytics_consent` cookie `granted`: `identify_user` and `track_event` call
   PostHog. A return path Rails would refuse in a `Location` header (control or non-ASCII
   characters) also stays.
-- Any request when `SENTRY_DSN` is set, which production sets: Rails then traces the request and
-  the job's `sentry-trace` names that transaction's span, which Rust cannot give. The units log
-  `off: SENTRY_DSN is set` and Rails answers both routes. Also off: a `RAILS_ENV` other than
-  `production` (another cache), a `REDIS_URL` other than plain `redis://`.
+- Both routes when Rust cannot read the Sentry setup as `Sentry.init` does (see Email code with
+  Sentry); with tracing on, a `send_otp` with two `User-Agent` headers or a non-ASCII one. Also
+  off: a `RAILS_ENV` other than `production` (another cache), a `REDIS_URL` other than plain
+  `redis://`.
 - A Rust answer sends no PostHog exception event for the 500 above (Rails' `auto_capture_exceptions`
   would), and writes no Solid Cache expiry (Rails' own writes still trigger it).
 
@@ -839,3 +838,108 @@ sends each request to Rust or to Rails on purpose: a code Rust sends is mailed b
 running Rust's job and signs in through Rails; a code Rails sends signs in through Rust and Rails
 reads that session as signed in (`GET /auth/status`), with a new session id and the same CSRF
 token; Rails and Rust count one send limit and one attempt count between them.
+
+## Email code with Sentry
+
+With `SENTRY_DSN` set, as production sets it, the email code stays in Rust (`app/src/effects/sentry.rs`):
+the job carries the `trace_propagation_headers` sentry-sidekiq 7.1 gives a job Rails enqueues while
+it traces the request (sentry-ruby 7.1, `config/initializers/sentry.rb`, `lib/sentry_traces_sampler.rb`).
+A request with no incoming trace starts a new one: Rails' `CaptureExceptions` starts a transaction
+(`/auth/send_otp`, source `url`) and sentry-rails' `around_action` a controller span, the scope's
+span when the job is enqueued.
+
+| Header | Tracing on (a valid DSN, environment `production`) | Tracing off (no DSN, or another environment) |
+| --- | --- | --- |
+| `sentry-trace` | `<trace_id>-<controller span_id>-<1 or 0>` | `<trace_id>-<span_id>` |
+| `baggage` | `sentry-trace_id`, `sentry-sample_rate` (the sampler's rate as `Float#to_s`, left out when invalid), `sentry-sample_rand`, `sentry-sampled`, `sentry-environment`, `sentry-release`, `sentry-public_key`, `sentry-org_id`; no `sentry-transaction` (source `url`) | `sentry-trace_id`, `sentry-sample_rand`, `sentry-environment`, `sentry-release`, `sentry-public_key`, `sentry-org_id` |
+
+Ids are new random v4 UUIDs without dashes (a span id is one's first 16 characters), as
+`SecureRandom.uuid` gives them. `sample_rand` is Ruby's MT19937 seeded with the trace id's first 16
+hex digits, floored to 6 decimals. The sampler gives `0.0` to a `User-Agent` starting with `oha/`,
+else `SENTRY_TRACES_SAMPLE_RATE` (default `1.0`); the transaction is sampled when `sample_rand` is
+under a rate in (0, 1]. Items are `CGI.escape`d, each only when set; `sentry-org_id` comes from a DSN
+host `o<digits>.`.
+
+The units stay off (`off:` in the log) when Rust would read the setup otherwise than Sentry:
+`SENTRY_SPOTLIGHT` set; a DSN not of the shape `http[s]://KEY[:SECRET]@HOST[:PORT]/[PATH/]PROJECT`
+(letters, digits, `_.-`); a `SENTRY_TRACES_SAMPLE_RATE` that is not a plain decimal, or under
+0.0001 (exponent form); tracing on with neither `SENTRY_RELEASE` nor `KAMAL_VERSION` set, where
+Sentry would detect a release from git or files. An incoming `sentry-trace` or `baggage` still
+stays with Rails (Rails would continue that trace); the login page's forms are plain form posts,
+which carry neither.
+
+Not reproduced, and why it does not change what Rails or its worker read: a Rust answer sends no
+request transaction (and no session update) to Sentry, as no Rust unit does, so the worker's
+`queue.process` transaction names a parent span that Sentry never received, as when a request's
+transaction is lost or dropped.
+
+The recording runs without a DSN (`rails-server` unsets it): a DSN puts random trace ids in every
+page's meta tags and makes Rails post envelopes to the HTTP sink in the background, into whichever
+case is running. The Sentry setup is checked by the second pass of `fixtures/otp-cross-check`
+(run by `fixtures/cross-check`, so CI runs it): `RUST_RECORD_SENTRY_DSN` gives Rails and the front
+door a dummy DSN pointed at `fixtures/sentry_sink.rb`, a local sink, with `SENTRY_RELEASE` set. Its
+checks (E in `otp_cross_check.rb`): the headers Rust writes and the headers Rails writes for the same
+request both equal what sentry-ruby's own `Transaction` gives for their trace id, sampled and
+sampled out (`oha/`); Rails' worker, run through sentry-sidekiq's server middleware, continues
+Rust's trace (same trace id, Rust's span as parent, sampled, the same baggage), mails the code and
+sends its transaction to the sink; Rails' own job names the controller span of the request
+transaction Rails sent, and no request transaction carries Rust's trace (Rust answered). With
+`RUST_ANYTHING_UNIT_SEND_OTP=original` that last check fails.
+## Buying
+
+Phase 5c: the three writes that buy credits, in `app/src/units/buy/` (`mod.rs` what they share:
+the `rate_limit` counter in Solid Cache through `effects/solid_cache.rs`, `redirect_back`, the
+flash and the redirect; `coupon.rs`; `purchase.rs`; `moyasar.rs` the client). Every grant goes
+through `Ledger` and `billing::record` (see Billing), so Rails and Rust writers share the row lock
+and the idempotency key. Each unit decides who it serves before its first write; from the counter
+on it answers, with Rails' 500 page where Rails raises (a database or Redis error, a bad invoice).
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| a signed-in user with a session Rust reads (as Résumés), a form body that passes the forgery check, HTML | JSON or XHR (`render_rate_limited` answers JSON), a failed token, a flash, signed out, a locale Rails would save, `analytics_consent=granted` (`track_event` calls PostHog) |
+| `code` absent or one ASCII string (`to_s.strip`, NUL included, as Ruby strips) | `code[]` or `code[x]` (Ruby prints the list) |
+| no `Referer`, or `http(s)://host[:port]` plus a plain path: the same host is `redirect_back`'s target, another host `/` | any other `Referer` (relative, odd characters): Rails' redirect rules |
+| coupons: config/coupons.yml (or `COUPONS_FILE`, read at start) when Psych and yaml-rust2 read it alike: digest keys, `true`/`false`, plain integers, quoted `expires_at` | a file with anchors, tags, `yes`/`on`, octal or `_` numbers, unquoted dates or symbols: the unit logs `off` |
+| `pack` of `PACKS`, absent, or anything else (Rails' "unknown pack") | |
+| `purchase_id` of 1 to 18 digits: the user's purchase, or Rails' 404 page | `abc`, `12abc`, none: `find` casts its own way |
+| Moyasar's answer as Ruby's `JSON.parse` reads it (comments, bignums, `1e400`, invalid UTF-8, depth 101); an id and url that are strings, integers, `true`/`false` or null | a float, list or hash as the invoice's `id` or `url`, or `DEL` in the url: Rust marks the purchase failed and answers 500 (`DIFF` in the log), where Rails would store Ruby's `inspect` |
+
+Coupons: `CouponService.redeem` as Rails runs it: the digest of `strip.upcase` among the file's
+keys, `redeemable?` (active, `Time.current < expires_at`), `allowed_for?` (`emails:` digests of the
+user's email), `SISMEMBER coupon:redemptions:<digest> <user id>` (already used), then `redeem!`'s
+second `SISMEMBER` and `SADD` on `REDIS_URL` (default database 1, as `CouponRedemptionStore`), then
+the grant of `bonus_credits` (`coupon:<digest>:<user id>`, metadata `{"coupon": digest}`).
+`unlimited` and `unlimited_coach` are read later by `UserUsageLimits` from the same set. The
+unit can run in production: it makes no outbound call. `POST /api/redeem_coupon` (JSON, usage
+limits) stays in Rails.
+
+Buying: `purchase` inserts the pending row, `POST {MOYASAR_API_URL}/invoices` with Net::HTTP's
+headers in its order (and Sentry's `sentry-trace`/`baggage`, as Rails sends them with no DSN, through
+`effects/sentry.rs`; a request with an incoming `sentry-trace` or `baggage` stays with Rails, which
+continues that trace even with no DSN), then
+saves the invoice id and url (only the columns that changed) and redirects to the checkout;
+Moyasar's error message → `failed` and "checkout failed"; anything raised → `failed` and 500.
+`complete` reads the user's purchase; paid or without an invoice → the flash; else `settle!`: the
+invoice fetch, then under `FOR UPDATE` `failed` (expired, failed, canceled, from pending) or the
+grant (`purchase:<id>`, metadata pack and invoice id) and `paid`; then "credits added" or "pending".
+Both units stay off (`off:` in the log, Rails answers) unless `MOYASAR_API_URL` is plain `http://`
+and `SENTRY_DSN` is unset: Rust has no TLS client for Moyasar, and with a DSN Rails reports these
+actions' exceptions and `Rails.logger.error` lines to Sentry (and Net::HTTP's `sentry-trace` names an
+`http.client` span), which Rust does not send. `effects/sentry.rs` gives the email code's job
+headers with a DSN, but the job headers are all Rails reads there; here Sentry itself would miss a
+failed checkout, so the guard stays. Production sets neither, so there Rails keeps both until they
+are ported.
+The callback stays in shadow (see Billing).
+
+Recording: 24 `coupon-*`, 14 `credits-purchase-*` and 21 `credits-settle-*` cases in
+`inputs/billing.jsonl` (`seed.rb --billing-inputs`), four more billing testers in
+`fixtures/billing.rb` (two Arabic coupon users, one English, one at both limits),
+`fixtures/coupons.yml` (`rails-server` sets `COUPONS_FILE`: a gift, unlimited, owner-only,
+inactive, expired and later coupon) and `fixtures/buy_state.rb` (run by `db-reset.sh` and
+`db-dump.sh`: the redemption sets and the rate-limit rows, the limited user's coupon counter at 5).
+The purchase sequence restarts at `NEXT_PURCHASE_ID` so a new purchase has the same id every run;
+`bin/rust-record` answers its invoice from `fixtures/moyasar/created.json` and
+`inv_rust_created.json`. The cases read each other's writes: Rails completes (`settle-10`) the
+purchase Rust created (`purchase-02`) when only `CREDITS_COMPLETE` is `original`, and the other way;
+`coupon-23` (Rust) finds the redemption Rails made in `coupon-18`, and `coupon-24` (Rails) the one
+Rust made in `coupon-07`.

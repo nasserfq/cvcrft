@@ -89,4 +89,15 @@ class CouponServiceTest < ActiveSupport::TestCase
 
     refute user.usage_limits.unlimited_coach?
   end
+
+  test "outside tests the coupons come from config/coupons.yml, or COUPONS_FILE" do
+    Rails.stubs(:env).returns(ActiveSupport::EnvironmentInquirer.new("production"))
+    previous = ENV.delete("COUPONS_FILE")
+    assert_equal Rails.root.join("config/coupons.yml"), CouponRegistry.path
+
+    ENV["COUPONS_FILE"] = "rust/fixtures/coupons.yml"
+    assert_equal Rails.root.join("rust/fixtures/coupons.yml"), CouponRegistry.path
+  ensure
+    previous ? ENV["COUPONS_FILE"] = previous : ENV.delete("COUPONS_FILE")
+  end
 end

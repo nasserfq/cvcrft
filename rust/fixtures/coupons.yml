@@ -1,0 +1,31 @@
+# The recording's coupons (rust/README.md, Buying): rust/rails-server points COUPONS_FILE here, so
+# the coupon cases redeem codes whose text is known. Never production's (config/coupons.yml).
+coupons:
+  # RUST-GIFT-100
+  481580233EEC5632417E4709AAE2FECB25B49CCF4B839298AB16968E73D3DFC7:
+    description: Gift 100 credits
+    active: true
+    bonus_credits: 100
+  # RUST-UNLIMITED
+  F743083B30AE0DDF4BF9903F05B39EEF35337295D41FC415FA061C9B0A4A8580:
+    description: Unlimited access
+    unlimited: true
+    unlimited_coach: true
+  # RUST-OWNER: rust-billing-coupon-en@example.test only
+  FCF1A8C36AF42B9B20E6D85D0F584EFC6CCEADB11ED2622004965D273122B5E3:
+    description: Owner only
+    bonus_credits: 5
+    emails:
+      - 662F2B2972EA2290BEAC91B77D9DBD4500E8133E2D8C659FE943B1C1FF0046A0
+  # RUST-OFF
+  269373B90F6390F4FD44016AE5F3E5252F7A4A5461884BECB4F7ACBD3672293F:
+    active: false
+    bonus_credits: 50
+  # RUST-EXPIRED
+  8B803F4EDCE7034698AF5BBBDC99272A238B198C1D1AA551656E60B0B7BEA0EB:
+    bonus_credits: 50
+    expires_at: '2020-01-01'
+  # RUST-LATER
+  7EB968DC4AE326C59FB0A1100EB51658A57EA917CBBD77C313E23175C1238DC6:
+    bonus_credits: 7
+    expires_at: "2099-01-01 00:00:00"
