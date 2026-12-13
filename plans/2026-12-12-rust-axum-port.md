@@ -427,6 +427,17 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   one rate limit, Rust refuses on Rails' open breaker or a full queue, Rails reads a generation Rust
   created (row, `json` text, counter, job that finds it), Rust's retry pushes Rails' `OPTION_KEYS`
   slice and its cancel is final for Rails.
+- Regenerate (`RUST_ANYTHING_UNIT_AI_GENERATE`): Rust answers where no AI runs (not completed, no
+  résumé, a live `regenerating_at` claim, and no free use left: claimed and released under the row
+  lock as Rails does); a free use left runs `CvGeneratorJob` inline in Rails, decided before the
+  first write. A free use that comes back between Rust's read and its claim (a completed generation
+  deleted in between) sends the request to Rails after Rust counted the rate limit once.
+- LinkedIn import writes (`RUST_ANYTHING_UNIT_LINKEDIN_WRITES`, `rust/app/src/units/linkedin_writes.rs`):
+  the editor's autosave (`update`, strong-parameter `permit` ported for JSON, a write only when
+  the `jsonb` differs), `save_to_cv` once the résumé exists, `destroy`. `units::writes` now reads
+  an empty JSON body as no parameters, as Rails does (the editor's save posts none).
+  `ai-writes-cross-check` F: Rails reads what Rust wrote and its own `parsed_data_params` gives the
+  same hash.
 
 ## Sentry status (email code with `SENTRY_DSN`)
 

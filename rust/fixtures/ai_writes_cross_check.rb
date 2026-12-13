@@ -15,6 +15,9 @@
 #   D. A CV generation Rust created: Rails reads its row and metadata, the counter and the
 #      CvGeneratorJob Rust pushed (the worker finds the row by it); Rust's retry pushes the options
 #      Rails' own `slice(*OPTION_KEYS)` gives, and Rust's cancel leaves nothing for Rails' `cancel!`.
+#   F. LinkedIn import writes Rust answered: for each payload, the `parsed_data` Rails reads is what
+#      the controller's own `parsed_data_params` permits; an unchanged payload keeps `updated_at`;
+#      `save_to_cv` gives the import's résumé; `destroy` leaves nothing for Rails to find.
 #   E. Only with Sentry on (AI_WRITES_CROSS_CHECK_SENTRY_ENVELOPES, the sink's file): the jobs'
 #      `trace_propagation_headers` Rust and Rails write for the same requests both equal what
 #      sentry-ruby's own `Transaction` gives for their trace id (sampled, and sampled out for `oha/`);
@@ -47,6 +50,8 @@ module AiWritesCrossCheck
       clean!
       generation_by_rust
       clean!
+      linkedin_by_rust
+      clean!
       if sentry?
         traced
         clean!
@@ -76,6 +81,7 @@ module AiWritesCrossCheck
         r.call("LREM", "queue:default", 0, raw) if stale
       end
     end
+    LinkedinImport.where(user_id: ids).delete_all
     AiTranslation.where(user_id: ids).delete_all
     CvGeneration.where(user_id: ids).delete_all
     Resume.where(user_id: ids).delete_all
@@ -185,6 +191,42 @@ module AiWritesCrossCheck
     res = post(user, "/cv_generations/#{generation.id}/cancel", "")
     check res.code == "302", "D: Rust's cancel: #{res.code}"
     check generation.reload.status == "cancelled" && !generation.cancel!, "D: cancelled for Rails too"
+  end
+
+  # F. The LinkedIn editor's writes by Rust, read by Rails.
+  def linkedin_by_rust
+    user, resume = user("f")
+    import = LinkedinImport.create!(user: user, status: "completed", original_filename: "p.pdf", parsed_data: { "city" => "Riyadh" })
+    payloads = [
+      { "complete_name" => "Sara <A> & Co", "id" => 1, "email" => nil, "phone_number" => { "a" => 1 }, "country" => true,
+        "work_experiences" => [ { "job_title" => "Dev", "responsibilities" => [ "a", 2, true, nil.to_s ], "x" => 1 }, "s", [ 1 ],
+                                { "responsibilities" => [ [ "n" ] ], "is_current" => false } ],
+        "educations" => [], "skills" => [ { "category" => "c", "skill_names" => [] } ], "certifications" => "text",
+        "languages" => nil },
+      { "professional_summary" => "سطر\nسطر", "skills" => false, "educations" => [ { "gpa" => 4, "degree" => { "x" => 1 } } ] }
+    ]
+    payloads.each_with_index do |payload, n|
+      res = patch(user, "/linkedin-import/#{import.id}", JSON.generate(parsed_data: payload))
+      check res.code == "200" && JSON.parse(res.body) == { "success" => true, "message" => "CV updated successfully" }, "F#{n}: #{res.code} #{res.body}"
+      controller = LinkedinImportsController.new
+      controller.params = ActionController::Parameters.new(parsed_data: payload)
+      expected = controller.send(:parsed_data_params).to_h
+      check import.reload.parsed_data == expected, "F#{n}: Rails reads #{import.parsed_data.inspect}, permits #{expected.inspect}"
+    end
+    before = import.reload.updated_at
+    res = patch(user, "/linkedin-import/#{import.id}", JSON.generate(parsed_data: import.parsed_data))
+    check res.code == "200" && import.reload.updated_at == before, "F: an unchanged payload writes nothing"
+
+    import.update_columns(resume_id: resume.id)
+    res = post(user, "/linkedin-import/#{import.id}/save-to-cv", "", accept: "*/*", type: "application/json")
+    check res.code == "200" && JSON.parse(res.body) == { "success" => true, "resume_id" => resume.id, "redirect_url" => "/resumes/#{resume.id}" },
+          "F: save_to_cv #{res.code} #{res.body}"
+    res = post(user, "/linkedin-import/#{import.id}", URI.encode_www_form(_method: "delete"))
+    check res.code == "302" && res["Location"].end_with?("/linkedin-import") && !LinkedinImport.exists?(import.id), "F: destroy #{res.code}"
+  end
+
+  def patch(user, path, body)
+    post(user, path, body, type: "application/json", accept: "*/*", method: Net::HTTP::Patch)
   end
 
   # E. Rust's and Rails' trace headers, both sentry-ruby's; Rails' worker continues Rust's trace.
@@ -303,14 +345,14 @@ module AiWritesCrossCheck
     post(user, "/api/translate_professional_summary", JSON.generate(body), headers: headers, type: "application/json")
   end
 
-  def post(user, path, body, headers: {}, accept: "text/html", type: "application/x-www-form-urlencoded")
+  def post(user, path, body, headers: {}, accept: "text/html", type: "application/x-www-form-urlencoded", method: Net::HTTP::Post)
     session = { "session_id" => SecureRandom.hex(16), "warden.user.user.key" => [ [ user.id ], user.authenticatable_salt ],
                 "_csrf_token" => Base64.urlsafe_encode64(SecureRandom.random_bytes(32), padding: false) }
     real = Base64.urlsafe_decode64(session["_csrf_token"])
     raw = OpenSSL::HMAC.digest("SHA256", real, "!real_csrf_token")
     pad = SecureRandom.random_bytes(32)
     token = Base64.urlsafe_encode64(pad + pad.bytes.zip(raw.bytes).map { |a, b| (a ^ b).chr }.join, padding: false)
-    req = Net::HTTP::Post.new(path)
+    req = method.new(path)
     req["Cookie"] = "#{session_cookie(session)}; locale=en"
     req["Accept"] = path.start_with?("/api/") ? "application/json" : accept
     req["Content-Type"] = type

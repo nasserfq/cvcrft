@@ -126,10 +126,11 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Send code | `RUST_ANYTHING_UNIT_SEND_OTP` | `AuthController#send_otp` (`POST /auth/send_otp`) for a visitor who is not signed in: both rate limits in Solid Cache, the code's row, `SendOtpEmailJob` in Sidekiq, the flash and the redirect. See Email code |
 | Verify code | `RUST_ANYTHING_UNIT_VERIFY_OTP` | `AuthController#verify_otp` (`POST /auth/verify_otp`) for a visitor who is not signed in: the rate limit, `verify!`, the user and their consent, Devise's sign-in on the session, the flash and the redirect. See Email code |
 | AI translate | `RUST_ANYTHING_UNIT_AI_TRANSLATE` | `Api::TranslationsController#translate_professional_summary` and `#translate_job_descriptions` (`POST /api/translate_*`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the row and `AiTranslationJob` in Sidekiq. See AI requests |
-| AI generate | `RUST_ANYTHING_UNIT_AI_GENERATE` | `CvGenerationsController#create` (JSON, as the new page posts it), `#retry` and `#cancel` (`POST /cv_generations`, `/cv_generations/:id/retry`, `/cv_generations/:id/cancel`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the `cv_generations` row and `CvGeneratorJob` in Sidekiq. See AI requests |
+| AI generate | `RUST_ANYTHING_UNIT_AI_GENERATE` | `CvGenerationsController#create` (JSON, as the new page posts it), `#retry`, `#cancel` and `#regenerate` where no AI runs (`POST /cv_generations`, `/cv_generations/:id/retry`, `/cv_generations/:id/cancel`, `/cv_generations/:id/regenerate`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the `cv_generations` row and `CvGeneratorJob` in Sidekiq. See AI requests |
 | Coupons | `RUST_ANYTHING_UNIT_REDEEM_COUPON` | `ProfilesController#redeem_coupon` (`POST /profile/redeem_coupon`) for a signed-in user: the rate limit, `CouponService.redeem` (config/coupons.yml, the Redis redemption set, the bonus grant), the flash and the redirect. See Buying |
 | Buy credits | `RUST_ANYTHING_UNIT_CREDITS_PURCHASE` | `CreditsController#purchase` (`POST /credits/purchase`): the rate limit, the pending purchase, Moyasar's invoice, the redirect to its checkout. Off unless `MOYASAR_API_URL` is plain `http://` and `SENTRY_DSN` unset. See Buying |
 | Purchase complete | `RUST_ANYTHING_UNIT_CREDITS_COMPLETE` | `CreditsController#complete` (`GET /credits/complete`): `Checkout#settle!` (the invoice fetch, the grant, paid or failed) and the flash. Off as Buy credits. See Buying |
+| LinkedIn writes | `RUST_ANYTHING_UNIT_LINKEDIN_WRITES` | `LinkedinImportsController#update`, `#save_to_cv` (when the résumé exists) and `#destroy` (`PATCH`/`DELETE /linkedin-import/:id`, `POST /linkedin-import/:id/save-to-cv`). See LinkedIn import writes |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -852,7 +853,7 @@ provider on a job Rust queued exactly as on its own.
 | `rate_limit_per_user` (`translate`: 20 a minute per user; `cv-generation`: 5) | `Rails.cache.increment` on Solid Cache (`effects/solid_cache.rs`), key `production:rate-limit:api/translations:translate:<user id>` or `production:rate-limit:cv_generations:cv-generation:<user id>`, as the email code's counters. Past the limit: 429 JSON for `Accept: application/json`, else `redirect_back` (no `Referer`: `/`; a `Referer` on the request's own base URL: itself) with the `ux_i18n.rate_limited` flash |
 | `refuse_when_ai_busy` (`AiCircuit.busy?`) | read before the counter: the `production:ai_circuit:open_until` row (`solid_cache::read`; live: busy; expired: deleted after the counter, as `Rails.cache.read` deletes it), then `LLEN queue:default` against `AI_QUEUE_LIMIT` (default 200). Busy: as the rate limit, with `ux_i18n.ai_busy` and `Retry-After: 60` |
 | the free use (`UsageGate.allow!` → `UserUsageLimits#consume!`) | the user row `FOR UPDATE`, the count again (5 less the higher of the counter and the completed rows), the counter `+ 1` without `updated_at` (`update_counters`), one transaction. None left: `render_translation_limit`'s 429 (`limit_reached`) |
-| the row | `ai_translations`: `pending`, `AiModel.default` (`AI_MODEL`, default `gpt-4.1-mini`), `metadata` with the request's options and a new 24-hex `job_id`. `cv_generations`: `processing`, the options `create` passes (`.compact`ed, temperature and max tokens clamped, the ATS template normalized against `AtsStyleCatalog`) in the `json` column as `encode_without_escape` prints them (no HTML escapes); `retry` flips `failed -> processing` conditionally and writes `metadata` back without `overage_key` (`update_columns`); `cancel` flips `processing -> cancelled` conditionally |
+| the row | `ai_translations`: `pending`, `AiModel.default` (`AI_MODEL`, default `gpt-4.1-mini`), `metadata` with the request's options and a new 24-hex `job_id`. `cv_generations`: `processing`, the options `create` passes (`.compact`ed, temperature and max tokens clamped, the ATS template normalized against `AtsStyleCatalog`) in the `json` column as `encode_without_escape` prints them (no HTML escapes); `retry` flips `failed -> processing` conditionally and writes `metadata` back without `overage_key` (`update_columns`); `cancel` flips `processing -> cancelled` conditionally; `regenerate` with no free use left claims (`regenerating_at` merged in under `FOR UPDATE`) and releases (`except`), both `update_columns` |
 | the job | `AiTranslationJob.perform_async(text, user id, résumé id, metadata + translation_id)` (`effects/sidekiq.rs`, `NativeJob`): `get_sidekiq_options` (`retry: 3`, `queue`, `backtrace: true`), `args`, `class`, `jid`, `created_at`, sentry-sidekiq's `trace_propagation_headers`, `enqueued_at`, in Sidekiq's order. `CvGeneratorJob.perform_async(job description, user id, résumé id, options + cv_generation_id)` the same way; a failed push resets the row to `failed` (`reset_to_failed`) and answers Rails' 500 |
 
 Who Rust serves, besides what `units::writes` reads (session, CSRF token, a JSON or form body):
@@ -868,8 +869,9 @@ Stays in Rails, and why: a résumé or generation that is not the user's (404s, 
 `rescue` prints the exception's message), billing testers and coupon users, an HTML `create` (its
 redirects and the `new` page), a `cancel` whose `metadata` holds an `overage_key` (the refund goes
 through the credit ledger), `metadata` with floats Rust would not print back as Ruby does
-(`printable`), a temperature that is not a plain decimal, `regenerate` (it runs `CvGeneratorJob`
-inline: the AI call happens in the request), `resume_draft`, the uploads (`POST /cv-import`,
+(`printable`), a temperature that is not a plain decimal, a `regenerate` with a free use left (it
+runs `CvGeneratorJob` inline: the AI call happens in the request) or a `regenerating_at` that is not
+an integer, `resume_draft`, the uploads (`POST /cv-import`,
 `/linkedin-import`, `/cv-analysis`: see PDF text below), and every job. A push that fails after the row is saved fails the row as `translation_enqueue_failed`
 does, but its 500's `message` is Rust's error text, not Ruby's (Redis was answering `LLEN` a moment
 before, so this needs Redis to fail between two calls). With `SENTRY_DSN` set the jobs carry the
@@ -914,6 +916,32 @@ between blocks), `pdf-extract` does not. The app's own English CV (`public/gener
 as `CvGenerator::PdfRenderer` draws it) already differs in leading spaces and blank lines, and
 `test/fixtures/files/cv.pdf` is not a PDF either reads. A Rust answer would save different text, so
 the three uploads stay in Rails, and no PDF fixtures were added for a crate that fails the first one.
+
+### LinkedIn import writes
+
+The LinkedIn import's writes that read no PDF (`app/src/units/linkedin_writes.rs`, switch
+`RUST_ANYTHING_UNIT_LINKEDIN_WRITES`): `update` (`PATCH /linkedin-import/:id`, the editor's
+autosave), `save_to_cv` (`POST /linkedin-import/:id/save-to-cv`) when the import's résumé exists, and
+`destroy` (`DELETE /linkedin-import/:id`, a form's `_method`). `/linkedin-import/{id}/{action}` is
+shared with the imports poller: GETs go to `units::imports`, the rest here.
+
+| Effect | As Rails writes it |
+| --- | --- |
+| the row | `current_user.linkedin_imports.find`; none: a redirect to `/linkedin-import` with the `Import not found` alert, any format |
+| `update` | not completed: 422 `Import not completed`. Else `params.require(:parsed_data).permit(...)` as actionpack 8.1 filters JSON (scalars; `name: []` kept only when all scalars; lists of hashes filtered element by element, other elements dropped; `nil` and `false` skipped for declared lists), then `update`: `parsed_data` (`jsonb`) and `updated_at` written only when the hash differs from the stored one (Ruby's `==`, `jsonb` equality for JSON with no floats); `{"success":true,"message":"CV updated successfully"}` |
+| `save_to_cv` | not completed: 422. Else the row `FOR UPDATE` (`with_lock`), its résumé: `{"success":true,"resume_id":ID,"redirect_url":"/resumes/ID"}` |
+| `destroy` | `DELETE` (no callbacks or dependents), a redirect to `/linkedin-import` with the `Import deleted` notice |
+
+Stays in Rails: a missing or blank `parsed_data` (400) or one that is not a hash, a multiparameter
+key (`name(1i)`), a hash where a list is declared, a float anywhere in the stored value, a NUL in a
+string, a blank `original_filename` (the validation), an import with no résumé yet (`save_to_cv`
+makes it, with its sections), PUT, and the uploads. The encrypted `extracted_text` is never read or
+written, as Rails' `update` writes only changed columns.
+
+Recording: `fixtures/linkedin_writes.rb` (`reset` in `db-reset.sh`, `dump` in `db-dump.sh`) seeds a
+user per case under `@li4b.rust.test` with their imports and résumé, and prints the imports
+(`parsed_data` as stored, whether `updated_at` moved) and résumés after every request.
+`linkedin_writes.rb --inputs` writes the 13 cases of `inputs/linkedin_writes.jsonl` (`li-write-*`).
 
 ## Email code with Sentry
 

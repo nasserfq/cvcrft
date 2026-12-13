@@ -14,3 +14,5 @@ ruby rust/fixtures/otp_state.rb dump
 ruby rust/fixtures/ai_writes.rb dump
 # The buying cases' coupon redemptions and rate limits (fixtures/buy_state.rb).
 ruby rust/fixtures/buy_state.rb dump
+# The LinkedIn import writes' imports and résumés (fixtures/linkedin_writes.rb).
+ruby rust/fixtures/linkedin_writes.rb dump

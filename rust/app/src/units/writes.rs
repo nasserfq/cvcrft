@@ -5,8 +5,9 @@
 //! (method, headers and the body as sent) otherwise:
 //! - the session and its user as for a signed-in page (`Visit::read_signed_in_write`);
 //! - a body of `application/x-www-form-urlencoded` (Rack's nested keys `a`, `a[b]`, `a[b][c]`,
-//!   `a[]`), `application/json` (an object, no floats, no nulls in lists) or none; Rack's
-//!   `_method` override to DELETE, PATCH or PUT in a form; no `locale` or `format` parameter;
+//!   `a[]`), `application/json` (an object, no floats, no nulls in lists; an empty body is no
+//!   parameters) or none; Rack's `_method` override to DELETE, PATCH or PUT in a form; no
+//!   `locale` or `format` parameter;
 //! - `verified_request?` passes: the `Origin` is none or `request.base_url`, and
 //!   `authenticity_token` or `X-CSRF-Token` is valid for the session's token (global or for this
 //!   path and method). Rails answers a request that fails it (422). [`Csrf::SkippedForJson`] is
@@ -94,7 +95,9 @@ fn write(visit: Visit, user: WardenUser, parts: &Parts, body: &[u8], csrf: Csrf)
         Some("application/x-www-form-urlencoded") => {
             (parse_nested(std::str::from_utf8(body).ok()?)?, true)
         }
-        Some("application/json") if !body.is_empty() => {
+        // `parse_formatted_parameters` reads no body (`content_length.zero?`) as no parameters.
+        Some("application/json") if body.is_empty() => (Map::new(), false),
+        Some("application/json") => {
             let Json::Object(fields) = serde_json::from_slice::<Json>(body).ok()? else {
                 return None;
             };

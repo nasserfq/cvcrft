@@ -22,6 +22,8 @@ ruby rust/fixtures/otp_state.rb reset
 ruby rust/fixtures/ai_writes.rb reset
 # The buying cases' coupon redemptions and rate limits (fixtures/buy_state.rb).
 ruby rust/fixtures/buy_state.rb reset
+# The LinkedIn import writes' users, imports and résumés (fixtures/linkedin_writes.rb), before the landing.
+ruby rust/fixtures/linkedin_writes.rb reset
 # seed_coach.rb clears Rails.cache, which takes the landing's fragments seed.rb rendered with it.
 RAILS_LOG_LEVEL=error rust/rails-server --runner rust/fixtures/seed.rb --warm-home
 url="${DATABASE_URL%/}"

@@ -19,6 +19,7 @@ pub mod home;
 pub mod html;
 pub mod imports;
 pub mod json_api;
+pub mod linkedin_writes;
 pub mod login;
 pub mod logout;
 pub mod moyasar_callback;
@@ -400,19 +401,59 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             }
         }
     }
+    // `/linkedin-import/{id}/{action}` is both a poller (imports, GET) and save-to-cv (LinkedIn
+    // writes, POST).
+    let mut imports_unit: Option<Arc<imports::Imports>> = None;
     if on(imports::SWITCH) {
         match site() {
-            Ok(site) => {
-                let imports = Arc::new(imports::Imports::new(site, db.clone()));
-                for path in imports::PATHS {
-                    let imports = imports.clone();
-                    router = router.route(
-                        path,
-                        any(move |state, req| imports::serve(imports, state, req)),
-                    );
-                }
-            }
+            Ok(site) => imports_unit = Some(Arc::new(imports::Imports::new(site, db.clone()))),
             Err(why) => eprintln!("front door: {} off: {why}", imports::SWITCH),
+        }
+    }
+    let mut linkedin: Option<Arc<linkedin_writes::LinkedinWrites>> = None;
+    if on(linkedin_writes::SWITCH) {
+        match site() {
+            Ok(site) => {
+                linkedin = Some(Arc::new(linkedin_writes::LinkedinWrites::new(
+                    site,
+                    db.clone(),
+                    crate::effects::pg::Databases::from_env(),
+                )));
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", linkedin_writes::SWITCH),
+        }
+    }
+    if let Some(imports_unit) = &imports_unit {
+        for path in imports::PATHS {
+            if linkedin.is_some() && linkedin_writes::PATHS.contains(&path) {
+                continue;
+            }
+            let imports_unit = imports_unit.clone();
+            router = router.route(
+                path,
+                any(move |state, req| imports::serve(imports_unit, state, req)),
+            );
+        }
+    }
+    if let Some(linkedin) = linkedin {
+        for path in linkedin_writes::PATHS {
+            let (linkedin, imports_unit) = (linkedin.clone(), imports_unit.clone());
+            router = router.route(
+                path,
+                any(move |state, req: axum::extract::Request| {
+                    let (linkedin, imports_unit) = (linkedin.clone(), imports_unit.clone());
+                    async move {
+                        match imports_unit {
+                            Some(imports_unit)
+                                if req.method() == Method::GET || req.method() == Method::HEAD =>
+                            {
+                                imports::serve(imports_unit, state, req).await
+                            }
+                            _ => linkedin_writes::serve(linkedin, state, req).await,
+                        }
+                    }
+                }),
+            );
         }
     }
     // `/cv_generations/{id}/{action}` is both a poller (AI tools) and retry/cancel (AI generate).

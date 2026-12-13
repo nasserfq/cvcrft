@@ -99,8 +99,11 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   coupon: new → processing (JSON `create`: free use, the row with its `metadata` as the `json` column
   stores it, `CvGeneratorJob`), failed → processing (`retry`: the same conditional UPDATE, a free use or
   back to failed, `metadata` without `overage_key`, the job with `OPTION_KEYS`), and processing →
-  cancelled (`cancel`, only when `metadata` has no `overage_key`: a refund stays in Rails). Regenerate
-  and resume_draft stay in Rails. Change both together.
+  cancelled (`cancel`, only when `metadata` has no `overage_key`: a refund stays in Rails). It also
+  answers `regenerate` where no AI runs: not completed (redirect), no résumé, a live claim, and no free
+  use left, where it claims and releases as Rails does (`regenerating_at` merged in under the row lock,
+  then `metadata.except("regenerating_at")`, both `update_columns`). A free use left runs the job
+  inline: Rails, decided before the first write. resume_draft stays in Rails. Change both together.
 - Pollers: `cv_generations/new.html.erb` (2 s → 5 s after 1 min → 10 s after 5 min, up to
   `MAX_PROCESSING_TIME`, then "taking longer" linking to the generation); `show.html.erb` every 4 s up
   to `MAX_PROCESSING_TIME`.
@@ -161,6 +164,10 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Jobs: `retry: 3`, backoff `10 * (count + 1)` s.
 - LinkedIn: `update` and `save_to_cv` only on completed; `save_to_cv` is idempotent (row lock, returns
   the resume already linked).
+- The Rust front door (`rust/app/src/units/linkedin_writes.rs`, switch `RUST_ANYTHING_UNIT_LINKEDIN_WRITES`)
+  answers LinkedIn `update` (writes `parsed_data` and `updated_at` only when the permitted hash differs,
+  never the status), `save_to_cv` when the résumé already exists (the same row lock, no write), and
+  `destroy` (the row deleted, whatever its status). Making the résumé stays in Rails. Change both together.
 - Pollers: `CvImportModal.jsx` 2 s, after 3 min "taking longer" + "Check again" and 10 s polls (never a
   false failure); LinkedIn `status.html.erb` via `SeeraProgress.poll` (180 s, then "Check again").
 
