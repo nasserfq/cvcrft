@@ -42,7 +42,24 @@ module RustSeedPdf
     arabic: 3_000_008_108,
     parse_date: 3_000_008_109,
     float_skills: 3_000_008_110,
-    other_user: 3_000_008_111
+    other_user: 3_000_008_111,
+    limited: 3_000_008_112
+  }.freeze
+
+  # The AI generations whose stored PDFs GET /cv_generations/:id/download_pdf, view_pdf and preview
+  # send (CvGenerator::PdfRenderer::VERSION is "2.2").
+  GENERATIONS = {
+    current: 3_000_008_201,
+    stale: 3_000_008_202,
+    no_pdf: 3_000_008_203,
+    other_user: 3_000_008_204,
+    arabic_filename: 3_000_008_205,
+    cv_builder: 3_000_008_206,
+    failed: 3_000_008_207,
+    null_metadata: 3_000_008_208,
+    strict_base64: 3_000_008_209,
+    empty_filename: 3_000_008_210,
+    processing: 3_000_008_211
   }.freeze
 
   module_function
@@ -213,6 +230,50 @@ module RustSeedPdf
         resume: { complete_name: "Someone Else", professional_summary: "Not yours." },
         work: [], educations: [], skills: [], certifications: [], languages: []
       }
+    }.then { |all| all.merge(limited: all[:sample].merge(user: :limited)) }
+  end
+
+  # A one-page PDF with its own text: the stored PDFs are sent as they are, byte for byte.
+  def tiny_pdf(text)
+    stream = "BT /F1 12 Tf 72 720 Td (#{text}) Tj ET"
+    objects = [ "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+                "<< /Length #{stream.bytesize} >>\nstream\n#{stream}\nendstream" ]
+    pdf = +"%PDF-1.4\n"
+    offsets = objects.each_with_index.map do |body, index|
+      offset = pdf.bytesize
+      pdf << "#{index + 1} 0 obj\n#{body}\nendobj\n"
+      offset
+    end
+    xref = pdf.bytesize
+    pdf << "xref\n0 #{objects.size + 1}\n0000000000 65535 f \n"
+    offsets.each { |offset| pdf << format("%010d 00000 n \n", offset) }
+    pdf << "trailer\n<< /Size #{objects.size + 1} /Root 1 0 R >>\nstartxref\n#{xref}\n%%EOF\n"
+  end
+
+  def stored(name, **extra)
+    { "pdf_generated" => true, "pdf_data" => Base64.encode64(tiny_pdf(name)),
+      "pdf_filename" => "#{name}_CV.pdf", "pdf_version" => "2.2", "ats_template" => "harvard_classic" }.merge(extra)
+  end
+
+  # Each generation: owner, status, ai_model and metadata (nil is SQL NULL).
+  def generations
+    {
+      current: [ :en, "completed", "gpt-4o-mini", stored("Current") ],
+      # Older layout, nothing to redraw from: Rails keeps sending the old PDF.
+      stale: [ :en, "completed", "gpt-4o-mini", stored("Stale", "pdf_version" => "2.1") ],
+      no_pdf: [ :en, "completed", "gpt-4o-mini", { "pdf_generated" => false, "pdf_error" => "Prawn failed" } ],
+      other_user: [ :ar, "completed", "gpt-4o-mini", stored("Other") ],
+      arabic_filename: [ :en, "completed", "gpt-4o-mini", stored("Arabic", "pdf_filename" => "سيرة_CV.pdf") ],
+      cv_builder: [ :en, "completed", "cv_builder",
+                    stored("Builder", "pdf_generated" => "true").except("pdf_filename", "pdf_version") ],
+      failed: [ :en, "failed", "gpt-4o-mini", stored("Failed").except("pdf_version") ],
+      null_metadata: [ :en, "completed", "gpt-4o-mini", nil ],
+      strict_base64: [ :en, "completed", "gpt-4o-mini",
+                       stored("Strict", "pdf_data" => Base64.strict_encode64(tiny_pdf("Strict"))) ],
+      empty_filename: [ :en, "completed", "gpt-4o-mini", stored("Empty", "pdf_filename" => "") ],
+      processing: [ :en, "processing", "gpt-4o-mini", stored("Processing").except("pdf_generated") ]
     }
   end
 
@@ -249,6 +310,12 @@ module RustSeedPdf
         cv.fetch(:skills, []).each { |s| Skill.insert!(stamp.merge(s, id: row_id += 1)) }
         cv.fetch(:certifications, []).each { |c| Certification.insert!(stamp.merge(c, id: row_id += 1)) }
         cv.fetch(:languages, []).each { |l| Language.insert!(stamp.merge(l, id: row_id += 1)) }
+      end
+      generations.each_with_index do |(key, (user, status, ai_model, metadata)), index|
+        CvGeneration.insert!({ id: GENERATIONS.fetch(key), user_id: USERS.fetch(user)[:id],
+                               resume_id: user == :en ? RESUMES[:sample] : nil, job_description: "Rust PDF #{key}",
+                               ai_model:, status:, metadata:, is_draft: false, draft_data: {},
+                               created_at: at(index), updated_at: at(index) })
       end
     end
   end

@@ -15,6 +15,7 @@ pub mod billing;
 pub mod buy;
 pub mod coach;
 pub mod credits;
+pub mod cv_generation_pdf;
 pub mod home;
 pub mod html;
 pub mod imports;
@@ -785,6 +786,23 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_pdf::SWITCH),
+        }
+    }
+    if on(cv_generation_pdf::SWITCH) {
+        match site()
+            .and_then(|site| cv_generation_pdf::CvGenerationPdf::load(root, site, db.clone()))
+        {
+            Ok(pdf) => {
+                let pdf = Arc::new(pdf);
+                for path in cv_generation_pdf::PATHS {
+                    let pdf = pdf.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| cv_generation_pdf::serve(pdf.clone(), state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", cv_generation_pdf::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

@@ -10,7 +10,7 @@ use super::templates::TEMPLATES;
 use super::{Fonts, render};
 
 /// rust/fixtures/seed_pdf.rb's `RESUMES` and their owners.
-const RESUMES: [(&str, i64, i64); 11] = [
+const RESUMES: [(&str, i64, i64); 12] = [
     ("sample", 3_000_008_101, 3_000_008_001),
     ("long", 3_000_008_102, 3_000_008_001),
     ("minimal", 3_000_008_103, 3_000_008_001),
@@ -22,6 +22,7 @@ const RESUMES: [(&str, i64, i64); 11] = [
     ("parse_date", 3_000_008_109, 3_000_008_001),
     ("float_skills", 3_000_008_110, 3_000_008_001),
     ("other_user", 3_000_008_111, 3_000_008_002),
+    ("limited", 3_000_008_112, 3_000_008_003),
 ];
 
 #[tokio::test]
