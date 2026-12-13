@@ -295,7 +295,7 @@ Derived states: pending (`scope :valid`), verified, expired, burned.
 - verify: `verify!` reserves an attempt atomically, compares, then `verified: false → true` conditionally.
 - `SendOtpEmailJob` takes the id and sends only if the code is still `valid`.
 - `DataRetentionJob` deletes codes after 1 day.
-- The Rust front door does `generate_for`, `verify!` and the enqueue too (`rust/app/src/units/otp/`, rust/README.md Email code): change both together.
+- The Rust front door does `generate_for`, `verify!` and the enqueue too (`rust/app/src/units/otp/`, rust/README.md Email code), the job's Sentry trace headers included (`rust/app/src/effects/sentry.rs`, rust/README.md Email code with Sentry): change both together, and the Sentry setup (`config/initializers/sentry.rb`, `lib/sentry_traces_sampler.rb`, the sentry gems) with them.
 
 ## Coupons (unchanged by owner decision)
 

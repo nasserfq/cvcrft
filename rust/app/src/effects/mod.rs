@@ -8,8 +8,8 @@
 //!   `rate_limit` counts with.
 //! - `sidekiq`: `perform_later` through Sidekiq 8.1's ActiveJob adapter: the job JSON pushed to
 //!   Redis as `Sidekiq::Client` pushes it.
-//! - `sentry`: the `trace_propagation_headers` sentry-sidekiq adds to every job while Sentry has no
-//!   DSN.
+//! - `sentry`: the `trace_propagation_headers` sentry-sidekiq adds to every job, with or without a
+//!   DSN (the request's new trace).
 //! - `remote_ip`: `request.remote_ip` (ActionDispatch::RemoteIp), which rate limits key on.
 //!
 //! A unit decides everything that could send the request to Rails before its first write: once

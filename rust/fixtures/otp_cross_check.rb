@@ -12,15 +12,24 @@
 #      (GET /auth/status), with a new session id, the CSRF token kept (as Rails keeps it) and Rails' flash.
 #   C. Rails and Rust count the same send limit: two sends each, Rails reads 4, the sixth is refused.
 #   D. Rails and Rust count the same wrong guesses: after 5 the code is burned for both.
+#   E. Only with Sentry on (OTP_CROSS_CHECK_SENTRY_ENVELOPES, the sink's file): the job's
+#      `trace_propagation_headers` Rust writes and the ones Rails writes are both what sentry-ruby
+#      gives for their trace id (a new trace, the sampler's decision, the head baggage), sampled
+#      and sampled out (`oha/`); Rails' worker, through sentry-sidekiq's server middleware,
+#      continues Rust's trace and mails the code; Rails' own job names the controller span of the
+#      request transaction Rails sent, and Rust sent none for its request. A `baggage` header with
+#      no Sentry item keeps send_otp in Rails without touching the trace.
 #
 # Everything it writes is under @cross.otp.rust.test and TEST-NET-2 addresses, removed first.
 require "net/http"
 
 module OtpCrossCheck
   DOMAIN = "cross.otp.rust.test"
-  IPS = %w[198.51.100.201 198.51.100.202 198.51.100.203 198.51.100.204 198.51.100.205].freeze
+  IPS = %w[198.51.100.201 198.51.100.202 198.51.100.203 198.51.100.204 198.51.100.205 198.51.100.206].freeze
   RAILS_TRACE = { "Sentry-Trace" => "0123456789abcdef0123456789abcdef-0123456789abcdef" }.freeze
   RAILS_VERIFY = "analytics_consent=granted"
+  RAILS_BAGGAGE = { "Baggage" => "other=1" }.freeze
+  LOAD_TEST = "oha/1.4.5"
 
   module_function
 
@@ -34,9 +43,10 @@ module OtpCrossCheck
       sent_by_rails
       shared_send_limit
       shared_attempts
+      traced if sentry?
       clean!
     end
-    puts "otp cross-check: ok"
+    puts "otp cross-check#{" (Sentry on)" if sentry?}: ok"
   ensure
     @http&.finish
   end
@@ -47,7 +57,7 @@ module OtpCrossCheck
     IPS.each do |ip|
       %w[otp-send-ip otp-verify-ip].each { |name| Rails.cache.delete("rate-limit:auth:#{name}:#{ip}") }
     end
-    %w[a b d c1 c2 c3 c4 c5 c6 c7].each { |name| Rails.cache.delete("rate-limit:auth:otp-send-email:#{name}@#{DOMAIN}") }
+    %w[a b d c1 c2 c3 c4 c5 c6 c7 e1 e2 e3 e4].each { |name| Rails.cache.delete("rate-limit:auth:otp-send-email:#{name}@#{DOMAIN}") }
     Sidekiq.redis do |r|
       r.call("LRANGE", "queue:default", 0, -1).each do |job|
         r.call("LREM", "queue:default", 0, job) if JSON.parse(job)["wrapped"] == "SendOtpEmailJob"
@@ -68,7 +78,8 @@ module OtpCrossCheck
 
     job = queued_jobs.find { |j| j.dig("args", 0, "arguments") == [ otp.id ] } or check(false, "A: no job for #{otp.id}")
     check job["args"][0]["locale"] == "ar", "A: job locale"
-    mails = run_job(job)
+    check_trace_headers(job, nil, "A") if sentry?
+    mails, = run_job(job)
     check mails.size == 1 && mails[0][:to] == email && mails[0][:body].include?(otp.otp_code) && mails[0][:text].include?(otp.otp_code),
           "A: the worker's mail"
 
@@ -143,6 +154,78 @@ module OtpCrossCheck
     check !User.exists?(email: email), "D: nobody signed up"
   end
 
+  # E. Rust's and Rails' trace headers, both sentry-ruby's; Rails' worker continues Rust's trace.
+  def traced
+    check Sentry.configuration.tracing_enabled?, "E: Sentry traces in this runner"
+    cookie, token = login_page
+    send = lambda do |name, headers|
+      email = "#{name}@#{DOMAIN}"
+      res = post("/auth/send_otp", cookie, { authenticity_token: token, email: email, privacy_consent: "1" }, ip: IPS[5], headers: headers)
+      check res.code == "302" && res["Location"].include?("otp_sent=true"), "E: #{name}'s send: #{res.code} #{res["Location"]}"
+      id = OtpVerification.valid.where(email: email).sole.id
+      queued_jobs.find { |j| j.dig("args", 0, "arguments") == [ id ] } or check(false, "E: no job for #{name}")
+    end
+    rust = send.("e1", {})
+    rails = send.("e2", RAILS_BAGGAGE)
+    rust_out = send.("e3", { "User-Agent" => LOAD_TEST })
+    rails_out = send.("e4", RAILS_BAGGAGE.merge("User-Agent" => LOAD_TEST))
+    check_trace_headers(rust, nil, "E: Rust, sampled")
+    check_trace_headers(rails, nil, "E: Rails, sampled")
+    check_trace_headers(rust_out, LOAD_TEST, "E: Rust, sampled out")
+    check_trace_headers(rails_out, LOAD_TEST, "E: Rails, sampled out")
+    [ rust, rails ].each { |job| check job["trace_propagation_headers"]["sentry-trace"].end_with?("-1"), "E: sampled" }
+    [ rust_out, rails_out ].each { |job| check job["trace_propagation_headers"]["sentry-trace"].end_with?("-0"), "E: sampled out" }
+
+    trace, span = rust["trace_propagation_headers"]["sentry-trace"].split("-")
+    mails, transaction = run_job(rust)
+    check mails.size == 1 && mails[0][:to] == "e1@#{DOMAIN}", "E: the worker mails Rust's code"
+    check transaction && transaction.trace_id == trace && transaction.parent_span_id == span && transaction.sampled == true &&
+          transaction.get_baggage.serialize == rust["trace_propagation_headers"]["baggage"] && transaction.status == "ok",
+          "E: the worker's transaction continues Rust's trace: #{transaction&.to_h.inspect}"
+    _, rails_out_transaction = run_job(rails_out)
+    check rails_out_transaction&.sampled == false, "E: the worker keeps Rails' sampled-out decision"
+
+    rails_trace, rails_span = rails["trace_propagation_headers"]["sentry-trace"].split("-")
+    sent = wait_for_transactions { |events| events.any? { |e| e.dig("contexts", "trace", "trace_id") == trace && e.dig("contexts", "trace", "op") == "queue.process" } &&
+                                            events.any? { |e| e.dig("contexts", "trace", "trace_id") == rails_trace } }
+    request = sent.find { |e| e.dig("contexts", "trace", "trace_id") == rails_trace }
+    check request.dig("contexts", "trace", "op") == "http.server" &&
+          request["spans"].any? { |sp| sp["span_id"] == rails_span && sp["op"] == "view.process_action.action_controller" },
+          "E: Rails' job names its request's controller span"
+    check sent.none? { |e| e.dig("contexts", "trace", "trace_id") == trace && e.dig("contexts", "trace", "op") == "http.server" },
+          "E: Rust answered the send (no request transaction for its trace)"
+    worker = sent.find { |e| e.dig("contexts", "trace", "trace_id") == trace }
+    check worker.dig("contexts", "trace", "parent_span_id") == span, "E: the worker's transaction reached Sentry under Rust's span"
+  end
+
+  def sentry?
+    ENV["OTP_CROSS_CHECK_SENTRY_ENVELOPES"].present?
+  end
+
+  # The job's `trace_propagation_headers` must be what sentry-ruby gives a request transaction with
+  # the job's trace id, as CaptureExceptions starts it (`/auth/send_otp`, source url, this sampler).
+  def check_trace_headers(job, user_agent, what)
+    headers = job["trace_propagation_headers"]
+    trace, span, = headers["sentry-trace"].to_s.split("-")
+    check trace.to_s.match?(/\A\h{12}4\h{3}[89ab]\h{15}\z/) && span.to_s.match?(/\A\h{16}\z/), "#{what}: trace ids #{headers.inspect}"
+    transaction = Sentry::Transaction.new(trace_id: trace, name: "/auth/send_otp", source: :url, op: "http.server")
+    transaction.set_initial_sample_decision(sampling_context: { parent_sampled: nil, env: { "PATH_INFO" => "/auth/send_otp", "HTTP_USER_AGENT" => user_agent } })
+    expected = { "sentry-trace" => "#{trace}-#{span}-#{transaction.sampled ? 1 : 0}", "baggage" => transaction.get_baggage.serialize }
+    check headers.to_a == expected.to_a, "#{what}: #{headers.inspect}, sentry-ruby gives #{expected.inspect}"
+  end
+
+  # The transactions the sink has received once `ready` holds (10 seconds at most).
+  def wait_for_transactions(&ready)
+    events = []
+    50.times do
+      events = File.exist?(ENV["OTP_CROSS_CHECK_SENTRY_ENVELOPES"]) ? File.read(ENV["OTP_CROSS_CHECK_SENTRY_ENVELOPES"]).each_line.filter_map { |line| JSON.parse(line) rescue nil } : []
+      events = events.select { |e| e.is_a?(Hash) && e["type"] == "transaction" }
+      return events if ready.(events)
+      sleep 0.2
+    end
+    check false, "E: the sink got #{events.map { |e| e["contexts"]&.dig("trace")&.values_at("op", "trace_id") }.inspect}"
+  end
+
   def login_page
     res = get("/login")
     check res.code == "200", "GET /login: #{res.code}"
@@ -201,8 +284,19 @@ module OtpCrossCheck
     AmazonSesService.prepend(recorder)
     wrapper = Sidekiq::ActiveJob::Wrapper.new
     wrapper.jid = job["jid"]
-    wrapper.perform(job["args"][0])
-    mails
+    unless sentry?
+      wrapper.perform(job["args"][0])
+      return [ mails, nil ]
+    end
+
+    # As Sidekiq's server runs it with sentry-sidekiq: the middleware's transaction, from the job's
+    # trace headers.
+    transaction = nil
+    Sentry::Sidekiq::SentryContextServerMiddleware.new.call(wrapper, job, "default") do
+      transaction = Sentry.get_current_scope.get_span
+      wrapper.perform(job["args"][0])
+    end
+    [ mails, transaction ]
   end
 
   def check(ok, what)
