@@ -252,8 +252,10 @@ impl Encoding {
     /// `unpack`: `n*` or `C*`.
     pub fn unpack(&self, data: &[u8]) -> Vec<i64> {
         if self.two_byte {
-            data.chunks_exact(2)
-                .map(|p| i64::from(u16::from_be_bytes([p[0], p[1]])))
+            data.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| i64::from(u16::from_be_bytes(*p)))
                 .collect()
         } else {
             data.iter().map(|b| i64::from(*b)).collect()
@@ -364,8 +366,10 @@ impl CMap {
         let mut unpacked: std::collections::VecDeque<i64> = if s.len() == 1 {
             s.iter().map(|b| i64::from(*b)).collect()
         } else {
-            s.chunks_exact(2)
-                .map(|p| i64::from(u16::from_be_bytes([p[0], p[1]])))
+            s.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| i64::from(u16::from_be_bytes(*p)))
                 .collect()
         };
         let high = |v: i64| (0xD800..=0xDBFF).contains(&v);
