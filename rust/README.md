@@ -37,9 +37,10 @@ sinks (`--effects http,smtp`), so nothing leaves the machine.
 The cases run one at a time, sorted by name, on a database seeded afresh before each run
 (`--db-reset fixtures/db-reset.sh`, which runs every seed: `fixtures/seed.rb` with `billing.rb`,
 the signed-in users and résumés and the sequences the new rows take their ids from, then
-`seed_ai.rb` and `seed_coach.rb`, an empty `Rails.cache` with the landing's fragments rendered
-again, the tables pages read with no `ORDER BY` rewritten in id order with `CLUSTER`, then
-`otp_state.rb reset`). After every request `--db-dump fixtures/db-dump.sh` prints
+`seed_ai.rb` and `seed_coach.rb`, an empty `Rails.cache`, `otp_state.rb reset` (it removes the
+users the last run's verify cases made), the landing's fragments and user count rendered again,
+then the tables pages read with no `ORDER BY` rewritten in id order with `CLUSTER`). After every
+request `--db-dump fixtures/db-dump.sh` prints
 the seeded users' rows (`fixtures/db-dump.sql`: timestamps a request wrote print as `written`,
 `json` columns as stored text) and `otp_state.rb dump`, and replay compares it: a write must leave the rows Rails
 leaves. The write cases are named `write-NN-…`, so they run after every read, in that order.
@@ -85,6 +86,13 @@ door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
 `app/src/`, and checks that exactly the cases Thruster does not answer fall
 back.
+
+Every run sends its cases to `127.0.0.1`. rust-anything sends them to the first loopback
+address that took its connect probe (`127.0.0.1`, then `[::1]`) and names it in `Host`, which
+Rails echoes in every absolute URL (redirects, `og:url`, the admin's "Back to app"). Thruster
+binds both at once, so on a host with IPv6 (CI) a bind between the two probes sent a whole run to
+`[::1]` and failed those 227 cases. Under rust-anything, `rails-server` answers the probe on
+`127.0.0.1` alone before Thruster takes the port.
 
 ## Units
 
