@@ -552,6 +552,23 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   trusted through `SSL_CERT_FILE` only; Rust and Rails send Moyasar the same three requests, answer
   the same and write the same purchase and ledger rows), replay and the switch runs below.
 
+## Phase 5e status (buying with Sentry)
+
+- The `SENTRY_DSN` guard is gone: `POST /credits/purchase` and `GET /credits/complete` run in Rust with
+  a DSN (production). `effects/sentry_report.rs` sends what sentry-rails sends for the same failures,
+  through the DSN's envelope endpoint, in the background: the `[billing]` error lines as log items, and
+  for each exception the action does not rescue (Rails' 500) an error event with the exception chain
+  as Ruby names it (`detailed_message`, error_highlight's snippet), mechanism `rails` unhandled, the
+  transaction, the request filtered as `send_default_pii: false` filters it, the `request_id` tag,
+  release, environment and the trace. The Moyasar calls carry an `http.client` span's headers.
+- Differs by design (rust/README.md, Buying with Sentry): no Ruby backtrace, breadcrumbs or modules,
+  so Sentry groups Rust's events as issues of their own; no transaction or per-request log from Rust.
+- Net::HTTP's one retry of a GET after an EOF, reset or read timeout is reproduced (Rails reads the
+  invoice twice after a dropped connection, so does Rust).
+- Checked: `cargo test`, `fixtures/moyasar-sentry-cross-check` (seven requests, each side's events and
+  logs compared field by field at a local Sentry sink: ok, 5 Sentry items each),
+  `fixtures/moyasar-tls-cross-check` (ok).
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

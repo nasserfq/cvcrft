@@ -57,3 +57,7 @@ rust/fixtures/coach-writes-cross-check
 # Buying over HTTPS, Rails and Rust in turn through a running front door (release build), Moyasar
 # a local TLS sink whose CA only those processes trust.
 rust/fixtures/moyasar-tls-cross-check
+
+# Buying with SENTRY_DSN set, Rails and Rust in turn: the same failures reach a local Sentry as
+# equivalent error events and logs, and Moyasar gets an `http.client` span's trace headers.
+rust/fixtures/moyasar-sentry-cross-check

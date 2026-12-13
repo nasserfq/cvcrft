@@ -1083,9 +1083,8 @@ Moyasar's error message → `failed` and "checkout failed"; anything raised → 
 `complete` reads the user's purchase; paid or without an invoice → the flash; else `settle!`: the
 invoice fetch, then under `FOR UPDATE` `failed` (expired, failed, canceled, from pending) or the
 grant (`purchase:<id>`, metadata pack and invoice id) and `paid`; then "credits added" or "pending".
-Both units speak HTTPS to Moyasar (see Buying over HTTPS) and stay off (`off:` in the log, Rails
-answers) while `SENTRY_DSN` is set: with a DSN Rails reports these actions' exceptions to Sentry as
-error events Rust cannot give. Production sets one, so there Rails keeps both.
+Both units speak HTTPS to Moyasar (see Buying over HTTPS) and, with `SENTRY_DSN` set as in
+production, report the same failures to Sentry as Rails (see Buying with Sentry).
 The callback stays in shadow (see Billing).
 
 Recording: 24 `coupon-*`, 14 `credits-purchase-*` and 21 `credits-settle-*` cases in
@@ -1157,17 +1156,7 @@ and Rails' 500 page, as before for a refused connection. `cargo test` runs a TLS
 `localhost` with a CA made in the test (rcgen, tokio-rustls): the bytes it reads, and a peer outside
 the trusted roots refused.
 
-`SENTRY_DSN` keeps both units off. With a DSN, Rails' answer to an exception it does not rescue (a
-refused connection, a timeout, a TLS error, a bad invoice) is a Sentry error event that carries the
-Ruby backtrace (106 frames with source context for a refused connection), the cause chain
-(`Errno::ECONNREFUSED` and Net::HTTP's "Failed to open TCP connection" wrapper), 37 breadcrumbs
-(29 of them the request's SQL), the 246 loaded gems, the request as sentry-rails filters it, the
-`request_id` tag and the transaction's trace: what was captured from Rails with
-`fixtures/sentry_sink.rb`. Rust could send the class, message, tags, user and request, but not the
-backtrace or the SQL breadcrumbs, and Sentry groups by the backtrace, so Rust's events would form
-other issues, less useful than Rails'. The rescued paths (the `Rails.logger.error` log items,
-Net::HTTP's `http.client` span id in `sentry-trace`) could be matched; the guard is for the 500s,
-which cannot be told apart before the first write.
+`SENTRY_DSN` no longer keeps the units off: see Buying with Sentry.
 
 Cross-check: `fixtures/moyasar-tls-cross-check` makes a CA and a `localhost` certificate (openssl),
 runs `fixtures/moyasar_tls_sink.rb` (a TLS Moyasar: invoices of 1900 made, others 503, every fetch
@@ -1179,3 +1168,47 @@ purchase, its completion, a purchase Moyasar refuses) and compares: the three re
 sentry-ruby gives for its `sentry-trace`), the answers (status, location, flash), the purchase and
 ledger rows and the balance, and that only Rails' side is in the fallback journal.
 `fixtures/cross-check` runs it. `rails-server` takes `BILLING_TESTERS` from the environment when set.
+
+## Buying with Sentry
+
+`POST /credits/purchase` and `GET /credits/complete` run with `SENTRY_DSN` set (production) and send
+Sentry what sentry-rails sends for the same failures (`app/src/effects/sentry_report.rs`), through the
+DSN's envelope endpoint (`<server><path>/api/<project>/envelope/`, `X-Sentry-Auth` with the DSN's key),
+in the background so the answer never waits. Only while Sentry sends: a DSN and the environment
+`production` (`enabled_environments`); the setup checks of Email code with Sentry apply.
+
+| Failure | Rails (sentry-rails 7.1) | Rust |
+| --- | --- | --- |
+| Moyasar's error, rescued (`[billing] checkout failed: ...`, `settle failed: ...`) and a paid invoice that does not match (`[billing] invoice ... does not match purchase ...`) | a `log` item: level `error`, the line, the trace and controller span, release, environment, `server.address`, origin `auto.log.ruby.std_logger` | the same item; `sentry.sdk.name` is the front door's |
+| an exception the action does not rescue (Rails' 500): a dropped connection, a refused one, a timeout, a TLS failure, Moyasar's odd body, a database error | an `event`: the exception chain (cause first; `detailed_message`, error_highlight's snippet included), mechanism `rails` unhandled, level `error`, transaction `CreditsController#purchase`/`#complete` (source `view`), the request (URL without the query, method, headers and env filtered as `send_default_pii: false` filters them, `assume_ssl`'s two headers, no cookies, no body), the `request_id` tag, an empty user, release, environment, `server_name`, the transaction's root span as the trace context, the dynamic sampling context in the envelope header | the same fields |
+| | the Ruby backtrace and source context, breadcrumbs (SQL, the request), 246 modules, threads, OS and runtime contexts, `platform: ruby` | none of these; `platform: other`, `sdk` the front door's |
+
+So Sentry groups Rust's events by exception type and message, as issues of their own beside Rails'
+(grouped by backtrace): an alert on a Rails issue does not fire for Rust's events of the same failure.
+What Ruby raises is named as Ruby names it: `EOFError` "end of file reached", `Errno::ECONNREFUSED`
+wrapped by "Failed to open TCP connection to host:port (...)", `Net::OpenTimeout`,
+`Net::ReadTimeout`, `Socket::ResolutionError`, `TypeError`/`NoMethodError` from `data['message']`
+with error_highlight's snippet of moyasar_client.rb (checked against the source), `KeyError` for a
+missing `id` or `url`; approximate where Ruby's text depends on the socket or OpenSSL (a TLS failure
+carries rustls' reason, a read timeout `#<TCPSocket:(closed)>`, a database error sqlx's text).
+Net::HTTP's one retry of a GET after an EOF, a reset or a read timeout is reproduced (`complete`
+reads the invoice twice, as Rails does).
+
+The Moyasar calls carry sentry-ruby's Net::HTTP patch headers: with tracing on, `sentry-trace` names a
+new `http.client` span in the request's trace, sampled as the transaction is, and `baggage` the
+transaction's head baggage; with no DSN, the propagation context's, as before. Not sent, as for every
+Rust unit: the request's transaction (with its `http.client` span) and the per-request structured
+log (`CreditsController#purchase` with its timings), so in Sentry the Moyasar span's parent and the
+event's trace have no transaction.
+
+Cross-check: `fixtures/moyasar-sentry-cross-check` (run by `fixtures/cross-check`) runs the TLS
+Moyasar sink with a mode file (`drop` closes without an answer, `garbage` answers 200 with HTML,
+`list` answers 500 with a JSON list) and `fixtures/sentry_sink.rb` behind a dummy DSN, then
+`fixtures/moyasar_sentry_cross_check.rb` makes the same seven requests on each side (a purchase, a
+complete that loses the connection, a complete, a 503, a non-JSON answer, a list body, a dropped
+purchase) and compares per request: the answer (status, location, flash), what Moyasar read (headers
+in order, `sentry-trace` sampled, `baggage` sentry-ruby's for its trace), the error events (fields
+above, headers and env masked for ports and times) and the `[billing]` log items, and that Rails
+reported one event or log for each failure and nothing for a success. Purchase statuses and the
+balance match too. `cargo test` covers the messages Ruby printed for each odd Moyasar body, the
+refused connection, the EOF and its one GET retry, the header filters and the DSN's envelope URL.

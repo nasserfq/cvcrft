@@ -4,8 +4,9 @@
 //! - the request: `POST <base>/invoices` (the JSON body) or `GET <base>/invoices/<url_encode(id)>`
 //!   with Net::HTTP's headers (`Accept-Encoding`, `Accept: application/json`, `User-Agent: Ruby`,
 //!   `Host`, Basic auth of `MOYASAR_SECRET_KEY` and an empty password, `Content-Type` with a body)
-//!   and the `sentry-trace` and `baggage` sentry-ruby's Net::HTTP patch adds while Sentry has no DSN
-//!   (`effects::sentry`, for a request with no incoming trace: `super::incoming_trace`); 5 s to connect
+//!   and the `sentry-trace` and `baggage` sentry-ruby's Net::HTTP patch adds (`effects::sentry`: with
+//!   a DSN, a new `http.client` span in the request's transaction; without, the propagation
+//!   context; for a request with no incoming trace: `super::incoming_trace`); 5 s to connect
 //!   (TLS handshake included), 15 s to read, no redirects followed, no proxy; over HTTPS (the
 //!   default base) with the peer verified against the system's CA store (`tls_config`);
 //! - the answer: the body inflated as Net::HTTP inflates `gzip` and `deflate`, `presence || "{}"`,
@@ -14,7 +15,9 @@
 //!   `data['message']` is read, which itself raises for a list or a number.
 //!
 //! [`Answer::Raised`] is an exception `MoyasarClient` does not wrap (a connection or timeout
-//! error, `TypeError`, `NoMethodError`): the controllers do not rescue it, Rails answers 500.
+//! error, `TypeError`, `NoMethodError`): the controllers do not rescue it, Rails answers 500 and
+//! reports it to Sentry; it carries the class and message Ruby gives it (`net_error`,
+//! `message_raise`).
 
 use std::io::Read;
 use std::time::Duration;
@@ -22,7 +25,9 @@ use std::time::Duration;
 use axum::http::HeaderMap;
 use base64::Engine;
 
-use crate::effects::sentry::Sentry;
+use crate::effects::https::{native_roots, tls_config};
+use crate::effects::sentry::{RequestTrace, Sentry};
+use crate::effects::sentry_report::{Reporter, RubyError};
 
 /// `MoyasarClient::BASE_URL`.
 const BASE_URL: &str = "https://api.moyasar.com/v1";
@@ -32,10 +37,11 @@ const BASE_URL: &str = "https://api.moyasar.com/v1";
 pub enum Answer {
     /// A 2xx and its parsed body.
     Data(Rb),
-    /// `MoyasarClient::Error` (a non-2xx, or a body that is not JSON): the actions rescue it.
+    /// `MoyasarClient::Error` (a non-2xx, or a body that is not JSON) and its message: the actions
+    /// rescue it and log the message.
     Error(String),
     /// Anything else Ruby raises on the way: Rails' 500.
-    Raised(String),
+    Raised(RubyError),
 }
 
 /// A Ruby value `JSON.parse` returns.
@@ -125,6 +131,40 @@ impl Rb {
         }
     }
 
+    /// `to_s`, as string interpolation prints the value.
+    pub fn to_s(&self) -> String {
+        match self {
+            Rb::Nil => String::new(),
+            Rb::Str(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+            Rb::Array(_) | Rb::Hash(_) => self.inspect(),
+            other => other.inspect(),
+        }
+    }
+
+    /// `inspect` (Ruby 3.3): `nil`, `[1, "a"]`, `{"a"=>1}`, strings quoted with Ruby's escapes.
+    pub fn inspect(&self) -> String {
+        match self {
+            Rb::Nil => "nil".into(),
+            Rb::True => "true".into(),
+            Rb::False => "false".into(),
+            Rb::Int(text) => text.clone(),
+            Rb::Float(f) => ruby_float(*f),
+            Rb::Str(bytes) => inspect_str(bytes),
+            Rb::Array(items) => format!(
+                "[{}]",
+                items.iter().map(Rb::inspect).collect::<Vec<_>>().join(", ")
+            ),
+            Rb::Hash(pairs) => format!(
+                "{{{}}}",
+                pairs
+                    .iter()
+                    .map(|(k, v)| format!("{}=>{}", inspect_str(k), v.inspect()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+
     /// What `ActiveModel::Type::String` stores for the value (`update!` of a string column):
     /// `Ok(None)` for nil. `Err` for a value whose Ruby printout Rust does not reproduce (a Float,
     /// an Array, a Hash) or text Postgres refuses (not UTF-8, a NUL: Rails' write fails too).
@@ -150,6 +190,79 @@ pub enum Unstored {
     Refused,
     /// Rails stores Ruby's printout of it, which Rust does not make.
     Unported,
+}
+
+/// `Float#to_s`: `1.5`, `2.0`, `1.0e+20` from 1e16 up, `1.0e-05` under 1e-4, `Infinity`, `NaN`.
+fn ruby_float(f: f64) -> String {
+    if f.is_nan() {
+        return "NaN".into();
+    }
+    if f.is_infinite() {
+        return if f > 0.0 { "Infinity" } else { "-Infinity" }.into();
+    }
+    let abs = f.abs();
+    if abs != 0.0 && !(1e-4..1e16).contains(&abs) {
+        let text = format!("{f:e}");
+        let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+        let mantissa = if mantissa.contains('.') {
+            mantissa.to_string()
+        } else {
+            format!("{mantissa}.0")
+        };
+        let (sign, digits) = match exponent.strip_prefix('-') {
+            Some(digits) => ('-', digits),
+            None => ('+', exponent),
+        };
+        return format!("{mantissa}e{sign}{digits:0>2}");
+    }
+    let text = f.to_string();
+    if text.contains('.') {
+        text
+    } else {
+        format!("{text}.0")
+    }
+}
+
+/// `String#inspect` for a UTF-8 string (bytes that are not UTF-8 as `\xFF`).
+fn inspect_str(bytes: &[u8]) -> String {
+    let mut out = String::from("\"");
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let (valid, bad) = match std::str::from_utf8(rest) {
+            Ok(text) => (text, &[][..]),
+            Err(e) => {
+                let (good, bad) = rest.split_at(e.valid_up_to());
+                let len = e.error_len().unwrap_or(bad.len());
+                (std::str::from_utf8(good).unwrap_or_default(), &bad[..len])
+            }
+        };
+        let mut chars = valid.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                '\t' => out.push_str("\\t"),
+                '\r' => out.push_str("\\r"),
+                '\x0c' => out.push_str("\\f"),
+                '\x0b' => out.push_str("\\v"),
+                '\x07' => out.push_str("\\a"),
+                '\x08' => out.push_str("\\b"),
+                '\x1b' => out.push_str("\\e"),
+                '#' if matches!(chars.peek(), Some('{' | '$' | '@')) => out.push_str("\\#"),
+                c if (c as u32) < 0x20 || c == '\x7f' => {
+                    out.push_str(&format!("\\u{:04X}", c as u32));
+                }
+                c => out.push(c),
+            }
+        }
+        for b in bad {
+            out.push_str(&format!("\\x{b:02X}"));
+        }
+        rest = &rest[valid.len() + bad.len()..];
+    }
+    out.push('"');
+    out
 }
 
 /// `String#to_i`: leading whitespace, a sign, digits with single `_` between them.
@@ -471,16 +584,19 @@ pub struct Moyasar {
     base: String,
     /// `Host` as Net::HTTP writes it: the port only when it is not the scheme's (80, 443).
     host: String,
+    /// The host and port as Net::HTTP names them in its errors.
+    address: (String, u16),
     authorization: String,
     sentry: Sentry,
+    reporter: Option<Reporter>,
     client: reqwest::Client,
 }
 
 impl Moyasar {
     /// `Err` (the units stay off) for a blank `MOYASAR_SECRET_KEY` (`MoyasarClient.new` raises,
     /// which the actions answer before any write Rust could share), a base Ruby's `URI` might
-    /// read otherwise, an `http_proxy` (Net::HTTP would go through it), or Sentry with a DSN
-    /// (Rails reports these actions' exceptions and logs to Sentry).
+    /// read otherwise, an `http_proxy` (Net::HTTP would go through it), or a Sentry setup Rust
+    /// reads otherwise (`Sentry::from_env`).
     pub fn from_env(env: &impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         Self::with_roots(env, native_roots)
     }
@@ -527,12 +643,7 @@ impl Moyasar {
             }
         }
         let sentry = Sentry::from_env(env)?;
-        if sentry.has_dsn() {
-            // With a DSN, Rails reports what these actions raise to Sentry as an error event
-            // (the Ruby backtrace, SQL and HTTP breadcrumbs, the loaded gems) Rust cannot give
-            // (rust/README.md, Buying over HTTPS): it leaves both actions to Rails.
-            return Err("SENTRY_DSN is set: Rails reports Moyasar's errors to Sentry".into());
-        }
+        let reporter = Reporter::from_sentry(&sentry)?;
         let credentials = base64::engine::general_purpose::STANDARD.encode(format!("{key}:"));
         let client = reqwest::Client::builder()
             .use_preconfigured_tls(tls_config(roots()))
@@ -550,33 +661,47 @@ impl Moyasar {
                 format!("{host}:{port}")
             },
             base: format!("{scheme}://{host}:{port}{path}"),
+            address: (host.to_string(), port),
             authorization: format!("Basic {credentials}"),
             sentry,
+            reporter,
             client,
         })
     }
 
+    /// The trace Rails' Sentry middleware starts for the request (`None`: Rust cannot tell what
+    /// the sampler returns for it, so Rails answers).
+    pub fn trace(&self, headers: &HeaderMap) -> Option<RequestTrace<'_>> {
+        self.sentry.request(headers)
+    }
+
+    /// Where the actions report what they log and raise: `None` while Sentry sends nothing.
+    pub fn reporter(&self) -> Option<&Reporter> {
+        self.reporter.as_ref()
+    }
+
     /// `create_invoice(...)`: `body` is the request's JSON.
-    pub async fn create_invoice(&self, body: String) -> Answer {
-        self.request(reqwest::Method::POST, "/invoices", Some(body))
+    pub async fn create_invoice(&self, body: String, trace: &RequestTrace<'_>) -> Answer {
+        self.request(reqwest::Method::POST, "/invoices", Some(body), trace)
             .await
     }
 
     /// `fetch_invoice(id)`.
-    pub async fn fetch_invoice(&self, id: &str) -> Answer {
+    pub async fn fetch_invoice(&self, id: &str, trace: &RequestTrace<'_>) -> Answer {
         let path = format!("/invoices/{}", url_encode(id));
-        self.request(reqwest::Method::GET, &path, None).await
+        self.request(reqwest::Method::GET, &path, None, trace).await
     }
 
-    async fn request(&self, method: reqwest::Method, path: &str, body: Option<String>) -> Answer {
-        // No DSN (`from_env`): the new propagation context Rails' Sentry middleware makes for a
-        // request with no incoming trace (`incoming_trace`); the sampler, the one reader of the
-        // request's headers, runs only with a DSN.
-        let trace = self
-            .sentry
-            .request(&HeaderMap::new())
-            .map(|trace| trace.trace_propagation_headers())
-            .unwrap_or_default();
+    async fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<String>,
+        trace: &RequestTrace<'_>,
+    ) -> Answer {
+        // The Net::HTTP patch: an `http.client` span's headers (tracing), else the request's
+        // propagation context.
+        let trace = trace.http_client_headers();
         let header = |name: &str| {
             trace
                 .get(name)
@@ -584,76 +709,66 @@ impl Moyasar {
                 .unwrap_or_default()
                 .to_string()
         };
-        let mut request = self
-            .client
-            .request(method, format!("{}{path}", self.base))
-            .header("Accept-Encoding", "gzip;q=1.0,deflate;q=0.6,identity;q=0.3")
-            .header("Accept", "application/json")
-            .header("User-Agent", "Ruby")
-            .header("Host", &self.host)
-            .header("Authorization", &self.authorization);
-        if let Some(body) = body {
+        let (host, port) = (&self.address.0, self.address.1);
+        // `transport_request` retries an idempotent request (GET) once, on a new connection, after
+        // an EOF, a reset, a broken pipe or a read timeout; never a POST.
+        let attempts = if method == reqwest::Method::GET { 2 } else { 1 };
+        let mut attempt = 0;
+        let (status, encoding, raw) = loop {
+            attempt += 1;
+            let mut request = self
+                .client
+                .request(method.clone(), format!("{}{path}", self.base))
+                .header("Accept-Encoding", "gzip;q=1.0,deflate;q=0.6,identity;q=0.3")
+                .header("Accept", "application/json")
+                .header("User-Agent", "Ruby")
+                .header("Host", &self.host)
+                .header("Authorization", &self.authorization);
+            if let Some(body) = &body {
+                request = request
+                    .header("Content-Type", "application/json")
+                    .body(body.clone());
+            }
             request = request
-                .header("Content-Type", "application/json")
-                .body(body);
-        }
-        request = request
-            .header("Sentry-Trace", header("sentry-trace"))
-            .header("Baggage", header("baggage"));
-        let response = match request.send().await {
-            Ok(response) => response,
-            Err(why) => return Answer::Raised(format!("Moyasar: {why}")),
-        };
-        let status = response.status().as_u16();
-        let encoding = response
-            .headers()
-            .get(reqwest::header::CONTENT_ENCODING)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_ascii_lowercase);
-        let raw = match response.bytes().await {
-            Ok(raw) => raw,
-            Err(why) => return Answer::Raised(format!("Moyasar: {why}")),
+                .header("Sentry-Trace", header("sentry-trace"))
+                .header("Baggage", header("baggage"));
+            let result = match request.send().await {
+                Ok(response) => {
+                    let status = response.status().as_u16();
+                    let encoding = response
+                        .headers()
+                        .get(reqwest::header::CONTENT_ENCODING)
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_ascii_lowercase);
+                    response.bytes().await.map(|raw| (status, encoding, raw))
+                }
+                Err(why) => Err(why),
+            };
+            match result {
+                Ok(done) => break done,
+                Err(why) => {
+                    let error = net_error(&why, host, port);
+                    let retried = matches!(
+                        error.class(),
+                        "EOFError" | "Errno::ECONNRESET" | "Errno::EPIPE" | "Net::ReadTimeout"
+                    ) && !why.is_connect();
+                    if attempt < attempts && retried {
+                        continue;
+                    }
+                    return Answer::Raised(error);
+                }
+            }
         };
         match inflate(encoding.as_deref(), &raw) {
             Some(body) => answer(status, &body),
-            None => Answer::Raised("Moyasar: Zlib::DataError".into()),
+            None => Answer::Raised(RubyError::new("Zlib::DataError", "incorrect header check")),
         }
     }
-}
-
-/// OpenSSL's default store, as Net::HTTP trusts it with no `ca_file`: `SSL_CERT_FILE` and
-/// `SSL_CERT_DIR`, else the system's bundle (`rustls-native-certs` reads the same places). A
-/// certificate it cannot read is skipped, as OpenSSL skips it.
-fn native_roots() -> rustls::RootCertStore {
-    let mut roots = rustls::RootCertStore::empty();
-    let found = rustls_native_certs::load_native_certs();
-    for why in &found.errors {
-        eprintln!("front door: buy: Moyasar's CA store: {why}");
-    }
-    roots.add_parsable_certificates(found.certs);
-    roots
-}
-
-/// TLS as Net::HTTP sets it up with `use_ssl: true` and nothing else: the peer and its host name
-/// verified against `roots`, no ALPN, a fresh session every time (each `Net::HTTP.start` is a new
-/// connection object). TLS 1.2 and 1.3 through rustls and ring.
-fn tls_config(roots: rustls::RootCertStore) -> rustls::ClientConfig {
-    // ring, not aws-lc (no OpenSSL, no cmake); rustls marks it deprecated for having no
-    // post-quantum key exchange, which the image's OpenSSL 3.0 does not offer either.
-    #[allow(deprecated)]
-    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
-    let mut config = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .expect("ring supports TLS 1.2 and 1.3")
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    config.resumption = rustls::client::Resumption::disabled();
-    config
 }
 
 /// Net::HTTP's `inflater`: `gzip`, `x-gzip` and `deflate` through zlib (gzip or zlib headers
 /// both read), anything else as it came. `None` when zlib fails.
-fn inflate(encoding: Option<&str>, raw: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn inflate(encoding: Option<&str>, raw: &[u8]) -> Option<Vec<u8>> {
     match encoding {
         Some("gzip" | "x-gzip" | "deflate") if !raw.is_empty() => {
             let mut out = Vec::new();
@@ -689,11 +804,140 @@ pub fn answer(status: u16, body: &[u8]) -> Answer {
     if (200..300).contains(&status) {
         return Answer::Data(data);
     }
-    // `data['message'] || ...` before the Error is raised.
+    // `"Moyasar #{res.code}: #{data['message'] || res.body.to_s.truncate(200)}"`.
     match data.index("message") {
-        Ok(_) => Answer::Error(format!("Moyasar {status}")),
-        Err(raise) => Answer::Raised(format!("Moyasar {status}: {raise}")),
+        Ok(Some(message)) if !matches!(message, Rb::Nil | Rb::False) => {
+            Answer::Error(format!("Moyasar {status}: {}", message.to_s()))
+        }
+        Ok(_) => Answer::Error(format!("Moyasar {status}: {}", truncate(body, 200))),
+        Err(raise) => Answer::Raised(message_raise(raise, &data)),
     }
+}
+
+/// `String#truncate(limit)` on the body Net::HTTP returns (binary: counted in bytes), shown as
+/// UTF-8 (sentry-ruby's `encode_to_utf_8` replaces what is not).
+fn truncate(body: &[u8], limit: usize) -> String {
+    if body.len() <= limit {
+        return String::from_utf8_lossy(body).into_owned();
+    }
+    format!("{}...", String::from_utf8_lossy(&body[..limit - 3]))
+}
+
+/// The line of moyasar_client.rb error_highlight quotes for `data['message']` (checked against
+/// the source in `purchase::tests::copies_what_rails_declares`).
+const MESSAGE_LINE: &str = "      raise Error, \"Moyasar #{res.code}: #{data['message'] || res.body.to_s.truncate(200)}\" unless res.is_a?(Net::HTTPSuccess)";
+
+/// What `data['message']` raises for a body that is not a Hash or String, as Ruby 3.3 words it
+/// with error_highlight's snippet (`detailed_message(highlight: false)`).
+fn message_raise(raise: &str, data: &Rb) -> RubyError {
+    let snippet = |column: usize, width: usize| {
+        format!(
+            "\n\n{MESSAGE_LINE}\n{}{}",
+            " ".repeat(column),
+            "^".repeat(width)
+        )
+    };
+    let receiver = match data {
+        Rb::Nil => "nil",
+        Rb::True => "true",
+        Rb::False => "false",
+        _ => "an instance of Float",
+    };
+    match raise {
+        "TypeError" => RubyError::new(
+            "TypeError",
+            format!(
+                "no implicit conversion of String into Integer{}",
+                snippet(48, 9)
+            ),
+        ),
+        "NoMethodError" => RubyError::new(
+            "NoMethodError",
+            format!("undefined method `[]' for {receiver}{}", snippet(47, 11)),
+        ),
+        other => RubyError::new(other, "invalid byte sequence in UTF-8"),
+    }
+}
+
+/// The exception Net::HTTP raises for a failed call, as Ruby 3.3 words it: a refused connection
+/// (`Errno::ECONNREFUSED`, wrapped by "Failed to open TCP connection"), an unknown host
+/// (`Socket::ResolutionError`, wrapped the same), the open and read timeouts, a connection closed
+/// before the answer (`EOFError`) or reset, a TLS failure (`OpenSSL::SSL::SSLError`, with rustls'
+/// reason in place of OpenSSL's).
+pub fn net_error(why: &reqwest::Error, host: &str, port: u16) -> RubyError {
+    let opening = |class: &str, message: String| {
+        RubyError::new(
+            class,
+            format!("Failed to open TCP connection to {host}:{port} ({message})"),
+        )
+        .caused_by(RubyError::new(class, message))
+    };
+    let mut io_kind = None;
+    let mut tls = None;
+    let mut incomplete = false;
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(why);
+    while let Some(error) = source {
+        // An io::Error's `source` skips the error it wraps (often another io::Error).
+        let mut io = error.downcast_ref::<std::io::Error>();
+        while let Some(inner) = io {
+            if inner.kind() != std::io::ErrorKind::Other {
+                io_kind.get_or_insert(inner.kind());
+            }
+            let wrapped = inner.get_ref();
+            if let Some(rustls) = wrapped.and_then(|e| e.downcast_ref::<rustls::Error>()) {
+                tls.get_or_insert_with(|| rustls.to_string());
+            }
+            io = wrapped.and_then(|e| e.downcast_ref::<std::io::Error>());
+        }
+        if let Some(rustls) = error.downcast_ref::<rustls::Error>() {
+            tls.get_or_insert_with(|| rustls.to_string());
+        }
+        if let Some(hyper) = error.downcast_ref::<hyper::Error>() {
+            incomplete |= hyper.is_incomplete_message();
+        }
+        source = error.source();
+    }
+    let text = format!("{why:?}");
+    if let Some(reason) = tls {
+        return RubyError::new(
+            "OpenSSL::SSL::SSLError",
+            format!("SSL_connect returned=1 errno=0 state=error: {reason}"),
+        );
+    }
+    if why.is_timeout() {
+        if why.is_connect() {
+            return opening("Net::OpenTimeout", "execution expired".into());
+        }
+        return RubyError::new(
+            "Net::ReadTimeout",
+            "Net::ReadTimeout with #<TCPSocket:(closed)>",
+        );
+    }
+    match io_kind {
+        Some(std::io::ErrorKind::ConnectionRefused) => {
+            return opening(
+                "Errno::ECONNREFUSED",
+                format!("Connection refused - connect(2) for \"{host}\" port {port}"),
+            );
+        }
+        Some(std::io::ErrorKind::ConnectionReset) => {
+            return RubyError::new("Errno::ECONNRESET", "Connection reset by peer");
+        }
+        Some(std::io::ErrorKind::UnexpectedEof) => {
+            return RubyError::new("EOFError", "end of file reached");
+        }
+        _ => {}
+    }
+    if incomplete || text.contains("IncompleteMessage") {
+        return RubyError::new("EOFError", "end of file reached");
+    }
+    if why.is_connect() && text.contains("dns error") {
+        return opening(
+            "Socket::ResolutionError",
+            "getaddrinfo: Name or service not known".into(),
+        );
+    }
+    RubyError::new("SocketError", why.to_string())
 }
 
 #[cfg(test)]
@@ -714,7 +958,7 @@ mod tests {
     }
 
     #[test]
-    fn stays_off_with_a_dsn() {
+    fn reports_with_a_dsn() {
         let env = |dsn: &'static str| {
             move |name: &str| match name {
                 "MOYASAR_SECRET_KEY" => Some("sk_test".to_string()),
@@ -725,10 +969,12 @@ mod tests {
                 _ => None,
             }
         };
-        assert!(Moyasar::from_env(&env("")).is_ok());
+        let off = Moyasar::from_env(&env("")).expect("loads");
+        assert!(off.reporter().is_none());
         assert!(Moyasar::from_env(&env("  ")).is_ok());
-        let on = Moyasar::from_env(&env("https://key@o1.ingest.sentry.io/2"));
-        assert!(on.err().is_some_and(|why| why.contains("SENTRY_DSN")));
+        // With a DSN the units run and report what Rails would report.
+        let on = Moyasar::from_env(&env("https://key@o1.ingest.sentry.io/2")).expect("loads");
+        assert!(on.reporter().is_some());
     }
 
     #[test]
@@ -876,8 +1122,9 @@ mod tests {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(ca).expect("the CA");
         let moyasar = Moyasar::with_roots(&tls_env(port), || roots).expect("loads");
+        let trace = moyasar.trace(&HeaderMap::new()).expect("a trace");
         let answer = moyasar
-            .create_invoice(r#"{"amount":1900}"#.to_string())
+            .create_invoice(r#"{"amount":1900}"#.to_string(), &trace)
             .await;
         assert_eq!(
             answer,
@@ -911,13 +1158,80 @@ mod tests {
         );
     }
 
+    fn plain_env(port: u16) -> impl Fn(&str) -> Option<String> {
+        move |name: &str| match name {
+            "MOYASAR_SECRET_KEY" => Some("sk_test".to_string()),
+            "MOYASAR_API_URL" => Some(format!("http://127.0.0.1:{port}/v1")),
+            "RAILS_ENV" => Some("production".to_string()),
+            _ => None,
+        }
+    }
+
+    /// The exceptions Ruby 3.3's Net::HTTP raised for the same failures (printed by Ruby), and its
+    /// one retry of a GET after an EOF.
+    #[tokio::test]
+    async fn raises_what_net_http_raises() {
+        use tokio::io::AsyncReadExt;
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bound");
+        let port = closed.local_addr().expect("addr").port();
+        drop(closed);
+        let moyasar = Moyasar::from_env(&plain_env(port)).expect("loads");
+        let trace = moyasar.trace(&HeaderMap::new()).expect("a trace");
+        let Answer::Raised(refused) = moyasar.fetch_invoice("x", &trace).await else {
+            panic!("not raised");
+        };
+        let inner = format!("Connection refused - connect(2) for \"127.0.0.1\" port {port}");
+        assert_eq!(
+            refused.chain,
+            [
+                ("Errno::ECONNREFUSED".to_string(), inner.clone()),
+                (
+                    "Errno::ECONNREFUSED".to_string(),
+                    format!("Failed to open TCP connection to 127.0.0.1:{port} ({inner})")
+                ),
+            ]
+        );
+
+        // A server that reads each request and hangs up without answering.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bound");
+        let port = listener.local_addr().expect("addr").port();
+        let server = tokio::spawn(async move {
+            let mut seen = 0;
+            while let Ok(Ok((mut socket, _))) =
+                tokio::time::timeout(Duration::from_millis(500), listener.accept()).await
+            {
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).await;
+                seen += 1;
+            }
+            seen
+        });
+        let moyasar = Moyasar::from_env(&plain_env(port)).expect("loads");
+        let trace = moyasar.trace(&HeaderMap::new()).expect("a trace");
+        let get = moyasar.fetch_invoice("x", &trace).await;
+        let post = moyasar.create_invoice("{}".into(), &trace).await;
+        let eof = Answer::Raised(RubyError::new("EOFError", "end of file reached"));
+        assert_eq!(get, eof);
+        assert_eq!(post, eof);
+        // The GET twice, the POST once.
+        assert_eq!(server.await.expect("served"), 3);
+    }
+
     #[tokio::test]
     async fn refuses_a_peer_it_does_not_trust() {
         let (port, _, server) = tls_moyasar("{}").await;
         let moyasar =
             Moyasar::with_roots(&tls_env(port), rustls::RootCertStore::empty).expect("loads");
-        let answer = moyasar.fetch_invoice("inv_tls").await;
-        assert!(matches!(answer, Answer::Raised(_)), "{answer:?}");
+        let trace = moyasar.trace(&HeaderMap::new()).expect("a trace");
+        let answer = moyasar.fetch_invoice("inv_tls", &trace).await;
+        assert!(
+            matches!(&answer, Answer::Raised(e) if e.class() == "OpenSSL::SSL::SSLError"),
+            "{answer:?}"
+        );
         assert!(server.await.expect("served").is_empty());
     }
 
@@ -1039,14 +1353,75 @@ mod tests {
     fn answers_as_moyasar_client() {
         assert_eq!(answer(200, b"  "), Answer::Data(Rb::Hash(vec![])));
         assert!(matches!(answer(200, b"<html>"), Answer::Error(_)));
-        assert!(matches!(
-            answer(503, br#"{"message":"down"}"#),
-            Answer::Error(_)
-        ));
-        assert!(matches!(answer(422, br#""oops""#), Answer::Error(_)));
-        assert!(matches!(answer(500, b"[1]"), Answer::Raised(_)));
-        assert!(matches!(answer(500, b"null"), Answer::Raised(_)));
-        assert!(matches!(answer(302, b""), Answer::Error(_)));
+        // The messages MoyasarClient raises, as Ruby 3.3 printed them for these bodies.
+        let error = |status, body: &[u8]| match answer(status, body) {
+            Answer::Error(message) => message,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            error(503, br#"{"message":"Service unavailable"}"#),
+            "Moyasar 503: Service unavailable"
+        );
+        assert_eq!(error(200, b"<html>"), "Moyasar 200: response was not JSON");
+        assert_eq!(error(422, br#""oops""#), "Moyasar 422: \"oops\"");
+        assert_eq!(error(500, br#""str""#), "Moyasar 500: \"str\"");
+        assert_eq!(error(500, br#"{"message":5}"#), "Moyasar 500: 5");
+        assert_eq!(
+            error(500, br#"{"message":[1,"a"]}"#),
+            "Moyasar 500: [1, \"a\"]"
+        );
+        assert_eq!(error(500, br#"{"message":1.5}"#), "Moyasar 500: 1.5");
+        assert_eq!(
+            error(500, br#"{"message":{"a":1}}"#),
+            "Moyasar 500: {\"a\"=>1}"
+        );
+        assert_eq!(error(500, br#"{"message":true}"#), "Moyasar 500: true");
+        assert_eq!(
+            error(500, br#"{"message":false}"#),
+            "Moyasar 500: {\"message\":false}"
+        );
+        assert_eq!(error(500, b"{}"), "Moyasar 500: {}");
+        assert_eq!(error(302, b""), "Moyasar 302: ");
+        let long = format!("\"{}\"", "x".repeat(300));
+        assert_eq!(
+            error(500, long.as_bytes()),
+            format!("Moyasar 500: \"{}...", "x".repeat(196))
+        );
+        let raised = |body: &[u8]| match answer(500, body) {
+            Answer::Raised(error) => error.chain,
+            other => panic!("{other:?}"),
+        };
+        let line = format!("\n\n{MESSAGE_LINE}\n");
+        assert_eq!(
+            raised(b"[1]"),
+            [(
+                "TypeError".to_string(),
+                format!(
+                    "no implicit conversion of String into Integer{line}{}{}",
+                    " ".repeat(48),
+                    "^".repeat(9)
+                )
+            )]
+        );
+        assert_eq!(raised(b"5")[0].0, "TypeError");
+        for (body, receiver) in [
+            (&b"null"[..], "nil"),
+            (b"true", "true"),
+            (b"false", "false"),
+            (b"1.5", "an instance of Float"),
+        ] {
+            assert_eq!(
+                raised(body),
+                [(
+                    "NoMethodError".to_string(),
+                    format!(
+                        "undefined method `[]' for {receiver}{line}{}{}",
+                        " ".repeat(47),
+                        "^".repeat(11)
+                    )
+                )]
+            );
+        }
         assert_eq!(url_encode("inv 1/é"), "inv%201%2F%C3%A9");
     }
 

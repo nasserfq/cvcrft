@@ -8,15 +8,20 @@
 #                             any other amount: 503 {"message":"Service unavailable"}
 #   GET  /v1/invoices/<id>    200, the invoice paid (1900 SAR)
 #
+# With MODE_FILE (rust/fixtures/moyasar-sentry-cross-check), what it holds when a request arrives
+# overrides that: `drop` closes the connection without an answer (Net::HTTP raises EOFError),
+# `garbage` answers 200 with a body that is not JSON (MoyasarClient::Error, rescued), `list` answers
+# 500 with a JSON list (`data['message']` raises TypeError); anything else, as above.
+#
 # Plain Ruby and its openssl, no gems.
 #
-#   ruby rust/fixtures/moyasar_tls_sink.rb PORT_FILE OUT CERT KEY
+#   ruby rust/fixtures/moyasar_tls_sink.rb PORT_FILE OUT CERT KEY [MODE_FILE]
 require "socket"
 require "openssl"
 require "json"
 
-port_file, out, cert, key = ARGV
-abort "usage: ruby rust/fixtures/moyasar_tls_sink.rb PORT_FILE OUT CERT KEY" unless port_file && out && cert && key
+port_file, out, cert, key, mode_file = ARGV
+abort "usage: ruby rust/fixtures/moyasar_tls_sink.rb PORT_FILE OUT CERT KEY [MODE_FILE]" unless port_file && out && cert && key
 
 context = OpenSSL::SSL::SSLContext.new
 context.cert = OpenSSL::X509::Certificate.new(File.read(cert))
@@ -50,8 +55,15 @@ loop do
       File.open(out, "a") { |f| f.write("#{JSON.generate({ head: head, body: body })}\n") }
     end
     method, path = head.split(" ", 3)
+    mode = mode_file && File.exist?(mode_file) ? File.read(mode_file).strip : ""
+    next if mode == "drop"
+
     reply =
-      if method == "POST" && path == "/v1/invoices"
+      if mode == "garbage"
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 9\r\n\r\n<html>oh!"
+      elsif mode == "list"
+        answer("500 Internal Server Error", [ "down" ])
+      elsif method == "POST" && path == "/v1/invoices"
         if JSON.parse(body)["amount"] == 1900
           id = lock.synchronize { "inv_tls_#{invoices += 1}" }
           answer("200 OK", { id: id, status: "initiated", amount: 1900, currency: "SAR",

@@ -16,8 +16,10 @@ use axum::extract::{Request, State};
 use axum::response::Response;
 
 use super::moyasar::{Answer, Rb};
-use super::purchase::Payments;
+use super::purchase::{Payments, db_error, receiver};
 use crate::effects::pg::timestamp;
+use crate::effects::sentry::RequestTrace;
+use crate::effects::sentry_report::{RubyError, Scope};
 use crate::original::{self, Original};
 use crate::units::billing;
 use crate::units::html::Visit;
@@ -76,7 +78,8 @@ pub async fn serve_complete(
     req: Request,
 ) -> Response {
     if let Some(read) = read_complete(&payments, &req)
-        && let Some(response) = complete(&payments, read).await
+        && let Some(trace) = payments.moyasar.trace(req.headers())
+        && let Some(response) = complete(&payments, read, &trace, req.headers()).await
     {
         return response;
     }
@@ -105,9 +108,23 @@ fn read_complete(payments: &Payments, req: &Request) -> Option<CompleteVisit> {
     Some((visit, warden, base_url, id))
 }
 
-async fn complete(payments: &Payments, read: CompleteVisit) -> Option<Response> {
+async fn complete(
+    payments: &Payments,
+    read: CompleteVisit,
+    trace: &RequestTrace<'_>,
+    headers: &axum::http::HeaderMap,
+) -> Option<Response> {
     let buy = &payments.buy;
     let (mut visit, warden, base_url, id) = read;
+    let request_id = visit.request_id();
+    let scope = Scope {
+        trace,
+        transaction: "CreditsController#complete",
+        method: if visit.head() { "HEAD" } else { "GET" },
+        url: format!("{base_url}{COMPLETE_PATH}"),
+        headers,
+        request_id: request_id.to_str().unwrap_or_default(),
+    };
     let user = match payments
         .billing_user(&mut visit, &warden, COMPLETE_SWITCH)
         .await
@@ -143,23 +160,27 @@ async fn complete(payments: &Payments, read: CompleteVisit) -> Option<Response> 
         Some(invoice_id) if !purchase.paid() && !invoice_id.chars().all(char::is_whitespace) => {
             invoice_id.clone()
         }
-        _ => return Some(finish(payments, visit, &base_url, id).await),
+        _ => return Some(finish(payments, &scope, visit, &base_url, id).await),
     };
-    match settle(payments, &purchase, &invoice_id).await {
-        Settled::Done => Some(finish(payments, visit, &base_url, id).await),
+    match settle(payments, &scope, &purchase, &invoice_id, trace).await {
+        Settled::Done => Some(finish(payments, &scope, visit, &base_url, id).await),
         Settled::MoyasarError(why) => {
-            eprintln!("front door: {COMPLETE_SWITCH}: [billing] settle failed: {why}");
+            let line = format!("[billing] settle failed: {why}");
+            payments.log_error(&scope, COMPLETE_SWITCH, &line);
             pending(visit)
         }
-        Settled::Raised(why) => {
-            eprintln!("front door: {COMPLETE_SWITCH}: purchase {id}: {why}");
-            Some(buy.server_error(&visit))
-        }
+        Settled::Raised(error) => Some(payments.raised(&scope, COMPLETE_SWITCH, &visit, &error)),
     }
 }
 
 /// `purchase.reload.paid?` and the redirect with its flash.
-async fn finish(payments: &Payments, visit: Visit, base_url: &str, id: i64) -> Response {
+async fn finish(
+    payments: &Payments,
+    scope: &Scope<'_>,
+    visit: Visit,
+    base_url: &str,
+    id: i64,
+) -> Response {
     let buy = &payments.buy;
     let reloaded = sqlx::query_as::<_, (String, i32)>(
         "SELECT \"status\", \"credits\" FROM \"credit_purchases\" \
@@ -186,10 +207,7 @@ async fn finish(payments: &Payments, visit: Visit, base_url: &str, id: i64) -> R
             buy.redirect(visit, base_url, "alert", text, "/credits")
         }
         Ok(None) => buy.not_found(&visit),
-        Err(why) => {
-            eprintln!("front door: {COMPLETE_SWITCH}: reloading purchase {id}: {why}");
-            buy.server_error(&visit)
-        }
+        Err(why) => payments.raised(scope, COMPLETE_SWITCH, &visit, &db_error(&why)),
     }
 }
 
@@ -199,12 +217,18 @@ enum Settled {
     /// `MoyasarClient::Error`: the action's rescue.
     MoyasarError(String),
     /// Anything else Ruby raises: Rails' 500.
-    Raised(String),
+    Raised(RubyError),
 }
 
 /// `Checkout#settle!` once the purchase is pending or failed and has an invoice.
-async fn settle(payments: &Payments, purchase: &Purchase, invoice_id: &str) -> Settled {
-    let invoice = match payments.moyasar.fetch_invoice(invoice_id).await {
+async fn settle(
+    payments: &Payments,
+    scope: &Scope<'_>,
+    purchase: &Purchase,
+    invoice_id: &str,
+    trace: &RequestTrace<'_>,
+) -> Settled {
+    let invoice = match payments.moyasar.fetch_invoice(invoice_id, trace).await {
         Answer::Data(invoice) => invoice,
         Answer::Error(why) => return Settled::MoyasarError(why),
         Answer::Raised(why) => return Settled::Raised(why),
@@ -219,7 +243,29 @@ async fn settle(payments: &Payments, purchase: &Purchase, invoice_id: &str) -> S
             Err(why) => Settled::Raised(why),
         },
         Ok(Verdict::Nothing) => Settled::Done,
-        Err(raise) => Settled::Raised(raise.to_string()),
+        Ok(Verdict::Mismatch(invoice_id)) => {
+            let line = format!(
+                "[billing] invoice {invoice_id} does not match purchase {}",
+                purchase.id
+            );
+            payments.log_error(scope, COMPLETE_SWITCH, &line);
+            Settled::Done
+        }
+        Err(raise) => Settled::Raised(index_error(raise, &invoice)),
+    }
+}
+
+/// What reading Moyasar's invoice raises in `settle!` (`Rb::index`, `Rb::to_i`), as near as Rust
+/// names it (no error_highlight snippet).
+fn index_error(class: &str, invoice: &Rb) -> RubyError {
+    match class {
+        "TypeError" => RubyError::new("TypeError", "no implicit conversion of String into Integer"),
+        "NoMethodError" => RubyError::new(
+            "NoMethodError",
+            format!("undefined method `[]' for {}", receiver(invoice)),
+        ),
+        "FloatDomainError" => RubyError::new("FloatDomainError", "Infinity"),
+        other => RubyError::new(other, "invalid byte sequence in UTF-8"),
     }
 }
 
@@ -228,6 +274,8 @@ enum Verdict {
     Nothing,
     Fail,
     Grant,
+    /// Paid, but not the invoice and price stored: Rails logs `invoice['id']` (`to_s`).
+    Mismatch(String),
 }
 
 /// What `settle!` decides from the invoice, as Ruby compares its values.
@@ -249,14 +297,21 @@ fn judge(invoice: &Rb, purchase: &Purchase, invoice_id: &str) -> Result<Verdict,
         return Ok(Verdict::Nothing);
     }
     // `invoice["id"] == ... && invoice["amount"].to_i == ... && invoice["currency"].to_s.upcase == ...`
-    if !Rb::is_str(invoice.index("id")?.as_ref(), invoice_id) {
-        return Ok(Verdict::Nothing);
+    // Not those: `Rails.logger.error("[billing] invoice #{invoice['id']} does not match ...")`.
+    let id = invoice.index("id")?;
+    let mismatch = || {
+        Ok(Verdict::Mismatch(
+            id.as_ref().map(Rb::to_s).unwrap_or_default(),
+        ))
+    };
+    if !Rb::is_str(id.as_ref(), invoice_id) {
+        return mismatch();
     }
     if Rb::to_i(invoice.index("amount")?.as_ref())? != Some(i64::from(purchase.amount_halalas)) {
-        return Ok(Verdict::Nothing);
+        return mismatch();
     }
     if !Rb::upcase_is(invoice.index("currency")?.as_ref(), &purchase.currency)? {
-        return Ok(Verdict::Nothing);
+        return mismatch();
     }
     Ok(Verdict::Grant)
 }
@@ -269,9 +324,9 @@ enum Locked {
 
 /// `purchase.with_lock { ... }`: the row reloaded `FOR UPDATE`, then `fail!`'s or the grant's
 /// writes, one transaction.
-async fn lock_and(payments: &Payments, id: i64, write: Locked) -> Result<(), String> {
+async fn lock_and(payments: &Payments, id: i64, write: Locked) -> Result<(), RubyError> {
     let pool = payments.buy.ledger.pool();
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = pool.begin().await.map_err(|e| db_error(&e))?;
     let row = sqlx::query_as(
         "SELECT \"id\", \"pack\", \"credits\", \"amount_halalas\", \"currency\", \"status\", \
          \"moyasar_invoice_id\" FROM \"credit_purchases\" \
@@ -280,12 +335,20 @@ async fn lock_and(payments: &Payments, id: i64, write: Locked) -> Result<(), Str
     .bind(id)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(|e| e.to_string())?;
-    let purchase = Purchase::from_row(row.ok_or("ActiveRecord::RecordNotFound")?);
+    .map_err(|e| db_error(&e))?;
+    let purchase = Purchase::from_row(row.ok_or_else(|| {
+        RubyError::new(
+            "ActiveRecord::RecordNotFound",
+            format!("Couldn't find CreditPurchase with 'id'={id}"),
+        )
+    })?);
     match write {
         Locked::Fail if purchase.status == "pending" => {
             if !purchase.valid() {
-                return Err("ActiveRecord::RecordInvalid".into());
+                return Err(RubyError::new(
+                    "ActiveRecord::RecordInvalid",
+                    "Validation failed",
+                ));
             }
             sqlx::query(
                 "UPDATE \"credit_purchases\" SET \"status\" = 'failed', \
@@ -295,15 +358,18 @@ async fn lock_and(payments: &Payments, id: i64, write: Locked) -> Result<(), Str
             .bind(timestamp(SystemTime::now()))
             .execute(&mut *tx)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| db_error(&e))?;
         }
         Locked::Grant if !purchase.paid() => {
             if !purchase.valid() {
-                return Err("ActiveRecord::RecordInvalid".into());
+                return Err(RubyError::new(
+                    "ActiveRecord::RecordInvalid",
+                    "Validation failed",
+                ));
             }
             // `Credits.grant!` raises for an amount that is not positive.
             if purchase.credits <= 0 {
-                return Err("ArgumentError: amount must be positive".into());
+                return Err(RubyError::new("ArgumentError", "amount must be positive"));
             }
             let user_id: i64 = sqlx::query_scalar(
                 "SELECT \"user_id\" FROM \"credit_purchases\" WHERE \"id\" = $1",
@@ -311,7 +377,7 @@ async fn lock_and(payments: &Payments, id: i64, write: Locked) -> Result<(), Str
             .bind(id)
             .fetch_one(&mut *tx)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| db_error(&e))?;
             let metadata = serde_json::json!({
                 "pack": purchase.pack,
                 "moyasar_invoice_id": purchase.moyasar_invoice_id,
@@ -327,9 +393,12 @@ async fn lock_and(payments: &Payments, id: i64, write: Locked) -> Result<(), Str
                 SystemTime::now(),
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| db_error(&e))?;
             if recorded.is_none() {
-                return Err(format!("user {user_id} is gone"));
+                return Err(RubyError::new(
+                    "ActiveRecord::RecordNotFound",
+                    format!("Couldn't find User with 'id'={user_id}"),
+                ));
             }
             // `update!(status: "paid", paid_at: Time.current)`: paid_at first, then updated_at.
             let paid_at = timestamp(SystemTime::now());
@@ -343,11 +412,11 @@ async fn lock_and(payments: &Payments, id: i64, write: Locked) -> Result<(), Str
             .bind(timestamp(SystemTime::now()))
             .execute(&mut *tx)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| db_error(&e))?;
         }
         _ => {}
     }
-    tx.commit().await.map_err(|e| e.to_string())
+    tx.commit().await.map_err(|e| db_error(&e))
 }
 
 #[cfg(test)]
@@ -388,15 +457,15 @@ mod tests {
         );
         assert_eq!(
             judge(r#"{"id":"inv_1","status":"paid","amount":1000,"currency":"SAR"}"#),
-            Ok(Verdict::Nothing)
+            Ok(Verdict::Mismatch("inv_1".into()))
         );
         assert_eq!(
             judge(r#"{"id":"other","status":"paid","amount":1900,"currency":"SAR"}"#),
-            Ok(Verdict::Nothing)
+            Ok(Verdict::Mismatch("other".into()))
         );
         assert_eq!(
             judge(r#"{"id":"inv_1","status":"paid","amount":1900,"currency":"USD"}"#),
-            Ok(Verdict::Nothing)
+            Ok(Verdict::Mismatch("inv_1".into()))
         );
         assert_eq!(
             judge(r#"{"id":"inv_1","status":"expired"}"#),
@@ -412,7 +481,7 @@ mod tests {
         );
         assert_eq!(
             judge(r#"{"id":4242,"status":"paid"}"#),
-            Ok(Verdict::Nothing)
+            Ok(Verdict::Mismatch("4242".into()))
         );
         assert_eq!(judge(r#""paid status""#), Ok(Verdict::Nothing));
         assert_eq!(judge("[1]"), Err("TypeError"));
@@ -432,7 +501,7 @@ mod tests {
         // Short-circuit: the amount is not read once the id differs.
         assert_eq!(
             judge(r#"{"id":"x","status":"paid","amount":true}"#),
-            Ok(Verdict::Nothing)
+            Ok(Verdict::Mismatch("x".into()))
         );
     }
 
