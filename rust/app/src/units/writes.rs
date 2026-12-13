@@ -7,7 +7,8 @@
 //! - a body of `application/x-www-form-urlencoded` (Rack's nested keys `a`, `a[b]`, `a[b][c]`,
 //!   `a[]`), `application/json` (an object, no floats, no nulls in lists; an empty body is no
 //!   parameters) or none; Rack's `_method` override to DELETE, PATCH or PUT in a form; no
-//!   `locale` or `format` parameter;
+//!   `locale` or `format` parameter; for the units that take a file, `multipart/form-data` as
+//!   `units::multipart` reads it (its fields are parameters, the file `upload`);
 //! - `verified_request?` passes: the `Origin` is none or `request.base_url`, and
 //!   `authenticity_token` or `X-CSRF-Token` is valid for the session's token (global or for this
 //!   path and method). Rails answers a request that fails it (422). [`Csrf::SkippedForJson`] is
@@ -24,6 +25,7 @@ use axum::http::{HeaderMap, Method, header};
 use serde_json::{Map, Value as Json};
 
 use super::html::{self, Visit};
+use super::multipart;
 use crate::headers;
 use crate::rails_session::{self, Keys, WardenUser};
 
@@ -44,6 +46,8 @@ pub struct Write {
     pub analytics_consent: bool,
     /// The body was JSON: Rails' ParamsWrapper also wraps its keys under the controller's name.
     pub json_body: bool,
+    /// The file a `multipart/form-data` body sent (`read_upload` only): `params[upload.name]`.
+    pub upload: Option<multipart::Upload>,
 }
 
 /// The request as it came: what a unit hands back to Rails.
@@ -73,15 +77,43 @@ pub async fn read(
     csrf: Csrf,
 ) -> Result<(Option<Write>, Sent), &'static str> {
     let read = Visit::read_signed_in_write(&req, keys);
+    read_body(req, read, csrf, false).await
+}
+
+/// As `read`, for an action that takes a file: also a `multipart/form-data` body. `json_path`
+/// when the route's path ended in `.json` (`Visit::read_signed_in_write_to`).
+pub async fn read_upload(
+    req: Request,
+    keys: &Keys,
+    csrf: Csrf,
+    json_path: bool,
+) -> Result<(Option<Write>, Sent), &'static str> {
+    let read = Visit::read_signed_in_write_to(&req, keys, json_path);
+    read_body(req, read, csrf, true).await
+}
+
+async fn read_body(
+    req: Request,
+    read: Option<(Visit, WardenUser)>,
+    csrf: Csrf,
+    uploads: bool,
+) -> Result<(Option<Write>, Sent), &'static str> {
     let (parts, body) = req.into_parts();
     let body = axum::body::to_bytes(body, MAX_BODY)
         .await
         .map_err(|_| "front door: request body too large or unreadable")?;
-    let write = read.and_then(|(visit, user)| write(visit, user, &parts, &body, csrf));
+    let write = read.and_then(|(visit, user)| write(visit, user, &parts, &body, csrf, uploads));
     Ok((write, Sent { parts, body }))
 }
 
-fn write(visit: Visit, user: WardenUser, parts: &Parts, body: &[u8], csrf: Csrf) -> Option<Write> {
+fn write(
+    visit: Visit,
+    user: WardenUser,
+    parts: &Parts,
+    body: &[u8],
+    csrf: Csrf,
+    uploads: bool,
+) -> Option<Write> {
     let headers = &parts.headers;
     if headers.contains_key("x-http-method-override") {
         return None;
@@ -90,8 +122,15 @@ fn write(visit: Visit, user: WardenUser, parts: &Parts, body: &[u8], csrf: Csrf)
         Some(query) => parse_nested(query)?,
         None => Map::new(),
     };
+    let mut upload = None;
     let (mut params, form) = match content_type(headers)?.as_deref() {
         None if body.is_empty() => (Map::new(), false),
+        Some("multipart/form-data") if uploads => {
+            let raw = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
+            let parsed = multipart::parse(raw, body)?;
+            upload = parsed.upload;
+            (parsed.fields, true)
+        }
         Some("application/x-www-form-urlencoded") => {
             (parse_nested(std::str::from_utf8(body).ok()?)?, true)
         }
@@ -113,6 +152,13 @@ fn write(visit: Visit, user: WardenUser, parts: &Parts, body: &[u8], csrf: Csrf)
     // `request_parameters.merge(query_parameters)`: the query wins, key by key.
     params.extend(query);
     if params.contains_key("locale") || params.contains_key("format") {
+        return None;
+    }
+    // A query key named as the file would replace it.
+    if upload
+        .as_ref()
+        .is_some_and(|u| params.contains_key(&u.name))
+    {
         return None;
     }
     let method = match (&parts.method, body_method) {
@@ -157,6 +203,7 @@ fn write(visit: Visit, user: WardenUser, parts: &Parts, body: &[u8], csrf: Csrf)
         base_url,
         analytics_consent,
         json_body: !form && !body.is_empty(),
+        upload,
     })
 }
 

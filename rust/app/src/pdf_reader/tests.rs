@@ -54,7 +54,13 @@ fn reads_every_fixture_as_pdf_reader() {
             continue;
         }
         for service in ["import", "analysis"] {
-            if rust[service].get("ok") != ruby[service].get("ok") || rust[service]["ok"].is_null() {
+            // Where Ruby raises, Rails answers: Rust must leave it.
+            let same = match (rust[service].get("ok"), ruby[service].get("ok")) {
+                (Some(rust), Some(ruby)) => rust == ruby,
+                (None, None) => true,
+                _ => false,
+            };
+            if !same {
                 failures.push(format!(
                     "{path} {service}: Rust {} / Ruby {}",
                     rust[service], ruby[service]

@@ -23,6 +23,7 @@ pub mod linkedin_writes;
 pub mod login;
 pub mod logout;
 pub mod moyasar_callback;
+pub mod multipart;
 pub mod my_jobs;
 pub mod otp;
 pub mod pages;
@@ -466,9 +467,10 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     }
     let translate_on = on(ai_writes::translations::SWITCH);
     let generate_on = on(ai_writes::generations::SWITCH);
+    let import_on = on(ai_writes::cv_import::SWITCH);
     let mut ai_writes: Option<Arc<ai_writes::AiWrites>> = None;
     let mut templates: Option<Arc<ai_writes::generations::Templates>> = None;
-    if translate_on || generate_on {
+    if translate_on || generate_on || import_on {
         let loaded = site().and_then(|site| {
             ai_writes::AiWrites::load(
                 root,
@@ -484,6 +486,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 for (switch, on) in [
                     (ai_writes::translations::SWITCH, translate_on),
                     (ai_writes::generations::SWITCH, generate_on),
+                    (ai_writes::cv_import::SWITCH, import_on),
                 ] {
                     if on {
                         eprintln!("front door: {switch} off: {why}");
@@ -589,13 +592,37 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         }
     }
     // The POSTs that start AI work: rate limits, the breaker, free counters, rows and jobs.
-    if let Some(writes) = ai_writes.filter(|_| translate_on) {
+    if let Some(writes) = ai_writes.clone().filter(|_| translate_on) {
         for path in ai_writes::translations::PATHS {
             let writes = writes.clone();
             router = router.route(
                 path,
                 any(move |state, req| ai_writes::translations::serve(writes, state, req)),
             );
+        }
+    }
+    // The PDF uploads that start AI work: the same, with the file read in Rust (`pdf_reader`).
+    if let Some(writes) = ai_writes.filter(|_| import_on) {
+        match ai_writes::uploads::Uploads::load(root, writes) {
+            Ok(uploads) => {
+                let uploads = Arc::new(uploads);
+                if import_on {
+                    let uploads = uploads.clone();
+                    router = router.route(
+                        ai_writes::cv_import::PATH,
+                        any(move |state, req| {
+                            ai_writes::cv_import::serve(uploads.clone(), state, req)
+                        }),
+                    );
+                }
+            }
+            Err(why) => {
+                for (switch, on) in [(ai_writes::cv_import::SWITCH, import_on)] {
+                    if on {
+                        eprintln!("front door: {switch} off: {why}");
+                    }
+                }
+            }
         }
     }
     // Buying credits and redeeming coupons (units/buy): one `Buy` for the three switches.

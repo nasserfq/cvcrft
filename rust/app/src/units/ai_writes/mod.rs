@@ -24,8 +24,10 @@
 //! The jobs carry sentry-sidekiq's `trace_propagation_headers` for the trace Rails would start for
 //! the request (`effects::sentry`), with or without `SENTRY_DSN`, as the email code's do.
 
+pub mod cv_import;
 pub mod generations;
 pub mod translations;
+pub mod uploads;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -108,7 +110,8 @@ impl AiWrites {
             let texts = TEXTS
                 .iter()
                 .chain(&translations::TEXTS)
-                .chain(&generations::TEXTS);
+                .chain(&generations::TEXTS)
+                .chain(&cv_import::TEXTS);
             for key in texts {
                 site.views.text_with(locale, key, &[("max", "5".into())])?;
             }
@@ -344,6 +347,8 @@ enum Usage {
     SummaryTranslation,
     JobsTranslation,
     JobBasedGeneration,
+    /// CV analysis, CV import and LinkedIn import's shared allowance.
+    DocumentAi,
 }
 
 impl Usage {
@@ -351,7 +356,7 @@ impl Usage {
     fn base(self) -> i64 {
         match self {
             Self::SummaryTranslation | Self::JobsTranslation => 5,
-            Self::JobBasedGeneration => 20,
+            Self::JobBasedGeneration | Self::DocumentAi => 20,
         }
     }
 
@@ -376,6 +381,11 @@ impl Usage {
                  AND (metadata->>'source' = 'job_description') \
                  AND \"cv_generations\".\"status\" = 'completed') FROM \"users\" u WHERE u.id = $1"
             }
+            // `document_ai_used` is the counter alone: the higher of it and itself.
+            Self::DocumentAi => {
+                "SELECT u.\"document_ai_count\", u.\"document_ai_count\"::bigint FROM \"users\" u \
+                 WHERE u.id = $1"
+            }
         }
     }
 
@@ -393,6 +403,10 @@ impl Usage {
             Self::JobBasedGeneration => {
                 "UPDATE \"users\" SET \"job_based_generations_count\" = \
                  COALESCE(\"job_based_generations_count\", 0) + $1 WHERE \"users\".\"id\" = $2"
+            }
+            Self::DocumentAi => {
+                "UPDATE \"users\" SET \"document_ai_count\" = \
+                 COALESCE(\"document_ai_count\", 0) + $1 WHERE \"users\".\"id\" = $2"
             }
         }
     }

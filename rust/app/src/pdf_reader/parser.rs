@@ -79,13 +79,6 @@ impl Obj {
         }
     }
 
-    pub fn as_dict(&self) -> Option<&Rc<Dict>> {
-        match self {
-            Obj::Dict(d) => Some(d),
-            _ => None,
-        }
-    }
-
     /// A `String` (a `Token` is one too).
     pub fn as_bytes(&self) -> Option<&[u8]> {
         match self {

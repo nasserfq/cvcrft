@@ -1284,6 +1284,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
+ "memchr",
  "minijinja",
  "pbkdf2",
  "redis",

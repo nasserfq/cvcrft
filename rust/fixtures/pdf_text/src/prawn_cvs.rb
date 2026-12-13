@@ -32,3 +32,9 @@ Prawn::Document.generate("#{out}/prawn-liberation.pdf") do |pdf|
     pdf.text("Column text keeps flowing across two columns for layout checks. " * 20)
   end
 end
+
+# No text at all (a scan with nothing to read): the analysis' text_extraction_failed.
+Prawn::Document.generate("#{out}/prawn-blank.pdf") do |pdf|
+  pdf.stroke_rectangle [ 50, 700 ], 300, 200
+  pdf.fill_circle [ 200, 400 ], 40
+end

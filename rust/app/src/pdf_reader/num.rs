@@ -33,10 +33,6 @@ impl Num {
         }
     }
 
-    pub fn is_float(self) -> bool {
-        matches!(self, Float(_))
-    }
-
     /// An integer Rust can mix with floats as Ruby does (`Integer#to_f` exact).
     fn mixable(i: i64) -> R<f64> {
         if i.unsigned_abs() > EXACT as u64 {
@@ -129,13 +125,6 @@ impl Num {
     /// `<`, `<=`, `>`, `>=` answer false next to a NaN in Ruby; Rust follows no NaN.
     fn ordered(self, other: Num) -> R<Ordering> {
         self.cmp(other)?.ok_or(fail("a NaN compared"))
-    }
-
-    pub fn is_zero(self) -> bool {
-        match self {
-            Int(a) => a == 0,
-            Float(f) => f == 0.0,
-        }
     }
 
     /// `to_i`: `Float#to_i` truncates, and raises `FloatDomainError` on a NaN or an infinity.
