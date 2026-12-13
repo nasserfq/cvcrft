@@ -569,6 +569,26 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   logs compared field by field at a local Sentry sink: ok, 5 Sentry items each),
   `fixtures/moyasar-tls-cross-check` (ok).
 
+## Phase 7c status (Google sign-in)
+
+- `RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN` (`units/google.rs`): OmniAuth's request phase
+  (`POST /users/auth/google_oauth2`: forgery check, the session keys, the authorize redirect) and the
+  callback (`GET /users/auth/google_oauth2/callback`: state, code grant, `tokeninfo`, ID token claims,
+  `userinfo`, SocialSignIn, Devise's sign-in, the flash and redirects, `fail!` with its error log).
+  On only when Rails has Google on (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`). Everything Rails
+  decides before calling Google (a bad state, Google's `error`, analytics consent, odd sessions or
+  queries) stays with Rails; once the code is sent Rust answers.
+- Apple and LinkedIn stay in Rails: Apple's `form_post` bounce, ES256 client secret and nonce, and
+  LinkedIn's OpenID strategy do not follow Google's pattern.
+- `GOOGLE_OAUTH_URL` (packs/accounts/lib/social_auth.rb, set only by `rust/rails-server` from
+  `RUST_RECORD_GOOGLE_URL`) points OmniAuth and Rust at a local fake Google; production leaves it unset.
+- Differs by design (rust/README.md, Google sign-in): a 3xx from Google, a token answer without
+  `access_token` or with a negative `expires_in` fail instead of being followed or refreshed; some
+  exception messages are approximate; a proxy for Google's scheme keeps the unit off.
+- Checked: `cargo test`, `fixtures/google-cross-check` (16 sign-ins per side against `fake_google.rb`:
+  answers, headers, bodies, sessions, users and identities, and all 35 requests Google read are the
+  same).
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

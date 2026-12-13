@@ -61,3 +61,7 @@ rust/fixtures/moyasar-tls-cross-check
 # Buying with SENTRY_DSN set, Rails and Rust in turn: the same failures reach a local Sentry as
 # equivalent error events and logs, and Moyasar gets an `http.client` span's trace headers.
 rust/fixtures/moyasar-sentry-cross-check
+
+# Google sign-in, Rails and Rust in turn through a running front door (release build), Google a
+# local fake reached through GOOGLE_OAUTH_URL.
+rust/fixtures/google-cross-check

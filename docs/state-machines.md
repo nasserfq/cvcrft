@@ -383,5 +383,7 @@ Change both together.
 
 `users.privacy_accepted_at`, `privacy_policy_version`, written only by `User#record_privacy_consent!`.
 OTP: `send_otp` needs the consent flag; `verify_otp` records it when the flag is sent. The Rust `verify_otp` (`rust/app/src/units/otp/verify.rs`) writes the same two columns. Social sign-in
-(`accounts/app/services/social_sign_in.rb`) needs consent or an earlier `privacy_accepted_at`. The
+(`accounts/app/services/social_sign_in.rb`) needs consent or an earlier `privacy_accepted_at`; for
+Google the Rust front door does the same (`rust/app/src/units/google.rs`, rust/README.md Google
+sign-in), new user and identity included: change both together. The
 version is stored but not yet compared with `PrivacyPolicy::VERSION` (no re-consent on a policy bump).

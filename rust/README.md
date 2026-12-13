@@ -125,6 +125,7 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
 | Send code | `RUST_ANYTHING_UNIT_SEND_OTP` | `AuthController#send_otp` (`POST /auth/send_otp`) for a visitor who is not signed in: both rate limits in Solid Cache, the code's row, `SendOtpEmailJob` in Sidekiq, the flash and the redirect. See Email code |
 | Verify code | `RUST_ANYTHING_UNIT_VERIFY_OTP` | `AuthController#verify_otp` (`POST /auth/verify_otp`) for a visitor who is not signed in: the rate limit, `verify!`, the user and their consent, Devise's sign-in on the session, the flash and the redirect. See Email code |
+| Google sign-in | `RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN` | OmniAuth's `google_oauth2` request phase (`POST /users/auth/google_oauth2`) and callback with `Users::OmniauthCallbacksController#google_oauth2` (`GET /users/auth/google_oauth2/callback`) for a visitor who is not signed in: the state, Google's three calls, SocialSignIn, Devise's sign-in. On only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. See Google sign-in |
 | AI translate | `RUST_ANYTHING_UNIT_AI_TRANSLATE` | `Api::TranslationsController#translate_professional_summary` and `#translate_job_descriptions` (`POST /api/translate_*`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the row and `AiTranslationJob` in Sidekiq. See AI requests |
 | AI generate | `RUST_ANYTHING_UNIT_AI_GENERATE` | `CvGenerationsController#create` (JSON, as the new page posts it), `#retry`, `#cancel` and `#regenerate` where no AI runs (`POST /cv_generations`, `/cv_generations/:id/retry`, `/cv_generations/:id/cancel`, `/cv_generations/:id/regenerate`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the `cv_generations` row and `CvGeneratorJob` in Sidekiq. See AI requests |
 | Coupons | `RUST_ANYTHING_UNIT_REDEEM_COUPON` | `ProfilesController#redeem_coupon` (`POST /profile/redeem_coupon`) for a signed-in user: the rate limit, `CouponService.redeem` (config/coupons.yml, the Redis redemption set, the bonus grant), the flash and the redirect. See Buying |
@@ -147,7 +148,7 @@ make what Rails makes, and gzip requests are answered by Rust too.
 Not ported yet, and why (the admin panel's read pages, the imports and AI tools polling
 endpoints, the Coach and Seera Apply pages, the email code and the résumé page, list JSON, new,
 drafts, delete, item forms, update and create are in Rust, see their sections):
-`PATCH /locale/:locale` (saves a signed-in user's locale), social sign-in (see Sign-in), the uploads
+`PATCH /locale/:locale` (saves a signed-in user's locale), Apple and LinkedIn sign-in (see Sign-in), the uploads
 and AI requests (see Imports and AI tools), the HTML pages for signed-in visitors other than the
 résumé edit, résumé, Coach and Seera Apply pages (the app layout and its signed-in header are
 ported for them; each page's view is
@@ -454,9 +455,11 @@ to the login page), a remembered user, analytics consent, other body keys (`loca
 Stays in Rails, and why:
 
 - `POST /auth/send_otp` and `POST /auth/verify_otp` moved to Rust later: see Email code.
-- Google, Apple and LinkedIn sign-in (`/users/auth/*`, `/auth/apple/form_post`): OmniAuth keeps
-  its `state` (and Apple's nonce) in the session and checks it on the callback, which also talks
-  to the provider. Rust only prints the buttons; OmniAuth answers them.
+- Google sign-in moved to Rust later: see Google sign-in.
+- Apple and LinkedIn sign-in (`/users/auth/apple*`, `/users/auth/linkedin*`,
+  `/auth/apple/form_post`): Apple posts its callback cross-site (`form_post`, bounced through
+  `/auth/apple/form_post`), signs its client secret with ES256 per request and checks a nonce
+  against its JWKS; LinkedIn is another strategy (OpenID). Neither follows Google's pattern.
 - `GET /auth/status` (no caller found) and every other accounts route.
 
 Cases (`login-*`, `logout-*` in `inputs/auth.jsonl`): Arabic and English, the locale cookie, a
@@ -1212,3 +1215,46 @@ above, headers and env masked for ports and times) and the `[billing]` log items
 reported one event or log for each failure and nothing for a success. Purchase statuses and the
 balance match too. `cargo test` covers the messages Ruby printed for each odd Moyasar body, the
 refused connection, the EOF and its one GET retry, the header filters and the DSN's envelope URL.
+
+## Google sign-in
+
+`RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN` (`app/src/units/google.rs`) answers both of Google's paths for a
+visitor who is not signed in, when Rails has Google on (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`
+set; otherwise neither has the route).
+
+| Path | What Rust does, as Rails does it |
+| --- | --- |
+| `POST /users/auth/google_oauth2` (OmniAuth's request phase) | the forgery check as omniauth-rails_csrf_protection runs it (`verified_request?`, origin included); `omniauth.params` `{}`, `social_privacy_consent` and `social_return_to` (`before_request_phase`), `omniauth.origin` from `Referer` unless it ends with the path, `omniauth.state` `SecureRandom.hex(24)`; `Rack::Response#redirect` to the authorize URL (`access_type=offline`, `client_id`, `prompt=select_account`, `redirect_uri`, `response_type=code`, `scope=email%20profile`, `state`: sorted and escaped as Faraday with oauth2's `%20`), the `Redirecting to ...` body, `text/plain`, the CSP and HSTS but no controller headers and no locale cookie |
+| `GET /users/auth/google_oauth2/callback` | the state compared as omniauth-oauth2 compares it; `omniauth.origin`, `omniauth.params` and `omniauth.state` dropped; the code's grant (`POST` with Basic credentials), `tokeninfo`, the ID token's claims (`iss`, `aud`, `exp`/`nbf` with 60 s of leeway, the required four; no signature, as the strategy), `userinfo` with the Bearer token, each with Faraday's and Net::HTTP's headers in their order, the Sentry patch's two, gzip inflated, a GET retried once after an EOF; SocialSignIn (the linked identity, else the verified email's user by `LOWER(email)`, else a new user with the request's locale, the display name rule and a BCrypt password at cost 12, and the identity, in one transaction with the validations' queries; consent recorded or demanded as `finish` does); Devise's `sign_in` (new session id, CSRF token kept, Warden user); the flash and the redirect to the return path or `/resumes/new`; a refusal to `/login` with the return path and its message |
+| a failure after the code is sent (Google refuses the code, a call fails, the ID token is expired or not for this client, an odd profile) | OmniAuth's `fail!`: the `(google_oauth2) Authentication failure! <key>: <class>, <message>` line (a Sentry log with a DSN), then the failure action's redirect to `/login` with `social_auth.failed`, consent kept, the return path taken |
+
+Rails answers, before Google is called: a wrong or missing state, Google's `error`, no code, any
+query key but `state`, `code`, `scope`, `authuser`, `prompt`, `hd`, `iss` and `session_state`, a
+query on the request phase, a session holding anything else (a flash, a Warden user), analytics
+consent (PostHog's `identify` and `capture`), an incoming Sentry trace, a return path Rails would
+refuse in a header, an XHR or HEAD. Once the code is sent Rust answers whatever happens: Google takes
+a code once.
+
+What differs, by design:
+
+| | Rails | Rust |
+| --- | --- | --- |
+| a 3xx from Google | followed (oauth2, up to 5) | `fail!` (`invalid_credentials`); Google sends none |
+| a token answer without `access_token` but with `id_token`, or a negative `expires_in` | uses the ID token as the token, or refreshes | `fail!` (`invalid_credentials`) |
+| an exception's message where Ruby's text depends on the parser or OpenSSL (a body that is not JSON, a TLS failure, `URI.parse` of a picture with other characters, `to_i` on a claim that is no number) | Ruby's | the same class and key, an approximate message |
+| a proxy in `https_proxy` (or `http_proxy` for an `http://` endpoint) | Faraday uses it | the unit stays off |
+
+Checked: `cargo test` (the jwt gem's claim and decode messages, oauth2's error messages and parsing,
+the profile as the strategy reads it, the display name, Faraday's escaping, the endpoints, the Rails
+lines copied) and `fixtures/google-cross-check` (run by `fixtures/cross-check`): a fake Google
+(`fixtures/fake_google.rb`, plain HTTP, reached through `GOOGLE_OAUTH_URL`, which
+`rust/rails-server` sets with dummy credentials from `RUST_RECORD_GOOGLE_URL` and
+`packs/accounts/lib/social_auth.rb` reads for OmniAuth) and the front door, once with the unit on
+and once `original`. Sixteen sign-ins each: new users (Arabic and English), no consent, a linked
+account, an email already registered (with an unsafe return path), a linked account never consented,
+an unverified email, no email, a one-letter name, a refused code, a wrong and a missing state,
+Google's `access_denied`, `tokeninfo` and `userinfo` failing, an expired ID token. Compared: both
+answers' status, headers, `Location` and body, the sessions after each (keys and values, a new
+session id after a sign-in, the CSRF token kept), the users and identities written, and every
+request Google read (method, path, headers in order, body). The replay recording has no Google
+case: Google is off there (no credentials), so the unit is off too.

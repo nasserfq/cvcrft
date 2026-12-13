@@ -77,6 +77,15 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE \
 if [ -n "${RUST_RECORD_SENTRY_DSN:-}" ]; then
   export SENTRY_DSN="$RUST_RECORD_SENTRY_DSN"
 fi
+# Social sign-in stays off (no provider variables), except for rust/fixtures/google-cross-check,
+# which turns Google on with dummy credentials and points it at its local fake Google
+# (RUST_RECORD_GOOGLE_URL, read as GOOGLE_OAUTH_URL by packs/accounts/lib/social_auth.rb and the
+# front door), so nothing leaves the machine.
+unset GOOGLE_OAUTH_URL GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET
+if [ -n "${RUST_RECORD_GOOGLE_URL:-}" ]; then
+  export GOOGLE_OAUTH_URL="$RUST_RECORD_GOOGLE_URL"
+  export GOOGLE_CLIENT_ID=rust-record.apps.googleusercontent.test GOOGLE_CLIENT_SECRET=rust-record-not-a-secret
+fi
 # A blank key turns the server-side PostHog client off (posthog-ruby trims it, then disables
 # itself; unset, config/initializers/posthog.rb falls back on a built-in key). Left on, it reports
 # every exception Rails rescues (404, 422) from a background thread with retries, so its CONNECTs
