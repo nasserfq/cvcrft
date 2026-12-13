@@ -15,7 +15,7 @@ answer itself (see Units). Plan:
 | `app/src/units/admin/` | The admin panel's read pages: Administrate's views as strings (`page.rs`), the Basic auth and queries (`mod.rs`), the Health page and its Redis client (`health.rs`). See Admin. |
 | `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
-| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `auth.jsonl` the login page and logout (`fixtures/seed.rb --auth-inputs`, see Sign-in), `admin.jsonl` the admin pages (`fixtures/seed.rb --admin-inputs`), `ai.jsonl` the imports and AI tools polling endpoints (written by `fixtures/seed_ai.rb --inputs`), `coach.jsonl` the Coach and Seera Apply pages (`fixtures/seed_coach.rb --inputs`). |
+| `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `auth.jsonl` the login page, logout and the email code (`fixtures/seed.rb --auth-inputs`, see Sign-in and Email code), `admin.jsonl` the admin pages (`fixtures/seed.rb --admin-inputs`), `ai.jsonl` the imports and AI tools polling endpoints (written by `fixtures/seed_ai.rb --inputs`), `coach.jsonl` the Coach and Seera Apply pages (`fixtures/seed_coach.rb --inputs`). |
 | `rails-server` | Starts Rails for record, replay and a local front door: production env behind Thruster (or `RUST_RECORD_ENV=test`), feature flags off, no cloud keys. `--front-door` puts the front door between Thruster and Puma. `--prepare` sets up its database and Vite build. `--runner FILE` runs `bin/rails runner FILE` in the same environment. |
 | `front-door` | The build replay tests: `rails-server --front-door`, Thruster → front door → Puma as in the image. |
 | `app-cases/` | The recording. Git-ignored: `bin/rust-record` writes it again. |
@@ -38,9 +38,10 @@ The cases run one at a time, sorted by name, on a database seeded afresh before 
 (`--db-reset fixtures/db-reset.sh`, which runs every seed: `fixtures/seed.rb` with `billing.rb`,
 the signed-in users and résumés and the sequences the new rows take their ids from, then
 `seed_ai.rb` and `seed_coach.rb`, an empty `Rails.cache` with the landing's fragments rendered
-again, and the tables pages read with no `ORDER BY` rewritten in id order with `CLUSTER`). After every request `--db-dump fixtures/db-dump.sh` prints
+again, the tables pages read with no `ORDER BY` rewritten in id order with `CLUSTER`, then
+`otp_state.rb reset`). After every request `--db-dump fixtures/db-dump.sh` prints
 the seeded users' rows (`fixtures/db-dump.sql`: timestamps a request wrote print as `written`,
-`json` columns as stored text), and replay compares it: a write must leave the rows Rails
+`json` columns as stored text) and `otp_state.rb dump`, and replay compares it: a write must leave the rows Rails
 leaves. The write cases are named `write-NN-…`, so they run after every read, in that order.
 `rails-server` blanks `POSTHOG_API_KEY`, which turns the server-side PostHog client off: it
 reports every exception Rails rescues from a background thread, with retries, so its requests
@@ -72,7 +73,13 @@ Run them with the `DATABASE_URL` the recording had: replay starts Rails with
 `rust/rails-server` too. `rust/front-door` runs the release build
 (`SEERA_BIN` picks another), with Thruster in front as in the image, so the
 recording and the build both go through the same Thruster. All must print
-REPLAY_NUMBERS_TODO
+`678/678 cases passed`. The front door also prints its fallback rate: the share
+of cases Rails still answers (33.5% now, 227/678: the résumé, résumé writes, billing, sign-in,
+email code, admin, imports and AI tools, and Coach and Seera Apply cases include ones Rails must
+keep, such as signed-out visits, flashes, CSRF failures and other formats, the 19 Moyasar
+callbacks Rust only shadows, and the `*-old-safari` cases get Rails' 406).
+For the same cases it only goes down. With
+every kill switch set to `original` it is 98.8% (670/678), not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
 door. The report is `app-cases/replay-report.md`. CI runs all of this in the
 `rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
@@ -108,6 +115,8 @@ back.
 | Seera Apply | `RUST_ANYTHING_UNIT_MY_JOBS` | `JobApplications::DashboardController#show` before the preferences are ready, and `ProfilesController#edit` (`GET /my-jobs`, `GET /my-jobs/setup`) for a signed-in user. See Coach and Seera Apply |
 | Credits | `RUST_ANYTHING_UNIT_CREDITS` | `CreditsController#index` (`GET /credits`) for a signed-in user: Rails' 404 when billing is off for them, else the credits page with its signup-bonus write (see Billing) |
 | Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
+| Send code | `RUST_ANYTHING_UNIT_SEND_OTP` | `AuthController#send_otp` (`POST /auth/send_otp`) for a visitor who is not signed in: both rate limits in Solid Cache, the code's row, `SendOtpEmailJob` in Sidekiq, the flash and the redirect. See Email code |
+| Verify code | `RUST_ANYTHING_UNIT_VERIFY_OTP` | `AuthController#verify_otp` (`POST /auth/verify_otp`) for a visitor who is not signed in: the rate limit, `verify!`, the user and their consent, Devise's sign-in on the session, the flash and the redirect. See Email code |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -120,12 +129,12 @@ Thruster sits in front of the front door, so it gzips, caches and adds
 make what Rails makes, and gzip requests are answered by Rust too.
 
 Not ported yet, and why (the admin panel's read pages, the imports and AI tools polling
-endpoints, the Coach and Seera Apply pages and the résumé page, list JSON, new, drafts, delete, item
-forms, update and create are in Rust, see their sections):
-`PATCH /locale/:locale` (saves a signed-in user's locale), the email code's `POST /auth/send_otp` and
-`POST /auth/verify_otp` and social sign-in (see Sign-in), the uploads and AI requests (see Imports
-and AI tools), the HTML pages for signed-in visitors other than the résumé edit, résumé, Coach and
-Seera Apply pages (the app layout and its signed-in header are ported for them; each page's view is
+endpoints, the Coach and Seera Apply pages, the email code and the résumé page, list JSON, new,
+drafts, delete, item forms, update and create are in Rust, see their sections):
+`PATCH /locale/:locale` (saves a signed-in user's locale), social sign-in (see Sign-in), the uploads
+and AI requests (see Imports and AI tools), the HTML pages for signed-in visitors other than the
+résumé edit, résumé, Coach and Seera Apply pages (the app layout and its signed-in header are
+ported for them; each page's view is
 next) and every route after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
 keeps checking Rails through the front door.
 
@@ -428,15 +437,7 @@ to the login page), a remembered user, analytics consent, other body keys (`loca
 
 Stays in Rails, and why:
 
-- `POST /auth/send_otp` and `POST /auth/verify_otp`. Their `rate_limit`s count in `Rails.cache`,
-  which is Solid Cache in Postgres (`cvcraft_production_cache`), not Redis: a Rust copy would have
-  to write Solid Cache's entries (Rails' cache coder, `key_hash`, its upsert and expiry) exactly,
-  or the two sides would each allow the limit. `send_otp` also enqueues `SendOtpEmailJob` through
-  ActiveJob's Sidekiq adapter (job id, `enqueued_at`, the wrapper's fields) and replaces the codes
-  in one transaction; `verify_otp` creates users (BCrypt, `find_or_create_by!` races), records
-  consent, signs in (Warden `set_user` renews the session id, Devise's CSRF cleaner drops the
-  token) and calls PostHog. Rust writes nothing here until each of those is reproduced and
-  cross-checked; Rust's code step posts to Rails unchanged.
+- `POST /auth/send_otp` and `POST /auth/verify_otp` moved to Rust later: see Email code.
 - Google, Apple and LinkedIn sign-in (`/users/auth/*`, `/auth/apple/form_post`): OmniAuth keeps
   its `state` (and Apple's nonce) in the session and checks it on the callback, which also talks
   to the provider. Rust only prints the buttons; OmniAuth answers them.
@@ -544,7 +545,8 @@ does not call yet; a second fetch from the shadow would be a second outbound cal
 
 Stay in Rails: `POST /credits/purchase` and coupon redemption (`POST /profile/redeem_coupon`), both
 behind `rate_limit` counters in Solid Cache (`cvcraft_production_cache`), which Rust does not write
-yet (the OTP port is adding that effect; reuse it), and `purchase` creates the Moyasar invoice;
+yet (the email code's units write them with `app/src/effects/solid_cache.rs`: reuse it), and
+`purchase` creates the Moyasar invoice;
 `GET /credits/complete` (the invoice fetch, the flash).
 
 Recording: `rust/fixtures/billing.rb` (`RustBilling`, loaded by `seed.rb`; `seed.rb
@@ -775,3 +777,57 @@ Stays in Rails, and why:
 - The documents (`GET /my-jobs/applications/:id/cv`, `proof`).
 - `/cable` (Action Cable, `Coach::ChatChannel`) and `Coach::TurnJob`'s Bedrock stream: the front door
   tunnels the WebSocket to Rails, and Rails broadcasts each chunk.
+
+## Email code
+
+`POST /auth/send_otp` (`app/src/units/otp/send.rs`) and `POST /auth/verify_otp`
+(`app/src/units/otp/verify.rs`) as AuthController's `send_otp` and `verify_otp` answer a visitor
+who is not signed in, with every effect Rails has. What they write, in Rails' formats
+(`app/src/effects/`):
+
+| Effect | As Rails writes it |
+| --- | --- |
+| `rate_limit` counters (`otp-send-ip` 5, `otp-send-email` 3, `otp-verify-ip` 20, per 10 minutes) | `Rails.cache.increment` on Solid Cache 1.0.10 (`effects/solid_cache.rs`): key `production:rate-limit:auth:<name>:<by>`, `key_hash` (SHA-256's first 8 bytes, signed), the 7.1 cache coder's payload (Marshal integer, `expires_at` kept for a live entry), `byte_size`, the row locked and upserted in one transaction. The IP's count first; the email's only when the IP is under its limit |
+| the code | `OtpVerification.generate_for`: the email's old codes deleted and a uniform random 6-digit code inserted, expiring in 10 minutes, in one transaction. Never logged |
+| the mail | `SendOtpEmailJob.perform_later(id)` (`effects/sidekiq.rs`): Sidekiq 8.1's ActiveJob wrapper JSON, keys in Rails' order, the request's locale, sentry-sidekiq's `trace_propagation_headers` (`effects/sentry.rs`), `SADD queues` and `LPUSH queue:default` on `REDIS_URL`. Rails' worker sends the mail |
+| the guess | `verify!`: the newest pending code, one attempt reserved in the database before the compare (burned after 5), SHA-256 digests compared in constant time as `secure_compare`, the code consumed with a conditional update so it signs in once |
+| the user | `find_or_create_by!(email:)`: a new user gets a random password BCrypt-hashed at cost 12 (`$2a$`) and the email's name (or `social_auth.default_name`); a user created at the same moment is found instead (`ON CONFLICT`). With `privacy_consent=1`, `record_privacy_consent!` (`PrivacyPolicy::VERSION`, read at start) |
+| the session | Devise's `sign_in`: `warden.user.user.key` (`[[id], salt]`), a new `session_id`, `devise.*` keys gone, the CSRF token kept as Rails keeps it; `user_return_to` taken out when it is used |
+
+Who Rust serves, besides the login page's own rules (a browser `allow_browser` lets through, a
+session with no flash and no remember-me cookie, not signed in): a form-encoded body under 4 KB of
+only the form's fields, each at most once, that passes the forgery check (Rails answers a failed
+one, with its `rescue_from`); an email of printable ASCII (so Ruby's `strip.downcase` reads it as Rust does); no `Sentry-Trace`
+or `baggage` header. Everything is decided before the first write, so nothing is written twice:
+from the first counter on Rust answers, as Rails' `rescue` does for a failed code, job or user
+(the flash and the redirect), and with Rails' 500 page for a database error while checking a code.
+
+Stays in Rails, and why:
+
+- `verify_otp` with the `analytics_consent` cookie `granted`: `identify_user` and `track_event` call
+  PostHog. A return path Rails would refuse in a `Location` header (control or non-ASCII
+  characters) also stays.
+- Any request when `SENTRY_DSN` is set, which production sets: Rails then traces the request and
+  the job's `sentry-trace` names that transaction's span, which Rust cannot give. The units log
+  `off: SENTRY_DSN is set` and Rails answers both routes. Also off: a `RAILS_ENV` other than
+  `production` (another cache), a `REDIS_URL` other than plain `redis://`.
+- A Rust answer sends no PostHog exception event for the 500 above (Rails' `auto_capture_exceptions`
+  would), and writes no Solid Cache expiry (Rails' own writes still trigger it).
+
+Cases (`send-otp-*`, `verify-otp-*` in `inputs/auth.jsonl`, `seed.rb --auth-inputs`): Arabic and
+English, the locale cookie, `return_to` from the form and from the session, the header token, a
+missing, blank or invalid email, no consent, both send limits and the verify limit, a new user,
+an existing one, the default name, a wrong, burned, expired, used, unknown and repeated code, a
+code with spaces, an unsafe return path; and what Rails keeps (bad token, no session, signed in, a
+flash, a non-ASCII email, another field, a Sentry trace, an old browser, analytics consent, a
+control character). `fixtures/otp_state.rb` (run last by `fixtures/db-reset.sh` and `db-dump.sh`)
+resets the codes, users, rate limits and jobs under `otp.rust.test` before every server start and
+prints them after every request, so replay compares Rust's writes with Rails' (random codes, ids
+and times as checks). PostHog's batches leave Rails 5 seconds after an event, in whichever case is
+running then, so the `posthog-flush` normalizer drops their `CONNECT` line from the effects.
+
+`fixtures/otp-cross-check` (run last by `fixtures/cross-check`) starts the release front door and
+sends each request to Rust or to Rails on purpose: a code Rust sends is mailed by Rails' worker
+running Rust's job and signs in through Rails; a code Rails sends signs in through Rust and Rails
+reads that session as signed in (`GET /auth/status`), with a new session id and the same CSRF
+token; Rails and Rust count one send limit and one attempt count between them.

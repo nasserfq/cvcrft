@@ -353,6 +353,45 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   every switch `original`: 97.7%. The shadow logged `ok` for all 19 callbacks (checked by hand).
 - Production: as the other page units, off until `SECRET_KEY_BASE` is a deploy secret; the unit needs a
   writable database connection (the read-only `PgUsers` pool is not used for the wallet).
+## Phase 7b status
+
+- Rust answers the email code's POSTs for a visitor who is not signed in (`rust/README.md`, Email
+  code): `POST /auth/send_otp` (`RUST_ANYTHING_UNIT_SEND_OTP`) and `POST /auth/verify_otp`
+  (`RUST_ANYTHING_UNIT_VERIFY_OTP`), with Rails' effects: the three `rate_limit` counters as Solid
+  Cache rows (cache coder 7.1, `key_hash`, locked upsert, a live entry keeps its expiry), `generate_for`'s
+  transaction, `SendOtpEmailJob` as ActiveJob-on-Sidekiq JSON in Redis (Rails' worker sends the
+  mail), `verify!` (attempt reserved first, constant-time compare, conditional consume, burned
+  after 5), `find_or_create_by!` (BCrypt cost 12) and the PDPL consent columns, Devise's sign-in on
+  the session (new session id, Warden user, CSRF token kept as Rails keeps it). Codes are never
+  logged.
+- Stay in Rails: verify with analytics consent (PostHog), a failed forgery check, signed-in
+  visitors, a flash in the session, non-ASCII emails, other fields, an incoming Sentry trace, and
+  both routes whenever `SENTRY_DSN` is set. Production sets it, so the units log `off` there and
+  Rails keeps answering until Rust can carry the request's Sentry transaction into the job.
+  OmniAuth (Google, Apple, LinkedIn) stays in Rails: its state, nonce and token exchange are not
+  ported.
+- Recording: 52 `send-otp-*` and `verify-otp-*` cases (`seed.rb --auth-inputs`) with
+  `fixtures/otp_state.rb` as `--db-reset`/`--db-dump`, so replay compares Rust's writes (codes,
+  users, consent, rate-limit rows, queued jobs) with Rails'. After merging Phase 9: replay 505/505,
+  fallback 27.7% (140/505); both OTP switches `original` 502/505 and every switch `original`
+  503/505, the misses Rails to Rails: `admin-users-order-only` and `admin-users-per-page` order
+  seed.rb's users, which share a `created_at`, in heap order, and a Rails-answered case updates one
+  of them mid-replay; `home-session-signed-in` is the fragment-cache flake. `fixtures/otp-cross-check` (run by `fixtures/cross-check`): Rails'
+  worker mails a code Rust queued and Rails signs in with it; Rust signs in with a code Rails sent
+  and Rails reads the session as signed in; one send limit and one attempt count between them.
+- Checkouts recording side by side: `CACHE_DATABASE_NAME` (config/database.yml, default
+  `cvcraft_production_cache`) gives a checkout its own Solid Cache, since another checkout's
+  `seed.rb` clears the shared one mid-run. PostHog batches leave Rails 5 s after an event, in
+  whatever case runs then: the `posthog-flush` normalizer drops their effect line.
+- Combined with Phases 3c-3g (résumé page and writes) and 5 (billing): one `--db-reset`
+  (`fixtures/db-reset.sh`: every seed, then `otp_state.rb reset`) and one `--db-dump`
+  (`fixtures/db-dump.sh`: `db-dump.sql`, then `otp_state.rb dump`); `Visit` keeps one `set_flash`,
+  `redirect` and `respond_json_status`. Replay 678/678, fallback 33.5% (227/678); both OTP switches
+  `original` 678/678, 39.2%; every switch `original` 678/678, 98.8% (670/678, the rest Thruster
+  cache hits); Thruster -> Puma 678/678; `fixtures/cross-check` 68 checks and the OTP cross-check
+  pass. `otp_state.rb` reads the cached rate-limit count by hand instead of `Marshal.load`
+  (Brakeman). Billing's `POST /credits/purchase` and coupons stay in Rails; when ported they use
+  `effects/solid_cache.rs`.
 
 ## Rollback (every phase)
 

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# The email code with Rails and Rust in turn (otp_cross_check.rb): starts the front door as replay
+# does (rust/front-door, the release build), runs the checks through it, stops it.
+#
+#   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/otp-cross-check
+#
+# rust/fixtures/cross-check runs it last, with its dummy SECRET_KEY_BASE.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+export SECRET_KEY_BASE="${SECRET_KEY_BASE:-rust-fixtures-not-a-secret-$(printf '0123456789abcdef%.0s' 1 2 3 4 5 6)}"
+port=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
+log=$(mktemp)
+rust/front-door "$port" >"$log" 2>&1 &
+server=$!
+trap 'kill "$server" 2>/dev/null; wait "$server" 2>/dev/null || true; rm -f "$log"' EXIT
+for _ in $(seq 120); do
+  if curl -fsS -o /dev/null "http://127.0.0.1:$port/up" 2>/dev/null; then break; fi
+  if ! kill -0 "$server" 2>/dev/null; then cat "$log"; exit 1; fi
+  sleep 1
+done
+FRONT_DOOR_URL="http://127.0.0.1:$port" rust/rails-server --runner rust/fixtures/otp_cross_check.rb || { tail -40 "$log"; exit 1; }

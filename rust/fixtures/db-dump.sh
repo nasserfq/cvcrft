@@ -7,4 +7,6 @@ cd "$(dirname "$0")/../.."
 : "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
 url="${DATABASE_URL%/}"
 [[ "${url#*://}" == */* ]] || url="$url/${DATABASE_NAME:-cvcraft_rust_record}"
-exec psql "$url" -X -q -A -t -v ON_ERROR_STOP=1 -f rust/fixtures/db-dump.sql
+psql "$url" -X -q -A -t -v ON_ERROR_STOP=1 -f rust/fixtures/db-dump.sql
+# The email code cases' rows, cache entries and jobs (fixtures/otp_state.rb).
+ruby rust/fixtures/otp_state.rb dump

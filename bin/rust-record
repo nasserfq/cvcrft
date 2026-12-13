@@ -73,6 +73,7 @@ exec rust-anything app record . \
   --normalize 'local-origin=http://127\.0\.0\.1:[0-9]+' \
   --normalize 'session-cookie=_cvcraft_session=[^;]*' \
   --normalize 'cookie-expires=[A-Za-z]{3}, [0-9]{2} [A-Za-z]{3} [0-9]{4} [^;]*GMT' \
+  --normalize 'posthog-flush=(?m)^(https CONNECT us\.i\.posthog\.com:443\n)*db$' \
   --error-bodies status-only \
   "$@" \
   -- rust/rails-server '{port}'

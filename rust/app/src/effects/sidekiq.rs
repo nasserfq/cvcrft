@@ -1,0 +1,324 @@
+//! `SomeJob.perform_later(*arguments)` as this app enqueues it: ActiveJob 8.1 through Sidekiq
+//! 8.1's adapter (`Sidekiq::ActiveJob::Wrapper.set(wrapped:, queue:).perform_async(job.serialize)`),
+//! sentry-sidekiq's client middleware, then `Sidekiq::Client#atomic_push`: `SADD queues <queue>`
+//! and `LPUSH queue:<queue> <json>` in one pipeline, on the Redis at `REDIS_URL`.
+//!
+//! The JSON, keys in Rails' order:
+//! `{"retry":true,"queue":Q,"wrapped":CLASS,"args":[JOB],"class":"Sidekiq::ActiveJob::Wrapper",
+//! "jid":HEX24,"created_at":MS,"trace_propagation_headers":{...},"enqueued_at":MS}`, where JOB is
+//! `{"job_class","job_id","provider_job_id":null,"queue_name","priority":null,"arguments",
+//! "executions":0,"exception_executions":{},"locale","timezone":"UTC","enqueued_at":ISO8601(9),
+//! "scheduled_at":null}`. Rails' worker runs it as if Rails had enqueued it.
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde_json::{Map, Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
+
+use super::sentry::Sentry;
+use crate::headers::civil_from_days;
+
+/// `Time.zone.name` (no `config.time_zone`).
+const TIME_ZONE: &str = "UTC";
+/// How long a push may take before Rust gives up (and the unit answers as Rails' rescue does).
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Where Sidekiq's client connects: `REDIS_URL` (config/initializers/sidekiq.rb), plain
+/// `redis://[user:password@]host[:port][/db]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Redis {
+    host: String,
+    port: u16,
+    db: u32,
+    username: Option<String>,
+    password: Option<String>,
+}
+
+impl Redis {
+    /// `REDIS_URL`, default `redis://localhost:6379/0` as the initializer's. `Err` for what Rust
+    /// does not speak (TLS, sockets, query options).
+    pub fn from_env(env: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let url = env("REDIS_URL").unwrap_or_else(|| "redis://localhost:6379/0".into());
+        Self::parse(&url).ok_or_else(|| format!("REDIS_URL {url:?}: not a plain redis:// URL"))
+    }
+
+    fn parse(url: &str) -> Option<Self> {
+        let rest = url.strip_prefix("redis://")?;
+        if rest.contains(['?', '#']) {
+            return None;
+        }
+        let (authority, path) = match rest.split_once('/') {
+            Some((authority, path)) => (authority, path),
+            None => (rest, ""),
+        };
+        let (credentials, host_port) = match authority.rsplit_once('@') {
+            Some((credentials, host_port)) => (Some(credentials), host_port),
+            None => (None, authority),
+        };
+        let (username, password) = match credentials {
+            None => (None, None),
+            Some(credentials) => {
+                let decode = |text: &str| {
+                    crate::headers::form_decode(&text.replace('+', "%2B"))
+                        .and_then(|bytes| String::from_utf8(bytes).ok())
+                };
+                match credentials.split_once(':') {
+                    Some((user, password)) => (
+                        Some(decode(user)?).filter(|u| !u.is_empty()),
+                        Some(decode(password)?),
+                    ),
+                    None => (Some(decode(credentials)?).filter(|u| !u.is_empty()), None),
+                }
+            }
+        };
+        if host_port.starts_with('[') {
+            return None;
+        }
+        let (host, port) = match host_port.split_once(':') {
+            Some((host, port)) => (host, port.parse().ok()?),
+            None => (host_port, 6379),
+        };
+        if host.is_empty() {
+            return None;
+        }
+        let db = if path.is_empty() {
+            0
+        } else {
+            path.parse().ok()?
+        };
+        Some(Self {
+            host: host.to_string(),
+            port,
+            db,
+            username,
+            password,
+        })
+    }
+
+    /// `atomic_push` of one job: `SADD queues <queue>` then `LPUSH queue:<queue> <payload>`,
+    /// pipelined (with `AUTH` and `SELECT` first, as the connection needs them).
+    pub async fn push(&self, queue: &str, payload: &str) -> Result<(), String> {
+        tokio::time::timeout(TIMEOUT, self.push_now(queue, payload))
+            .await
+            .map_err(|_| "Redis did not answer in time".to_string())?
+    }
+
+    async fn push_now(&self, queue: &str, payload: &str) -> Result<(), String> {
+        let stream = TcpStream::connect((self.host.as_str(), self.port))
+            .await
+            .map_err(|e| format!("Redis {}:{}: {e}", self.host, self.port))?;
+        let mut stream = BufReader::new(stream);
+        // The connection's setup first, answered before any data goes: a failed SELECT must not
+        // leave the push on database 0.
+        let db = self.db.to_string();
+        let mut setup: Vec<Vec<&[u8]>> = Vec::new();
+        match (&self.username, &self.password) {
+            (Some(user), Some(password)) => {
+                setup.push(vec![b"AUTH", user.as_bytes(), password.as_bytes()]);
+            }
+            (None, Some(password)) => setup.push(vec![b"AUTH", password.as_bytes()]),
+            _ => {}
+        }
+        if self.db != 0 {
+            setup.push(vec![b"SELECT", db.as_bytes()]);
+        }
+        if !setup.is_empty() {
+            send(&mut stream, &setup).await?;
+        }
+        let list = format!("queue:{queue}");
+        send(
+            &mut stream,
+            &[
+                vec![b"SADD".as_slice(), b"queues", queue.as_bytes()],
+                vec![b"LPUSH".as_slice(), list.as_bytes(), payload.as_bytes()],
+            ],
+        )
+        .await
+    }
+}
+
+/// Writes `commands` in one go (a pipeline) and reads one reply each: `Err` on an error reply.
+async fn send(stream: &mut BufReader<TcpStream>, commands: &[Vec<&[u8]>]) -> Result<(), String> {
+    let mut out = Vec::new();
+    for command in commands {
+        out.extend_from_slice(format!("*{}\r\n", command.len()).as_bytes());
+        for arg in command {
+            out.extend_from_slice(format!("${}\r\n", arg.len()).as_bytes());
+            out.extend_from_slice(arg);
+            out.extend_from_slice(b"\r\n");
+        }
+    }
+    stream
+        .get_mut()
+        .write_all(&out)
+        .await
+        .map_err(|e| format!("Redis: {e}"))?;
+    let mut failure = None;
+    for _ in commands {
+        let mut line = String::new();
+        stream
+            .read_line(&mut line)
+            .await
+            .map_err(|e| format!("Redis: {e}"))?;
+        match line.as_bytes().first() {
+            Some(b'+' | b':') => {}
+            Some(b'-') => failure = failure.or(Some(line.trim_end().to_string())),
+            _ => return Err(format!("Redis: unexpected reply {line:?}")),
+        }
+    }
+    match failure {
+        Some(error) => Err(format!("Redis: {error}")),
+        None => Ok(()),
+    }
+}
+
+/// One `perform_later`: the job class, its queue, its arguments and `I18n.locale` when enqueued.
+pub struct Job<'a> {
+    pub class: &'a str,
+    pub queue: &'a str,
+    pub arguments: Vec<Value>,
+    pub locale: &'a str,
+}
+
+impl Job<'_> {
+    /// The JSON Sidekiq pushes, at `now`, with `trace_propagation_headers` from `sentry`.
+    pub fn payload(&self, sentry: &Sentry, now: SystemTime) -> String {
+        let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
+        let millis = u64::try_from(since.as_millis()).unwrap_or(u64::MAX);
+        let mut jid = [0u8; 12];
+        getrandom::fill(&mut jid).expect("the system's random numbers");
+        let jid: String = jid.iter().map(|b| format!("{b:02x}")).collect();
+        let active_job = json!({
+            "job_class": self.class,
+            "job_id": uuid::Uuid::new_v4().hyphenated().to_string(),
+            "provider_job_id": null,
+            "queue_name": self.queue,
+            "priority": null,
+            "arguments": self.arguments,
+            "executions": 0,
+            "exception_executions": {},
+            "locale": self.locale,
+            "timezone": TIME_ZONE,
+            "enqueued_at": iso8601_nanos(since),
+            "scheduled_at": null,
+        });
+        let mut item = Map::new();
+        item.insert("retry".into(), Value::Bool(true));
+        item.insert("queue".into(), Value::from(self.queue));
+        item.insert("wrapped".into(), Value::from(self.class));
+        item.insert("args".into(), Value::Array(vec![active_job]));
+        item.insert("class".into(), Value::from("Sidekiq::ActiveJob::Wrapper"));
+        item.insert("jid".into(), Value::String(jid));
+        item.insert("created_at".into(), Value::from(millis));
+        item.insert(
+            "trace_propagation_headers".into(),
+            Value::Object(sentry.trace_propagation_headers()),
+        );
+        item.insert("enqueued_at".into(), Value::from(millis));
+        Value::Object(item).to_string()
+    }
+}
+
+/// `Time.now.utc.iso8601(9)`: `2026-12-12T21:52:21.250978834Z`.
+fn iso8601_nanos(since: Duration) -> String {
+    let secs = i64::try_from(since.as_secs()).unwrap_or(i64::MAX);
+    let (year, month, day) = civil_from_days(secs.div_euclid(86_400));
+    let of_day = secs.rem_euclid(86_400);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:09}Z",
+        of_day / 3600,
+        of_day % 3600 / 60,
+        of_day % 60,
+        since.subsec_nanos()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_redis_urls() {
+        let parse = |url| Redis::parse(url);
+        assert_eq!(
+            parse("redis://cvcraft-redis:6379/1"),
+            Some(Redis {
+                host: "cvcraft-redis".into(),
+                port: 6379,
+                db: 1,
+                username: None,
+                password: None
+            })
+        );
+        assert_eq!(
+            parse("redis://localhost").map(|r| (r.port, r.db)),
+            Some((6379, 0))
+        );
+        assert_eq!(
+            parse("redis://:p%40ss@h:1/2").map(|r| (r.username, r.password)),
+            Some((None, Some("p@ss".into())))
+        );
+        assert_eq!(
+            parse("redis://u:p@h/0").map(|r| (r.username, r.password)),
+            Some((Some("u".into()), Some("p".into())))
+        );
+        assert_eq!(parse("rediss://h:6380/0"), None);
+        assert_eq!(parse("redis://h:6379/0?timeout=1"), None);
+        assert_eq!(parse("redis://[::1]:6379/0"), None);
+        assert_eq!(parse("unix:///tmp/redis.sock"), None);
+    }
+
+    #[test]
+    fn payload_as_sidekiq_pushes_it() {
+        let sentry = Sentry::from_env(|name| (name == "RAILS_ENV").then(|| "production".into()))
+            .expect("no DSN");
+        let job = Job {
+            class: "SendOtpEmailJob",
+            queue: "default",
+            arguments: vec![Value::from(424_242)],
+            locale: "en",
+        };
+        let now = UNIX_EPOCH + Duration::new(1_797_112_341, 250_978_834);
+        let payload: Value = serde_json::from_str(&job.payload(&sentry, now)).expect("json");
+        let keys: Vec<&String> = payload.as_object().expect("an object").keys().collect();
+        assert_eq!(
+            keys,
+            [
+                "retry",
+                "queue",
+                "wrapped",
+                "args",
+                "class",
+                "jid",
+                "created_at",
+                "trace_propagation_headers",
+                "enqueued_at"
+            ]
+        );
+        let args = &payload["args"][0];
+        let arg_keys: Vec<&String> = args.as_object().expect("an object").keys().collect();
+        assert_eq!(
+            arg_keys,
+            [
+                "job_class",
+                "job_id",
+                "provider_job_id",
+                "queue_name",
+                "priority",
+                "arguments",
+                "executions",
+                "exception_executions",
+                "locale",
+                "timezone",
+                "enqueued_at",
+                "scheduled_at"
+            ]
+        );
+        assert_eq!(args["enqueued_at"], "2026-12-12T21:52:21.250978834Z");
+        assert_eq!(args["arguments"], json!([424242]));
+        assert_eq!(payload["created_at"], json!(1_797_112_341_250u64));
+        assert_eq!(payload["jid"].as_str().map(str::len), Some(24));
+        assert_eq!(args["job_id"].as_str().map(str::len), Some(36));
+    }
+}

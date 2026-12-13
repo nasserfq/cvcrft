@@ -38,6 +38,7 @@ pub use csrf::{
 };
 pub use encryption::ArEncryption;
 pub use message::as_json_encode;
+pub(crate) use warden::connect_options;
 pub use warden::{
     PgUsers, SessionUser, USER_KEY as WARDEN_USER_KEY, UserLookup, WardenUser,
     authenticatable_salt, connect_options_from_env, current_user_id,

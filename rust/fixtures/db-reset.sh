@@ -24,3 +24,6 @@ tables="users resumes work_experiences skills educations certifications language
 for table in $tables; do
   echo "CLUSTER $table USING ${table}_pkey; ANALYZE $table;"
 done | psql "$url" -X -q -v ON_ERROR_STOP=1
+# The email code cases' users, codes, rate limits and jobs (fixtures/otp_state.rb), after the seeds
+# (seed_coach.rb clears the cache it writes the rate limits into).
+ruby rust/fixtures/otp_state.rb reset
