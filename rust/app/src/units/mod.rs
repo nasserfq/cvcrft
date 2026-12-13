@@ -11,6 +11,7 @@ pub mod admin;
 pub mod ai_tools;
 pub mod app_page;
 pub mod billing;
+pub mod buy;
 pub mod coach;
 pub mod credits;
 pub mod home;
@@ -483,6 +484,26 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", moyasar_callback::SWITCH),
+        }
+    }
+    // Redeeming coupons (units/buy).
+    if on(buy::coupon::SWITCH) {
+        let env = |name: &str| std::env::var(name).ok();
+        let loaded = ledger.clone().and_then(|ledger| {
+            site().and_then(|site| {
+                let databases = crate::effects::pg::Databases::from_env();
+                buy::Buy::load(root, site, db.clone(), ledger, &databases, &env)
+            })
+        });
+        match loaded.and_then(|shared| buy::coupon::Coupons::load(root, Arc::new(shared), env)) {
+            Ok(coupons) => {
+                let coupons = Arc::new(coupons);
+                router = router.route(
+                    buy::coupon::PATH,
+                    any(move |state, req| buy::coupon::serve(coupons.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", buy::coupon::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);

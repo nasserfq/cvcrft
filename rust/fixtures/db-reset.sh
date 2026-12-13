@@ -27,3 +27,5 @@ done | psql "$url" -X -q -v ON_ERROR_STOP=1
 # The email code cases' users, codes, rate limits and jobs (fixtures/otp_state.rb), after the seeds
 # (seed_coach.rb clears the cache it writes the rate limits into).
 ruby rust/fixtures/otp_state.rb reset
+# The buying cases' coupon redemptions and rate limits (fixtures/buy_state.rb).
+ruby rust/fixtures/buy_state.rb reset

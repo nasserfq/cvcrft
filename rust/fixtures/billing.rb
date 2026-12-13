@@ -22,7 +22,17 @@ module RustBilling
               password: :en, credit_balance: 0 },
     # Never seen by billing: its first résumé edit page grants the signup bonus (the header's chip).
     edit: { id: 3_000_000_015, email: "rust-billing-edit@example.test", name: "Rust Billing Edit", locale: "en",
-            password: :en, credit_balance: 0 }
+            password: :en, credit_balance: 0 },
+    # The coupon cases' users (rust/fixtures/coupons.yml), and one at both rate limits already.
+    coupon: { id: 3_000_000_016, email: "rust-billing-coupon@example.test", name: "Rust Coupon", locale: "ar",
+              password: :ar, credit_balance: 0 },
+    coupon_en: { id: 3_000_000_017, email: "rust-billing-coupon-en@example.test", name: "Rust Coupon En",
+                 locale: "en", password: :en, credit_balance: 3 },
+    limit: { id: 3_000_000_018, email: "rust-billing-limit@example.test", name: "Rust Limit", locale: "en",
+             password: :en, credit_balance: 0 },
+    # A second Arabic coupon user: five tries in ten minutes each, as the coupon limit allows.
+    coupon_ar: { id: 3_000_000_019, email: "rust-billing-coupon-ar@example.test", name: "Rust Coupon Ar",
+                 locale: "ar", password: :ar, credit_balance: 0 }
   }.freeze
 
   # A résumé each for the edit page's credit chip: a positive balance, zero after the bonus, none yet.
@@ -169,7 +179,65 @@ module RustBilling
     add.("credits-resume-edit-again", edit.(:edit), cookie: "locale=en; #{signed_in(:edit)}", headers: page)
 
     callback_cases(add)
+    buy_cases(add)
     cases
+  end
+
+  # A masked token of signed_in(key)'s session, as the page prints it: the global one, or a
+  # form's for its action and method. A fixed pad, so the inputs file stays put.
+  def token(key, action: nil, method: nil)
+    real = Digest::SHA256.digest("rust-billing-#{key}")
+    raw = OpenSSL::HMAC.digest("SHA256", real, action ? "#{action}##{method}" : "!real_csrf_token")
+    pad = Digest::SHA256.digest("rust-billing-pad-#{key}")
+    Base64.urlsafe_encode64(pad + pad.bytes.zip(raw.bytes).map { |a, b| (a ^ b).chr }.join, padding: false)
+  end
+
+  # POST /profile/redeem_coupon (units/buy, rust/README.md, Buying), coupons from
+  # rust/fixtures/coupons.yml.
+  def buy_cases(add)
+    form = { "Content-Type" => "application/x-www-form-urlencoded",
+             "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }
+    post = lambda do |name, path, key, fields, cookie: nil, headers: {}, per_form: true, csrf: nil|
+      csrf ||= per_form ? token(key, action: path, method: "post") : token(key)
+      body = URI.encode_www_form({ "authenticity_token" => csrf }.merge(fields).compact)
+      add.(name, path, method: "POST", cookie: cookie || signed_in(key), headers: form.merge(headers), body: body)
+    end
+    redeem = ->(name, key, fields, **opts) { post.(name, "/profile/redeem_coupon", key, fields, **opts) }
+    en = ->(key) { "locale=en; #{signed_in(key)}" }
+
+    redeem.("coupon-01-blank", :coupon, { "code" => "  " })
+    redeem.("coupon-02-no-code", :coupon, {}, per_form: false)
+    redeem.("coupon-03-unknown", :coupon, { "code" => "NOPE-123" })
+    redeem.("coupon-04-inactive", :coupon, { "code" => "RUST-OFF" })
+    redeem.("coupon-05-expired", :coupon, { "code" => "RUST-EXPIRED" })
+    redeem.("coupon-06-not-the-owner", :coupon_ar, { "code" => "RUST-OWNER" })
+    redeem.("coupon-07-gift", :coupon_ar, { "code" => " rust-gift-100\t" })
+    redeem.("coupon-08-gift-again", :coupon_ar, { "code" => "RUST-GIFT-100" })
+    redeem.("coupon-09-unlimited", :coupon_ar, { "code" => "RUST-UNLIMITED", "commit" => "Apply" })
+    redeem.("coupon-10-owner", :coupon_en, { "code" => "rust-owner" }, cookie: en.(:coupon_en))
+    redeem.("coupon-11-later", :coupon_en, { "code" => "RUST-LATER" }, cookie: en.(:coupon_en), per_form: false)
+    redeem.("coupon-12-gift-en", :coupon_en, { "code" => "RUST-GIFT-100" }, cookie: en.(:coupon_en))
+    # BuyState seeds the limited user's coupon counter at 5.
+    redeem.("coupon-13-limited", :limit, { "code" => "RUST-GIFT-100" }, cookie: en.(:limit))
+    redeem.("coupon-14-limited-referer", :limit, { "code" => "RUST-GIFT-100" }, cookie: en.(:limit),
+            headers: { "X-Forwarded-Host" => "seera.test", "Referer" => "https://seera.test/profile?tab=1" })
+    redeem.("coupon-15-limited-other-host", :limit, { "code" => "RUST-GIFT-100" }, cookie: en.(:limit),
+            headers: { "Referer" => "https://elsewhere.test/profile" })
+    # Rails keeps these.
+    redeem.("coupon-16-json", :coupon, { "code" => "NOPE" }, headers: { "Accept" => "application/json" })
+    redeem.("coupon-17-bad-token", :coupon, { "authenticity_token" => "x", "code" => "RUST-UNLIMITED" })
+    redeem.("coupon-18-analytics", :coupon_en, { "code" => "RUST-UNLIMITED" },
+            cookie: "analytics_consent=granted; #{en.(:coupon_en)}")
+    redeem.("coupon-19-list", :coupon, { "code[]" => "RUST-GIFT-100" })
+    redeem.("coupon-20-flash", :coupon, { "code" => "NOPE" },
+            cookie: signed_in(:coupon, "flash" => { "discard" => [], "flashes" => { "notice" => "Hi" } }))
+    redeem.("coupon-21-signed-out", :coupon, { "code" => "NOPE" }, cookie: "locale=ar")
+    redeem.("coupon-22-odd-referer", :coupon, { "code" => "NOPE" }, headers: { "Referer" => "/profile#x" })
+    # Each reads what the other wrote: Rust finds coupon-18's redemption (Rails'), Rails coupon-07's
+    # (Rust's, through the analytics cookie Rust leaves to Rails).
+    redeem.("coupon-23-after-rails", :coupon_en, { "code" => "RUST-UNLIMITED" }, cookie: en.(:coupon_en))
+    redeem.("coupon-24-after-rust", :coupon_ar, { "code" => "RUST-GIFT-100" },
+            cookie: "analytics_consent=granted; #{signed_in(:coupon_ar)}")
   end
 
   # Moyasar's callback (Rails answers; Rust checks it in shadow, units/moyasar_callback.rs): each

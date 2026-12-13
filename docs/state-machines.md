@@ -277,7 +277,8 @@ every change is `insert!` under `user.with_lock`; a repeated key is a no-op. `sp
 Refunds are `grant!` with key `refund:<charge key>`. Reasons: `CreditLedgerEntry::REASONS`.
 The Rust front door (`rust/app/src/units/billing.rs`, `Ledger`) makes one of these writes too: the
 signup bonus, when `GET /credits` or the résumé edit page's credit chip asks for the balance, as `record!`
-does (user row `FOR UPDATE`, key looked up, `update_column` then the entry, one transaction). Any other
+does (user row `FOR UPDATE`, key looked up, `update_column` then the entry, one transaction). The
+coupon grant of `rust/app/src/units/buy/` goes through the same `record`. Any other
 wallet change stays in Rails; change both together.
 
 ## Free-tier counters
@@ -304,6 +305,12 @@ Derived states: pending (`scope :valid`), verified, expired, burned.
 `redeem!` → `Credits.grant!` (key `coupon:<code>:<user id>`). The `coupons` / `coupon_redemptions` tables
 are not used. Known gaps (no global cap, `active: false` does not revoke perks, Redis is the only record)
 are left as they are on purpose; don't "fix" them without the owner.
+
+The Rust front door redeems too (`POST /profile/redeem_coupon`, switch `RUST_ANYTHING_UNIT_REDEEM_COUPON`,
+`rust/app/src/units/buy/coupon.rs`): the same `config/coupons.yml` (or `COUPONS_FILE`), the same Redis
+set (`SISMEMBER`, then `SADD`) and the same `coupon:<code>:<user id>` grant. It answers only when the
+file reads the same in Rust as in Psych; anything else, and `POST /api/redeem_coupon`, stays in Rails.
+Change both together.
 
 ## Privacy consent
 
