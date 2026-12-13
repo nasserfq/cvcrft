@@ -24,6 +24,8 @@
 //! The jobs carry sentry-sidekiq's `trace_propagation_headers` for the trace Rails would start for
 //! the request (`effects::sentry`), with or without `SENTRY_DSN`, as the email code's do.
 
+pub mod apply;
+pub mod coach;
 pub mod cv_analysis;
 pub mod cv_import;
 pub mod generations;

@@ -290,7 +290,7 @@ fn new_profile_phone(raw: Option<&str>) -> Option<Option<String>> {
 }
 
 /// `NAME = %w[a b c].freeze` in Ruby source: the words.
-fn ruby_words(source: &str, name: &str) -> Result<Vec<String>, String> {
+pub(super) fn ruby_words(source: &str, name: &str) -> Result<Vec<String>, String> {
     let start = format!("{name} = %w[");
     let at = source
         .find(&start)
@@ -305,7 +305,7 @@ fn ruby_words(source: &str, name: &str) -> Result<Vec<String>, String> {
 }
 
 /// `NAME = "text"` in Ruby source: the text (no escapes or interpolation).
-fn ruby_string(source: &str, name: &str) -> Result<String, String> {
+pub(super) fn ruby_string(source: &str, name: &str) -> Result<String, String> {
     let start = format!("{name} = \"");
     let at = source
         .find(&start)

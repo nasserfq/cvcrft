@@ -469,9 +469,12 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     let generate_on = on(ai_writes::generations::SWITCH);
     let import_on = on(ai_writes::cv_import::SWITCH);
     let analysis_on = on(ai_writes::cv_analysis::SWITCH);
+    let coach_writes_on = on(ai_writes::coach::SWITCH);
+    let apply_writes_on = on(ai_writes::apply::SWITCH);
     let mut ai_writes: Option<Arc<ai_writes::AiWrites>> = None;
     let mut templates: Option<Arc<ai_writes::generations::Templates>> = None;
-    if translate_on || generate_on || import_on || analysis_on {
+    if translate_on || generate_on || import_on || analysis_on || coach_writes_on || apply_writes_on
+    {
         let loaded = site().and_then(|site| {
             ai_writes::AiWrites::load(
                 root,
@@ -489,6 +492,8 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                     (ai_writes::generations::SWITCH, generate_on),
                     (ai_writes::cv_import::SWITCH, import_on),
                     (ai_writes::cv_analysis::SWITCH, analysis_on),
+                    (ai_writes::coach::SWITCH, coach_writes_on),
+                    (ai_writes::apply::SWITCH, apply_writes_on),
                 ] {
                     if on {
                         eprintln!("front door: {switch} off: {why}");
@@ -550,20 +555,53 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", coach::SWITCH),
         }
     }
+    // Seera Apply's writes: `/my-jobs/setup` is the setup page too, so GET and HEAD go to the page.
+    let mut apply: Option<Arc<ai_writes::apply::ApplyWrites>> = None;
+    if let Some(writes) = ai_writes.clone().filter(|_| apply_writes_on) {
+        match ai_writes::apply::ApplyWrites::load(root, writes, |name| std::env::var(name).ok()) {
+            Ok(loaded) => apply = Some(Arc::new(loaded)),
+            Err(why) => eprintln!("front door: {} off: {why}", ai_writes::apply::SWITCH),
+        }
+    }
+    let mut jobs_unit: Option<Arc<my_jobs::MyJobs>> = None;
     if on(my_jobs::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
         match site().and_then(|site| my_jobs::MyJobs::load(root, site, db.clone(), &vars)) {
-            Ok(jobs) => {
-                let jobs = Arc::new(jobs);
-                for path in my_jobs::PATHS {
-                    let jobs = jobs.clone();
-                    router = router.route(
-                        path,
-                        any(move |state, req| my_jobs::serve(jobs, state, req)),
-                    );
-                }
-            }
+            Ok(jobs) => jobs_unit = Some(Arc::new(jobs)),
             Err(why) => eprintln!("front door: {} off: {why}", my_jobs::SWITCH),
+        }
+    }
+    if let Some(jobs) = &jobs_unit {
+        for path in my_jobs::PATHS {
+            if apply.is_some() && ai_writes::apply::PATHS.contains(&path) {
+                continue;
+            }
+            let jobs = jobs.clone();
+            router = router.route(
+                path,
+                any(move |state, req| my_jobs::serve(jobs, state, req)),
+            );
+        }
+    }
+    if let Some(apply) = apply {
+        for path in ai_writes::apply::PATHS {
+            let (apply, jobs) = (apply.clone(), jobs_unit.clone());
+            router = router.route(
+                path,
+                any(move |state, req: axum::extract::Request| {
+                    let (apply, jobs) = (apply.clone(), jobs.clone());
+                    async move {
+                        match jobs {
+                            Some(jobs)
+                                if req.method() == Method::GET || req.method() == Method::HEAD =>
+                            {
+                                my_jobs::serve(jobs, state, req).await
+                            }
+                            _ => ai_writes::apply::serve(apply, state, req).await,
+                        }
+                    }
+                }),
+            );
         }
     }
     if on(credits::SWITCH) {
@@ -601,6 +639,22 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 path,
                 any(move |state, req| ai_writes::translations::serve(writes, state, req)),
             );
+        }
+    }
+    // The coach's writes: the same rate limits and breaker, the chat's row lock, `Coach::TurnJob`.
+    if let Some(writes) = ai_writes.clone().filter(|_| coach_writes_on) {
+        match ai_writes::coach::CoachWrites::load(root, writes, |name| std::env::var(name).ok()) {
+            Ok(coach) => {
+                let coach = Arc::new(coach);
+                for path in ai_writes::coach::PATHS {
+                    let coach = coach.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| ai_writes::coach::serve(coach.clone(), state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", ai_writes::coach::SWITCH),
         }
     }
     // The PDF uploads that start AI work: the same, with the file read in Rust (`pdf_reader`).
