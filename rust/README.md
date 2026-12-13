@@ -1137,3 +1137,61 @@ dumps them decrypted with the three jobs. 67 `cw-*` cases in `inputs/coach_write
 rust/fixtures/coach_writes.rb --inputs`); 51 are Rust's, 16 Rails' on purpose (listed in the table's
 right column).
 
+
+## Worker
+
+`seera worker` (`app/src/worker/`) is a Sidekiq-compatible worker for the job classes ported to
+Rust. It runs beside Rails' Sidekiq, never instead of it: each class goes to Rust or stays in Rails
+on its own switch, and one job runs in one of the two.
+
+| Class | Switch | Ported |
+| --- | --- | --- |
+| `SendOtpEmailJob` | `RUST_ANYTHING_JOB_SEND_OTP_EMAIL_JOB` | The code read only while `valid`, `SeeraEmail.otp(code)` (Arabic then English, `app/src/worker/email.rs`, byte for byte Rails' HTML, text and subject, checked against `fixtures/emails/`, written by `fixtures/emails.rb`), sent through SES's `SendEmail` as aws-sdk-ses sends it (`app/src/worker/ses.rs`: the same form body, SigV4, aws-sdk's timeouts and 3 retries, `Aws::SES::Errors::<Code>` on an error answer). Rust takes it only when the credentials hold `aws.access_key_id`, `secret_access_key` and `from_email` (`rails_session::credentials_string`); otherwise its jobs go back to Rails |
+| `DataRetentionJob` | `RUST_ANYTHING_JOB_DATA_RETENTION_JOB` | OTP codes older than a day deleted; failed CV analyses, CV imports and LinkedIn imports older than 30 days deleted and the extracted text of the rest cleared, in batches of 1000; counts logged |
+
+The handoff (`app/src/worker/routing.rs`, `lib/rust_job_routing.rb`): a class is Rust's when
+`SEERA_RUST_WORKER=on` (default off), it is in `CLASSES` (the same list in both files; a Rust test
+reads the Ruby one) and its switch is not `original`. Then every push of it goes to
+`rust_<queue>` instead of `<queue>`: Rails' `RustJobRouting::ClientMiddleware` (perform_later,
+sidekiq-cron, Sidekiq's retry poller) and the front door's `effects::sidekiq::Redis::push`. Rails'
+Sidekiq reads only config/sidekiq.yml's queues, so it never sees them; the Rust worker reads only
+`rust_` ones. A job the worker pops and cannot run (its switch now `original`, its class not ported,
+arguments it does not read, no SES settings) goes back to its own queue before anything is done,
+for Rails. A Rails Sidekiq that starts while `SEERA_RUST_WORKER` is off moves whatever is left in
+`rust_` queues back to their queues.
+
+As Sidekiq: `BRPOP` 2 s at a time with `SIDEKIQ_CONCURRENCY` fetchers (default 5); `stat:processed`
+and `stat:failed`; on an error `JobRetry`'s fields (`error_class`, `error_message`, `failed_at` or
+`retried_at`, `retry_count`) and the `retry` set at `count**4 + 15 + rand(10 * (count + 1))` s,
+config/sidekiq.yml's `max_retries` (3), then the `dead` set (6 months, 10 000 jobs); due `rust_`
+retries moved back every 5 s (Rails' poller moves them too, through the middleware); on SIGTERM no
+new jobs, and a job still running 8 s later pushed back to its queue. What differs, on purpose:
+no process heartbeat (the Sidekiq page does not list the Rust worker), no Sentry transaction or
+error event for a Rust job (its failure is logged; the dead set still gets it, and `SloCheckJob`,
+in Rails, still counts dead jobs), and `error_class` names the Ruby exception a failure stands for
+(`Aws::SES::Errors::MessageRejected`, `PG::Error`), with no backtrace.
+
+Production: the worker role (`bundle exec sidekiq`) starts it too when `SEERA_RUST_WORKER=on`
+(`bin/docker-entrypoint`: both processes children of the entrypoint, SIGTERM to both, either one
+exiting stops the other). It reads the same environment as Rails: `REDIS_URL`, `DATABASE_*`,
+`RAILS_ENV`, `RAILS_MASTER_KEY` (the credentials' `aws` keys), `SIDEKIQ_CONCURRENCY`. To turn it
+on, set `SEERA_RUST_WORKER: "on"` in config/deploy.yml `env.clear` (all roles: the web role's Rails
+and front door route, the worker role runs it) and Deploy. One class back to Rails:
+`RUST_ANYTHING_JOB_<CLASS>: original`. All of it back: `SEERA_RUST_WORKER: "off"` (jobs already in
+`rust_` queues are moved back when Sidekiq restarts). Locally:
+`SEERA_RUST_WORKER=on rust/app/target/release/seera worker`; `SEERA_ROOT` points it at another
+checkout's credentials (the cross-check's throwaway file).
+
+`fixtures/worker-cross-check` (run last by `fixtures/cross-check`; `REDIS_URL` must be a Redis
+database only this checkout uses) runs Rails' job and Rust's on the same input: the handoff both
+ways, SendOtpEmailJob's SES request against a local sink (the same form body byte for byte, signed
+for the same key and region; an expired code sends nothing in either; an SES error leaves Rust's job
+in the retry set as Sidekiq would), and DataRetentionJob's rows (Rails' run rolled back, then
+Rust's, the same rows deleted, cleared and touched).
+
+Not ported yet, and why: `StaleWorkSweeperJob` (refunds through `UsageGate`, and
+`JobApplications::Application.fail_stale!` charges a confirmed send), the AI jobs
+(`AiTranslationJob`, `CvAnalysisJob`, `CvImportJob`, `CvGeneratorJob`, `JobApplications::MatchJob`,
+`SendJob`: Bedrock's SigV4 clients, prompts, the breaker and the PDF renderer), `Coach::TurnJob`
+(streaming and the Action Cable broadcast) and the rest (`SloCheckJob`, the Seera Apply fetch and
+dispatch, `CvBuilderPdfJob`, the admin's load tests) stay in Rails.

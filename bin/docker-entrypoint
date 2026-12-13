@@ -26,4 +26,27 @@ if [ "${@: -2:1}" == "./bin/rails" ] && [ "${@: -1:1}" == "server" ]; then
   fi
 fi
 
+# The worker role (`bundle exec sidekiq ...`) with SEERA_RUST_WORKER=on (default off) also runs the
+# Rust worker (`seera-front-door worker`, rust/README.md "Worker") for the job classes Rust owns
+# (lib/rust_job_routing.rb). Both are children of this shell: SIGTERM goes to both, and if either
+# exits the other is stopped, so the container exits and Docker restarts it.
+if [ "${SEERA_RUST_WORKER:-off}" == "on" ] && [[ " $* " == *" sidekiq "* ]] && [ -x ./bin/seera-front-door ]; then
+  ./bin/seera-front-door worker &
+  rust_worker=$!
+  "${@}" &
+  sidekiq=$!
+  stopping=
+  trap 'stopping=1; kill -TERM "$rust_worker" "$sidekiq" 2>/dev/null' TERM INT
+  set +e
+  wait -n "$rust_worker" "$sidekiq"
+  status=$?
+  kill -TERM "$rust_worker" "$sidekiq" 2>/dev/null
+  wait "$rust_worker"
+  wait "$sidekiq"
+  sidekiq_status=$?
+  # Stopped from outside: exit as Sidekiq did.
+  [ -n "$stopping" ] && status=$sidekiq_status
+  exit "$status"
+fi
+
 exec "${@}"

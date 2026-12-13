@@ -34,6 +34,7 @@ use axum::http::{HeaderMap, header};
 use serde_json::{Map, Value};
 
 pub use credentials::derived_column_keys;
+pub use credentials::string as credentials_string;
 pub use csrf::{
     NullOrigin, RealToken, SESSION_KEY as CSRF_SESSION_KEY, generate_csrf_token,
     valid_request_origin, verified_request,

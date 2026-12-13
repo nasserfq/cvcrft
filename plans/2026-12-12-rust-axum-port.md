@@ -534,9 +534,25 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   test` 229; billing, coupon and OTP Rails tests 98 + 151 runs, no failures; packwerk, rubocop,
   brakeman clean.
 
+## Worker status (jobs in Rust)
+
+- `seera worker` (rust/app/src/worker/, rust/README.md Worker): a Sidekiq-compatible worker beside
+  Rails' Sidekiq. Handoff by queue: a class Rust owns (`SEERA_RUST_WORKER=on`, default off, and its
+  `RUST_ANYTHING_JOB_<CLASS>` not `original`) is pushed to `rust_<queue>` by Rails' client
+  middleware (`lib/rust_job_routing.rb`) and by the front door; Rails' Sidekiq never reads those
+  queues; what the worker cannot run goes back to the Rails queue untouched.
+- Ported: `SendOtpEmailJob` (SES `SendEmail` with SigV4, the email byte for byte Rails') and
+  `DataRetentionJob`. Equivalence (owner decision 2026-12-13): the same SES form body byte for
+  byte, the same rows, the same retry/dead entries; what differs is listed in the README (no
+  heartbeat, no Sentry event, no backtrace).
+- Docker: `bin/docker-entrypoint` runs it beside `bundle exec sidekiq` only with
+  `SEERA_RUST_WORKER=on`. config/deploy.yml untouched: off in production until that is set.
+- Not yet: StaleWorkSweeperJob (refunds, Seera Apply charges), the AI jobs (Bedrock, Jev),
+  Coach::TurnJob and its Action Cable stream.
+
 ## Rollback (every phase)
 
-1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.
+1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy. One job class: `RUST_ANYTHING_JOB_<CLASS>=original`; every job: `SEERA_RUST_WORKER=off`.
 2. Whole release: the existing Rollback workflow (previous image).
 3. Rust off: `SEERA_FRONT_DOOR: "off"` in config/deploy.yml env.clear, then Deploy: the container starts Thruster and Puma on port 80 as before, with no Rust process. Or the last pre-Phase-1 image (kept tagged).
 
