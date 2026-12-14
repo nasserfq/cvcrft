@@ -549,6 +549,12 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   `SEERA_RUST_WORKER=on`. config/deploy.yml untouched: off in production until that is set.
 - Not yet: StaleWorkSweeperJob (refunds, Seera Apply charges), the AI jobs (Bedrock, Jev),
   Coach::TurnJob and its Action Cable stream.
+- Checks: `fixtures/worker-cross-check` 21 checks ok (in `fixtures/cross-check`, all of which pass);
+  `cargo test` 283; `test/lib/rust_job_routing_test.rb` 7 runs, test/jobs + lib + services 577 runs,
+  no failures; rubocop, packwerk, brakeman clean. Replay (worker off, as recorded) 905/908,
+  fallback 31.5% (286/908): the 3 failures are `home-accept-html`, `home-en`,
+  `home-session-signed-in` (`Link` preload header, the head-fragment cache flake), the same 3 a
+  parallel checkout of main gets; every switch `original` 908/908, 99.1% (900/908).
 
 ## Rollback (every phase)
 
