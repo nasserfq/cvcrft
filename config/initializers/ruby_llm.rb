@@ -19,9 +19,13 @@ RubyLLM.configure do |config|
   config.bedrock_api_key    = ENV["AWS_ACCESS_KEY_ID"]
   config.bedrock_secret_key = ENV["AWS_SECRET_ACCESS_KEY"]
   config.bedrock_region     = ENV.fetch("AWS_REGION", "us-east-1")
+  # Unset in production; a local fake in the Rust worker's cross-check (rust/README.md Worker),
+  # which reads the same variable.
+  config.bedrock_api_base   = ENV["AWS_ENDPOINT_URL_BEDROCK_RUNTIME"].presence
 
   # TypeSafe's Jev judges the coach's CVs; without a key Coach::Judge uses Haiku.
   config.typesafe_api_key = ENV["JEV_API_KEY"]
+  config.typesafe_api_base = ENV["JEV_API_BASE"].presence
 
   config.request_timeout = ENV.fetch("AI_TIMEOUT", 120).to_i
 end

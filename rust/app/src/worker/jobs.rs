@@ -6,23 +6,52 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 use sqlx::PgPool;
 
+use super::analysis::AnalysisPrompts;
+use super::bedrock::{AiModel, OPEN_ERROR, OPEN_FOR};
+use super::imports::{Import, Prompts};
 use super::ses::Ses;
+use super::translation::TranslationPrompts;
 use super::{Failure, Outcome, email};
 use crate::effects::pg::timestamp;
+use crate::rails_session::{ArEncryption, derived_column_keys};
 
 /// What the jobs need.
 pub struct Jobs {
     pub db: PgPool,
-    /// `None` when Rust cannot send mail as Rails does (`SendOtpEmailJob` stays in Rails).
+    /// `Err` when Rust cannot send mail as Rails does (`SendOtpEmailJob` stays in Rails).
     pub ses: Result<Ses, String>,
+    /// `Err` when Rust cannot reach the model as Rails does (the AI jobs stay in Rails).
+    pub ai: Result<AiModel, String>,
+    /// The `encrypts` columns' key, `Err` when Rust cannot read them as Rails does.
+    pub encryption: Result<ArEncryption, String>,
+    /// `CvImportJob`'s and `LinkedinImportJob`'s prompts, from their Ruby files.
+    cv_import: Result<Prompts, String>,
+    linkedin_import: Result<Prompts, String>,
+    /// `AiTranslationJob`'s prompts, from its Ruby file.
+    pub(super) translation_prompts: Result<TranslationPrompts, String>,
+    /// `CvAnalysisJob`'s prompts, from its Ruby file.
+    pub(super) analysis_prompts: Result<AnalysisPrompts, String>,
 }
 
 impl Jobs {
-    pub fn load(root: &Path, db: PgPool, env: &impl Fn(&str) -> Option<String>) -> Self {
+    pub fn load(
+        root: &Path,
+        db: PgPool,
+        cache: PgPool,
+        env: &impl Fn(&str) -> Option<String>,
+    ) -> Self {
         let rails_env = env("RAILS_ENV").unwrap_or_else(|| "development".into());
+        let encryption =
+            derived_column_keys(root, &rails_env, env).and_then(|()| ArEncryption::from_env());
         Self {
             db,
             ses: Ses::from_credentials(root, &rails_env, env),
+            ai: AiModel::from_env(env, cache),
+            encryption,
+            cv_import: Import::Cv.load(root),
+            linkedin_import: Import::Linkedin.load(root),
+            translation_prompts: TranslationPrompts::load(root),
+            analysis_prompts: AnalysisPrompts::load(root),
         }
     }
 
@@ -30,7 +59,28 @@ impl Jobs {
     pub fn ready(&self, class: &str) -> Result<(), String> {
         match class {
             "SendOtpEmailJob" => self.ses.as_ref().map(|_| ()).map_err(Clone::clone),
-            "DataRetentionJob" => Ok(()),
+            "DataRetentionJob" | "StaleWorkSweeperJob" => Ok(()),
+            "CvImportJob" | "LinkedinImportJob" => {
+                self.ai.as_ref().map_err(Clone::clone)?;
+                self.encryption.as_ref().map_err(Clone::clone)?;
+                self.import_prompts(Import::from_class(class).expect("an import class"))
+                    .map(|_| ())
+            }
+            "CvAnalysisJob" => {
+                self.ai.as_ref().map_err(Clone::clone)?;
+                self.encryption.as_ref().map_err(Clone::clone)?;
+                self.analysis_prompts
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(Clone::clone)
+            }
+            "AiTranslationJob" => {
+                self.ai.as_ref().map_err(Clone::clone)?;
+                self.translation_prompts
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(Clone::clone)
+            }
             _ => Err("not ported".into()),
         }
     }
@@ -43,9 +93,56 @@ impl Jobs {
                 None => Ok(Outcome::Rails("an id that is not an integer".into())),
             },
             ("DataRetentionJob", []) => self.data_retention().await,
+            ("StaleWorkSweeperJob", []) => self.stale_work_sweeper().await,
+            ("CvImportJob" | "LinkedinImportJob", _) => {
+                let kind = Import::from_class(class).expect("an import class");
+                self.import(kind, arguments).await
+            }
+            ("AiTranslationJob", _) => self.translation(arguments).await,
+            ("CvAnalysisJob", _) => self.analysis(arguments).await,
             _ => Ok(Outcome::Rails(format!(
                 "{class} with arguments Rust does not read"
             ))),
+        }
+    }
+
+    /// The import job's prompts, or why Rust cannot use them.
+    pub(super) fn import_prompts(&self, kind: Import) -> Result<&Prompts, String> {
+        match kind {
+            Import::Cv => &self.cv_import,
+            Import::Linkedin => &self.linkedin_import,
+        }
+        .as_ref()
+        .map_err(Clone::clone)
+    }
+
+    /// The class's `sidekiq_retry_in` for this failure at retry `count`: `None` for Sidekiq's own
+    /// delay (`count**4 + 15`). `rand` is a random number.
+    pub fn retry_in(&self, class: &str, count: i64, failure: &Failure, rand: u32) -> Option<i64> {
+        // `AiCircuit.retry_delay(error)`: past the open breaker.
+        let circuit = (failure.class == OPEN_ERROR).then(|| OPEN_FOR + i64::from(rand % 30));
+        match class {
+            "CvImportJob" | "LinkedinImportJob" => circuit.or(Some(10 * (count + 1))),
+            "AiTranslationJob" => circuit.or(Some(5 * (count + 1))),
+            "CvAnalysisJob" => circuit,
+            _ => None,
+        }
+    }
+
+    /// The class's `sidekiq_retries_exhausted` block, before the job goes to the dead set. Its
+    /// errors are logged, as Sidekiq's `handle_exception` does.
+    pub async fn retries_exhausted(&self, class: &str, arguments: &[Value], failure: &Failure) {
+        let done = match (class, Import::from_class(class)) {
+            (_, Some(kind)) => self.import_exhausted(kind, arguments, failure).await,
+            ("AiTranslationJob", None) => self.translation_exhausted(arguments, failure).await,
+            ("CvAnalysisJob", None) => self.analysis_exhausted(arguments, failure).await,
+            _ => Ok(()),
+        };
+        if let Err(e) = done {
+            eprintln!(
+                "worker: {class}: Error calling retries_exhausted: {}: {}",
+                e.class, e.message
+            );
         }
     }
 

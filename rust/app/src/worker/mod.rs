@@ -27,9 +27,14 @@
 
 pub mod routing;
 
+mod analysis;
+mod bedrock;
 mod email;
+mod imports;
 mod jobs;
 mod ses;
+mod sweeper;
+mod translation;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -117,8 +122,13 @@ pub async fn run() -> std::process::ExitCode {
             return std::process::ExitCode::from(1);
         }
     };
-    let db = Databases::from_env().primary().clone();
-    let jobs = Jobs::load(&root, db, &env);
+    let databases = Databases::from_env();
+    let jobs = Jobs::load(
+        &root,
+        databases.primary().clone(),
+        databases.cache().clone(),
+        &env,
+    );
     for class in routing::CLASSES {
         let switch = routing::switch(class);
         let state = if !routing::rust_owns(class, &env) {
@@ -244,13 +254,13 @@ impl Worker {
             .unwrap_or("")
             .to_string();
         let env = |name: &str| std::env::var(name).ok();
-        let arguments = active_job_arguments(&job);
+        let arguments = job_arguments(&job, &class);
         let handback = if !routing::rust_owns(&class, &env) {
             Some("its class is not Rust's".to_string())
         } else if let Err(why) = self.jobs.ready(&class) {
             Some(why)
         } else if arguments.is_none() {
-            Some("not an ActiveJob payload Rust reads".to_string())
+            Some("not a payload Rust reads".to_string())
         } else {
             None
         };
@@ -288,8 +298,23 @@ impl Worker {
                 let now = SystemTime::now();
                 let mut jitter = [0u8; 4];
                 getrandom::fill(&mut jitter).expect("the system's random numbers");
-                let decision =
-                    retry_decision(&mut job, queue, &failure, now, u32::from_le_bytes(jitter));
+                let mut rand = [0u8; 4];
+                getrandom::fill(&mut rand).expect("the system's random numbers");
+                let rand = u32::from_le_bytes(rand);
+                let decision = retry_decision(
+                    &mut job,
+                    queue,
+                    &failure,
+                    now,
+                    u32::from_le_bytes(jitter),
+                    |count| self.jobs.retry_in(&class, count, &failure, rand),
+                );
+                if decision == Decision::Dead {
+                    let arguments = arguments.as_deref().unwrap_or_default();
+                    self.jobs
+                        .retries_exhausted(&class, arguments, &failure)
+                        .await;
+                }
                 let payload = Value::Object(job).to_string();
                 let written: Result<(), redis::RedisError> = match decision {
                     Decision::Retry(at) => con.zadd("retry", payload, at.to_string()).await,
@@ -346,6 +371,15 @@ impl Worker {
     }
 }
 
+/// The arguments `perform` gets: an ActiveJob wrapper's `args[0]["arguments"]`, or the `args` of
+/// a plain `Sidekiq::Job` class Rust runs (`routing::NATIVE`).
+fn job_arguments(job: &serde_json::Map<String, Value>, class: &str) -> Option<Vec<Value>> {
+    if routing::NATIVE.contains(&class) && job.get("class").and_then(Value::as_str) == Some(class) {
+        return job.get("args")?.as_array().cloned();
+    }
+    active_job_arguments(job)
+}
+
 /// `args[0]["arguments"]` of an ActiveJob wrapper payload.
 fn active_job_arguments(job: &serde_json::Map<String, Value>) -> Option<Vec<Value>> {
     if job.get("class").and_then(Value::as_str) != Some("Sidekiq::ActiveJob::Wrapper") {
@@ -367,13 +401,15 @@ enum Decision {
 }
 
 /// `Sidekiq::JobRetry#process_retry` on the job: its fields updated, and where it goes. `jitter`
-/// is a random number (`rand(10 * (count + 1))` is `jitter % (10 * (count + 1))`).
+/// is a random number (`rand(10 * (count + 1))` is `jitter % (10 * (count + 1))`); `retry_in`
+/// is the class's `sidekiq_retry_in` for the count (`None`, or not positive: `count**4 + 15`).
 fn retry_decision(
     job: &mut serde_json::Map<String, Value>,
     queue: &str,
     failure: &Failure,
     now: SystemTime,
     jitter: u32,
+    retry_in: impl FnOnce(i64) -> Option<i64>,
 ) -> Decision {
     let max = match job.get("retry") {
         Some(Value::Bool(false)) => return Decision::Drop,
@@ -411,7 +447,9 @@ fn retry_decision(
     if count >= max {
         return Decision::Dead;
     }
-    let delay = count.pow(4) + 15;
+    let delay = retry_in(count)
+        .filter(|delay| *delay > 0)
+        .unwrap_or(count.pow(4) + 15);
     let spread = u32::try_from(10 * (count + 1)).unwrap_or(u32::MAX);
     let jitter = i64::from(jitter % spread);
     Decision::Retry(unix_seconds(now) + (delay + jitter) as f64)
@@ -534,6 +572,32 @@ mod tests {
     }
 
     #[test]
+    fn retries_in_the_class_delay() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let failure = Failure::new("RuntimeError", "x");
+        let mut job = job();
+        let first = retry_decision(&mut job, "rust_default", &failure, now, 3, |count| {
+            Some(10 * (count + 1))
+        });
+        assert_eq!(first, Decision::Retry(1_000_000.0 + 10.0 + 3.0));
+        let second = retry_decision(&mut job, "rust_default", &failure, now, 3, |_| Some(0));
+        assert_eq!(second, Decision::Retry(1_000_000.0 + 16.0 + 3.0));
+    }
+
+    #[test]
+    fn reads_plain_sidekiq_arguments_of_native_classes() {
+        let native: serde_json::Map<String, Value> = serde_json::from_str(
+            r#"{"class":"CvImportJob","args":[7,"key"],"queue":"rust_default","jid":"j"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            job_arguments(&native, "CvImportJob"),
+            Some(vec![Value::from(7), Value::from("key")])
+        );
+        assert_eq!(job_arguments(&native, "SendOtpEmailJob"), None);
+    }
+
+    #[test]
     fn reads_active_job_arguments() {
         assert_eq!(active_job_arguments(&job()), Some(vec![Value::from(7)]));
         let mut native = job();
@@ -547,7 +611,7 @@ mod tests {
         let failure = Failure::new("Aws::SES::Errors::Throttling", "slow down");
         let mut job = job();
         // First failure: retry_count 0, failed_at, 15 s + rand(10).
-        let first = retry_decision(&mut job, "rust_default", &failure, now, 13);
+        let first = retry_decision(&mut job, "rust_default", &failure, now, 13, |_| None);
         assert_eq!(first, Decision::Retry(1_000_000.0 + 15.0 + 3.0));
         assert_eq!(job["retry_count"], 0);
         assert_eq!(job["failed_at"], 1_000_000_000u64);
@@ -555,27 +619,27 @@ mod tests {
         assert_eq!(job["error_message"], "slow down");
         assert_eq!(job["queue"], "rust_default");
         // Then 1**4 + 15 + rand(20), 2**4 + 15 + rand(30), then dead (max_retries 3).
-        let second = retry_decision(&mut job, "rust_default", &failure, now, 25);
+        let second = retry_decision(&mut job, "rust_default", &failure, now, 25, |_| None);
         assert_eq!(second, Decision::Retry(1_000_000.0 + 16.0 + 5.0));
         assert_eq!(job["retry_count"], 1);
         assert_eq!(job["retried_at"], 1_000_000_000u64);
-        let third = retry_decision(&mut job, "rust_default", &failure, now, 0);
+        let third = retry_decision(&mut job, "rust_default", &failure, now, 0, |_| None);
         assert_eq!(third, Decision::Retry(1_000_000.0 + 31.0));
         assert_eq!(
-            retry_decision(&mut job, "rust_default", &failure, now, 0),
+            retry_decision(&mut job, "rust_default", &failure, now, 0, |_| None),
             Decision::Dead
         );
         assert_eq!(job["retry_count"], 3);
         let mut once = self::job();
         once.insert("retry".into(), Value::from(0));
         assert_eq!(
-            retry_decision(&mut once, "rust_default", &failure, now, 0),
+            retry_decision(&mut once, "rust_default", &failure, now, 0, |_| None),
             Decision::Dead
         );
         let mut never = self::job();
         never.insert("retry".into(), Value::from(false));
         assert_eq!(
-            retry_decision(&mut never, "rust_default", &failure, now, 0),
+            retry_decision(&mut never, "rust_default", &failure, now, 0, |_| None),
             Decision::Drop
         );
     }

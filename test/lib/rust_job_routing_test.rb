@@ -36,7 +36,7 @@ class RustJobRoutingTest < ActiveSupport::TestCase
   test "the client middleware rewrites the queue of the payload it pushes" do
     middleware = RustJobRouting::ClientMiddleware.new
     job = { "class" => "Sidekiq::ActiveJob::Wrapper", "wrapped" => "SendOtpEmailJob", "queue" => "default" }
-    other = { "class" => "CvAnalysisJob", "queue" => "rust_default" }
+    other = { "class" => "CvGeneratorJob", "queue" => "rust_default" }
 
     with_env("SEERA_RUST_WORKER" => "on") do
       middleware.call(nil, job, "default", nil) { }

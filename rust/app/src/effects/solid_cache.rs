@@ -257,9 +257,90 @@ pub async fn delete(pool: &sqlx::PgPool, key: &str) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// `Marshal.dump(Integer)` for any non-negative Integer: a Fixnum below `2**30`, else a positive
+/// Bignum (`l+`, its length in 16-bit words, the bytes little-endian), as Ruby writes an epoch
+/// time.
+fn marshal_integer(value: i64) -> Option<Vec<u8>> {
+    if value < 1 << 30 {
+        return marshal_fixnum(value);
+    }
+    let bytes = value.to_le_bytes();
+    let mut len = bytes.iter().rposition(|&b| b != 0).map_or(1, |i| i + 1);
+    len += len % 2;
+    let words = u8::try_from(len / 2 + 5).ok()?;
+    let mut out = vec![0x04, 0x08, b'l', b'+', words];
+    out.extend_from_slice(&bytes[..len]);
+    Some(out)
+}
+
+/// `Rails.cache.write(key, value, expires_in:, unless_exist: true)` inside `tx`, as Solid Cache's
+/// `write_entry` runs it (`entry_lock_and_write`): the row locked, written only when there is
+/// none for the key or it has expired. `Ok(true)` when it wrote.
+pub async fn write_unless_exist(
+    tx: &mut Transaction<'_, Postgres>,
+    key: &str,
+    value: i64,
+    expires_in: Duration,
+    now: SystemTime,
+) -> Result<bool, sqlx::Error> {
+    let hash = key_hash(key);
+    let row: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT \"solid_cache_entries\".\"key\", \"solid_cache_entries\".\"value\" \
+         FROM \"solid_cache_entries\" WHERE \"solid_cache_entries\".\"key_hash\" = $1 \
+         LIMIT $2 FOR UPDATE",
+    )
+    .bind(hash)
+    .bind(1i64)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some((stored_key, stored)) = &row
+        && stored_key.as_slice() == key.as_bytes()
+        && read_payload(stored, now) != Read::Expired
+    {
+        return Ok(false);
+    }
+    let expires_at = now
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        + expires_in.as_secs_f64();
+    let Some(marshal) = marshal_integer(value) else {
+        return Ok(false);
+    };
+    let mut payload = SIGNATURE.to_vec();
+    payload.push(OBJECT_DUMP_TYPE);
+    payload.extend_from_slice(&expires_at.to_le_bytes());
+    payload.extend_from_slice(&(-1i32).to_le_bytes());
+    payload.extend_from_slice(&marshal);
+    let byte_size = i32::try_from(key.len() + payload.len() + ROW_OVERHEAD).unwrap_or(i32::MAX);
+    sqlx::query(
+        "INSERT INTO \"solid_cache_entries\" (\"key\",\"value\",\"key_hash\",\"byte_size\",\"created_at\") \
+         VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP) ON CONFLICT (\"key_hash\") DO UPDATE SET \
+         \"key\"=excluded.\"key\",\"value\"=excluded.\"value\",\"byte_size\"=excluded.\"byte_size\" \
+         RETURNING \"id\"",
+    )
+    .bind(key.as_bytes())
+    .bind(payload)
+    .bind(hash)
+    .bind(byte_size)
+    .execute(&mut **tx)
+    .await?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `Marshal.dump(1797235435)` and `Marshal.dump(7)` in Ruby 3.3.
+    #[test]
+    fn dumps_integers_as_marshal_does() {
+        assert_eq!(
+            marshal_integer(1_797_235_435).unwrap(),
+            [0x04, 0x08, b'l', b'+', 0x07, 0xeb, 0xa2, 0x1f, 0x6b]
+        );
+        assert_eq!(marshal_integer(7).unwrap(), [0x04, 0x08, b'i', 0x0c]);
+    }
 
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()

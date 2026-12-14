@@ -631,6 +631,32 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   answers, headers, bodies, sessions, users and identities, and all 35 requests Google read are the
   same).
 
+## Worker status (AI jobs in Rust)
+
+- `AiCircuit.queue_size` and the front door's backpressure read count `rust_<queue>` with
+  `<queue>`, first, so a job that moves to the Rust worker stays under `AI_QUEUE_LIMIT`.
+- `StaleWorkSweeperJob` (`worker/sweeper.rs`): all six models' `fail_stale!`, the same locks,
+  conditional updates and `UsageGate.refund!`; a sent application waiting for its charge
+  (`UsageGate.allow!`) sends the job back to Rails untouched. Switch
+  `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB`, off with `SEERA_RUST_WORKER` (default off).
+- `CvImportJob`, `LinkedinImportJob` (`worker/imports.rs`) on Bedrock (`worker/bedrock.rs`: the
+  Converse body and SigV4 RubyLLM makes, its error classes and retries, `AiCircuit` on the same
+  Solid Cache rows, the Jev check and the strong-model retry), plain Sidekiq payloads,
+  `sidekiq_retry_in` and `sidekiq_retries_exhausted`. Prompts read at start from the Ruby job files
+  under `SEERA_ROOT` (the front-door image stage has no packs/). What differs (a JSON parse error's
+  wording, no backtrace, no Sentry) is in the README.
+- `AiTranslationJob` (`worker/translation.rs`): summary and job-description translations, the
+  résumé summary write, retryable/final failures with the same `error_code`, refunds, dirty-record
+  failure saves; no `translation_id`, work experiences and invalid résumés go back to Rails.
+- `CvAnalysisJob` (`worker/analysis.rs`): both parts streamed over ConverseStream (event stream
+  frames decoded in `bedrock.rs`), the progress tracker, Jev and the strong model, retries.
+- Checks: rust/fixtures/worker-cross-check 117/117 (A-G), cargo fmt/clippy/test, rubocop.
+- Every switch off by default (`SEERA_RUST_WORKER`); config/deploy.yml untouched.
+- Not yet: `CvGeneratorJob`/`CvGenerator::*` and `CvBuilderPdfJob` (both render the PDF; the Rust
+  renderer, PR #159, is not on main), `Coach::TurnJob` (left in Rails on purpose). The front-door
+  replay was not re-run for these commits: `bin/rust-record` did not finish in 50 minutes on the
+  shared machine (no HTTP unit changed; the only front-door change is the backpressure `LLEN`).
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy. One job class: `RUST_ANYTHING_JOB_<CLASS>=original`; every job: `SEERA_RUST_WORKER=off`.

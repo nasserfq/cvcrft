@@ -45,7 +45,9 @@ States: closed → open (5 provider failures — throttling, 5xx, timeouts, lost
   CV and LinkedIn import, coach message and coach import. While `AiCircuit.busy?` (open, or the job's
   Sidekiq queue holds more than `AI_QUEUE_LIMIT`, default 200) it answers 429 JSON or redirects back
   with `ux_i18n.ai_busy` and `Retry-After`. Nothing is saved or charged.
-- Jobs: while open, `AiModel.ask` raises `AiCircuit::OpenError` without calling the provider. It is
+- Jobs: while open, `AiModel.ask` raises `AiCircuit::OpenError` without calling the provider (the
+  Rust worker's import, translation and analysis jobs too, `rust/app/src/worker/bedrock.rs`, which also counts failures and
+  opens the breaker on the same Solid Cache rows). It is
   retryable everywhere: rows stay `processing` (translation gets `error_code: ai_unavailable`), nothing
   is charged or refunded, and `sidekiq_retry_in` waits `AiCircuit.retry_delay` (60–90 s) so the retry
   lands after the breaker closes. Retries exhausted → the usual `failed` + refund.
@@ -54,7 +56,8 @@ States: closed → open (5 provider failures — throttling, 5xx, timeouts, lost
 - Regenerate runs inline: an `OpenError` refunds, releases the claim and shows `ux_i18n.ai_busy`.
 - The Rust front door's AI requests (`rust/app/src/units/ai_writes/`) read the same state before
   answering: the `ai_circuit:open_until` Solid Cache row (an expired one deleted, as `Rails.cache.read`
-  does) and `LLEN queue:<queue>` against `AI_QUEUE_LIMIT`. They never write the breaker. A change to
+  does) and `LLEN queue:<queue>` plus `LLEN queue:rust_<queue>` (the Rust worker's twin, which
+  `AiCircuit.queue_size` counts too) against `AI_QUEUE_LIMIT`. They never write the breaker. A change to
   `OPEN_KEY`, the cache format or `busy?` must change them too.
 
 ## StaleWorkSweeperJob
@@ -66,6 +69,14 @@ CvGeneration and AiTranslation have partial `updated_at` indexes whose `WHERE` m
 query (`status = 'processing'`, `status IN UNFINISHED_STATUSES`); change both together.
 `CvGeneration::MAX_PROCESSING_TIME` = `STALE_AFTER + 10.minutes` (40 min) is the longest a row can stay
 unfinished; pollers use it.
+- The Rust worker can run it (`rust/app/src/worker/sweeper.rs`, switch
+  `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker):
+  the same queries, row locks, conditional updates and `fail_*!` writes in the same order, and
+  `UsageGate.refund!` as Rails makes it (the charge found by its ledger key, `Credits.grant!` of its
+  amount under `refund:<ledger key>`, user row lock). While a `sent` application waits for its charge
+  (`Sender#charge!`, `UsageGate.allow!`) the job goes back to Rails before anything is written. A
+  change to any model's `fail_stale!`/`fail_*!`, `refund_overage`, `refund!` or `MODEL_NAMES` must
+  change it too, or set the switch to `original`.
 
 ## CV generation
 
@@ -132,6 +143,14 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   (`extracted_text` encrypted as `encrypts` does), then `CvAnalysisJob` pushed. A failed push fails the
   row as the action's `rescue` does (`fail_unfinished!`). A change to `create`, the model's defaults or
   validations, the job's arguments or `sidekiq_options` must change it too, or set the switch to `original`.
+- The Rust worker can run the job (`rust/app/src/worker/analysis.rs`, switch
+  `RUST_ANYTHING_JOB_CV_ANALYSIS_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker): the same
+  early return, `mark_processing!`, both parts streamed side by side (ConverseStream, `bedrock.rs`),
+  `progress` written as `ProgressTracker` does (5-95, only up, every 0.75 s at most), the first failure in
+  `PARTS` order raised, `merge_parts`, `mark_completed!`, `sidekiq_retry_in` (the breaker's delay, else
+  Sidekiq's) and `sidekiq_retries_exhausted` (`fail_unfinished!`). Intermediate `progress` values depend
+  on timing in both. A change to the job, `ProgressTracker`, the model's `mark_*!`/validations or
+  `AiModel` must change it too, or set the switch to `original`.
 
 ## AI translation
 
@@ -161,6 +180,18 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Status: `GET /api/translation_status/:job_id`, answered from the row; 404 `not_found` if none.
 - Pollers: `pollTranslation` in `app/frontend/components/MultiStepResumeForm.jsx` — 1 s × 30, then 5 s,
   up to 45 min; the result is applied to form state even after the "taking longer" notice.
+- The Rust worker can run the job (`rust/app/src/worker/translation.rs`, switch
+  `RUST_ANYTHING_JOB_AI_TRANSLATION_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker):
+  the same `pending → processing` conditional update, early return on a finished row, prompts (read
+  from the Ruby file), `AiModel.complete` through the same breaker rows, retryable failures kept
+  `processing` with `retryable_error`/`last_error`/`error_code`, other failures `failed` with the same
+  `error_code` and refund (a failed success save keeps its assigned quality, tokens and metadata, as
+  Rails' dirty record does), the résumé summary and the completed row in one transaction,
+  `sidekiq_retry_in` and `sidekiq_retries_exhausted`. `metadata.backtrace` is `[]`. Jobs without
+  `translation_id`, work-experience translations and a résumé that is gone or invalid go back to Rails
+  before anything is written. A change to the job, `AiTranslation`'s validations, `fail_unfinished!`,
+  `ProfessionalSummaryText` or `Resume`'s summary validations must change it too, or set the switch
+  to `original`.
 
 ## CV import and LinkedIn import
 
@@ -188,6 +219,13 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `create`, `charge_key`, `fail_active!`, the job's arguments or `sidekiq_options` must change it too.
 - Pollers: `CvImportModal.jsx` 2 s, after 3 min "taking longer" + "Check again" and 10 s polls (never a
   false failure); LinkedIn `status.html.erb` via `SeeraProgress.poll` (180 s, then "Check again").
+- The Rust worker can run both jobs (`rust/app/src/worker/imports.rs`, switches
+  `RUST_ANYTHING_JOB_CV_IMPORT_JOB` / `RUST_ANYTHING_JOB_LINKEDIN_IMPORT_JOB`, only with
+  `SEERA_RUST_WORKER=on`; rust/README.md Worker): the same early return on a terminal row,
+  `mark_processing!`, `mark_completed!` under the row lock unless terminal, `sidekiq_retry_in` and
+  `sidekiq_retries_exhausted` (`fail_active!` with the error's message, then `refund_overage`), and
+  `AiModel.complete` through the same breaker rows. A change to the jobs, the models' validations,
+  `fail_active!` or `AiModel` must change it too, or set the switches to `original`.
 
 ## Resume draft
 

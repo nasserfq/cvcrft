@@ -89,6 +89,14 @@ class AiCircuitTest < ActiveSupport::TestCase
     end
   end
 
+  test "the queue size counts the Rust worker's rust_ twin of the queue" do
+    2.times { |i| Sidekiq::Client.push("class" => "CvAnalysisJob", "queue" => "default", "args" => [ i ]) }
+    2.times { |i| Sidekiq::Client.push("class" => "CvAnalysisJob", "queue" => "rust_default", "args" => [ i ]) }
+
+    assert_equal 4, AiCircuit.queue_size("default")
+    with_queue_limit("3") { assert AiCircuit.busy?(queue: "default") }
+  end
+
   test "the queue limit defaults to 200" do
     with_queue_limit(nil) { assert_equal 200, AiCircuit.queue_limit }
   end
