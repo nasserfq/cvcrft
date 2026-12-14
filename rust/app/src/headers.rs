@@ -60,6 +60,12 @@ impl Rails {
         }
         headers.insert(header::STRICT_TRANSPORT_SECURITY, HSTS);
     }
+
+    /// What a Rack middleware's answer gets on its way out (no controller): the CSP and HSTS.
+    pub fn middleware_headers(&self, headers: &mut HeaderMap) {
+        headers.insert(header::CONTENT_SECURITY_POLICY, self.csp.clone());
+        headers.insert(header::STRICT_TRANSPORT_SECURITY, HSTS);
+    }
 }
 
 /// config/initializers/content_security_policy.rb as production builds it (no development

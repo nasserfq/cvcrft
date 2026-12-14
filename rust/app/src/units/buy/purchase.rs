@@ -22,9 +22,10 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::Value as Json;
 
-use super::moyasar::{Answer, Moyasar, Unstored};
+use super::moyasar::{Answer, Moyasar, Rb, Unstored};
 use super::{Buy, back_location, rate_limit_key};
 use crate::effects::pg::timestamp;
+use crate::effects::sentry_report::{RubyError, Scope};
 use crate::original::{self, Original};
 use crate::rails_session::SessionUser;
 use crate::units::billing::PACKS;
@@ -80,6 +81,64 @@ impl Payments {
             return Err(self.buy.not_found(visit));
         }
         Ok(Some(user))
+    }
+
+    /// `Rails.logger.error(line)`: the log line, and Sentry's log item when it sends.
+    pub(super) fn log_error(&self, scope: &Scope<'_>, switch: &str, line: &str) {
+        eprintln!("front door: {switch}: {line}");
+        if let Some(reporter) = self.moyasar.reporter() {
+            reporter.log_error(scope, line);
+        }
+    }
+
+    /// An exception the action does not rescue: Rails' 500 page, and the error event
+    /// sentry-rails sends when Sentry sends.
+    pub(super) fn raised(
+        &self,
+        scope: &Scope<'_>,
+        switch: &str,
+        visit: &Visit,
+        error: &RubyError,
+    ) -> Response {
+        eprintln!("front door: {switch}: {error}");
+        if let Some(reporter) = self.moyasar.reporter() {
+            reporter.exception(scope, error);
+        }
+        self.buy.server_error(visit)
+    }
+}
+
+/// What a database error raises in Rails, as near as Rust can name it.
+pub(super) fn db_error(why: &sqlx::Error) -> RubyError {
+    RubyError::new(
+        "ActiveRecord::StatementInvalid",
+        format!("PG::Error: {why}"),
+    )
+}
+
+/// What `Hash#fetch(key)` raises on Moyasar's answer (`Rb::fetch`'s class).
+fn fetch_error(class: &str, key: &str, invoice: &Rb) -> RubyError {
+    match class {
+        "KeyError" => RubyError::new("KeyError", format!("key not found: \"{key}\"")),
+        "TypeError" => RubyError::new("TypeError", "no implicit conversion of String into Integer"),
+        _ => RubyError::new(
+            "NoMethodError",
+            format!("undefined method `fetch' for {}", receiver(invoice)),
+        ),
+    }
+}
+
+/// How Ruby 3.3's NoMethodError names a receiver.
+pub(super) fn receiver(value: &Rb) -> &'static str {
+    match value {
+        Rb::Nil => "nil",
+        Rb::True => "true",
+        Rb::False => "false",
+        Rb::Int(_) => "an instance of Integer",
+        Rb::Float(_) => "an instance of Float",
+        Rb::Str(_) => "an instance of String",
+        Rb::Array(_) => "an instance of Array",
+        Rb::Hash(_) => "an instance of Hash",
     }
 }
 
@@ -146,6 +205,17 @@ async fn purchase(
     };
     let back = back_location(headers, &write.base_url)?;
     let key = rate_limit_key("credits", "purchase", user.id)?;
+    // The request's trace, as Rails' Sentry middleware starts it.
+    let trace = payments.moyasar.trace(headers)?;
+    let request_id = write.visit.request_id();
+    let scope = Scope {
+        trace: &trace,
+        transaction: "CreditsController#purchase",
+        method: "POST",
+        url: format!("{}{PURCHASE_PATH}", write.base_url),
+        headers,
+        request_id: request_id.to_str().unwrap_or_default(),
+    };
     let now = SystemTime::now();
 
     let count = buy
@@ -184,8 +254,7 @@ async fn purchase(
     let id = match inserted {
         Ok(id) => id,
         Err(why) => {
-            eprintln!("front door: {PURCHASE_SWITCH}: creating the purchase: {why}");
-            return Some(buy.server_error(&visit));
+            return Some(payments.raised(&scope, PURCHASE_SWITCH, &visit, &db_error(&why)));
         }
     };
     let body = serde_json::json!({
@@ -198,20 +267,24 @@ async fn purchase(
     })
     .to_string();
 
-    let invoice = match payments.moyasar.create_invoice(body).await {
+    let invoice = match payments.moyasar.create_invoice(body, &trace).await {
         Answer::Data(invoice) => invoice,
         Answer::Error(why) => {
-            eprintln!("front door: {PURCHASE_SWITCH}: [billing] checkout failed: {why}");
-            if !mark_failed(payments, id).await {
-                return Some(buy.server_error(&visit));
+            if let Err(error) = mark_failed(payments, id).await {
+                return Some(payments.raised(&scope, PURCHASE_SWITCH, &visit, &error));
             }
+            let line = format!("[billing] checkout failed: {why}");
+            payments.log_error(&scope, PURCHASE_SWITCH, &line);
             let text = buy.text(locale, "billing.checkout_failed");
             return Some(buy.redirect(visit, &base_url, "alert", text, "/credits"));
         }
-        Answer::Raised(why) => {
-            eprintln!("front door: {PURCHASE_SWITCH}: purchase {id}: {why}");
-            mark_failed(payments, id).await;
-            return Some(buy.server_error(&visit));
+        Answer::Raised(error) => {
+            // `update_columns` in the rescue: its own failure would replace the exception.
+            let error = match mark_failed(payments, id).await {
+                Ok(()) => error,
+                Err(failed) => failed.caused_by(error),
+            };
+            return Some(payments.raised(&scope, PURCHASE_SWITCH, &visit, &error));
         }
     };
     // `invoice.fetch("id")`, `invoice.fetch("url")`, then `update!` of both.
@@ -224,18 +297,30 @@ async fn purchase(
                         "front door: {PURCHASE_SWITCH}: DIFF purchase {id}: Moyasar's invoice id \
                          or url is not a string, number or nil; Rails would store its printout"
                     );
+                    Err(RubyError::new(
+                        "RuntimeError",
+                        "front door: Moyasar's invoice id or url is not a string, number or nil",
+                    ))
+                } else {
+                    // Text Postgres refuses (a NUL, bytes that are not UTF-8).
+                    Err(RubyError::new(
+                        "ActiveRecord::StatementInvalid",
+                        "PG::CharacterNotInRepertoire: ERROR:  invalid byte sequence",
+                    ))
                 }
-                Err("ActiveRecord::StatementInvalid".to_string())
             }
         },
-        (Err(raise), _) | (_, Err(raise)) => Err(raise.to_string()),
+        (Err(raise), _) => Err(fetch_error(raise, "id", &invoice)),
+        (_, Err(raise)) => Err(fetch_error(raise, "url", &invoice)),
     };
     let url = match saved {
         Ok(url) => url,
-        Err(why) => {
-            eprintln!("front door: {PURCHASE_SWITCH}: purchase {id}: {why}");
-            mark_failed(payments, id).await;
-            return Some(buy.server_error(&visit));
+        Err(error) => {
+            let error = match mark_failed(payments, id).await {
+                Ok(()) => error,
+                Err(failed) => failed.caused_by(error),
+            };
+            return Some(payments.raised(&scope, PURCHASE_SWITCH, &visit, &error));
         }
     };
     // `redirect_to purchase.checkout_url, allow_other_host: true`.
@@ -246,7 +331,11 @@ async fn purchase(
         Some(location) if location.contains('\x7f') => {
             // Rails sends a DEL in the header; the http crate refuses to.
             eprintln!("front door: {PURCHASE_SWITCH}: DIFF purchase {id}: Location {location:?}");
-            Some(buy.server_error(&visit))
+            let error = RubyError::new(
+                "RuntimeError",
+                "front door: a DEL in the checkout URL, which Rails would send",
+            );
+            Some(payments.raised(&scope, PURCHASE_SWITCH, &visit, &error))
         }
         Some(location) => {
             let error = buy.server_error(&visit);
@@ -254,8 +343,17 @@ async fn purchase(
         }
         None => {
             // `redirect_to nil` or an unsafe URL: ActionControllerError, UnsafeRedirectError.
-            eprintln!("front door: {PURCHASE_SWITCH}: purchase {id}: cannot redirect to {url:?}");
-            Some(buy.server_error(&visit))
+            let error = match &url {
+                None => RubyError::new(
+                    "ActionController::ActionControllerError",
+                    "Cannot redirect to nil!",
+                ),
+                Some(url) => RubyError::new(
+                    "ActionController::Redirecting::UnsafeRedirectError",
+                    format!("The redirect URL {url} contains one or more invalid characters"),
+                ),
+            };
+            Some(payments.raised(&scope, PURCHASE_SWITCH, &visit, &error))
         }
     }
 }
@@ -267,7 +365,7 @@ async fn save_invoice(
     id: i64,
     invoice_id: Option<String>,
     url: Option<String>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, RubyError> {
     if invoice_id.is_none() && url.is_none() {
         return Ok(None);
     }
@@ -285,13 +383,13 @@ async fn save_invoice(
     .bind(timestamp(SystemTime::now()))
     .execute(payments.buy.ledger.pool())
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| db_error(&e))?;
     Ok(url)
 }
 
-/// `purchase.update_columns(status: "failed", updated_at: Time.current)`. False when it failed
+/// `purchase.update_columns(status: "failed", updated_at: Time.current)`. `Err` when it failed
 /// (Rails raises that error instead).
-async fn mark_failed(payments: &Payments, id: i64) -> bool {
+async fn mark_failed(payments: &Payments, id: i64) -> Result<(), RubyError> {
     let done = sqlx::query(
         "UPDATE \"credit_purchases\" SET \"status\" = 'failed', \"updated_at\" = $2::timestamp \
          WHERE \"credit_purchases\".\"id\" = $1",
@@ -301,10 +399,10 @@ async fn mark_failed(payments: &Payments, id: i64) -> bool {
     .execute(payments.buy.ledger.pool())
     .await;
     match done {
-        Ok(_) => true,
+        Ok(_) => Ok(()),
         Err(why) => {
             eprintln!("front door: {PURCHASE_SWITCH}: marking purchase {id} failed: {why}");
-            false
+            Err(db_error(&why))
         }
     }
 }

@@ -143,6 +143,9 @@ enum Accepts {
     Write(bool),
     /// A form posted with POST or DELETE whose answer is a redirect: no format read, no `Vary`.
     Form,
+    /// A GET (no body) whose answer is a redirect, whatever it accepts: a sign-in provider sending
+    /// the visitor back (no format read, no `Vary`).
+    Return,
 }
 
 /// Which sessions a unit serves.
@@ -158,6 +161,9 @@ enum Sessions {
     /// No Warden user: what `Anonymous` allows, a `user_return_to` and a flash of `notice` and
     /// `alert` texts (the login page, which shows them).
     Flashed,
+    /// A social sign-in under way: what `Flashed` allows but no flash, and what OmniAuth and
+    /// `before_request_phase` keep between the request phase and the callback (`social`).
+    Social,
 }
 
 /// A flash the login page shows: `flash[:notice]` and `flash[:alert]` after
@@ -260,6 +266,33 @@ impl Visit {
             None => None,
         };
         Some(visit)
+    }
+
+    /// The POST that starts a social sign-in (OmniAuth's request phase, a Rack middleware): as
+    /// `read_anonymous_form`, also with what an earlier sign-in left in the session
+    /// (`Sessions::Social`).
+    pub fn read_social_form(req: &Request, keys: &Keys) -> Option<Self> {
+        if req.method() != Method::POST {
+            return None;
+        }
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Social, &[], Accepts::Form)?;
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some(visit)
+    }
+
+    /// A provider's callback (a GET with the query keys in `harmless`, which `param` reads), on a
+    /// session `Sessions::Social` allows. The CSRF token is left as it is.
+    pub fn read_social_callback(req: &Request, keys: &Keys, harmless: &[&str]) -> Option<Self> {
+        let (visit, _) = Self::read_as(req, keys, Sessions::Social, harmless, Accepts::Return)?;
+        Some(visit)
+    }
+
+    /// `session[key] = value`.
+    pub fn put(&mut self, key: &str, value: Json) {
+        self.session.insert(key.to_string(), value);
     }
 
     /// The session's `key` when it holds a string.
@@ -383,6 +416,7 @@ impl Visit {
                 [Method::POST, Method::PATCH, Method::PUT, Method::DELETE].contains(method)
             }
             Accepts::Form => method == Method::POST || method == Method::DELETE,
+            Accepts::Return => method == Method::GET && !headers::has_body(headers),
             Accepts::Html | Accepts::Json(_) => {
                 (method == Method::GET || method == Method::HEAD) && !headers::has_body(headers)
             }
@@ -399,7 +433,7 @@ impl Visit {
             Accepts::Json(true) | Accepts::Write(true) => (Format::Json, false),
             Accepts::Json(false) | Accepts::Write(false) => json_accept(headers)?,
             // A form's answer is a redirect, which reads no format and sends no `Vary`.
-            Accepts::Form => (Format::Html, false),
+            Accepts::Form | Accepts::Return => (Format::Html, false),
         };
         let query = if sessions == Sessions::Admin {
             Query {
@@ -428,6 +462,7 @@ impl Visit {
         let user = match sessions {
             Sessions::Anonymous if anonymous(&session) => None,
             Sessions::Flashed if flashed(&session) => None,
+            Sessions::Social if social(&session) => None,
             Sessions::SignedIn if signed_in(&session) => Some(WardenUser::from_session(&session)?),
             Sessions::Admin if anonymous(&session) || signed_in(&session) => None,
             _ => return None,
@@ -692,6 +727,35 @@ impl Visit {
         self.finish(site, StatusCode::FOUND, response)
     }
 
+    /// The redirect a Rack middleware answers before any controller (OmniAuth's
+    /// `Rack::Response#redirect`): `body` as given, `text/plain`, `no-cache` from Rack::ETag, the
+    /// session cookie, the CSP and HSTS, the request id and runtime; no controller headers and no
+    /// locale cookie (`switch_locale` does not run).
+    pub fn middleware_redirect(
+        self,
+        site: &Site,
+        location: &str,
+        body: String,
+    ) -> Option<Response> {
+        let mut response = Response::new(Body::from(body));
+        *response.status_mut() = StatusCode::FOUND;
+        let out = response.headers_mut();
+        out.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/plain; charset=utf-8"),
+        );
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
+        out.insert(header::LOCATION, HeaderValue::from_str(location).ok()?);
+        if let Some(session) = self.session_to_write() {
+            let cookie = site.keys.session_set_cookie(&session, self.now);
+            out.append(header::SET_COOKIE, HeaderValue::from_str(&cookie).ok()?);
+        }
+        site.rails.middleware_headers(out);
+        out.insert("x-request-id", self.request_id);
+        out.insert("x-runtime", headers::runtime(self.started));
+        Some(response)
+    }
+
     /// `render json: body, status:`: with an ETag for 200 and 201 (Rack::ETag), `no-cache` and
     /// none (so no 304 either) for any other status; no body for a HEAD.
     pub fn respond_json_status(
@@ -803,6 +867,21 @@ fn signed_in(session: &Map<String, Json>) -> bool {
             "user_return_to" => value.is_string(),
             _ => plain_session_entry(key, value),
         })
+}
+
+/// A session a social sign-in may go on with: what `anonymous` allows, a `user_return_to` (kept as
+/// it is), and what the request phase stores: `omniauth.params` (a hash), `omniauth.origin` and
+/// `omniauth.state` (strings), `social_privacy_consent` (`true` or `false`) and `social_return_to`
+/// (a string). No flash, no Warden user.
+fn social(session: &Map<String, Json>) -> bool {
+    session.iter().all(|(key, value)| match key.as_str() {
+        "user_return_to" | "omniauth.origin" | "omniauth.state" | "social_return_to" => {
+            value.is_string()
+        }
+        "omniauth.params" => value.is_object(),
+        "social_privacy_consent" => value.is_boolean(),
+        _ => plain_session_entry(key, value),
+    })
 }
 
 /// A session the login page may serve: what `anonymous` allows, a `user_return_to` (kept as it

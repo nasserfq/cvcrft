@@ -10,13 +10,18 @@
 //!   Redis as `Sidekiq::Client` pushes it.
 //! - `sentry`: the `trace_propagation_headers` sentry-sidekiq adds to every job, with or without a
 //!   DSN (the request's new trace).
+//! - `sentry_report`: the error events and error logs sentry-rails sends for an action, through
+//!   the DSN's envelope endpoint.
+//! - `https`: the TLS setup outgoing HTTPS calls share.
 //! - `remote_ip`: `request.remote_ip` (ActionDispatch::RemoteIp), which rate limits key on.
 //!
 //! A unit decides everything that could send the request to Rails before its first write: once
 //! Rust has written, it answers.
 
+pub mod https;
 pub mod pg;
 pub mod remote_ip;
 pub mod sentry;
+pub mod sentry_report;
 pub mod sidekiq;
 pub mod solid_cache;

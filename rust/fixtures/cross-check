@@ -57,3 +57,15 @@ rust/fixtures/coach-writes-cross-check
 # The Rust worker (`seera worker`) against Rails' jobs: the handoff, SendOtpEmailJob's SES request
 # (a local sink) and DataRetentionJob's rows.
 rust/fixtures/worker-cross-check
+
+# Buying over HTTPS, Rails and Rust in turn through a running front door (release build), Moyasar
+# a local TLS sink whose CA only those processes trust.
+rust/fixtures/moyasar-tls-cross-check
+
+# Buying with SENTRY_DSN set, Rails and Rust in turn: the same failures reach a local Sentry as
+# equivalent error events and logs, and Moyasar gets an `http.client` span's trace headers.
+rust/fixtures/moyasar-sentry-cross-check
+
+# Google sign-in, Rails and Rust in turn through a running front door (release build), Google a
+# local fake reached through GOOGLE_OAUTH_URL.
+rust/fixtures/google-cross-check

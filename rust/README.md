@@ -125,10 +125,11 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
 | Send code | `RUST_ANYTHING_UNIT_SEND_OTP` | `AuthController#send_otp` (`POST /auth/send_otp`) for a visitor who is not signed in: both rate limits in Solid Cache, the code's row, `SendOtpEmailJob` in Sidekiq, the flash and the redirect. See Email code |
 | Verify code | `RUST_ANYTHING_UNIT_VERIFY_OTP` | `AuthController#verify_otp` (`POST /auth/verify_otp`) for a visitor who is not signed in: the rate limit, `verify!`, the user and their consent, Devise's sign-in on the session, the flash and the redirect. See Email code |
+| Google sign-in | `RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN` | OmniAuth's `google_oauth2` request phase (`POST /users/auth/google_oauth2`) and callback with `Users::OmniauthCallbacksController#google_oauth2` (`GET /users/auth/google_oauth2/callback`) for a visitor who is not signed in: the state, Google's three calls, SocialSignIn, Devise's sign-in. On only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. See Google sign-in |
 | AI translate | `RUST_ANYTHING_UNIT_AI_TRANSLATE` | `Api::TranslationsController#translate_professional_summary` and `#translate_job_descriptions` (`POST /api/translate_*`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the row and `AiTranslationJob` in Sidekiq. See AI requests |
 | AI generate | `RUST_ANYTHING_UNIT_AI_GENERATE` | `CvGenerationsController#create` (JSON, as the new page posts it), `#retry`, `#cancel` and `#regenerate` where no AI runs (`POST /cv_generations`, `/cv_generations/:id/retry`, `/cv_generations/:id/cancel`, `/cv_generations/:id/regenerate`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the `cv_generations` row and `CvGeneratorJob` in Sidekiq. See AI requests |
 | Coupons | `RUST_ANYTHING_UNIT_REDEEM_COUPON` | `ProfilesController#redeem_coupon` (`POST /profile/redeem_coupon`) for a signed-in user: the rate limit, `CouponService.redeem` (config/coupons.yml, the Redis redemption set, the bonus grant), the flash and the redirect. See Buying |
-| Buy credits | `RUST_ANYTHING_UNIT_CREDITS_PURCHASE` | `CreditsController#purchase` (`POST /credits/purchase`): the rate limit, the pending purchase, Moyasar's invoice, the redirect to its checkout. Off unless `MOYASAR_API_URL` is plain `http://` and `SENTRY_DSN` unset. See Buying |
+| Buy credits | `RUST_ANYTHING_UNIT_CREDITS_PURCHASE` | `CreditsController#purchase` (`POST /credits/purchase`): the rate limit, the pending purchase, Moyasar's invoice, the redirect to its checkout, over HTTPS (or plain `http://`). Off while `SENTRY_DSN` is set. See Buying and Buying over HTTPS |
 | Purchase complete | `RUST_ANYTHING_UNIT_CREDITS_COMPLETE` | `CreditsController#complete` (`GET /credits/complete`): `Checkout#settle!` (the invoice fetch, the grant, paid or failed) and the flash. Off as Buy credits. See Buying |
 | LinkedIn writes | `RUST_ANYTHING_UNIT_LINKEDIN_WRITES` | `LinkedinImportsController#update`, `#save_to_cv` (when the résumé exists) and `#destroy` (`PATCH`/`DELETE /linkedin-import/:id`, `POST /linkedin-import/:id/save-to-cv`). See LinkedIn import writes |
 | CV import | `RUST_ANYTHING_UNIT_CV_IMPORT` | `CvImportsController#create` (`POST /cv-import`, the builder's import dialog) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the PDF's text (`pdf_reader`), the encrypted `cv_imports` row, the free use (or the row destroyed at the limit) and `CvImportJob` in Sidekiq. See CV uploads |
@@ -147,7 +148,7 @@ make what Rails makes, and gzip requests are answered by Rust too.
 Not ported yet, and why (the admin panel's read pages, the imports and AI tools polling
 endpoints, the Coach and Seera Apply pages, the email code and the résumé page, list JSON, new,
 drafts, delete, item forms, update and create are in Rust, see their sections):
-`PATCH /locale/:locale` (saves a signed-in user's locale), social sign-in (see Sign-in), the uploads
+`PATCH /locale/:locale` (saves a signed-in user's locale), Apple and LinkedIn sign-in (see Sign-in), the uploads
 and AI requests (see Imports and AI tools), the HTML pages for signed-in visitors other than the
 résumé edit, résumé, Coach and Seera Apply pages (the app layout and its signed-in header are
 ported for them; each page's view is
@@ -454,9 +455,11 @@ to the login page), a remembered user, analytics consent, other body keys (`loca
 Stays in Rails, and why:
 
 - `POST /auth/send_otp` and `POST /auth/verify_otp` moved to Rust later: see Email code.
-- Google, Apple and LinkedIn sign-in (`/users/auth/*`, `/auth/apple/form_post`): OmniAuth keeps
-  its `state` (and Apple's nonce) in the session and checks it on the callback, which also talks
-  to the provider. Rust only prints the buttons; OmniAuth answers them.
+- Google sign-in moved to Rust later: see Google sign-in.
+- Apple and LinkedIn sign-in (`/users/auth/apple*`, `/users/auth/linkedin*`,
+  `/auth/apple/form_post`): Apple posts its callback cross-site (`form_post`, bounced through
+  `/auth/apple/form_post`), signs its client secret with ES256 per request and checks a nonce
+  against its JWKS; LinkedIn is another strategy (OpenID). Neither follows Google's pattern.
 - `GET /auth/status` (no caller found) and every other accounts route.
 
 Cases (`login-*`, `logout-*` in `inputs/auth.jsonl`): Arabic and English, the locale cookie, a
@@ -1083,13 +1086,8 @@ Moyasar's error message → `failed` and "checkout failed"; anything raised → 
 `complete` reads the user's purchase; paid or without an invoice → the flash; else `settle!`: the
 invoice fetch, then under `FOR UPDATE` `failed` (expired, failed, canceled, from pending) or the
 grant (`purchase:<id>`, metadata pack and invoice id) and `paid`; then "credits added" or "pending".
-Both units stay off (`off:` in the log, Rails answers) unless `MOYASAR_API_URL` is plain `http://`
-and `SENTRY_DSN` is unset: Rust has no TLS client for Moyasar, and with a DSN Rails reports these
-actions' exceptions and `Rails.logger.error` lines to Sentry (and Net::HTTP's `sentry-trace` names an
-`http.client` span), which Rust does not send. `effects/sentry.rs` gives the email code's job
-headers with a DSN, but the job headers are all Rails reads there; here Sentry itself would miss a
-failed checkout, so the guard stays. Production sets neither, so there Rails keeps both until they
-are ported.
+Both units speak HTTPS to Moyasar (see Buying over HTTPS) and, with `SENTRY_DSN` set as in
+production, report the same failures to Sentry as Rails (see Buying with Sentry).
 The callback stays in shadow (see Billing).
 
 Recording: 24 `coupon-*`, 14 `credits-purchase-*` and 21 `credits-settle-*` cases in
@@ -1197,3 +1195,127 @@ Not ported yet, and why: `StaleWorkSweeperJob` (refunds through `UsageGate`, and
 dispatch, `CvBuilderPdfJob`, the admin's load tests) stay in Rails. Before an AI job moves,
 `AiCircuit.queue_size` (and the front door's `LLEN queue:<queue>`) must count its `rust_` queue
 too, or the backpressure limit stops seeing it.
+
+## Buying over HTTPS
+
+`units/buy/moyasar.rs` talks to Moyasar over TLS as `Billing::MoyasarClient`'s Net::HTTP does with
+`use_ssl: true` and nothing else: `MOYASAR_API_URL` unset means `https://api.moyasar.com/v1`
+(production), `https://` or `http://` either way (`http://` is the recording's sink). reqwest's
+rustls with ring (`rustls-tls-manual-roots`; no OpenSSL, no aws-lc), its `ClientConfig` built in
+`tls_config`:
+
+| | Net::HTTP (Ruby 3.3, OpenSSL) | Rust |
+| --- | --- | --- |
+| trust | OpenSSL's default store: `SSL_CERT_FILE`, `SSL_CERT_DIR`, else the system bundle | the same places through `rustls-native-certs`, read once at start; an unreadable certificate skipped |
+| checks | the chain and the host name (`verify_hostname`) | the same (webpki) |
+| versions, ALPN, sessions | TLS 1.2+, no ALPN, a new session per `Net::HTTP.start` | TLS 1.2 and 1.3, no ALPN, resumption off |
+| timeouts | `open_timeout: 5` (TCP and handshake), `read_timeout: 15` | `connect_timeout` 5 s (the handshake included), `read_timeout` 15 s |
+| `Host` | the port only when not the scheme's (443, 80) | the same |
+| proxy | `http_proxy` (then `HTTP_PROXY`) for both schemes, `no_proxy`, loopback skipped | none: `http_proxy` or `HTTP_PROXY` set turns both units `off` |
+
+The request is the one Moyasar got before over `http://` (request line, Net::HTTP's headers in its
+order, Basic auth, the JSON body, `sentry-trace`/`baggage` as Rails sends them with no DSN); a
+failed handshake or an untrusted peer is an exception Rails does not rescue: the purchase `failed`
+and Rails' 500 page, as before for a refused connection. `cargo test` runs a TLS Moyasar on
+`localhost` with a CA made in the test (rcgen, tokio-rustls): the bytes it reads, and a peer outside
+the trusted roots refused.
+
+`SENTRY_DSN` no longer keeps the units off: see Buying with Sentry.
+
+Cross-check: `fixtures/moyasar-tls-cross-check` makes a CA and a `localhost` certificate (openssl),
+runs `fixtures/moyasar_tls_sink.rb` (a TLS Moyasar: invoices of 1900 made, others 503, every fetch
+paid) and the front door with `MOYASAR_API_URL=https://localhost:<port>/v1` and
+`SSL_CERT_FILE` on that CA (only those processes trust it), once with the units on and once with
+both `original`; `fixtures/moyasar_tls_cross_check.rb` buys as a fresh user on each side (a
+purchase, its completion, a purchase Moyasar refuses) and compares: the three requests Moyasar read
+(request line, headers in order with names case aside, Basic auth, body; each `baggage` what
+sentry-ruby gives for its `sentry-trace`), the answers (status, location, flash), the purchase and
+ledger rows and the balance, and that only Rails' side is in the fallback journal.
+`fixtures/cross-check` runs it. `rails-server` takes `BILLING_TESTERS` from the environment when set.
+
+## Buying with Sentry
+
+`POST /credits/purchase` and `GET /credits/complete` run with `SENTRY_DSN` set (production) and send
+Sentry what sentry-rails sends for the same failures (`app/src/effects/sentry_report.rs`), through the
+DSN's envelope endpoint (`<server><path>/api/<project>/envelope/`, `X-Sentry-Auth` with the DSN's key),
+in the background so the answer never waits. Only while Sentry sends: a DSN and the environment
+`production` (`enabled_environments`); the setup checks of Email code with Sentry apply.
+
+| Failure | Rails (sentry-rails 7.1) | Rust |
+| --- | --- | --- |
+| Moyasar's error, rescued (`[billing] checkout failed: ...`, `settle failed: ...`) and a paid invoice that does not match (`[billing] invoice ... does not match purchase ...`) | a `log` item: level `error`, the line, the trace and controller span, release, environment, `server.address`, origin `auto.log.ruby.std_logger` | the same item; `sentry.sdk.name` is the front door's |
+| an exception the action does not rescue (Rails' 500): a dropped connection, a refused one, a timeout, a TLS failure, Moyasar's odd body, a database error | an `event`: the exception chain (cause first; `detailed_message`, error_highlight's snippet included), mechanism `rails` unhandled, level `error`, transaction `CreditsController#purchase`/`#complete` (source `view`), the request (URL without the query, method, headers and env filtered as `send_default_pii: false` filters them, `assume_ssl`'s two headers, no cookies, no body), the `request_id` tag, an empty user, release, environment, `server_name`, the transaction's root span as the trace context, the dynamic sampling context in the envelope header | the same fields |
+| | the Ruby backtrace and source context, breadcrumbs (SQL, the request), 246 modules, threads, OS and runtime contexts, `platform: ruby` | none of these; `platform: other`, `sdk` the front door's |
+
+So Sentry groups Rust's events by exception type and message, as issues of their own beside Rails'
+(grouped by backtrace): an alert on a Rails issue does not fire for Rust's events of the same failure.
+What Ruby raises is named as Ruby names it: `EOFError` "end of file reached", `Errno::ECONNREFUSED`
+wrapped by "Failed to open TCP connection to host:port (...)", `Net::OpenTimeout`,
+`Net::ReadTimeout`, `Socket::ResolutionError`, `TypeError`/`NoMethodError` from `data['message']`
+with error_highlight's snippet of moyasar_client.rb (checked against the source), `KeyError` for a
+missing `id` or `url`; approximate where Ruby's text depends on the socket or OpenSSL (a TLS failure
+carries rustls' reason, a read timeout `#<TCPSocket:(closed)>`, a database error sqlx's text).
+Net::HTTP's one retry of a GET after an EOF, a reset or a read timeout is reproduced (`complete`
+reads the invoice twice, as Rails does).
+
+The Moyasar calls carry sentry-ruby's Net::HTTP patch headers: with tracing on, `sentry-trace` names a
+new `http.client` span in the request's trace, sampled as the transaction is, and `baggage` the
+transaction's head baggage; with no DSN, the propagation context's, as before. Not sent, as for every
+Rust unit: the request's transaction (with its `http.client` span) and the per-request structured
+log (`CreditsController#purchase` with its timings), so in Sentry the Moyasar span's parent and the
+event's trace have no transaction.
+
+Cross-check: `fixtures/moyasar-sentry-cross-check` (run by `fixtures/cross-check`) runs the TLS
+Moyasar sink with a mode file (`drop` closes without an answer, `garbage` answers 200 with HTML,
+`list` answers 500 with a JSON list) and `fixtures/sentry_sink.rb` behind a dummy DSN, then
+`fixtures/moyasar_sentry_cross_check.rb` makes the same seven requests on each side (a purchase, a
+complete that loses the connection, a complete, a 503, a non-JSON answer, a list body, a dropped
+purchase) and compares per request: the answer (status, location, flash), what Moyasar read (headers
+in order, `sentry-trace` sampled, `baggage` sentry-ruby's for its trace), the error events (fields
+above, headers and env masked for ports and times) and the `[billing]` log items, and that Rails
+reported one event or log for each failure and nothing for a success. Purchase statuses and the
+balance match too. `cargo test` covers the messages Ruby printed for each odd Moyasar body, the
+refused connection, the EOF and its one GET retry, the header filters and the DSN's envelope URL.
+
+## Google sign-in
+
+`RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN` (`app/src/units/google.rs`) answers both of Google's paths for a
+visitor who is not signed in, when Rails has Google on (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`
+set; otherwise neither has the route).
+
+| Path | What Rust does, as Rails does it |
+| --- | --- |
+| `POST /users/auth/google_oauth2` (OmniAuth's request phase) | the forgery check as omniauth-rails_csrf_protection runs it (`verified_request?`, origin included); `omniauth.params` `{}`, `social_privacy_consent` and `social_return_to` (`before_request_phase`), `omniauth.origin` from `Referer` unless it ends with the path, `omniauth.state` `SecureRandom.hex(24)`; `Rack::Response#redirect` to the authorize URL (`access_type=offline`, `client_id`, `prompt=select_account`, `redirect_uri`, `response_type=code`, `scope=email%20profile`, `state`: sorted and escaped as Faraday with oauth2's `%20`), the `Redirecting to ...` body, `text/plain`, the CSP and HSTS but no controller headers and no locale cookie |
+| `GET /users/auth/google_oauth2/callback` | the state compared as omniauth-oauth2 compares it; `omniauth.origin`, `omniauth.params` and `omniauth.state` dropped; the code's grant (`POST` with Basic credentials), `tokeninfo`, the ID token's claims (`iss`, `aud`, `exp`/`nbf` with 60 s of leeway, the required four; no signature, as the strategy), `userinfo` with the Bearer token, each with Faraday's and Net::HTTP's headers in their order, the Sentry patch's two, gzip inflated, a GET retried once after an EOF; SocialSignIn (the linked identity, else the verified email's user by `LOWER(email)`, else a new user with the request's locale, the display name rule and a BCrypt password at cost 12, and the identity, in one transaction with the validations' queries; consent recorded or demanded as `finish` does); Devise's `sign_in` (new session id, CSRF token kept, Warden user); the flash and the redirect to the return path or `/resumes/new`; a refusal to `/login` with the return path and its message |
+| a failure after the code is sent (Google refuses the code, a call fails, the ID token is expired or not for this client, an odd profile) | OmniAuth's `fail!`: the `(google_oauth2) Authentication failure! <key>: <class>, <message>` line (a Sentry log with a DSN), then the failure action's redirect to `/login` with `social_auth.failed`, consent kept, the return path taken |
+
+Rails answers, before Google is called: a wrong or missing state, Google's `error`, no code, any
+query key but `state`, `code`, `scope`, `authuser`, `prompt`, `hd`, `iss` and `session_state`, a
+query on the request phase, a session holding anything else (a flash, a Warden user), analytics
+consent (PostHog's `identify` and `capture`), an incoming Sentry trace, a return path Rails would
+refuse in a header, an XHR or HEAD. Once the code is sent Rust answers whatever happens: Google takes
+a code once.
+
+What differs, by design:
+
+| | Rails | Rust |
+| --- | --- | --- |
+| a 3xx from Google | followed (oauth2, up to 5) | `fail!` (`invalid_credentials`); Google sends none |
+| a token answer without `access_token` but with `id_token`, or a negative `expires_in` | uses the ID token as the token, or refreshes | `fail!` (`invalid_credentials`) |
+| an exception's message where Ruby's text depends on the parser or OpenSSL (a body that is not JSON, a TLS failure, `URI.parse` of a picture with other characters, `to_i` on a claim that is no number) | Ruby's | the same class and key, an approximate message |
+| a proxy in `https_proxy` (or `http_proxy` for an `http://` endpoint) | Faraday uses it | the unit stays off |
+
+Checked: `cargo test` (the jwt gem's claim and decode messages, oauth2's error messages and parsing,
+the profile as the strategy reads it, the display name, Faraday's escaping, the endpoints, the Rails
+lines copied) and `fixtures/google-cross-check` (run by `fixtures/cross-check`): a fake Google
+(`fixtures/fake_google.rb`, plain HTTP, reached through `GOOGLE_OAUTH_URL`, which
+`rust/rails-server` sets with dummy credentials from `RUST_RECORD_GOOGLE_URL` and
+`packs/accounts/lib/social_auth.rb` reads for OmniAuth) and the front door, once with the unit on
+and once `original`. Sixteen sign-ins each: new users (Arabic and English), no consent, a linked
+account, an email already registered (with an unsafe return path), a linked account never consented,
+an unverified email, no email, a one-letter name, a refused code, a wrong and a missing state,
+Google's `access_denied`, `tokeninfo` and `userinfo` failing, an expired ID token. Compared: both
+answers' status, headers, `Location` and body, the sessions after each (keys and values, a new
+session id after a sign-in, the CSRF token kept), the users and identities written, and every
+request Google read (method, path, headers in order, body). The replay recording has no Google
+case: Google is off there (no credentials), so the unit is off too.

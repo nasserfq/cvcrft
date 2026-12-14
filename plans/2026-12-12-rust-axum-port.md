@@ -556,6 +556,61 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   `home-session-signed-in` (`Link` preload header, the head-fragment cache flake), the same 3 a
   parallel checkout of main gets; every switch `original` 908/908, 99.1% (900/908).
 
+## Phase 5d status (buying over HTTPS)
+
+- `units/buy/moyasar.rs` speaks HTTPS: reqwest with rustls and ring (no OpenSSL, no aws-lc), the
+  system CA store read as OpenSSL reads it (`SSL_CERT_FILE`, `SSL_CERT_DIR`, the bundle) through
+  `rustls-native-certs`, host name verified, no ALPN, no resumption, `Host` without the scheme's
+  port, Net::HTTP's 5 s connect (handshake included) and 15 s read. `MOYASAR_API_URL` unset now
+  means Moyasar itself, as in Rails; `http://` stays for the recording. New `off:`: `http_proxy` or
+  `HTTP_PROXY` set (Net::HTTP would use it); CI's docker boot sets neither.
+- Kept: the `SENTRY_DSN` guard. Captured from Rails with the Sentry sink, a refused connection's
+  error event carries 106 Ruby frames with source context, the cause chain, 37 breadcrumbs (29 SQL),
+  246 modules: Rust could match class, message, tags, user and request, not the backtrace that
+  Sentry groups by, so its events would be other, poorer issues. Production sets a DSN, so Rails
+  still answers purchase and complete there; this removes the TLS blocker only.
+- Checked: `cargo test` (a TLS Moyasar with a CA made in the test: the request bytes, an untrusted
+  peer refused; the base and proxy rules), `fixtures/moyasar-tls-cross-check` (HTTPS sink, CA
+  trusted through `SSL_CERT_FILE` only; Rust and Rails send Moyasar the same three requests, answer
+  the same and write the same purchase and ledger rows), replay and the switch runs below.
+
+## Phase 5e status (buying with Sentry)
+
+- The `SENTRY_DSN` guard is gone: `POST /credits/purchase` and `GET /credits/complete` run in Rust with
+  a DSN (production). `effects/sentry_report.rs` sends what sentry-rails sends for the same failures,
+  through the DSN's envelope endpoint, in the background: the `[billing]` error lines as log items, and
+  for each exception the action does not rescue (Rails' 500) an error event with the exception chain
+  as Ruby names it (`detailed_message`, error_highlight's snippet), mechanism `rails` unhandled, the
+  transaction, the request filtered as `send_default_pii: false` filters it, the `request_id` tag,
+  release, environment and the trace. The Moyasar calls carry an `http.client` span's headers.
+- Differs by design (rust/README.md, Buying with Sentry): no Ruby backtrace, breadcrumbs or modules,
+  so Sentry groups Rust's events as issues of their own; no transaction or per-request log from Rust.
+- Net::HTTP's one retry of a GET after an EOF, reset or read timeout is reproduced (Rails reads the
+  invoice twice after a dropped connection, so does Rust).
+- Checked: `cargo test`, `fixtures/moyasar-sentry-cross-check` (seven requests, each side's events and
+  logs compared field by field at a local Sentry sink: ok, 5 Sentry items each),
+  `fixtures/moyasar-tls-cross-check` (ok).
+
+## Phase 7c status (Google sign-in)
+
+- `RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN` (`units/google.rs`): OmniAuth's request phase
+  (`POST /users/auth/google_oauth2`: forgery check, the session keys, the authorize redirect) and the
+  callback (`GET /users/auth/google_oauth2/callback`: state, code grant, `tokeninfo`, ID token claims,
+  `userinfo`, SocialSignIn, Devise's sign-in, the flash and redirects, `fail!` with its error log).
+  On only when Rails has Google on (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`). Everything Rails
+  decides before calling Google (a bad state, Google's `error`, analytics consent, odd sessions or
+  queries) stays with Rails; once the code is sent Rust answers.
+- Apple and LinkedIn stay in Rails: Apple's `form_post` bounce, ES256 client secret and nonce, and
+  LinkedIn's OpenID strategy do not follow Google's pattern.
+- `GOOGLE_OAUTH_URL` (packs/accounts/lib/social_auth.rb, set only by `rust/rails-server` from
+  `RUST_RECORD_GOOGLE_URL`) points OmniAuth and Rust at a local fake Google; production leaves it unset.
+- Differs by design (rust/README.md, Google sign-in): a 3xx from Google, a token answer without
+  `access_token` or with a negative `expires_in` fail instead of being followed or refreshed; some
+  exception messages are approximate; a proxy for Google's scheme keeps the unit off.
+- Checked: `cargo test`, `fixtures/google-cross-check` (16 sign-ins per side against `fake_google.rb`:
+  answers, headers, bodies, sessions, users and identities, and all 35 requests Google read are the
+  same).
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy. One job class: `RUST_ANYTHING_JOB_<CLASS>=original`; every job: `SEERA_RUST_WORKER=off`.
