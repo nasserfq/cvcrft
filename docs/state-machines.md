@@ -45,7 +45,9 @@ States: closed → open (5 provider failures — throttling, 5xx, timeouts, lost
   CV and LinkedIn import, coach message and coach import. While `AiCircuit.busy?` (open, or the job's
   Sidekiq queue holds more than `AI_QUEUE_LIMIT`, default 200) it answers 429 JSON or redirects back
   with `ux_i18n.ai_busy` and `Retry-After`. Nothing is saved or charged.
-- Jobs: while open, `AiModel.ask` raises `AiCircuit::OpenError` without calling the provider. It is
+- Jobs: while open, `AiModel.ask` raises `AiCircuit::OpenError` without calling the provider (the
+  Rust worker's import jobs too, `rust/app/src/worker/bedrock.rs`, which also counts failures and
+  opens the breaker on the same Solid Cache rows). It is
   retryable everywhere: rows stay `processing` (translation gets `error_code: ai_unavailable`), nothing
   is charged or refunded, and `sidekiq_retry_in` waits `AiCircuit.retry_delay` (60–90 s) so the retry
   lands after the breaker closes. Retries exhausted → the usual `failed` + refund.
@@ -192,6 +194,13 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `create`, `charge_key`, `fail_active!`, the job's arguments or `sidekiq_options` must change it too.
 - Pollers: `CvImportModal.jsx` 2 s, after 3 min "taking longer" + "Check again" and 10 s polls (never a
   false failure); LinkedIn `status.html.erb` via `SeeraProgress.poll` (180 s, then "Check again").
+- The Rust worker can run both jobs (`rust/app/src/worker/imports.rs`, switches
+  `RUST_ANYTHING_JOB_CV_IMPORT_JOB` / `RUST_ANYTHING_JOB_LINKEDIN_IMPORT_JOB`, only with
+  `SEERA_RUST_WORKER=on`; rust/README.md Worker): the same early return on a terminal row,
+  `mark_processing!`, `mark_completed!` under the row lock unless terminal, `sidekiq_retry_in` and
+  `sidekiq_retries_exhausted` (`fail_active!` with the error's message, then `refund_overage`), and
+  `AiModel.complete` through the same breaker rows. A change to the jobs, the models' validations,
+  `fail_active!` or `AiModel` must change it too, or set the switches to `original`.
 
 ## Resume draft
 

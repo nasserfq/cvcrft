@@ -1147,6 +1147,7 @@ on its own switch, and one job runs in one of the two.
 | `SendOtpEmailJob` | `RUST_ANYTHING_JOB_SEND_OTP_EMAIL_JOB` | The code read only while `valid`, `SeeraEmail.otp(code)` (Arabic then English, `app/src/worker/email.rs`, byte for byte Rails' HTML, text and subject, checked against `fixtures/emails/`, written by `fixtures/emails.rb`), sent through SES's `SendEmail` as aws-sdk-ses sends it (`app/src/worker/ses.rs`: the same form body, SigV4, aws-sdk's timeouts and 3 retries, `Aws::SES::Errors::<Code>` on an error answer). Rust takes it only when the credentials hold `aws.access_key_id`, `secret_access_key` and `from_email` (`rails_session::credentials_string`); otherwise its jobs go back to Rails |
 | `DataRetentionJob` | `RUST_ANYTHING_JOB_DATA_RETENTION_JOB` | OTP codes older than a day deleted; failed CV analyses, CV imports and LinkedIn imports older than 30 days deleted and the extracted text of the rest cleared, in batches of 1000; counts logged |
 | `StaleWorkSweeperJob` | `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB` | `app/src/worker/sweeper.rs`: every `MODEL_NAMES` model's `fail_stale!(older_than: 30.minutes.ago)` in order, the same row locks and conditional updates (`fail_processing!`, `fail_unfinished!` with `CvAnalysis`'s validations, `fail_active!`, Seera Apply's `fallback!` and `fail_stale_send`), the same refunds (`UsageGate.refund!`: the charge by its ledger key, given back under `refund:<key>` with `units::billing::record`); counts logged. While a `sent` application waits for its charge (`Sender#charge!`, which is `UsageGate.allow!`), the job goes back to Rails untouched. `cv_generations.metadata` (a `json` column) is written as serde_json writes it: the same hash, but not ActiveSupport's `\u003c` escaping |
+| `CvImportJob`, `LinkedinImportJob` | `RUST_ANYTHING_JOB_CV_IMPORT_JOB`, `RUST_ANYTHING_JOB_LINKEDIN_IMPORT_JOB` | `app/src/worker/imports.rs`: plain `Sidekiq::Job` payloads (`args`); the row by id, terminal ones left alone, `mark_processing!` (validations, a write only on a change), `extracted_text` decrypted (`encrypts`; one Rust cannot read sends the job back), the prompts read when the worker starts from the Ruby job file under `SEERA_ROOT` (its `<<~PROMPT` heredocs; a mirrored line that changed, or a file not there, keeps the job in Rails), `AiModel.complete` on Bedrock (`app/src/worker/bedrock.rs`, below), the reply shaped as `parse_openai_response` does, `mark_completed!` under the row lock. `sidekiq_retry_in` (`AiCircuit.retry_delay` or `10 * (count + 1)`) and `sidekiq_retries_exhausted` (`fail_active!` with the error's message, its refund, `refund_overage`). Rust takes them only with `AI_PROVIDER=bedrock`, `RAILS_ENV=production` (the breaker in Solid Cache), AWS keys, and the column key Rails derives from `SECRET_KEY_BASE` |
 
 The handoff (`app/src/worker/routing.rs`, `lib/rust_job_routing.rb`): a class is Rust's when
 `SEERA_RUST_WORKER=on` (default off), it is in `CLASSES` (the same list in both files; a Rust test
@@ -1189,10 +1190,34 @@ in the retry set as Sidekiq would), DataRetentionJob's rows (Rails' run rolled b
 Rust's, the same rows deleted, cleared and touched), and StaleWorkSweeperJob's (stale and fresh
 rows of all six models, some charged: the same statuses, messages, metadata, touched rows, ledger
 entries and balances; a sent application waiting for its charge sends the job back to Rails).
+The import jobs run against a local fake Bedrock and Jev (never AWS): the same Converse and Jev
+bodies to the same model paths, Rust's requests signed as RubyLLM signs them, the same rows; a Jev
+rejection asks the strong model in both; an unparseable reply waits 10-20 s in the retry set; the
+last retry fails the row and refunds as Rails' `sidekiq_retries_exhausted` does; an open breaker
+sends nothing and waits 60-90 s; a 500 counts one breaker failure in both.
 
-Not ported yet, and why: the AI jobs (`AiTranslationJob`, `CvAnalysisJob`, `CvImportJob`,
-`LinkedinImportJob`, `CvGeneratorJob`, `JobApplications::MatchJob`, `SendJob`: Bedrock's SigV4
-clients, prompts, the breaker and the PDF renderer), `Coach::TurnJob`
+`AiModel` in Rust (`app/src/worker/bedrock.rs`): the Converse request RubyLLM 2.1.1 renders for one
+system and one user text (the same JSON; `temperature`, `maxTokens`), SigV4 as RubyLLM signs it,
+the same model ids and settings (`AI_MODEL`, `AI_STRONG_MODEL`, `AWS_REGION`, `AWS_*` keys,
+`AI_TIMEOUT`), RubyLLM's error classes by status and message, Faraday's retries (3, 0.1 s
+doubling, `Retry-After` up to 30 s), `AiCircuit.call` on the same Solid Cache rows
+(`ai_circuit:open_until`, `ai_circuit:failures`), and the Jev check (`JEV_API_KEY`: the reply
+judged with emails and phones redacted, a probability under 0.5 asked again on the strong model, a
+Jev failure keeps the reply). `AWS_ENDPOINT_URL_BEDROCK_RUNTIME` and `JEV_API_BASE` (unset in
+production) point both Rails (config/initializers/ruby_llm.rb) and Rust at a local fake.
+
+What differs for the AI jobs, on purpose: a reply that is not JSON fails with
+`Failed to parse AI response as JSON: <serde_json's message>`, not the json gem's wording, so a
+final failure's `error_message` reads differently (status, refund and retries are the same); a
+reply whose top-level JSON is a string is refused (Rails indexes into it); no `error_backtrace`
+in the retry and dead entries (`backtrace: true`); Jev failures are logged, not sent to Sentry;
+connection errors are named `Faraday::ConnectionFailed`/`Faraday::TimeoutError` with reqwest's
+message.
+
+Not ported yet, and why: the other AI jobs (`AiTranslationJob`: the résumé and work-experience
+writes in one transaction; `CvAnalysisJob`: streaming (ConverseStream's event-stream frames) with
+`progress` from the chunks; `CvGeneratorJob` and `CvGenerator::*`: the PDF renderer, not on main;
+`CvBuilderPdfJob`: the same; `JobApplications::MatchJob`, `SendJob`), `Coach::TurnJob`
 (streaming and the Action Cable broadcast) and the rest (`SloCheckJob`, the Seera Apply fetch and
 dispatch, `CvBuilderPdfJob`, the admin's load tests) stay in Rails. `AiCircuit.queue_size` and
 the front door's backpressure read (`effects::sidekiq::Redis::queue_size`) count `rust_<queue>` with

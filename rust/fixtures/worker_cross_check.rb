@@ -82,7 +82,7 @@ module WorkerCrossCheck
           check_send_otp_email
           check_data_retention
           check_stale_work_sweeper
-          check_imports if RustJobRouting::CLASSES.include?("CvImportJob")
+          check_imports
         end
       ensure
         Process.kill("TERM", worker)
@@ -123,6 +123,8 @@ module WorkerCrossCheck
       env_key: "WORKER_CROSS_CHECK_UNUSED", raise_if_missing_key: true
     ).write({ "aws" => AWS.transform_keys(&:to_s) }.to_yaml)
     File.delete(File.join(dir, "master.key"))
+    # The AI jobs' prompts, which the worker reads from the Ruby files under SEERA_ROOT.
+    File.symlink(Rails.root.join("packs").to_s, File.join(root, "packs"))
   end
 
   def start_worker(root)

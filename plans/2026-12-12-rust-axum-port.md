@@ -619,7 +619,13 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   conditional updates and `UsageGate.refund!`; a sent application waiting for its charge
   (`UsageGate.allow!`) sends the job back to Rails untouched. Switch
   `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB`, off with `SEERA_RUST_WORKER` (default off).
-- Checks: rust/fixtures/worker-cross-check 27/27 (A-D), cargo fmt/clippy/test, rubocop.
+- `CvImportJob`, `LinkedinImportJob` (`worker/imports.rs`) on Bedrock (`worker/bedrock.rs`: the
+  Converse body and SigV4 RubyLLM makes, its error classes and retries, `AiCircuit` on the same
+  Solid Cache rows, the Jev check and the strong-model retry), plain Sidekiq payloads,
+  `sidekiq_retry_in` and `sidekiq_retries_exhausted`. Prompts read at start from the Ruby job files
+  under `SEERA_ROOT` (the front-door image stage has no packs/). What differs (a JSON parse error's
+  wording, no backtrace, no Sentry) is in the README.
+- Checks: rust/fixtures/worker-cross-check 57/57 (A-E), cargo fmt/clippy/test, rubocop.
 
 ## Rollback (every phase)
 

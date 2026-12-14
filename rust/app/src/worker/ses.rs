@@ -241,13 +241,13 @@ struct Attempt {
     failure: Failure,
 }
 
-fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
+pub(super) fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("HMAC takes any key");
     mac.update(data);
     mac.finalize().into_bytes().to_vec()
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -281,7 +281,7 @@ fn xml_text(xml: &str, name: &str) -> Option<String> {
 
 /// TLS 1.2 and 1.3 through rustls and ring, trusting the system's CA store (`SSL_CERT_FILE`,
 /// `SSL_CERT_DIR`, else the system bundle), as OpenSSL does for Net::HTTP.
-fn tls_config() -> rustls::ClientConfig {
+pub(super) fn tls_config() -> rustls::ClientConfig {
     let mut roots = rustls::RootCertStore::empty();
     for cert in rustls_native_certs::load_native_certs().certs {
         let _ = roots.add(cert);
