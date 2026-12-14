@@ -29,7 +29,9 @@ pub mod routing;
 
 mod analysis;
 mod bedrock;
+mod builder_pdf;
 mod email;
+mod generation;
 mod imports;
 mod jobs;
 mod ses;
@@ -47,7 +49,7 @@ use tokio::sync::watch;
 
 use crate::effects::pg::Databases;
 use crate::headers::civil_from_days;
-use jobs::Jobs;
+use jobs::{Jobs, RetryIn};
 
 /// The queues of config/sidekiq.yml, heaviest weight first; the worker reads `rust_` + each.
 pub const QUEUES: &[&str] = &[
@@ -402,14 +404,15 @@ enum Decision {
 
 /// `Sidekiq::JobRetry#process_retry` on the job: its fields updated, and where it goes. `jitter`
 /// is a random number (`rand(10 * (count + 1))` is `jitter % (10 * (count + 1))`); `retry_in`
-/// is the class's `sidekiq_retry_in` for the count (`None`, or not positive: `count**4 + 15`).
+/// is the class's `sidekiq_retry_in` for the count (`Default`, or not positive: `count**4 + 15`;
+/// `Kill`: the dead set at once, as past the last retry).
 fn retry_decision(
     job: &mut serde_json::Map<String, Value>,
     queue: &str,
     failure: &Failure,
     now: SystemTime,
     jitter: u32,
-    retry_in: impl FnOnce(i64) -> Option<i64>,
+    retry_in: impl FnOnce(i64) -> RetryIn,
 ) -> Decision {
     let max = match job.get("retry") {
         Some(Value::Bool(false)) => return Decision::Drop,
@@ -447,9 +450,11 @@ fn retry_decision(
     if count >= max {
         return Decision::Dead;
     }
-    let delay = retry_in(count)
-        .filter(|delay| *delay > 0)
-        .unwrap_or(count.pow(4) + 15);
+    let delay = match retry_in(count) {
+        RetryIn::Kill => return Decision::Dead,
+        RetryIn::Seconds(delay) if delay > 0 => delay,
+        _ => count.pow(4) + 15,
+    };
     let spread = u32::try_from(10 * (count + 1)).unwrap_or(u32::MAX);
     let jitter = i64::from(jitter % spread);
     Decision::Retry(unix_seconds(now) + (delay + jitter) as f64)
@@ -577,10 +582,12 @@ mod tests {
         let failure = Failure::new("RuntimeError", "x");
         let mut job = job();
         let first = retry_decision(&mut job, "rust_default", &failure, now, 3, |count| {
-            Some(10 * (count + 1))
+            RetryIn::Seconds(10 * (count + 1))
         });
         assert_eq!(first, Decision::Retry(1_000_000.0 + 10.0 + 3.0));
-        let second = retry_decision(&mut job, "rust_default", &failure, now, 3, |_| Some(0));
+        let second = retry_decision(&mut job, "rust_default", &failure, now, 3, |_| {
+            RetryIn::Seconds(0)
+        });
         assert_eq!(second, Decision::Retry(1_000_000.0 + 16.0 + 3.0));
     }
 
@@ -611,7 +618,9 @@ mod tests {
         let failure = Failure::new("Aws::SES::Errors::Throttling", "slow down");
         let mut job = job();
         // First failure: retry_count 0, failed_at, 15 s + rand(10).
-        let first = retry_decision(&mut job, "rust_default", &failure, now, 13, |_| None);
+        let first = retry_decision(&mut job, "rust_default", &failure, now, 13, |_| {
+            RetryIn::Default
+        });
         assert_eq!(first, Decision::Retry(1_000_000.0 + 15.0 + 3.0));
         assert_eq!(job["retry_count"], 0);
         assert_eq!(job["failed_at"], 1_000_000_000u64);
@@ -619,27 +628,46 @@ mod tests {
         assert_eq!(job["error_message"], "slow down");
         assert_eq!(job["queue"], "rust_default");
         // Then 1**4 + 15 + rand(20), 2**4 + 15 + rand(30), then dead (max_retries 3).
-        let second = retry_decision(&mut job, "rust_default", &failure, now, 25, |_| None);
+        let second = retry_decision(&mut job, "rust_default", &failure, now, 25, |_| {
+            RetryIn::Default
+        });
         assert_eq!(second, Decision::Retry(1_000_000.0 + 16.0 + 5.0));
         assert_eq!(job["retry_count"], 1);
         assert_eq!(job["retried_at"], 1_000_000_000u64);
-        let third = retry_decision(&mut job, "rust_default", &failure, now, 0, |_| None);
+        let third = retry_decision(&mut job, "rust_default", &failure, now, 0, |_| {
+            RetryIn::Default
+        });
         assert_eq!(third, Decision::Retry(1_000_000.0 + 31.0));
         assert_eq!(
-            retry_decision(&mut job, "rust_default", &failure, now, 0, |_| None),
+            retry_decision(&mut job, "rust_default", &failure, now, 0, |_| {
+                RetryIn::Default
+            }),
             Decision::Dead
         );
         assert_eq!(job["retry_count"], 3);
         let mut once = self::job();
         once.insert("retry".into(), Value::from(0));
         assert_eq!(
-            retry_decision(&mut once, "rust_default", &failure, now, 0, |_| None),
+            retry_decision(&mut once, "rust_default", &failure, now, 0, |_| {
+                RetryIn::Default
+            }),
             Decision::Dead
         );
+        // `:kill` (CvGeneratorJob's non-retryable errors): dead at the first failure.
+        let mut killed = self::job();
+        assert_eq!(
+            retry_decision(&mut killed, "rust_default", &failure, now, 0, |_| {
+                RetryIn::Kill
+            }),
+            Decision::Dead
+        );
+        assert_eq!(killed["retry_count"], 0);
         let mut never = self::job();
         never.insert("retry".into(), Value::from(false));
         assert_eq!(
-            retry_decision(&mut never, "rust_default", &failure, now, 0, |_| None),
+            retry_decision(&mut never, "rust_default", &failure, now, 0, |_| {
+                RetryIn::Default
+            }),
             Decision::Drop
         );
     }

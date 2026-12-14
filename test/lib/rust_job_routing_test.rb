@@ -14,7 +14,9 @@ class RustJobRoutingTest < ActiveSupport::TestCase
   test "routes the classes Rust owns, and only them" do
     assert_equal "rust_default", RustJobRouting.queue_for("SendOtpEmailJob", "default", ON)
     assert_equal "rust_default", RustJobRouting.queue_for("DataRetentionJob", "rust_default", ON)
-    assert_equal "cv_builder", RustJobRouting.queue_for("CvGeneratorJob", "cv_builder", ON)
+    assert_equal "rust_default", RustJobRouting.queue_for("CvGeneratorJob", "default", ON)
+    assert_equal "rust_cv_builder", RustJobRouting.queue_for("CvBuilderPdfJob", "cv_builder", ON)
+    assert_equal "coach", RustJobRouting.queue_for("Coach::TurnJob", "coach", ON)
   end
 
   test "a switch set to original keeps the class in Rails" do
@@ -36,15 +38,15 @@ class RustJobRoutingTest < ActiveSupport::TestCase
   test "the client middleware rewrites the queue of the payload it pushes" do
     middleware = RustJobRouting::ClientMiddleware.new
     job = { "class" => "Sidekiq::ActiveJob::Wrapper", "wrapped" => "SendOtpEmailJob", "queue" => "default" }
-    other = { "class" => "CvGeneratorJob", "queue" => "rust_default" }
+    other = { "class" => "Coach::TurnJob", "queue" => "rust_coach" }
 
     with_env("SEERA_RUST_WORKER" => "on") do
       middleware.call(nil, job, "default", nil) { }
-      middleware.call(nil, other, "rust_default", nil) { }
+      middleware.call(nil, other, "rust_coach", nil) { }
     end
 
     assert_equal "rust_default", job["queue"]
-    assert_equal "default", other["queue"]
+    assert_equal "coach", other["queue"]
   end
 
   test "Rails' Sidekiq never reads a rust_ queue" do

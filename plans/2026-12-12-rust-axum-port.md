@@ -657,6 +657,25 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   replay was not re-run for these commits: `bin/rust-record` did not finish in 50 minutes on the
   shared machine (no HTTP unit changed; the only front-door change is the backpressure `LLEN`).
 
+## Worker status (CV generation and builder PDF jobs in Rust)
+
+- `CvGeneratorJob` and `CvGenerator::*` (`worker/generation.rs`): the generation by
+  `cv_generation_id`, the snapshot, the prompts (system prompt read at start, user prompt checked
+  against `test/fixtures/files/cv_generator/`), Bedrock with the Jev check and one strong-model
+  retry, the json gem's parse (comments, nesting), `EnglishSummary`, the PDF through `crate::cv_pdf`
+  (PR #159), `record!` under the row lock, the conditional completion, the immediate fail and
+  refund for `ArgumentError`/`RecordNotFound` (`:kill`, new in `worker/mod.rs`), the noted error and
+  retries otherwise, `sidekiq_retries_exhausted`. docs/state-machines.md updated.
+- `CvBuilderPdfJob` (`worker/builder_pdf.rs`): nothing enqueues it today (Rails calls it inline);
+  a pushed one writes the English summary back and the PDF to `tmp/pdfs/generated` as Rails does.
+- Each Ruby file the two follow is pinned by SHA-256: a change keeps the job in Rails and fails
+  `cargo test` until the port is checked. Switches `RUST_ANYTHING_JOB_CV_GENERATOR_JOB`,
+  `RUST_ANYTHING_JOB_CV_BUILDER_PDF_JOB`, both under `SEERA_RUST_WORKER` (default off).
+- Checks: rust/fixtures/worker-cross-check 156/156 (A-I; H and I new, 38 checks), cargo
+  fmt/clippy/test, rubocop, packwerk, test/lib/rust_job_routing_test.rb.
+- Differs by design: PDF bytes (so `pdf_data`, `pdf_size`), `error_backtrace` `[]`, as in the
+  README. Not ported: `Coach::TurnJob` (Action Cable), Seera Apply jobs.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy. One job class: `RUST_ANYTHING_JOB_<CLASS>=original`; every job: `SEERA_RUST_WORKER=off`.

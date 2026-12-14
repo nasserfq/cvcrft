@@ -1,6 +1,6 @@
 //! The job classes the Rust worker runs, each as its Ruby `perform` does it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
@@ -8,10 +8,12 @@ use sqlx::PgPool;
 
 use super::analysis::AnalysisPrompts;
 use super::bedrock::{AiModel, OPEN_ERROR, OPEN_FOR};
+use super::generation::{GenerationPrompts, NON_RETRYABLE};
 use super::imports::{Import, Prompts};
 use super::ses::Ses;
 use super::translation::TranslationPrompts;
 use super::{Failure, Outcome, email};
+use crate::cv_pdf::Fonts;
 use crate::effects::pg::timestamp;
 use crate::rails_session::{ArEncryption, derived_column_keys};
 
@@ -31,6 +33,24 @@ pub struct Jobs {
     pub(super) translation_prompts: Result<TranslationPrompts, String>,
     /// `CvAnalysisJob`'s prompts, from its Ruby file.
     pub(super) analysis_prompts: Result<AnalysisPrompts, String>,
+    /// The Rails root (`SEERA_ROOT`): Prawn's `tmp/pdfs/generated` is under it.
+    pub(super) root: PathBuf,
+    /// The PDF font (`PdfFonts`), for `CvGeneratorJob` and `CvBuilderPdfJob`.
+    pub(super) fonts: Result<Fonts, String>,
+    /// `CvGeneratorJob`'s prompts, from its Ruby files (which must be as ported).
+    pub(super) generation_prompts: Result<GenerationPrompts, String>,
+    /// `CvBuilderPdfJob`'s Ruby file as ported.
+    pub(super) builder: Result<(), String>,
+}
+
+/// A class's `sidekiq_retry_in` answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetryIn {
+    /// Sidekiq's own delay (`count**4 + 15`).
+    Default,
+    Seconds(i64),
+    /// `:kill`: `sidekiq_retries_exhausted`, then the dead set.
+    Kill,
 }
 
 impl Jobs {
@@ -52,6 +72,10 @@ impl Jobs {
             linkedin_import: Import::Linkedin.load(root),
             translation_prompts: TranslationPrompts::load(root),
             analysis_prompts: AnalysisPrompts::load(root),
+            root: root.to_path_buf(),
+            fonts: Fonts::load(root),
+            generation_prompts: GenerationPrompts::load(root),
+            builder: super::builder_pdf::load(root),
         }
     }
 
@@ -81,6 +105,18 @@ impl Jobs {
                     .map(|_| ())
                     .map_err(Clone::clone)
             }
+            "CvGeneratorJob" => {
+                self.ai.as_ref().map_err(Clone::clone)?;
+                self.fonts.as_ref().map_err(Clone::clone)?;
+                self.generation_prompts
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(Clone::clone)
+            }
+            "CvBuilderPdfJob" => {
+                self.fonts.as_ref().map_err(Clone::clone)?;
+                self.builder.clone()
+            }
             _ => Err("not ported".into()),
         }
     }
@@ -100,6 +136,8 @@ impl Jobs {
             }
             ("AiTranslationJob", _) => self.translation(arguments).await,
             ("CvAnalysisJob", _) => self.analysis(arguments).await,
+            ("CvGeneratorJob", _) => self.generation(arguments).await,
+            ("CvBuilderPdfJob", _) => self.builder_pdf(arguments).await,
             _ => Ok(Outcome::Rails(format!(
                 "{class} with arguments Rust does not read"
             ))),
@@ -116,17 +154,22 @@ impl Jobs {
         .map_err(Clone::clone)
     }
 
-    /// The class's `sidekiq_retry_in` for this failure at retry `count`: `None` for Sidekiq's own
-    /// delay (`count**4 + 15`). `rand` is a random number.
-    pub fn retry_in(&self, class: &str, count: i64, failure: &Failure, rand: u32) -> Option<i64> {
+    /// The class's `sidekiq_retry_in` for this failure at retry `count`. `rand` is a random
+    /// number.
+    pub fn retry_in(&self, class: &str, count: i64, failure: &Failure, rand: u32) -> RetryIn {
         // `AiCircuit.retry_delay(error)`: past the open breaker.
         let circuit = (failure.class == OPEN_ERROR).then(|| OPEN_FOR + i64::from(rand % 30));
-        match class {
+        let delay = match class {
             "CvImportJob" | "LinkedinImportJob" => circuit.or(Some(10 * (count + 1))),
             "AiTranslationJob" => circuit.or(Some(5 * (count + 1))),
             "CvAnalysisJob" => circuit,
+            "CvGeneratorJob" if NON_RETRYABLE.contains(&failure.class.as_str()) => {
+                return RetryIn::Kill;
+            }
+            "CvGeneratorJob" => circuit,
             _ => None,
-        }
+        };
+        delay.map_or(RetryIn::Default, RetryIn::Seconds)
     }
 
     /// The class's `sidekiq_retries_exhausted` block, before the job goes to the dead set. Its
@@ -136,6 +179,7 @@ impl Jobs {
             (_, Some(kind)) => self.import_exhausted(kind, arguments, failure).await,
             ("AiTranslationJob", None) => self.translation_exhausted(arguments, failure).await,
             ("CvAnalysisJob", None) => self.analysis_exhausted(arguments, failure).await,
+            ("CvGeneratorJob", None) => self.generation_exhausted(arguments, failure).await,
             _ => Ok(()),
         };
         if let Err(e) = done {

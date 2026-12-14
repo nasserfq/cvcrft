@@ -817,7 +817,7 @@ fn ruby_float(f: f64) -> String {
 
 /// ActiveSupport's `to_json`: JSON in the parsed order, with `<`, `>`, `&`, U+2028 and U+2029
 /// escaped. Floats are spelled as serde_json spells them (rust/README.md Worker).
-fn active_support_json(value: &Value) -> String {
+pub(super) fn active_support_json(value: &Value) -> String {
     let mut out = String::new();
     for c in value.to_string().chars() {
         match c {
