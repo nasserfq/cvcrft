@@ -16,6 +16,7 @@ pub mod buy;
 pub mod coach;
 pub mod credits;
 pub mod cv_generation_pdf;
+pub mod google;
 pub mod home;
 pub mod html;
 pub mod imports;
@@ -203,6 +204,29 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                     }
                 }
             }
+        }
+    }
+    // Google sign-in (both OmniAuth phases and the callback action): its own pools.
+    if on(google::SWITCH) {
+        let databases = crate::effects::pg::Databases::from_env();
+        let loaded = site().and_then(|site| {
+            google::Google::load(root, site, databases, |name| std::env::var(name).ok())
+        });
+        match loaded {
+            Ok(google) => {
+                let google = Arc::new(google);
+                let request = google.clone();
+                router = router
+                    .route(
+                        google::REQUEST_PATH,
+                        any(move |state, req| google::serve_request(request.clone(), state, req)),
+                    )
+                    .route(
+                        google::CALLBACK_PATH,
+                        any(move |state, req| google::serve_callback(google.clone(), state, req)),
+                    );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", google::SWITCH),
         }
     }
     if on(resumes::SWITCH) {

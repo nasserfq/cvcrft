@@ -30,7 +30,7 @@ use super::html::{self, Site, Visit};
 use crate::effects::pg::Databases;
 use crate::effects::sentry::{Sentry, cgi_escape};
 use crate::effects::sidekiq::Redis;
-use crate::rails_session::verified_request;
+use crate::rails_session::{Keys, verified_request};
 
 /// The largest form body Rust reads; the login forms post well under 1 KB.
 const MAX_BODY: usize = 4096;
@@ -87,17 +87,7 @@ impl Otp {
                 site.views.text(locale, key)?;
             }
         }
-        let path = root.join("app/models/privacy_policy.rb");
-        let source =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let privacy_policy_version = source
-            .lines()
-            .find_map(|line| {
-                let value = line.trim().strip_prefix("VERSION = \"")?;
-                let value = value.strip_suffix('"')?;
-                (!value.contains(['"', '\\', '#'])).then(|| value.to_string())
-            })
-            .ok_or_else(|| format!("{}: no VERSION = \"...\"", path.display()))?;
+        let privacy_policy_version = privacy_policy_version(root)?;
         let path = root.join("public/500.html");
         let error_page = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Self {
@@ -142,13 +132,27 @@ impl Otp {
     }
 }
 
+/// `PrivacyPolicy::VERSION` (app/models/privacy_policy.rb), which `record_privacy_consent!` stores.
+pub(crate) fn privacy_policy_version(root: &Path) -> Result<String, String> {
+    let path = root.join("app/models/privacy_policy.rb");
+    let source = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    source
+        .lines()
+        .find_map(|line| {
+            let value = line.trim().strip_prefix("VERSION = \"")?;
+            let value = value.strip_suffix('"')?;
+            (!value.contains(['"', '\\', '#'])).then(|| value.to_string())
+        })
+        .ok_or_else(|| format!("{}: no VERSION = \"...\"", path.display()))
+}
+
 /// A POST of one of the login forms as Rails reads it, checked as far as Rails would before the
 /// action: the visit, the form's fields, the request's base URL and `request.remote_ip`.
-struct Posted {
-    visit: Visit,
-    form: Vec<(&'static str, String)>,
-    base: String,
-    remote_ip: String,
+pub(crate) struct Posted {
+    pub(crate) visit: Visit,
+    pub(crate) form: Vec<(&'static str, String)>,
+    pub(crate) base: String,
+    pub(crate) remote_ip: String,
 }
 
 impl Posted {
@@ -162,6 +166,18 @@ impl Posted {
         fields: &[&'static str],
         site: &Site,
     ) -> Option<Self> {
+        Self::read_with(req, body, path, fields, site, Visit::read_anonymous_form)
+    }
+
+    /// `read` with another reader of the visit (`Visit::read_social_form`).
+    pub(crate) fn read_with(
+        req: &Request,
+        body: &[u8],
+        path: &str,
+        fields: &[&'static str],
+        site: &Site,
+        read_visit: fn(&Request, &Keys) -> Option<Visit>,
+    ) -> Option<Self> {
         let headers = req.headers();
         if req.uri().path() != path
             || headers.contains_key("x-http-method-override")
@@ -171,7 +187,7 @@ impl Posted {
             return None;
         }
         let form = read_form(headers, body, fields)?;
-        let visit = Visit::read_anonymous_form(req, site.keys())?;
+        let visit = read_visit(req, site.keys())?;
         let base = html::base_url(headers)?;
         let mut origins = headers.get_all(header::ORIGIN).iter();
         let origin = match (origins.next(), origins.next()) {
@@ -212,7 +228,7 @@ impl Posted {
     }
 
     /// `params[name]`: `None` when the form has no such field.
-    fn param(&self, name: &str) -> Option<&str> {
+    pub(crate) fn param(&self, name: &str) -> Option<&str> {
         field(&self.form, name)
     }
 }
@@ -278,7 +294,7 @@ fn strip_downcase(value: Option<&str>) -> Option<String> {
 /// `URI::MailTo::EMAIL_REGEXP` (Ruby 3.3):
 /// `\A[a-zA-Z0-9.!\#$%&'*+\/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?
 /// (?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\z`.
-fn valid_email(email: &str) -> bool {
+pub(crate) fn valid_email(email: &str) -> bool {
     let Some((local, domain)) = email.split_once('@') else {
         return false;
     };
@@ -301,7 +317,7 @@ fn valid_email(email: &str) -> bool {
 
 /// `login_path(params)`: nil values dropped, the rest as `Hash#to_query` writes them
 /// (`CGI.escape`d `key=value`, sorted).
-fn login_path(params: &[(&str, Option<&str>)]) -> String {
+pub(crate) fn login_path(params: &[(&str, Option<&str>)]) -> String {
     let mut pairs: Vec<String> = params
         .iter()
         .filter_map(|(key, value)| Some(format!("{}={}", cgi_escape(key), cgi_escape((*value)?))))
@@ -314,13 +330,13 @@ fn login_path(params: &[(&str, Option<&str>)]) -> String {
 }
 
 /// `String#blank?` (`/\A[[:space:]]*\z/`).
-fn ruby_blank(text: &str) -> bool {
+pub(crate) fn ruby_blank(text: &str) -> bool {
     text.chars().all(char::is_whitespace)
 }
 
 /// The request's body, read whole when it is small and of known length; the request is rebuilt
 /// around it so Rails can still be sent it. `Err` holds the answer when the client went away.
-async fn read_body(req: Request) -> Result<(Request, Option<Bytes>), Response> {
+pub(crate) async fn read_body(req: Request) -> Result<(Request, Option<Bytes>), Response> {
     let length = req
         .headers()
         .get(header::CONTENT_LENGTH)

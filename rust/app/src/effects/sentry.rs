@@ -47,19 +47,29 @@ pub struct Sentry {
     traces_sample_rate: Option<f64>,
 }
 
-/// What the baggage takes from `config.dsn` (`Sentry::DSN`).
+/// What the baggage and the transport take from `config.dsn` (`Sentry::DSN`).
 #[derive(Debug, PartialEq)]
 struct Dsn {
+    /// The DSN as set.
+    text: String,
     public_key: String,
+    secret_key: Option<String>,
     /// `o<digits>.` at the start of the host.
     org_id: Option<String>,
+    /// `envelope_endpoint` on `server`: `<scheme>://<host>[:<port>]<path>/api/<project>/envelope/`.
+    envelope_url: String,
 }
 
-/// One request's trace, as Rails' Sentry middleware starts it.
+/// One request's trace, as Rails' Sentry middleware starts it: a new trace id, the transaction's
+/// root span (`http.server`) and sentry-rails' controller span under it (with tracing off, the
+/// propagation context's one span), made once per request.
 pub struct RequestTrace<'a> {
     sentry: &'a Sentry,
     /// The sampler's rate, when tracing is on.
     sample_rate: Option<f64>,
+    trace_id: String,
+    root_span_id: String,
+    span_id: String,
 }
 
 impl Sentry {
@@ -111,11 +121,6 @@ impl Sentry {
         })
     }
 
-    /// Whether `config.dsn` is set (a non-blank `SENTRY_DSN`), whatever the environment.
-    pub fn has_dsn(&self) -> bool {
-        self.dsn.is_some()
-    }
-
     /// The trace Rails starts for a request with no incoming trace. `None` when Rust cannot tell
     /// what the sampler returns for it.
     pub fn request(&self, headers: &HeaderMap) -> Option<RequestTrace<'_>> {
@@ -137,21 +142,50 @@ impl Sentry {
         Some(RequestTrace {
             sentry: self,
             sample_rate,
+            trace_id: uuid_hex(),
+            root_span_id: span_hex(),
+            span_id: span_hex(),
         })
     }
 
-    fn headers_for(
+    /// Whether Sentry sends events: a DSN and the environment `production` (`enabled_environments`).
+    pub fn sends(&self) -> bool {
+        self.dsn.is_some() && self.environment == ENABLED_ENVIRONMENT
+    }
+
+    pub fn environment(&self) -> &str {
+        &self.environment
+    }
+
+    pub fn release(&self) -> Option<&str> {
+        self.release.as_deref()
+    }
+
+    /// The DSN as set, its envelope URL and the `X-Sentry-Auth` key and secret, when there is one.
+    pub fn transport(&self) -> Option<(&str, &str, &str, Option<&str>)> {
+        self.dsn.as_ref().map(|dsn| {
+            (
+                dsn.text.as_str(),
+                dsn.envelope_url.as_str(),
+                dsn.public_key.as_str(),
+                dsn.secret_key.as_deref(),
+            )
+        })
+    }
+
+    /// The head baggage's items (without `sentry-`, unescaped) and the sampling decision (`None`
+    /// with tracing off).
+    fn baggage_items(
         &self,
         trace_id: &str,
-        span_id: &str,
         sample_rate: Option<f64>,
-    ) -> Map<String, Value> {
+    ) -> (Vec<(&'static str, String)>, Option<bool>) {
         let sample_rand = sample_rand(trace_id);
         let mut items: Vec<(&str, String)> = vec![("trace_id", trace_id.to_string())];
-        let sentry_trace = match sample_rate {
+        let decision = match sample_rate {
             None => {
                 items.push(("sample_rand", format_sample_rand(sample_rand)));
-                format!("{trace_id}-{span_id}")
+                None
             }
             Some(rate) => {
                 // `set_initial_sample_decision`: `effective_sample_rate` and `sampled`.
@@ -167,7 +201,7 @@ impl Sentry {
                 }
                 items.push(("sample_rand", format_sample_rand(sample_rand)));
                 items.push(("sampled", sampled.to_string()));
-                format!("{trace_id}-{span_id}-{}", u8::from(sampled))
+                Some(sampled)
             }
         };
         items.push(("environment", self.environment.clone()));
@@ -180,6 +214,20 @@ impl Sentry {
                 items.push(("org_id", org_id.clone()));
             }
         }
+        (items, decision)
+    }
+
+    fn headers_for(
+        &self,
+        trace_id: &str,
+        span_id: &str,
+        sample_rate: Option<f64>,
+    ) -> Map<String, Value> {
+        let (items, decision) = self.baggage_items(trace_id, sample_rate);
+        let sentry_trace = match decision {
+            None => format!("{trace_id}-{span_id}"),
+            Some(sampled) => format!("{trace_id}-{span_id}-{}", u8::from(sampled)),
+        };
         let baggage = items
             .iter()
             .map(|(key, value)| format!("sentry-{}={}", cgi_escape(key), cgi_escape(value)))
@@ -193,14 +241,47 @@ impl Sentry {
 }
 
 impl RequestTrace<'_> {
-    /// The job's `trace_propagation_headers`: `{"sentry-trace" => ..., "baggage" => ...}`, for a
-    /// new trace.
+    /// The job's `trace_propagation_headers`: `{"sentry-trace" => ..., "baggage" => ...}`: the
+    /// request's new trace, with the propagation context's span, or the controller's span when
+    /// tracing.
     pub fn trace_propagation_headers(&self) -> Map<String, Value> {
-        let trace_id = uuid_hex();
-        // The propagation context's span, or the controller's child span when tracing.
-        let span_id = uuid_hex()[..16].to_string();
         self.sentry
-            .headers_for(&trace_id, &span_id, self.sample_rate)
+            .headers_for(&self.trace_id, &self.span_id, self.sample_rate)
+    }
+
+    /// What sentry-ruby's Net::HTTP patch sends with an outgoing request: with tracing on, a new
+    /// `http.client` span under the controller's span, in the transaction's trace and with its
+    /// head baggage; with tracing off, the propagation context's headers.
+    pub fn http_client_headers(&self) -> Map<String, Value> {
+        if self.sample_rate.is_none() {
+            return self.trace_propagation_headers();
+        }
+        self.sentry
+            .headers_for(&self.trace_id, &span_hex(), self.sample_rate)
+    }
+
+    /// The envelope header's `trace` (the transaction's dynamic sampling context): the head
+    /// baggage's items as a JSON object.
+    pub fn dynamic_sampling_context(&self) -> Map<String, Value> {
+        let (items, _) = self.sentry.baggage_items(&self.trace_id, self.sample_rate);
+        items
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), Value::String(value)))
+            .collect()
+    }
+
+    pub fn trace_id(&self) -> &str {
+        &self.trace_id
+    }
+
+    /// The transaction's root span (`http.server`), which error events name.
+    pub fn root_span_id(&self) -> &str {
+        &self.root_span_id
+    }
+
+    /// The scope's span while the action runs (the controller span), which logs name.
+    pub fn span_id(&self) -> &str {
+        &self.span_id
     }
 }
 
@@ -220,15 +301,19 @@ impl Dsn {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
         };
-        let public_key = match userinfo.split_once(':') {
-            Some((user, secret)) => (secret.is_empty() || word(secret)).then_some(user)?,
-            None => userinfo,
+        let (public_key, secret_key) = match userinfo.split_once(':') {
+            Some((user, secret)) => (
+                (secret.is_empty() || word(secret)).then_some(user)?,
+                Some(secret),
+            ),
+            None => (userinfo, None),
         };
-        let host = match authority.split_once(':') {
-            Some((host, port)) => {
-                (!port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())).then_some(host)?
-            }
-            None => authority,
+        let (host, port) = match authority.split_once(':') {
+            Some((host, port)) => (
+                (!port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())).then_some(host)?,
+                Some(port),
+            ),
+            None => (authority, None),
         };
         if !word(public_key) || !word(host) || !path.split('/').all(word) {
             return None;
@@ -240,9 +325,28 @@ impl Dsn {
             .map(|(digits, _)| digits)
             .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
             .map(str::to_string);
+        // `server`: the port only when not the scheme's; `envelope_endpoint`: the path before
+        // the project id, then `/api/<project>/envelope/`.
+        let scheme = if dsn.starts_with("https://") {
+            "https"
+        } else {
+            "http"
+        };
+        let port = port
+            .and_then(|port| port.parse::<u32>().ok())
+            .filter(|port| *port != if scheme == "https" { 443 } else { 80 })
+            .map(|port| format!(":{port}"))
+            .unwrap_or_default();
+        let (prefix, project) = match path.rsplit_once('/') {
+            Some((prefix, project)) => (format!("/{prefix}"), project),
+            None => (String::new(), path),
+        };
         Some(Self {
+            text: dsn.to_string(),
             public_key: public_key.to_string(),
+            secret_key: secret_key.map(str::to_string),
             org_id,
+            envelope_url: format!("{scheme}://{host}{port}{prefix}/api/{project}/envelope/"),
         })
     }
 }
@@ -271,8 +375,13 @@ fn ruby_float_to_s(value: f64) -> String {
 }
 
 /// `SecureRandom.uuid.delete("-")`.
-fn uuid_hex() -> String {
+pub fn uuid_hex() -> String {
     uuid::Uuid::new_v4().simple().to_string()
+}
+
+/// A span id: a new uuid's first 16 hex digits.
+fn span_hex() -> String {
+    uuid_hex()[..16].to_string()
 }
 
 /// `SampleRand#generate_from_trace_id`: the trace's random number floored to 6 decimals.
@@ -620,9 +729,21 @@ mod tests {
         assert_eq!(
             Dsn::parse("https://ab12cd:secret@o4507.ingest.de.sentry.io:443/sub/4508"),
             Some(Dsn {
+                text: "https://ab12cd:secret@o4507.ingest.de.sentry.io:443/sub/4508".into(),
                 public_key: "ab12cd".into(),
-                org_id: Some("4507".into())
+                secret_key: Some("secret".into()),
+                org_id: Some("4507".into()),
+                envelope_url: "https://o4507.ingest.de.sentry.io/sub/api/4508/envelope/".into(),
             })
+        );
+        // `Sentry::DSN#server` and `#envelope_endpoint`, as sentry-ruby 7.1 builds them.
+        assert_eq!(
+            Dsn::parse("http://cafe1234@127.0.0.1:44269/42").map(|d| d.envelope_url),
+            Some("http://127.0.0.1:44269/api/42/envelope/".into())
+        );
+        assert_eq!(
+            Dsn::parse("http://k@sentry.test:80/a/b/7").map(|d| d.envelope_url),
+            Some("http://sentry.test/a/b/api/7/envelope/".into())
         );
         assert_eq!(
             Dsn::parse("http://key@sentry.example.test/1").map(|d| d.org_id),
