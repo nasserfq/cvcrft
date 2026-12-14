@@ -631,6 +631,11 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - `CvAnalysisJob` (`worker/analysis.rs`): both parts streamed over ConverseStream (event stream
   frames decoded in `bedrock.rs`), the progress tracker, Jev and the strong model, retries.
 - Checks: rust/fixtures/worker-cross-check 117/117 (A-G), cargo fmt/clippy/test, rubocop.
+- Every switch off by default (`SEERA_RUST_WORKER`); config/deploy.yml untouched.
+- Not yet: `CvGeneratorJob`/`CvGenerator::*` and `CvBuilderPdfJob` (both render the PDF; the Rust
+  renderer, PR #159, is not on main), `Coach::TurnJob` (left in Rails on purpose). The front-door
+  replay was not re-run for these commits: `bin/rust-record` did not finish in 50 minutes on the
+  shared machine (no HTTP unit changed; the only front-door change is the backpressure `LLEN`).
 
 ## Rollback (every phase)
 
