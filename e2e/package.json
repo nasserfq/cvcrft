@@ -1,0 +1,9 @@
+{
+  "name": "cvcrft-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Playwright check of the live site with the test login (.github/workflows/e2e.yml).",
+  "dependencies": {
+    "playwright": "1.66.0"
+  }
+}
