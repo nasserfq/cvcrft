@@ -534,6 +534,26 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   test` 229; billing, coupon and OTP Rails tests 98 + 151 runs, no failures; packwerk, rubocop,
   brakeman clean.
 
+## Phase 3h status (CV PDFs)
+
+- Rust draws the builder's PDF (`GET /resumes/:id/generate_pdf`, `RUST_ANYTHING_UNIT_RESUME_PDF`) in
+  all eleven ATS styles as Prawn does (`rust/app/src/cv_pdf/`: Prawn's text layout and the
+  templates ported, Liberation Sans embedded as a subset as `PdfFonts` embeds it), with the `pdf`
+  rate limit in Solid Cache and the plain-text 429. It sends AI generations' stored PDFs
+  (`download_pdf`, `view_pdf`, `preview`, `preview_resume`, `RUST_ANYTHING_UNIT_CV_GENERATION_PDF`).
+  Nothing on these routes is charged; `docs/state-machines.md` says so (`rust/README.md`, CV PDFs).
+- Behaviourally equivalent, not byte-equal: a PDF Rust draws has other bytes (so `ETag`,
+  `Content-Length`); pages, text runs, positions, font and colours are Prawn's.
+  `fixtures/pdf-render-cross-check`: 143 résumé × style cases, 104 drawn by Rust, 39 left to Rails,
+  0 different (dx/dy 0.0000, pixels 0.00000). `fixtures/pdf-http-cross-check`: 61 drawn requests,
+  status, headers, cookies and session the same, PDFs the same by those measures.
+- Stay in Rails: HEAD, a draft preview (writes), stale stored PDFs (`refresh_if_stale` writes),
+  non-ASCII filenames, text `PdfText.sanitize` changes (Arabic and anything outside Windows-1252),
+  `Date.parse`-only dates, sort ties, odd `skill_names`, metadata or Base64.
+- Recording: `fixtures/seed_pdf.rb` in `bin/rust-record` and `db-reset.sh`; 44 cases in
+  `inputs/resume_pdf.jsonl`, only answers that are byte-equal from both (the replay compares binary bodies
+  byte for byte); the drawn ones are the HTTP cross-check's.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.

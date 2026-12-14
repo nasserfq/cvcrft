@@ -339,8 +339,8 @@ module RustSeedPdf
       .then { |data| session_cookie(data) }
   end
 
-  # The HTTP cases. The replay's (rust/inputs/pdf.jsonl, `inputs`) are those whose answers are the
-  # same bytes from Rails and Rust: the PDFs Rails draws, the stored ones, redirects, 404s, the 429.
+  # The HTTP cases. The replay's (rust/inputs/resume_pdf.jsonl, `inputs`) are those whose answers are
+  # the same bytes from Rails and Rust: the PDFs Rails draws, the stored ones, redirects, 404s, the 429.
   # A PDF Rust draws has other bytes than Prawn's (rust/README.md, CV PDFs), so those cases
   # (`drawn`) are checked by rust/fixtures/pdf-http-cross-check instead: status, headers, session,
   # and the PDF's pages, text runs and positions.
