@@ -615,6 +615,286 @@ impl AiModel {
     }
 }
 
+/// What `Coach::TurnJob` asks of Bedrock and Jev through RubyLLM directly (`Coach::Llm`), not
+/// through `AiModel.complete`: a chat with tools streamed, structured replies, Jev judgments.
+impl AiModel {
+    /// `AiCircuit.open?`.
+    pub(super) async fn circuit_open(&self) -> Result<bool, Failure> {
+        self.open().await
+    }
+
+    /// `AiCircuit.call`'s bookkeeping after the block: a success closes the breaker, a provider
+    /// failure counts.
+    pub(super) async fn circuit_after(&self, outcome: Result<(), &Failure>) -> Result<(), Failure> {
+        match outcome {
+            Ok(()) => self.record_success().await,
+            Err(failure) if provider_failure(&failure.class) => self.record_failure().await,
+            Err(_) => Ok(()),
+        }
+    }
+
+    /// One Converse request (`/model/<model>/converse`) with RubyLLM's retries: the answer's JSON.
+    pub(super) async fn converse_json(&self, model: &str, body: &Value) -> Result<Value, Failure> {
+        let path = format!("/model/{}/converse", model.replace('/', "%2F"));
+        self.post_with_retries(&path, &body.to_string(), true).await
+    }
+
+    /// One ConverseStream request with RubyLLM's retries (none once a chunk arrived): every text
+    /// delta sent to `text` as it arrives, the message as `StreamAccumulator` builds it.
+    pub(super) async fn converse_stream(
+        &self,
+        model: &str,
+        body: &Value,
+        text: &tokio::sync::mpsc::UnboundedSender<String>,
+    ) -> Result<Streamed, Failure> {
+        let path = format!("/model/{}/converse-stream", model.replace('/', "%2F"));
+        let body = body.to_string();
+        let mut attempt = 0;
+        loop {
+            let mut started = false;
+            let mut message = Streamed::default();
+            let outcome = self
+                .stream_events(&path, &body, &mut started, |event| {
+                    message.add(event, text);
+                })
+                .await;
+            match outcome {
+                Ok(()) => return Ok(message),
+                Err((failure, retry_after)) => {
+                    if started || !retryable(&failure.class) || attempt >= MAX_RETRIES {
+                        return Err(failure);
+                    }
+                    if !self.sleep_before_retry(attempt, retry_after).await {
+                        return Err(failure);
+                    }
+                    attempt += 1;
+                }
+            }
+        }
+    }
+
+    /// Whether `RubyLLM.config.typesafe_api_key` is set (`Coach::Llm.judge?`).
+    pub(super) fn judge_configured(&self) -> bool {
+        self.jev.is_some()
+    }
+
+    /// `RubyLLM.judge` on TypeSafe (`POST /v1/systemone`) with RubyLLM's retries: the answer's
+    /// JSON, or the failure RubyLLM or Faraday would raise.
+    pub(super) async fn judge(&self, body: &Value) -> Result<Value, Failure> {
+        let Some(jev) = &self.jev else {
+            return Err(Failure::new(
+                "RubyLLM::ConfigurationError",
+                "no JEV_API_KEY",
+            ));
+        };
+        let url = format!("{}/v1/systemone", jev.base);
+        let body = body.to_string();
+        let mut attempt = 0;
+        loop {
+            let sent = self
+                .client
+                .post(&url)
+                .header("Authorization", format!("Bearer {}", jev.key))
+                .header("Content-Type", "application/json")
+                .body(body.clone())
+                .send()
+                .await;
+            match classify(sent, |_| None).await {
+                Ok(answer) => return Ok(answer),
+                Err((failure, retry_after)) => {
+                    if !retryable(&failure.class) || attempt >= MAX_RETRIES {
+                        return Err(failure);
+                    }
+                    if !self.sleep_before_retry(attempt, retry_after).await {
+                        return Err(failure);
+                    }
+                    attempt += 1;
+                }
+            }
+        }
+    }
+
+    /// One ConverseStream request: each decoded event to `on_event`. `started` turns true with
+    /// the first event, after which Faraday does not retry.
+    async fn stream_events(
+        &self,
+        path: &str,
+        body: &str,
+        started: &mut bool,
+        mut on_event: impl FnMut(&Value),
+    ) -> Result<(), (Failure, Option<f64>)> {
+        let mut request = self
+            .stream_client
+            .post(format!("{}{path}", self.base))
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/vnd.amazon.eventstream");
+        for (name, value) in self.sign(path, body, SystemTime::now()) {
+            request = request.header(name, value);
+        }
+        let sent = self.within(request.body(body.to_string()).send()).await?;
+        let mut answer = sent.map_err(|e| (transport_failure(&e), None))?;
+        let status = answer.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(classify(Ok(answer), bedrock_error_message)
+                .await
+                .err()
+                .unwrap_or_else(|| (error_for(status, ""), None)));
+        }
+        let mut decoder = EventStream::default();
+        loop {
+            let chunk = self.within(answer.chunk()).await?;
+            let Some(chunk) = chunk.map_err(|e| (transport_failure(&e), None))? else {
+                return Ok(());
+            };
+            if let Some(failure) = non_eventstream_error(&chunk) {
+                return Err((failure, None));
+            }
+            decoder.push(&chunk);
+            while let Some(frame) = decoder.next().map_err(|f| (f, None))? {
+                let Some(event) = decode_event(&frame) else {
+                    continue;
+                };
+                if let Some(failure) = stream_error(&event) {
+                    return Err((failure, None));
+                }
+                *started = true;
+                on_event(&event);
+            }
+        }
+    }
+}
+
+/// A streamed assistant message as `RubyLLM::Protocol::StreamAccumulator` keeps it.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Streamed {
+    /// Every text delta, joined.
+    pub text: String,
+    pub tool_calls: Vec<StreamedToolCall>,
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
+    /// Content blocks of provider-run tools, whose deltas are not the tool call's.
+    server_blocks: Vec<i64>,
+}
+
+/// One tool call: the input as the start event gave it, or the JSON text of its deltas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamedToolCall {
+    pub id: String,
+    pub name: Option<String>,
+    pub input: ToolInput,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ToolInput {
+    Text(String),
+    Value(Value),
+}
+
+impl Streamed {
+    /// `build_chunk` and `StreamAccumulator#add` for one event; its text, if any, to `text`.
+    fn add(&mut self, event: &Value, text: &tokio::sync::mpsc::UnboundedSender<String>) {
+        if let Some(delta) = delta_text(event) {
+            self.text.push_str(&delta);
+            let _ = text.send(delta);
+        }
+        let (input, output) = event_tokens(event);
+        self.input_tokens = input.or(self.input_tokens);
+        self.output_tokens = output.or(self.output_tokens);
+        let index = event
+            .get("contentBlockIndex")
+            .or_else(|| event.pointer("/contentBlockStart/contentBlockIndex"))
+            .or_else(|| event.pointer("/contentBlockDelta/contentBlockIndex"))
+            .and_then(Value::as_i64);
+        let start = event
+            .get("contentBlockStart")
+            .or_else(|| event.get("start"));
+        if start.is_some_and(|s| !s.is_null() && s != &Value::Bool(false)) {
+            let tool_use = event
+                .pointer("/contentBlockStart/start/toolUse")
+                .or_else(|| event.pointer("/start/toolUse"));
+            let Some(tool_use) = tool_use.filter(|t| !t.is_null()) else {
+                return;
+            };
+            let kind = tool_use.get("type");
+            if kind.is_some_and(|k| !k.is_null() && k.as_str() != Some("tool_use")) {
+                if let Some(index) = index {
+                    self.server_blocks.push(index);
+                }
+                return;
+            }
+            let id = match tool_use.get("toolUseId") {
+                Some(Value::String(id)) if !id.is_empty() => id.clone(),
+                Some(Value::String(_)) | None | Some(Value::Null) => uuid(),
+                Some(other) => other.to_string(),
+            };
+            let input = match tool_use.get("input") {
+                None | Some(Value::Null) => ToolInput::Text(String::new()),
+                Some(Value::String(s)) => ToolInput::Text(s.clone()),
+                Some(Value::Object(o)) if o.is_empty() => ToolInput::Text(String::new()),
+                Some(Value::Array(a)) if a.is_empty() => ToolInput::Text(String::new()),
+                Some(other) => ToolInput::Value(other.clone()),
+            };
+            self.tool_calls.retain(|call| call.id != id);
+            self.tool_calls.push(StreamedToolCall {
+                id,
+                name: tool_use
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                input,
+            });
+            return;
+        }
+        let delta_event = event.get("contentBlockDelta").is_some_and(|d| !d.is_null())
+            || event
+                .pointer("/delta/toolUse")
+                .is_some_and(|d| !d.is_null());
+        if !delta_event || index.is_some_and(|i| self.server_blocks.contains(&i)) {
+            return;
+        }
+        let delta = event
+            .pointer("/contentBlockDelta/delta")
+            .or_else(|| event.get("delta"));
+        let delta = match delta {
+            Some(Value::String(s)) if !s.is_empty() => serde_json::from_str::<Value>(s).ok(),
+            Some(other @ Value::Object(_)) => Some(other.clone()),
+            _ => None,
+        };
+        let Some(input) = delta
+            .as_ref()
+            .and_then(|d| d.pointer("/toolUse/input"))
+            .filter(|i| !i.is_null())
+        else {
+            return;
+        };
+        if let Some(call) = self.tool_calls.last_mut()
+            && let ToolInput::Text(buffer) = &mut call.input
+        {
+            match input {
+                Value::String(fragment) => buffer.push_str(fragment),
+                other => buffer.push_str(&other.to_string()),
+            }
+        }
+    }
+}
+
+/// `SecureRandom.uuid`.
+fn uuid() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("the system's random numbers");
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex = hex(&bytes);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
+}
+
 /// A transport error as Faraday names it.
 fn transport_failure(e: &reqwest::Error) -> Failure {
     if e.is_timeout() {

@@ -32,6 +32,7 @@ use super::imports::{blank, heredoc, index, record_id, ruby_strip, truthy};
 use super::jobs::Jobs;
 use super::sweeper::{json_object, truncate};
 use super::{Failure, Outcome};
+use crate::effects::as_json::ruby_float;
 use crate::effects::pg::timestamp;
 use crate::units::resume_update::has_arabic;
 use crate::units::writes::{self, Stamp};
@@ -783,41 +784,9 @@ fn ruby_to_s(value: &Option<Value>) -> String {
     }
 }
 
-/// Ruby's `Float#to_s`: decimal for exponents -4..=14, else `1.0e+20`.
-fn ruby_float(f: f64) -> String {
-    if !f.is_finite() {
-        return if f.is_nan() {
-            "NaN".into()
-        } else if f > 0.0 {
-            "Infinity".into()
-        } else {
-            "-Infinity".into()
-        };
-    }
-    let sci = format!("{f:e}");
-    let (mantissa, exponent) = sci.split_once('e').expect("an exponent");
-    let exponent: i32 = exponent.parse().expect("an exponent");
-    if (-4..15).contains(&exponent) {
-        let plain = format!("{f}");
-        if plain.contains('.') {
-            plain
-        } else {
-            format!("{plain}.0")
-        }
-    } else {
-        let mantissa = if mantissa.contains('.') {
-            mantissa.to_string()
-        } else {
-            format!("{mantissa}.0")
-        };
-        let sign = if exponent < 0 { '-' } else { '+' };
-        format!("{mantissa}e{sign}{:02}", exponent.abs())
-    }
-}
-
 /// ActiveSupport's `to_json`: JSON in the parsed order, with `<`, `>`, `&`, U+2028 and U+2029
 /// escaped. Floats are spelled as serde_json spells them (rust/README.md Worker).
-fn active_support_json(value: &Value) -> String {
+pub(super) fn active_support_json(value: &Value) -> String {
     let mut out = String::new();
     for c in value.to_string().chars() {
         match c {

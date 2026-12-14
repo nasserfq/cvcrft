@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# /cable in Rails and in Rust, frame by frame (cable_cross_check.rb): starts two front doors as
+# replay does (rust/front-door, the release build), one leaving /cable to Rails (the default) and
+# one with RUST_ANYTHING_UNIT_CABLE=rust and a fallback journal, plays the same sessions against
+# both, stops them.
+#
+#   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/cable-cross-check
+#
+# rust/fixtures/cross-check runs it, with its dummy SECRET_KEY_BASE.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+export SECRET_KEY_BASE="${SECRET_KEY_BASE:-rust-fixtures-not-a-secret-$(printf '0123456789abcdef%.0s' 1 2 3 4 5 6)}"
+dir=$(mktemp -d)
+servers=()
+stop() {
+  for pid in "${servers[@]}"; do kill "$pid" 2>/dev/null || true; done
+  for pid in "${servers[@]}"; do wait "$pid" 2>/dev/null || true; done
+  rm -rf "$dir"
+}
+trap stop EXIT
+
+free_port() { ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]'; }
+start() { # NAME PORT [VAR=VALUE...]
+  local name=$1 port=$2
+  shift 2
+  env "$@" RUST_ANYTHING_FALLBACK_JOURNAL="$dir/$name.journal" rust/front-door "$port" >"$dir/$name.log" 2>&1 &
+  servers+=($!)
+}
+ready() { # NAME PORT
+  for _ in $(seq 120); do
+    if curl -fsS -o /dev/null "http://127.0.0.1:$2/up" 2>/dev/null; then return; fi
+    sleep 1
+  done
+  cat "$dir/$1.log"
+  exit 1
+}
+rails_port=$(free_port)
+start rails "$rails_port" -u RUST_ANYTHING_UNIT_CABLE
+rust_port=$(free_port)
+start rust "$rust_port" RUST_ANYTHING_UNIT_CABLE=rust
+ready rails "$rails_port"
+ready rust "$rust_port"
+grep -q "RUST_ANYTHING_UNIT_CABLE original (Rails)" "$dir/rails.log" || { cat "$dir/rails.log"; exit 1; }
+if ! grep -q "RUST_ANYTHING_UNIT_CABLE on (Rust)" "$dir/rust.log" || grep -q "UNIT_CABLE off" "$dir/rust.log"; then
+  cat "$dir/rust.log"
+  exit 1
+fi
+RAILS_CABLE_URL="http://127.0.0.1:$rails_port" RUST_CABLE_URL="http://127.0.0.1:$rust_port" \
+  RUST_CABLE_JOURNAL="$dir/rust.journal" \
+  rust/rails-server --runner rust/fixtures/cable_cross_check.rb || { tail -40 "$dir/rust.log"; exit 1; }

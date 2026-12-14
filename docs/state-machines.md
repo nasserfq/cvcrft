@@ -46,7 +46,7 @@ States: closed → open (5 provider failures — throttling, 5xx, timeouts, lost
   Sidekiq queue holds more than `AI_QUEUE_LIMIT`, default 200) it answers 429 JSON or redirects back
   with `ux_i18n.ai_busy` and `Retry-After`. Nothing is saved or charged.
 - Jobs: while open, `AiModel.ask` raises `AiCircuit::OpenError` without calling the provider (the
-  Rust worker's import, translation and analysis jobs too, `rust/app/src/worker/bedrock.rs`, which also counts failures and
+  Rust worker's import, translation, analysis and CV generation jobs too, `rust/app/src/worker/bedrock.rs`, which also counts failures and
   opens the breaker on the same Solid Cache rows). It is
   retryable everywhere: rows stay `processing` (translation gets `error_code: ai_unavailable`), nothing
   is charged or refunded, and `sidekiq_retry_in` waits `AiCircuit.retry_delay` (60–90 s) so the retry
@@ -120,6 +120,20 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   use left, where it claims and releases as Rails does (`regenerating_at` merged in under the row lock,
   then `metadata.except("regenerating_at")`, both `update_columns`). A free use left runs the job
   inline: Rails, decided before the first write. resume_draft stays in Rails. Change both together.
+- The Rust worker can run `CvGeneratorJob` (`rust/app/src/worker/generation.rs`, switch
+  `RUST_ANYTHING_JOB_CV_GENERATOR_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker): the
+  same transitions in the same order. Only a `processing` row named by `cv_generation_id` (the
+  user's) runs; any other is left alone. Blank `resume_id` or a résumé not the user's: processing →
+  failed at once (`fail_processing!` under the row lock, refund by `metadata["overage_key"]`), then
+  killed (`sidekiq_retries_exhausted` runs, refund again by the job's `overage_key`, idempotent).
+  Other errors keep the row `processing` with `error`/`error_backtrace` merged (`update_columns`);
+  retries as Rails (`AiCircuit.retry_delay` or Sidekiq's backoff), exhausted → failed + refund.
+  Success: a row cancelled after the AI call is not written; otherwise `record!` (row lock, skips
+  `cancelled`, `update!` validations) then the conditional processing → completed. A job without
+  `cv_generation_id`, a `regenerate` run, and a résumé Rust cannot draw go back to Rails before any
+  write. Each Ruby file it follows is pinned by SHA-256 (`generation::SOURCES`): any change to the
+  job, `CvGenerator::*` or this model keeps the job in Rails until the port is checked and the
+  digest updated. Change both together.
 - Pollers: `cv_generations/new.html.erb` (2 s → 5 s after 1 min → 10 s after 5 min, up to
   `MAX_PROCESSING_TIME`, then "taking longer" linking to the generation); `show.html.erb` every 4 s up
   to `MAX_PROCESSING_TIME`.
@@ -282,8 +296,21 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   `perform_later` pushes it. It also makes a scratch chat, rejects a proposal (`proposals - [proposal]`
   under the lock, no broadcast) and answers `accept`/`reject` of a missing proposal and the
   `send_to_seera` redirects that make no résumé. An import, `accept` of a proposal, the credit charge
-  and `TurnJob` stay in Rails. A change to `message`, `turn_running?`, `charge!`, `settle_proposal`,
+  stay in Rails. A change to `message`, `turn_running?`, `charge!`, `settle_proposal`,
   the job's arguments or queue must change it too, or set the switch to `original`.
+- `TurnJob` can run in the Rust worker (`rust/app/src/worker/coach.rs`, switch
+  `RUST_ANYTHING_JOB_COACH_TURN_JOB`, only with `SEERA_RUST_WORKER=on`): the same end of a turn
+  (the reply saved, or `end_turn!` and `Coach.refund!` with the same ledger keys), the same
+  `AiCircuit.call` around the extraction and the reply, the same row locks for `save_section` and
+  `propose_rewrite`, the same broadcasts as Solid Cable rows. Every Ruby file it follows is pinned
+  by SHA-256: a change to the job, `Coach`, the agent, tools, draft, judge, extract, `Chat`,
+  `Message`, `Credits` or `AiCircuit` keeps the job in Rails until the port is checked.
+- The stream can be served by the Rust front door (`rust/app/src/units/cable.rs`, switch
+  `RUST_ANYTHING_UNIT_CABLE`, off unless `rust`): the same Warden user from the session, the same
+  `Coach::ChatChannel` check (the user's own chat or `reject_subscription`), and the same Solid Cable
+  rows polled every 0.1 s from the newest one at subscription. It changes no state. A change to the
+  channel, the connection, config/cable.yml or the broadcast shapes must change it too, or keep the
+  switch unset.
 
 ## Seera Apply fetch and match
 

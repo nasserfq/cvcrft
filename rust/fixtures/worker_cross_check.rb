@@ -38,6 +38,16 @@
 #      progress 100); a Jev rejection of both parts asks the strong model (not streamed); an
 #      unparseable reply waits in the retry set as Sidekiq's own backoff says; a 500 on both parts
 #      counts two breaker failures; the last retry fails the row.
+#   H. CvGeneratorJob: a résumé's summary rewritten for a job description: the same Converse and
+#      Jev requests, the same row (status, content, tokens, metadata but the PDF's bytes, size and
+#      time) and the same PDF as a reader sees it (pdf-reader's text runs, pages, positions and
+#      sizes); a Jev rejection asks the strong model; an Arabic summary is translated once; a reply
+#      that is not JSON becomes the summary; a cancelled row and another user's row are left alone;
+#      no résumé id and another user's résumé fail and refund at once and go to the dead set
+#      (`:kill`); a 500 keeps the row processing with the error noted and retries on Sidekiq's
+#      backoff; an open breaker waits 60-90 s; the last retry fails and refunds.
+#   I. CvBuilderPdfJob: the résumé's English summary written back and a PDF in
+#      tmp/pdfs/generated with the same text runs; another user's résumé writes nothing.
 #
 # Everything it writes is under @worker.rust.test, removed first and last. Redis must be the
 # checkout's own database (REDIS_URL): the queues and sets it reads are emptied.
@@ -97,6 +107,8 @@ module WorkerCrossCheck
           check_imports
           check_translations
           check_analyses
+          check_generations
+          check_builder_pdf(root)
         end
       ensure
         Process.kill("TERM", worker)
@@ -139,6 +151,8 @@ module WorkerCrossCheck
     File.delete(File.join(dir, "master.key"))
     # The AI jobs' prompts, which the worker reads from the Ruby files under SEERA_ROOT.
     File.symlink(Rails.root.join("packs").to_s, File.join(root, "packs"))
+    # The PDF font (PdfFonts) the PDF jobs embed.
+    File.symlink(Rails.root.join("vendor").to_s, File.join(root, "vendor"))
   end
 
   def start_worker(root)
@@ -216,7 +230,9 @@ module WorkerCrossCheck
   def check_handoff
     stopped = { "SEERA_RUST_WORKER" => "on" }
     expect("A: SendOtpEmailJob routes to rust_default", RustJobRouting.queue_for("SendOtpEmailJob", "default", stopped) == "rust_default")
-    expect("A: CvGeneratorJob stays in its queue", RustJobRouting.queue_for("CvGeneratorJob", "cv_builder", stopped) == "cv_builder")
+    expect("A: Coach::TurnJob routes to rust_coach", RustJobRouting.queue_for("Coach::TurnJob", "coach", stopped) == "rust_coach")
+    expect("A: MatchJob stays in its queue", RustJobRouting.queue_for("JobApplications::MatchJob", "default", stopped) == "default")
+    expect("A: CvGeneratorJob routes to rust_default", RustJobRouting.queue_for("CvGeneratorJob", "default", stopped) == "rust_default")
     expect("A: off by default", RustJobRouting.queue_for("SendOtpEmailJob", "default", {}) == "default")
     expect("A: the switch's original", RustJobRouting.queue_for("SendOtpEmailJob", "rust_default",
                                                                  stopped.merge("RUST_ANYTHING_JOB_SEND_OTP_EMAIL_JOB" => "original")) == "default")
@@ -903,6 +919,245 @@ module WorkerCrossCheck
     drain_bedrock
   end
 
+  def new_cv(user, name: "Sara Ali", summary: "Product manager.")
+    resume = Resume.create!(user: user, complete_name: name, email: "sara@example.com", phone_number: "0501234567",
+                            city: "Riyadh", country: "Saudi Arabia", professional_summary: summary)
+    resume.work_experiences.create!(job_title: "Product Manager", company: "Acme & Co", start_date: "2021-03",
+                                    is_current: true, responsibilities: "Owned the <roadmap>\nShipped payments\n")
+    resume.work_experiences.create!(job_title: "Analyst", company: "Beta", start_date: "2018-01", end_date: "2021-02",
+                                    responsibilities: "Built reports")
+    resume.skills.create!(category: "Technical", skill_names: [ "SQL", "Python" ])
+    resume.skills.create!(category: "Soft", skill_names: [ "Leadership" ])
+    resume.skills.create!(category: "Technical", skill_names: [ "Excel", "" ])
+    resume.educations.create!(degree: "BSc", institution: "KSU", start_date: "2014-09", end_date: "2018-06", gpa: "4.5")
+    resume.certifications.create!(name: "PMP", organization: "PMI", date: "2022")
+    resume.languages.create!(language: "Arabic", proficiency: "Native")
+    resume
+  end
+
+  JOB = "Senior product manager for a payments platform in Riyadh. SQL and stakeholder management."
+
+  # A generation as CvGenerationService saves it, optionally paid with a credit; the job's options.
+  def new_generation(user, resume, charged: false, template: nil, status: "processing")
+    key = SecureRandom.hex(8) if charged
+    metadata = { "complete_name" => "Sara Ali", "ats_template" => template, "overage_key" => key }.compact
+    generation = CvGeneration.create!(user: user, resume_id: resume&.id, job_description: JOB, ai_model: AiModel.default,
+                                      status: status, metadata: metadata)
+    if key
+      Billing::Credits.grant!(user, 10, reason: "admin_adjustment", key: "gen-grant-#{generation.id}")
+      Billing::Credits.spend!(user, 1, reason: "overage_job_based_generation", key: "overage:job_based_generation:#{user.id}:#{key}")
+    end
+    [ generation, metadata.merge("force_pdf_regeneration" => true, "cv_generation_id" => generation.id) ]
+  end
+
+  def generation_state(generation)
+    generation.reload
+    # The PDF's bytes and time differ by design, Rust has no Ruby backtrace, the credit keys are each row's own.
+    meta = (generation.metadata || {}).except("pdf_data", "pdf_size", "pdf_generated_at", "error_backtrace", "overage_key")
+    [ generation.status, generation.generated_content, generation.tokens_used, meta ]
+  end
+
+  # The stored PDF as a reader sees it: per page, each run's text, position and size.
+  def pdf_runs(generation)
+    data = generation.reload.metadata&.dig("pdf_data")
+    return nil unless data
+
+    PDF::Reader.new(StringIO.new(Base64.decode64(data))).pages.map do |page|
+      page.runs.map { |r| [ r.text, r.x.round(2), r.y.round(2), r.font_size.round(2) ] }
+    end
+  end
+
+  def refunds(user, metadata)
+    key = metadata["overage_key"]
+    CreditLedgerEntry.where(user: user, idempotency_key: "refund:overage:job_based_generation:#{user.id}:#{key}").pluck(:amount)
+  end
+
+  # Rails' job and Rust's on twin rows; the Rust run waits until the row leaves processing.
+  def generate_both(user, resume, replies, jev: [], template: nil, &wait)
+    a, a_options = new_generation(user, resume, template: template)
+    b, b_options = new_generation(user, resume, template: template)
+    drain_bedrock
+    replies.each { |r| @bedrock_replies << r }
+    jev.each { |j| @jev_replies << j }
+    error = run_rails(CvGeneratorJob, JOB, user.id, resume.id, a_options)
+    rails = drain_bedrock
+    replies.each { |r| @bedrock_replies << r }
+    jev.each { |j| @jev_replies << j }
+    jid = run_rust(CvGeneratorJob, JOB, user.id, resume.id, b_options)
+    (wait || ->(_) { wait_until { b.reload.status != "processing" } }).call(jid)
+    sleep 0.2
+    [ a, b, error, rails, drain_bedrock, jid ]
+  end
+
+  # H. CvGeneratorJob.
+  def check_generations
+    user = User.create!(email: "generations@#{DOMAIN}", password: SecureRandom.hex(16), name: "Generations")
+    resume = new_cv(user)
+    good = converse("```json\n" + { professional_summary: "Payments product leader with 5 years shipping <fintech> & SQL-driven roadmaps.",
+                                     work_experiences: [ { job_title: "Invented" } ] }.to_json + "\n```")
+
+    # H1. A good reply, in two templates.
+    [ nil, "harvard_classic", "original_classic" ].each do |template|
+      a, b, error, rails, rust, = generate_both(user, resume, [ [ 200, good ] ], template: template)
+      label = "H: #{template || 'default'}"
+      expect("#{label}: Rails completes", error.nil? && a.reload.status == "completed", error.inspect)
+      expect("#{label}: the same Converse and Jev requests", comparable(rust) == comparable(rails),
+             [ comparable(rails), comparable(rust) ].inspect[0, 800])
+      expect("#{label}: signed as RubyLLM signs", rust.any? && rust.all? { |r| signed_as_ruby_llm?(r) })
+      expect("#{label}: the same row", generation_state(b) == generation_state(a),
+             [ generation_state(a), generation_state(b) ].inspect[0, 1500])
+      expect("#{label}: the same PDF text runs", pdf_runs(a).present? && pdf_runs(b) == pdf_runs(a),
+             [ pdf_runs(a)&.first&.first(8), pdf_runs(b)&.first&.first(8) ].inspect)
+    end
+
+    # H2. Jev rejects the cheap reply: the strong model's summary is kept.
+    strong = good.sub("Payments product leader", "Payments product executive")
+    a, b, _, rails, rust, = generate_both(user, resume, [ [ 200, good ], [ 200, strong ] ], jev: [ 0.2 ])
+    expect("H: a Jev rejection asks the strong model in both",
+           comparable(rust) == comparable(rails) && rails.last[:path].include?("anthropic"), rails.map { |r| r[:path] }.inspect)
+    expect("H: the strong summary kept", generation_state(b) == generation_state(a) && a.generated_content.include?("executive"),
+           [ generation_state(a), generation_state(b) ].inspect[0, 600])
+
+    # H3. An Arabic summary is translated once (EnglishSummary).
+    arabic = converse({ professional_summary: "قائد منتجات مدفوعات" }.to_json)
+    a, b, _, rails, rust, = generate_both(user, resume, [ [ 200, arabic ], [ 200, converse("  Payments product leader.  ") ] ])
+    expect("H: an Arabic summary is translated in both", comparable(rust) == comparable(rails) && rails.size == 3,
+           comparable(rails).inspect[0, 600])
+    expect("H: the translated summary kept", generation_state(b) == generation_state(a) && a.generated_content == "Payments product leader.",
+           [ generation_state(a), generation_state(b) ].inspect[0, 600])
+
+    # H4. Not JSON: the reply is the summary.
+    a, b, = generate_both(user, resume, [ [ 200, converse("Seasoned payments PM. // no JSON") ] ])
+    expect("H: a reply that is not JSON is the summary", generation_state(b) == generation_state(a) && a.status == "completed",
+           [ generation_state(a), generation_state(b) ].inspect[0, 600])
+
+    # H4b. JSON with the comments the json gem skips (the system prompt shows them).
+    commented = converse("{\n  \"professional_summary\": \"Payments PM.\", // the summary\n  \"skills\": [] /* kept */\n}")
+    a, b, = generate_both(user, resume, [ [ 200, commented ] ])
+    expect("H: JSON with comments parses as the json gem", generation_state(b) == generation_state(a) && a.generated_content == "Payments PM.",
+           [ generation_state(a), generation_state(b) ].inspect[0, 600])
+
+    # H4c. A résumé the PDF port does not draw (an Arabic name): back to Rails before anything.
+    arabic_cv = new_cv(user, name: "سارة علي")
+    _, options = new_generation(user, arabic_cv)
+    drain_bedrock
+    jid = with_worker_on { CvGeneratorJob.perform_async(JOB, user.id, arabic_cv.id, options) }
+    back = wait_until { queue("default").find { |job| job["jid"] == jid } }
+    expect("H: a résumé Rust does not draw goes back to Rails untouched", back && back["args"] == [ JOB, user.id, arabic_cv.id, options.as_json ] &&
+                                                                           drain_bedrock.empty?, back.inspect)
+    Sidekiq.redis { |r| r.del("queue:default") }
+
+    # H5. A cancelled row, and another user's: nothing asked, nothing written.
+    other = User.create!(email: "generations-other@#{DOMAIN}", password: SecureRandom.hex(16), name: "Other")
+    cancelled, cancelled_options = new_generation(user, resume, status: "cancelled")
+    theirs, theirs_options = new_generation(other, resume)
+    drain_bedrock
+    before = [ generation_state(cancelled), generation_state(theirs) ]
+    jids = [ run_rust(CvGeneratorJob, JOB, user.id, resume.id, cancelled_options),
+             run_rust(CvGeneratorJob, JOB, user.id, resume.id, theirs_options) ]
+    wait_until { queue("rust_default").empty? }
+    sleep 1
+    expect("H: a cancelled row and another user's are left alone",
+           drain_bedrock.empty? && [ generation_state(cancelled), generation_state(theirs) ] == before && retry_or_dead(jids).empty?)
+
+    # H6. No résumé id, and another user's résumé: failed and refunded at once, killed.
+    [ [ "no résumé id", nil, "ArgumentError" ], [ "another user's résumé", new_cv(other).id, "ActiveRecord::RecordNotFound" ] ].each do |label, resume_id, klass|
+      a, a_options = new_generation(user, resume, charged: true)
+      b, b_options = new_generation(user, resume, charged: true)
+      rails_error = run_rails(CvGeneratorJob, JOB, user.id, resume_id, a_options)
+      CvGeneratorJob.sidekiq_retries_exhausted_block.call({ "args" => [ JOB, user.id, resume_id, a_options ] }, rails_error) if rails_error
+      jid = run_rust(CvGeneratorJob, JOB, user.id, resume_id, b_options)
+      dead = wait_until { Sidekiq.redis { |r| r.zrange("dead", 0, -1) }.map { |j| Sidekiq.load_json(j) }.find { |j| j["jid"] == jid } }
+      expect("H: #{label}: Rails raises #{klass}", rails_error.class.name == klass, rails_error.inspect)
+      expect("H: #{label}: killed at once", dead && dead["retry_count"].zero? && dead["error_class"] == klass &&
+                                              dead["error_message"] == rails_error.message, dead.inspect)
+      expect("H: #{label}: failed and refunded as Rails", generation_state(b).values_at(0, 1, 2) == generation_state(a).values_at(0, 1, 2) &&
+                                                         b.metadata["error"] == a.metadata["error"] && a.status == "failed" &&
+                                                         refunds(user, b_options) == refunds(user, a_options) && refunds(user, a_options) == [ 1 ],
+             [ generation_state(a), generation_state(b), refunds(user, a_options), refunds(user, b_options) ].inspect[0, 800])
+      Sidekiq.redis { |r| r.del("dead") }
+    end
+
+    # H7. A 500 (after RubyLLM's retries): processing, the error noted, Sidekiq's backoff.
+    failing = Array.new(4) { [ 500, { "message" => "Internal" }.to_json ] }
+    a, b, rails_error, rails, rust, jid = generate_both(user, resume, failing) { |id| retry_job(id) }
+    found, score = retry_job(jid)
+    delay = score && score - Time.now.to_f
+    expect("H: a 500 keeps the row processing with the error, as Rails",
+           rails_error.is_a?(RubyLLM::ServerError) && generation_state(b) == generation_state(a) && a.status == "processing" &&
+             a.metadata["error"].present? && b.metadata["error_backtrace"].is_a?(Array),
+           [ generation_state(a), generation_state(b) ].inspect[0, 600])
+    expect("H: and retries on Sidekiq's backoff", found && found["error_class"] == "RubyLLM::ServerError" &&
+                                                  delay.between?(13, 26) && rust.size == rails.size,
+           [ found&.slice("error_class"), delay, rails.size, rust.size ].inspect)
+    Sidekiq.redis { |r| r.del("retry") }
+    Rails.cache.delete(AiCircuit::FAILURES_KEY)
+
+    # H8. An open breaker: nothing sent, 60-90 s.
+    Rails.cache.write(AiCircuit::OPEN_KEY, 60.seconds.from_now.to_i, expires_in: 60.seconds)
+    _, b_options = new_generation(user, resume)
+    drain_bedrock
+    jid = run_rust(CvGeneratorJob, JOB, user.id, resume.id, b_options)
+    found, score = retry_job(jid)
+    delay = score && score - Time.now.to_f
+    expect("H: an open breaker sends nothing and waits 60-90 s",
+           drain_bedrock.empty? && found && found["error_class"] == "AiCircuit::OpenError" && delay.between?(55, 101),
+           [ found&.slice("error_class"), delay ].inspect)
+    Rails.cache.delete(AiCircuit::OPEN_KEY)
+    Sidekiq.redis { |r| r.del("retry") }
+
+    # H9. The last retry: failed and refunded, as sidekiq_retries_exhausted does.
+    a, a_options = new_generation(user, resume, charged: true)
+    b, b_options = new_generation(user, resume, charged: true)
+    bad = [ 400, { "message" => "Malformed input request: missing field" }.to_json ]
+    @bedrock_replies << bad
+    rails_error = run_rails(CvGeneratorJob, JOB, user.id, resume.id, a_options)
+    CvGeneratorJob.sidekiq_retries_exhausted_block.call({ "args" => [ JOB, user.id, resume.id, a_options ] }, rails_error) if rails_error
+    @bedrock_replies << bad
+    payload = { "class" => "CvGeneratorJob", "args" => [ JOB, user.id, resume.id, b_options ], "queue" => "rust_default", "retry" => 3,
+                "retry_count" => 2, "backtrace" => true, "jid" => SecureRandom.hex(12), "created_at" => Time.now.to_f,
+                "enqueued_at" => Time.now.to_f }
+    Sidekiq.redis { |r| r.lpush("queue:rust_default", Sidekiq.dump_json(payload)) }
+    dead = wait_until { Sidekiq.redis { |r| r.zrange("dead", 0, -1) }.map { |j| Sidekiq.load_json(j) }.find { |j| j["jid"] == payload["jid"] } }
+    expect("H: the last retry ends in the dead set", dead && dead["retry_count"] == 3 && dead["error_class"] == "RubyLLM::BadRequestError", dead.inspect)
+    expect("H: and fails and refunds as Rails", generation_state(b) == generation_state(a) && a.status == "failed" &&
+                                                refunds(user, b_options) == refunds(user, a_options) && refunds(user, a_options) == [ 1 ],
+           [ generation_state(a), generation_state(b), refunds(user, a_options), refunds(user, b_options) ].inspect[0, 800])
+    Sidekiq.redis { |r| r.del("dead") }
+    drain_bedrock
+  end
+
+  def retry_or_dead(jids)
+    Sidekiq.redis { |r| r.zrange("retry", 0, -1) + r.zrange("dead", 0, -1) }.map { |j| Sidekiq.load_json(j) }.select { |j| jids.include?(j["jid"]) }
+  end
+
+  # I. CvBuilderPdfJob: Rails' run, then Rust's on a twin résumé.
+  def check_builder_pdf(root)
+    user = User.create!(email: "builder@#{DOMAIN}", password: SecureRandom.hex(16), name: "Builder")
+    other = User.create!(email: "builder-other@#{DOMAIN}", password: SecureRandom.hex(16), name: "Other")
+    a = new_cv(user, summary: "```Product manager who ships.```")
+    b = new_cv(user, summary: "```Product manager who ships.```")
+    rails_dir = Rails.root.join("tmp/pdfs/generated")
+    rust_dir = File.join(root, "tmp/pdfs/generated")
+    result = CvBuilderPdfJob.new.perform({ "resume_id" => a.id, "user_id" => user.id, "template" => "harvard_classic" })
+    before = Dir[File.join(rust_dir, "*.pdf")]
+    with_worker_on { CvBuilderPdfJob.perform_async({ "resume_id" => b.id, "user_id" => user.id, "template" => "harvard_classic" }) }
+    written = wait_until { (Dir[File.join(rust_dir, "*.pdf")] - before).first }
+    runs = ->(path) { PDF::Reader.new(path).pages.map { |page| page.runs.map { |r| [ r.text, r.x.round(2), r.y.round(2), r.font_size.round(2) ] } } }
+    expect("I: Rails renders", result[:status] == "success" && File.exist?(result[:file_path]), result.inspect)
+    expect("I: the same English summary written back", b.reload.professional_summary_english == a.reload.professional_summary_english &&
+                                                       a.professional_summary_english == "Product manager who ships.",
+           [ a.professional_summary_english, b.professional_summary_english ].inspect)
+    expect("I: the same PDF text runs in tmp/pdfs/generated", written && runs.call(written) == runs.call(result[:file_path]))
+    theirs = new_cv(other)
+    before = Dir[File.join(rust_dir, "*.pdf")]
+    jid = with_worker_on { CvBuilderPdfJob.perform_async({ "resume_id" => theirs.id, "user_id" => user.id }) }
+    wait_until { queue("rust_cv_builder").empty? }
+    sleep 1
+    expect("I: another user's résumé writes nothing", theirs.reload.professional_summary_english.nil? &&
+                                                       Dir[File.join(rust_dir, "*.pdf")] == before && retry_or_dead([ jid ]).empty?)
+  end
+
   def stale_posting
     @stale_employer ||= JobApplications::Employer.create!(name: "Sweeper", ats: "greenhouse", identifier: "sweeper-#{SecureRandom.hex(3)}")
     id = SecureRandom.hex(4)
@@ -989,8 +1244,9 @@ module WorkerCrossCheck
 
   def cleanup!
     users = User.where("email LIKE ?", "%@#{DOMAIN}").ids
-    [ CvAnalysis, CvImport, LinkedinImport, CvGeneration, AiTranslation, Resume, JobApplications::Application,
+    [ CvAnalysis, CvImport, LinkedinImport, CvGeneration, AiTranslation, JobApplications::Application,
       CreditLedgerEntry ].each { |model| model.where(user_id: users).delete_all }
+    Resume.where(user_id: users).destroy_all
     JobApplications::Employer.where("identifier LIKE ?", "sweeper-%").find_each do |employer|
       JobApplications::Posting.where(employer_id: employer.id).delete_all
       employer.delete

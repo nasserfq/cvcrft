@@ -23,6 +23,9 @@ pub const CLASSES: &[&str] = &[
     "LinkedinImportJob",
     "AiTranslationJob",
     "CvAnalysisJob",
+    "CvGeneratorJob",
+    "CvBuilderPdfJob",
+    "Coach::TurnJob",
 ];
 
 /// The classes of `CLASSES` that are plain `Sidekiq::Job`s (no ActiveJob wrapper): their payload's
@@ -32,6 +35,8 @@ pub const NATIVE: &[&str] = &[
     "LinkedinImportJob",
     "AiTranslationJob",
     "CvAnalysisJob",
+    "CvGeneratorJob",
+    "CvBuilderPdfJob",
 ];
 
 /// Whether the Rust worker is on: `SEERA_RUST_WORKER=on` (default off).
@@ -139,7 +144,11 @@ mod tests {
             queue_for("SendOtpEmailJob", "rust_default", &on),
             "rust_default"
         );
-        assert_eq!(queue_for("CvGeneratorJob", "cv_builder", &on), "cv_builder");
+        assert_eq!(queue_for("Coach::TurnJob", "coach", &on), "rust_coach");
+        assert_eq!(
+            queue_for("JobApplications::MatchJob", "default", &on),
+            "default"
+        );
         let original = env(&[
             ("SEERA_RUST_WORKER", "on"),
             ("RUST_ANYTHING_JOB_SEND_OTP_EMAIL_JOB", "original"),

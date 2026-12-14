@@ -657,6 +657,60 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   replay was not re-run for these commits: `bin/rust-record` did not finish in 50 minutes on the
   shared machine (no HTTP unit changed; the only front-door change is the backpressure `LLEN`).
 
+## Worker status (CV generation and builder PDF jobs in Rust)
+
+- `CvGeneratorJob` and `CvGenerator::*` (`worker/generation.rs`): the generation by
+  `cv_generation_id`, the snapshot, the prompts (system prompt read at start, user prompt checked
+  against `test/fixtures/files/cv_generator/`), Bedrock with the Jev check and one strong-model
+  retry, the json gem's parse (comments, nesting), `EnglishSummary`, the PDF through `crate::cv_pdf`
+  (PR #159), `record!` under the row lock, the conditional completion, the immediate fail and
+  refund for `ArgumentError`/`RecordNotFound` (`:kill`, new in `worker/mod.rs`), the noted error and
+  retries otherwise, `sidekiq_retries_exhausted`. docs/state-machines.md updated.
+- `CvBuilderPdfJob` (`worker/builder_pdf.rs`): nothing enqueues it today (Rails calls it inline);
+  a pushed one writes the English summary back and the PDF to `tmp/pdfs/generated` as Rails does.
+- Each Ruby file the two follow is pinned by SHA-256: a change keeps the job in Rails and fails
+  `cargo test` until the port is checked. Switches `RUST_ANYTHING_JOB_CV_GENERATOR_JOB`,
+  `RUST_ANYTHING_JOB_CV_BUILDER_PDF_JOB`, both under `SEERA_RUST_WORKER` (default off).
+- Checks: rust/fixtures/worker-cross-check 156/156 (A-I; H and I new, 38 checks), cargo
+  fmt/clippy/test, rubocop, packwerk, test/lib/rust_job_routing_test.rb.
+- Differs by design: PDF bytes (so `pdf_data`, `pdf_size`), `error_backtrace` `[]`, as in the
+  README. Not ported: `Coach::TurnJob` (Action Cable), Seera Apply jobs.
+
+## Worker status (coach turn in Rust)
+
+- `Coach::TurnJob` (`worker/coach.rs`): the extraction for an import, the agent's tool loop over
+  ConverseStream (`bedrock.rs` now reads tool calls from the stream), the five tools, Jev or the
+  fast model as judge, the 0.15 s chunk flushes, the reply or the refund, every broadcast written
+  to Solid Cable (`effects/solid_cable.rs`) for Rails' Action Cable to deliver. Switch
+  `RUST_ANYTHING_JOB_COACH_TURN_JOB` under `SEERA_RUST_WORKER` (default off). docs/state-machines.md
+  updated.
+- `CABLE_DATABASE_NAME` (default `cvcraft_production_cable`) in config/database.yml and the front
+  door, so a checkout's cross-checks use their own cable database.
+- Checks: rust/fixtures/coach-turn-cross-check 51/51 (A-G, Rails' `perform_now` against the Rust
+  worker on twin chats, fake Bedrock and Jev), cargo fmt/clippy/test, rubocop, packwerk,
+  test/lib/rust_job_routing_test.rb.
+- Differs by design (README, Worker): chunk timing, a tool JSON parse error's wording, float
+  spelling and key order in broadcasts, no Sentry.
+
+## Action Cable status (/cable in Rust)
+
+- `/cable` (`units/cable.rs`, with `cable/websocket.rs` and `cable/listener.rs`): the handshake and
+  frames as websocket-driver 0.8 speaks them, `ApplicationCable::Connection`'s Warden user,
+  `welcome`, 3 s pings, `Coach::ChatChannel` and `ApplicationCable::Channel` subscriptions (confirm,
+  reject), unsubscribe, and Solid Cable rows streamed by one listener per front door. Switch
+  `RUST_ANYTHING_UNIT_CABLE`, off unless `rust`. Another origin, a plain request, a session Rust
+  cannot read or a database error go to Rails. docs/state-machines.md updated.
+- `effects/as_json.rs`: `ActiveSupport::JSON.encode` and Ruby's float spelling, shared by the coach
+  job and the stream.
+- Checks: rust/fixtures/cable-cross-check 47/47 steps with identical frames (Rails' /cable and
+  Rust's, through two front doors), rust/fixtures/coach-writes-cross-check with the unit on and off,
+  cargo fmt/clippy/test (374 passed), rubocop, packwerk; bin/rust-record then replay 952/952 by
+  default, with every switch `original` and with `RUST_ANYTHING_UNIT_CABLE=rust` (the recording has
+  no WebSocket case).
+- Differs by design (README, Action Cable): ping timing, commands answered in order, an array
+  `chat_id`, exotic constant spellings, a `message` re-running `subscribed`, the internal
+  remote-disconnect channel.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy. One job class: `RUST_ANYTHING_JOB_<CLASS>=original`; every job: `SEERA_RUST_WORKER=off`.
