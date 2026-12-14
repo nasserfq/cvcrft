@@ -1,5 +1,6 @@
-# Labels for the privacy page shell (app/views/pages/privacy.html.erb).
-# The policy text itself lives in app/views/pages/privacy/_body_en.html.erb.
+# Labels for the privacy and terms page shells (app/views/pages/privacy.html.erb,
+# app/views/pages/terms.html.erb). The text itself lives in
+# app/views/pages/privacy/_body_en.html.erb and app/views/pages/terms/_body_en.html.erb.
 en:
   pdpl_pages:
     privacy:
@@ -10,5 +11,11 @@ en:
       last_updated: "Last updated: %{date}"
       back_home: "Back to home"
     terms:
+      title: "Terms and Conditions — Seera AI"
+      meta_description: "Terms and conditions for using Seera, the AI CV builder"
+      badge: "Terms of use"
+      heading_html: "Terms and <span class=\"bg-gradient-to-l from-primary to-action bg-clip-text text-transparent\">Conditions</span>"
+      last_updated: "Last updated: %{date}"
+      back_home: "Back to home"
       privacy_link_html: "Processing of your personal data is governed by our %{link}, which forms part of these terms."
       privacy_link_text: "Privacy Policy"

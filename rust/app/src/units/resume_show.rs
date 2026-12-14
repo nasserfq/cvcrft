@@ -18,7 +18,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::extract::{Request, State};
 use axum::response::Response;
 use minijinja::Value;
@@ -69,7 +68,7 @@ pub struct ResumeShow {
     site: Arc<Site>,
     db: PgUsers,
     /// public/404.html, Rails' answer to `RecordNotFound`.
-    not_found: Bytes,
+    not_found: html::NotFoundPages,
     flags: [Flag; 3],
     importmap: String,
     sentry: Option<html::assets::Sentry>,
@@ -87,14 +86,13 @@ impl ResumeShow {
         vars: &[(String, String)],
     ) -> Result<Self, String> {
         let var = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
-        let path = root.join("public/404.html");
-        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let not_found = html::NotFoundPages::load(root)?;
         let importmap = html::assets::importmap_tags(root, &views::load_manifest(root)?)?;
         let vite = html::assets::Vite::load(root, vars)?;
         Ok(Self {
             site,
             db,
-            not_found: Bytes::from(not_found),
+            not_found,
             flags: [
                 Flag::load(&var, "COACH"),
                 Flag::load(&var, "SEERA_APPLY"),
@@ -140,7 +138,7 @@ impl ResumeShow {
             // PublicExceptions answers a JSON request with JSON: Rails keeps it.
             return (visit.format == Format::Html).then(|| {
                 html::not_found(
-                    &self.not_found,
+                    self.not_found.page(&visit),
                     visit.head(),
                     Some(visit.request_id()),
                     visit.started(),

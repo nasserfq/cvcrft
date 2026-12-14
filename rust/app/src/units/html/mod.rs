@@ -541,6 +541,17 @@ impl Visit {
         Some(())
     }
 
+    /// The language of Rails' error pages (lib/localized_public_exceptions.rb): the `locale`
+    /// parameter, else the cookie, else Arabic. The user's saved locale plays no part. Admin pages
+    /// read no query here; the one that can 404 (show) takes none.
+    pub fn error_locale(&self) -> &'static str {
+        locale_for(
+            self.param_locale.as_deref(),
+            self.cookie_locale.as_deref(),
+            None,
+        )
+    }
+
     /// `request.head?`.
     pub fn head(&self) -> bool {
         self.head
@@ -972,6 +983,41 @@ fn plain_session_entry(key: &str, value: &Json) -> bool {
             .as_str()
             .is_some_and(|t| RealToken::decode(t).is_some()),
         _ => false,
+    }
+}
+
+/// Rails' 404 pages, as lib/localized_public_exceptions.rb picks them: public/404.en.html
+/// (English first) for `?locale=en` or the `en` locale cookie, public/404.html (Arabic first) for
+/// anyone else.
+#[derive(Clone, Debug, Default)]
+pub struct NotFoundPages {
+    ar: Bytes,
+    en: Bytes,
+}
+
+impl NotFoundPages {
+    /// Reads public/404.html and public/404.en.html under the Rails root.
+    pub fn load(root: &Path) -> Result<Self, String> {
+        let read = |name: &str| {
+            let path = root.join(name);
+            std::fs::read(&path)
+                .map(Bytes::from)
+                .map_err(|e| format!("{}: {e}", path.display()))
+        };
+        Ok(Self {
+            ar: read("public/404.html")?,
+            en: read("public/404.en.html")?,
+        })
+    }
+
+    /// The page for `visit`'s language ([`Visit::error_locale`]).
+    pub fn page(&self, visit: &Visit) -> &Bytes {
+        self.for_locale(visit.error_locale())
+    }
+
+    /// The page for `locale` (`"en"` or `"ar"`).
+    pub fn for_locale(&self, locale: &str) -> &Bytes {
+        if locale == "en" { &self.en } else { &self.ar }
     }
 }
 

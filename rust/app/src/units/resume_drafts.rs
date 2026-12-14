@@ -20,7 +20,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -71,18 +70,17 @@ pub struct ResumeDrafts {
     db: PgUsers,
     writer: PgPool,
     /// public/404.html, Rails' answer to `RecordNotFound`.
-    not_found: Bytes,
+    not_found: html::NotFoundPages,
 }
 
 impl ResumeDrafts {
     pub fn load(root: &Path, site: Arc<Site>, db: PgUsers, writer: PgPool) -> Result<Self, String> {
-        let path = root.join("public/404.html");
-        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let not_found = html::NotFoundPages::load(root)?;
         Ok(Self {
             site,
             db,
             writer,
-            not_found: Bytes::from(not_found),
+            not_found,
         })
     }
 
@@ -124,7 +122,7 @@ impl ResumeDrafts {
         let Some((is_draft, draft_data)) = row else {
             return (visit.format == Format::Html).then(|| {
                 html::not_found(
-                    &self.not_found,
+                    self.not_found.page(&visit),
                     false,
                     Some(visit.request_id()),
                     visit.started(),

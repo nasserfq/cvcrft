@@ -64,7 +64,7 @@ pub struct Buy {
     /// `Billing.enabled_for?`.
     billing: Flag,
     /// public/404.html and public/500.html, as ShowExceptions sends them.
-    not_found: Bytes,
+    not_found: html::NotFoundPages,
     error_page: Bytes,
 }
 
@@ -98,7 +98,7 @@ impl Buy {
         };
         Ok(Self {
             billing: Flag::load(env, "BILLING"),
-            not_found: read("public/404.html")?,
+            not_found: html::NotFoundPages::load(root)?,
             error_page: read("public/500.html")?,
             site,
             db,
@@ -156,7 +156,7 @@ impl Buy {
     /// `ActiveRecord::RecordNotFound` or `ActionController::RoutingError`: Rails' 404 page.
     fn not_found(&self, visit: &Visit) -> Response {
         html::not_found(
-            &self.not_found,
+            self.not_found.page(visit),
             visit.head(),
             Some(visit.request_id()),
             visit.started(),

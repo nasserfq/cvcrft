@@ -45,21 +45,18 @@ class ContentSecurityPolicyTest < ActionDispatch::IntegrationTest
     assert_no_match(/'unsafe-eval'/, policy)
   end
 
-  test "signed-in pages carry the policy; only /cv_generations/new may load from unpkg" do
+  test "signed-in pages carry the policy and load no scripts from unpkg" do
     user = users(:one)
     create_test_resume(user)
     Coach.stubs(:enabled_for?).returns(true)
     Billing.stubs(:enabled_for?).returns(true)
     sign_in user
 
-    [ new_resume_path, "/coach", "/credits", cv_generations_path ].each do |path|
+    [ new_resume_path, "/coach", "/credits", cv_generations_path, new_cv_generation_path ].each do |path|
       get path
+      assert_response :success, path
       assert_not_includes directives["script-src"], "https://unpkg.com", path
+      assert_not_includes directives["script-src"], "'unsafe-eval'", path
     end
-
-    get new_cv_generation_path
-    assert_response :success
-    assert_includes directives["script-src"], "https://unpkg.com"
-    assert_not_includes directives["script-src"], "'unsafe-eval'"
   end
 end

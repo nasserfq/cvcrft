@@ -23,12 +23,13 @@ class SeoTest < ActionDispatch::IntegrationTest
     assert_equal "/jobs?locale=en", response.location
   end
 
-  test "sitemap lists both languages, and terms only in Arabic" do
+  test "sitemap lists every page in both languages" do
     get "/sitemap.xml"
     assert_includes response.body, "<loc>https://cvcrft.com/</loc>"
     assert_includes response.body, "<loc>https://cvcrft.com/jobs?locale=en</loc>"
     assert_includes response.body, "<loc>https://cvcrft.com/terms</loc>"
-    assert_not_includes response.body, "terms?locale=en"
+    assert_includes response.body, "<loc>https://cvcrft.com/terms?locale=en</loc>"
+    assert_includes response.body, '<xhtml:link rel="alternate" hreflang="en" href="https://cvcrft.com/terms?locale=en" />'
   end
 
   test "the home page links to the template and city pages" do

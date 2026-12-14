@@ -69,7 +69,7 @@ impl Rails {
 }
 
 /// config/initializers/content_security_policy.rb as production builds it (no development
-/// sources; the unpkg source is for cv_generations#new only).
+/// sources).
 pub fn content_security_policy(env: impl Fn(&str) -> Option<String>) -> Result<String, String> {
     let posthog_host =
         env("VITE_PUBLIC_POSTHOG_HOST").unwrap_or_else(|| String::from("https://us.i.posthog.com"));

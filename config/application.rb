@@ -20,6 +20,7 @@ Bundler.require(*Rails.groups)
 require_relative "../lib/trailing_slash_redirect"
 require_relative "../lib/strip_client_ip_header"
 require_relative "../lib/cloudflare_remote_ip"
+require_relative "../lib/localized_public_exceptions"
 
 module Cvcraft
   class Application < Rails::Application
@@ -64,6 +65,9 @@ module Cvcraft
     # (fr, de...), and without this ?locale=fr rendered a third, half-English
     # copy of every page.
     config.i18n.available_locales = [ :ar, :en ]
+
+    # Error pages in the visitor's language: public/404.en.html for English.
+    config.exceptions_app = LocalizedPublicExceptions.new(Rails.public_path)
 
     config.middleware.insert_before 0, TrailingSlashRedirect
     config.middleware.insert_before 0, StripClientIpHeader

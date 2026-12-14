@@ -1,0 +1,150 @@
+<%# English terms and conditions. Keep in step with _body_ar.html.erb. %>
+<!-- Introduction -->
+<section>
+  <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+    <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">1</span>
+    Introduction
+  </h2>
+  <p class="text-ink-muted leading-8">
+    Welcome to "Seera". By using our website and services, you agree to be bound by these terms and conditions. Please read them carefully before using the service.
+  </p>
+  <p class="text-ink-muted leading-8 mt-4">
+    <%= t("pdpl_pages.terms.privacy_link_html", locale: :en, link: link_to(t("pdpl_pages.terms.privacy_link_text", locale: :en), privacy_path, class: "text-primary hover:text-primaryHover transition-colors")) %>
+  </p>
+</section>
+
+<!-- Service Description -->
+<section>
+  <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+    <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">2</span>
+    Description of the service
+  </h2>
+  <p class="text-ink-muted leading-8 mb-4">"Seera" is a platform for creating CVs with artificial intelligence. It offers the following services:</p>
+  <ul class="space-y-4 text-ink-muted">
+    <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+      <%= seera_icon("solar:document-add-bold", width: 20, class: "text-action flex-shrink-0 mt-0.5") %>
+      <span>Creating professional CVs in multiple formats</span>
+    </li>
+    <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+      <%= seera_icon("solar:magic-stick-3-bold", width: 20, class: "text-action flex-shrink-0 mt-0.5") %>
+      <span>Improving content with artificial intelligence</span>
+    </li>
+    <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+      <%= seera_icon("solar:import-bold", width: 20, class: "text-action flex-shrink-0 mt-0.5") %>
+      <span>Importing data from LinkedIn</span>
+    </li>
+    <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+      <%= seera_icon("solar:chart-bold", width: 20, class: "text-action flex-shrink-0 mt-0.5") %>
+      <span>Analysing compatibility with ATS systems</span>
+    </li>
+  </ul>
+</section>
+
+<!-- User Responsibilities -->
+<section>
+  <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+    <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">3</span>
+    Your responsibilities
+  </h2>
+  <p class="text-ink-muted leading-8 mb-4">As a user of the service, you agree to:</p>
+  <ul class="space-y-4 text-ink-muted">
+    <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+      <span class="mt-1 w-2 h-2 rounded-full bg-action flex-shrink-0"></span>
+      <span>Provide true and accurate information in your CV</span>
+    </li>
+    <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+      <span class="mt-1 w-2 h-2 rounded-full bg-action flex-shrink-0"></span>
+      <span>Keep your account details confidential and not share them</span>
+    </li>
+    <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+      <span class="mt-1 w-2 h-2 rounded-full bg-action flex-shrink-0"></span>
+      <span>Not use the service for any unlawful purpose</span>
+    </li>
+    <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+      <span class="mt-1 w-2 h-2 rounded-full bg-action flex-shrink-0"></span>
+      <span>Respect intellectual property rights</span>
+    </li>
+  </ul>
+</section>
+
+<!-- Intellectual Property -->
+<section>
+  <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+    <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">4</span>
+    Intellectual property
+  </h2>
+  <div class="space-y-4">
+    <div class="p-5 rounded-xl bg-primary/5 dark:bg-primary/10 border border-primary/20">
+      <p class="text-ink-muted leading-8">
+        <strong class="text-mist">Your content:</strong> You keep full ownership of all the information and content you enter in your CV.
+      </p>
+    </div>
+    <div class="p-5 rounded-xl bg-action/5 dark:bg-action/10 border border-action/20">
+      <p class="text-ink-muted leading-8">
+        <strong class="text-mist">Our service:</strong> All elements of the website, including its design, logos and templates, are the property of "Seera" and are protected by intellectual property rights.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- Limitation of Liability -->
+<section>
+  <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+    <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">5</span>
+    Limitation of liability
+  </h2>
+  <p class="text-ink-muted leading-8 mb-4">We strive to provide the best service possible, but:</p>
+  <ul class="space-y-4 text-ink-muted">
+    <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+      <%= seera_icon("solar:info-circle-bold", width: 20, class: "text-primary flex-shrink-0 mt-0.5") %>
+      <span>The service is provided "as is", without any express or implied warranties</span>
+    </li>
+    <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+      <%= seera_icon("solar:info-circle-bold", width: 20, class: "text-primary flex-shrink-0 mt-0.5") %>
+      <span>We are not responsible for the outcome of using your CV to apply for jobs</span>
+    </li>
+    <li class="flex items-start gap-3 p-4 rounded-xl bg-bg-2 border border-line">
+      <%= seera_icon("solar:info-circle-bold", width: 20, class: "text-primary flex-shrink-0 mt-0.5") %>
+      <span>The service may be temporarily interrupted for maintenance or for technical reasons</span>
+    </li>
+  </ul>
+</section>
+
+<!-- Account Termination -->
+<section>
+  <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+    <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">6</span>
+    Account termination
+  </h2>
+  <p class="text-ink-muted leading-8">
+    You may terminate your account at any time from your account settings. We also reserve the right to suspend or terminate accounts that violate these terms or are used unlawfully.
+  </p>
+</section>
+
+<!-- Changes to Terms -->
+<section>
+  <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+    <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">7</span>
+    Changes to these terms
+  </h2>
+  <p class="text-ink-muted leading-8">
+    We reserve the right to change these terms at any time. We will notify you of any material changes by email or through a notice on the website. Your continued use of the service after the changes means you agree to them.
+  </p>
+</section>
+
+<!-- Contact -->
+<section>
+  <h2 class="text-xl font-bold text-mist mb-4 flex items-center gap-3">
+    <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-action text-white grid place-items-center text-sm font-bold shadow-lg shadow-primary/25">8</span>
+    Contact us
+  </h2>
+  <p class="text-ink-muted leading-8 mb-4">
+    If you have any questions about these terms, we will be glad to hear from you:
+  </p>
+  <div class="p-5 rounded-xl bg-bg-2 border border-line">
+    <div class="flex items-center gap-3 text-ink-muted">
+      <%= seera_icon("solar:mailbox-bold", width: 24, class: "text-primary") %>
+      <span>nasser@cvcrft.com</span>
+    </div>
+  </div>
+</section>

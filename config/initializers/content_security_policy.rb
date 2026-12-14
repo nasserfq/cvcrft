@@ -43,13 +43,6 @@ google_fonts_files = "https://fonts.gstatic.com"
 oauth_providers = %w[https://accounts.google.com https://appleid.apple.com https://www.linkedin.com]
 moyasar = %w[https://checkout.moyasar.com https://*.moyasar.com]
 
-# /cv_generations/new loads React and Babel from unpkg and compiles its JSX in
-# the browser. Babel runs the result as an inline script, so no 'unsafe-eval'.
-# Only that page may load from unpkg. Runs on the controller (or the request).
-unpkg_page = lambda do
-  respond_to?(:controller_path) && controller_path == "cv_generations" && action_name == "new" ? [ "https://unpkg.com" ] : []
-end
-
 dev_scripts = []
 dev_connects = []
 if Rails.env.development?
@@ -62,7 +55,7 @@ end
 Rails.application.configure do
   config.content_security_policy do |policy|
     policy.default_src     :self
-    policy.script_src      :self, :unsafe_inline, *posthog, cloudflare_beacon, *dev_scripts, unpkg_page
+    policy.script_src      :self, :unsafe_inline, *posthog, cloudflare_beacon, *dev_scripts
     policy.style_src       :self, :unsafe_inline, google_fonts_css
     policy.font_src        :self, :data, google_fonts_files
     policy.img_src         :self, :data, :blob, :https

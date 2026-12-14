@@ -98,7 +98,7 @@ pub struct CoachWrites {
     coach: Flag,
     encryption: ArEncryption,
     /// public/404.html, `RecordNotFound`'s page.
-    not_found: axum::body::Bytes,
+    not_found: html::NotFoundPages,
 }
 
 impl CoachWrites {
@@ -114,19 +114,18 @@ impl CoachWrites {
                     .text_with(locale, key, &[("limit", DAILY_LIMIT.to_string())])?;
             }
         }
-        let path = root.join("public/404.html");
-        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let not_found = html::NotFoundPages::load(root)?;
         Ok(Self {
             coach: Flag::load(&env, "COACH"),
             encryption: ArEncryption::from_env()?,
-            not_found: axum::body::Bytes::from(not_found),
+            not_found,
             ai,
         })
     }
 
     fn not_found_page(&self, visit: &Visit) -> Response {
         html::not_found(
-            &self.not_found,
+            self.not_found.page(visit),
             false,
             Some(visit.request_id()),
             visit.started(),

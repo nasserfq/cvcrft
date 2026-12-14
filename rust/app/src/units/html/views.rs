@@ -90,6 +90,14 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/pages/terms.html"),
     ),
     (
+        "pages/terms/_body_ar.html",
+        include_str!("../../templates/pages/terms/_body_ar.html"),
+    ),
+    (
+        "pages/terms/_body_en.html",
+        include_str!("../../templates/pages/terms/_body_en.html"),
+    ),
+    (
         "resumes/new.html",
         include_str!("../../templates/resumes/new.html"),
     ),

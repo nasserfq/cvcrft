@@ -2,13 +2,13 @@ class SitemapsController < ApplicationController
   skip_before_action :authenticate_user!, raise: false
 
   def index
-    # Core pages. Terms is Arabic only, so it has no English alternate.
+    # Core pages
     @pages = [
       { path: "/", changefreq: "weekly", priority: 1.0 },
       { path: "/cv-templates", changefreq: "weekly", priority: 0.9 },
       { path: "/jobs", changefreq: "weekly", priority: 0.9 },
       { path: "/privacy", changefreq: "monthly", priority: 0.3 },
-      { path: "/terms", changefreq: "monthly", priority: 0.3, arabic_only: true }
+      { path: "/terms", changefreq: "monthly", priority: 0.3 }
     ]
 
     # Load SEO data

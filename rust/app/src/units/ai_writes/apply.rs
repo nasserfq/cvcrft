@@ -104,7 +104,7 @@ pub struct ApplyWrites {
     notice_periods: Vec<String>,
     consent_version: String,
     cities: Vec<String>,
-    not_found: axum::body::Bytes,
+    not_found: html::NotFoundPages,
 }
 
 impl ApplyWrites {
@@ -135,15 +135,14 @@ impl ApplyWrites {
                 ai.site.views.text(locale, key)?;
             }
         }
-        let path = root.join("public/404.html");
-        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let not_found = html::NotFoundPages::load(root)?;
         Ok(Self {
             jobs: Flag::load(&env, "SEERA_APPLY"),
             visa_statuses: ruby_words(&profile, "VISA_STATUSES")?,
             notice_periods: ruby_words(&profile, "NOTICE_PERIODS")?,
             consent_version: ruby_string(&module, "CONSENT_VERSION")?,
             cities: ruby_words(&module, "CITIES")?,
-            not_found: axum::body::Bytes::from(not_found),
+            not_found,
             ai,
         })
     }
@@ -862,7 +861,7 @@ async fn application(
         // `RecordNotFound` after the counter: the HTML 404 page (a JSON one is Rails' own).
         Ok(None) if visit.format != Format::Json => {
             return Some(html::not_found(
-                &apply.not_found,
+                apply.not_found.page(&visit),
                 false,
                 Some(visit.request_id()),
                 visit.started(),

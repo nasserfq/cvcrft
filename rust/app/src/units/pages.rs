@@ -197,6 +197,30 @@ mod tests {
     }
 
     #[test]
+    fn renders_terms_in_the_visitors_language() {
+        let (_, ar) = render_for_fixtures(SECRET, "/terms");
+        assert!(
+            ar.starts_with("<!DOCTYPE html>\n<html lang=\"ar\" dir=\"rtl\">"),
+            "{ar}"
+        );
+        assert!(ar.contains("<title>الشروط والأحكام — سيرة</title>"));
+        assert!(ar.contains("<link rel=\"canonical\" href=\"https://cvcrft.com/terms\" />"));
+        assert!(ar.contains("مسؤوليات المستخدم"));
+        let (_, en) = render_for_fixtures(SECRET, "/terms?locale=en");
+        assert!(
+            en.starts_with("<!DOCTYPE html>\n<html lang=\"en\" dir=\"ltr\">"),
+            "{en}"
+        );
+        assert!(en.contains("<title>Terms and Conditions — Seera AI</title>"));
+        assert!(
+            en.contains("<link rel=\"canonical\" href=\"https://cvcrft.com/terms?locale=en\" />")
+        );
+        assert!(en.contains("Limitation of liability"));
+        assert!(en.contains(">Privacy Policy</a>"));
+        assert!(!en.contains("مسؤوليات المستخدم"));
+    }
+
+    #[test]
     fn headers_as_rails_sends_them() {
         let response = pages()
             .answer(&request(Method::GET, "/terms?locale=en", &[]))

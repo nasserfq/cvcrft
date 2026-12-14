@@ -21,7 +21,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::extract::{Request, State};
 use axum::http::Uri;
 use axum::response::Response;
@@ -115,7 +114,7 @@ pub struct ResumeEdit {
     site: Arc<Site>,
     db: PgUsers,
     /// public/404.html, Rails' answer to `RecordNotFound`.
-    not_found: Bytes,
+    not_found: html::NotFoundPages,
     /// Coach, Seera Apply, Billing.
     flags: [Flag; 3],
     /// The wallet, for the credit chip; `None` keeps billing testers with Rails.
@@ -136,14 +135,13 @@ impl ResumeEdit {
         vars: &[(String, String)],
     ) -> Result<Self, String> {
         let var = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
-        let path = root.join("public/404.html");
-        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let not_found = html::NotFoundPages::load(root)?;
         let importmap = assets::importmap_tags(root, &views::load_manifest(root)?)?;
         let vite = Vite::load(root, vars)?;
         Ok(Self {
             site,
             db,
-            not_found: Bytes::from(not_found),
+            not_found,
             flags: [
                 Flag::load(&var, "COACH"),
                 Flag::load(&var, "SEERA_APPLY"),
@@ -191,7 +189,7 @@ impl ResumeEdit {
             .ok()?;
         let Some(row) = row else {
             return Some(html::not_found(
-                &self.not_found,
+                self.not_found.page(&visit),
                 visit.head(),
                 Some(visit.request_id()),
                 visit.started(),

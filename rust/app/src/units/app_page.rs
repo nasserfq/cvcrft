@@ -11,7 +11,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::http::Uri;
 use axum::response::Response;
 use minijinja::Value;
@@ -27,7 +26,7 @@ pub struct AppPage {
     pub site: Arc<Site>,
     pub db: PgUsers,
     /// public/404.html: Rails' answer to `RecordNotFound` and `RoutingError`.
-    not_found: Bytes,
+    not_found: html::NotFoundPages,
     coach: Flag,
     jobs: Flag,
     billing: Flag,
@@ -70,14 +69,13 @@ impl AppPage {
         vars: &[(String, String)],
     ) -> Result<Self, String> {
         let var = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
-        let path = root.join("public/404.html");
-        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let not_found = html::NotFoundPages::load(root)?;
         let importmap = assets::importmap_tags(root, &views::load_manifest(root)?)?;
         let vite = Vite::load(root, vars)?;
         Ok(Self {
             site,
             db,
-            not_found: Bytes::from(not_found),
+            not_found,
             coach: Flag::load(&var, "COACH"),
             jobs: Flag::load(&var, "SEERA_APPLY"),
             billing: Flag::load(&var, "BILLING"),
@@ -115,7 +113,7 @@ impl AppPage {
     /// Rails' 404 page, as `html::not_found` sends it.
     pub fn not_found(&self, visit: &Visit) -> Response {
         html::not_found(
-            &self.not_found,
+            self.not_found.page(visit),
             visit.head(),
             Some(visit.request_id()),
             visit.started(),

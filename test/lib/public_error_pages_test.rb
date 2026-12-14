@@ -4,7 +4,7 @@ require "test_helper"
 # the theme boot and the Seera palette (see shared/_theme_boot), gold spark
 # included.
 class PublicErrorPagesTest < ActiveSupport::TestCase
-  PAGES = %w[400 404 406-unsupported-browser 422 500 maintenance].freeze
+  PAGES = %w[400 404 404.en 406-unsupported-browser 422 500 maintenance].freeze
   OFF_PALETTE = /#7B2FF7|#9d5cff|#2EF2A3|123, ?47, ?247|46, ?242, ?163|#d30001|#c9a65e|#a8842f|#6f5418|#c8a96a|200, ?169, ?106/i
 
   PAGES.each do |name|
@@ -19,9 +19,19 @@ class PublicErrorPagesTest < ActiveSupport::TestCase
       assert_includes html, 'fill="#d6b877"'
       assert_no_match OFF_PALETTE, html
       assert_no_match(/<html[^>]*class="[^"]*dark/, html)
-      assert_match(/<html lang="ar" dir="rtl">/, html)
-      assert_match(/lang="en" dir="ltr"/, html)
+      first, second = name.end_with?(".en") ? %w[en ar] : %w[ar en]
+      assert_match(/<html lang="#{first}" dir="#{first == "ar" ? "rtl" : "ltr"}">/, html)
+      assert_match(/lang="#{second}" dir="#{second == "ar" ? "rtl" : "ltr"}"/, html)
       assert_match(/<a href="\/" class="btn btn-p">/, html)
     end
+  end
+
+  test "404.en.html is 404.html with English first" do
+    ar, en = %w[404 404.en].map { |name| Rails.root.join("public/#{name}.html").read }
+    ar_main, en_main = [ ar, en ].map { |html| html[/<main>.*<\/main>/m] }
+
+    assert_operator en_main.index("The page you were looking for"), :<, en_main.index("الصفحة التي تبحث عنها")
+    assert_operator ar_main.index("الصفحة التي تبحث عنها"), :<, ar_main.index("The page you were looking for")
+    assert_equal ar[/<style>.*<\/style>/m], en[/<style>.*<\/style>/m]
   end
 end
