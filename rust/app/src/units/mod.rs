@@ -15,6 +15,7 @@ pub mod billing;
 pub mod buy;
 pub mod coach;
 pub mod credits;
+pub mod cv_generation_pdf;
 pub mod google;
 pub mod home;
 pub mod html;
@@ -32,6 +33,7 @@ pub mod resume_drafts;
 pub mod resume_edit;
 pub mod resume_index;
 pub mod resume_items;
+pub mod resume_pdf;
 pub mod resume_show;
 pub mod resume_update;
 pub mod resume_writes;
@@ -791,6 +793,40 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                     }
                 }
             }
+        }
+    }
+    // The CV PDFs (`cv_pdf`): the builder's PDF and the stored PDFs of AI generations.
+    if on(resume_pdf::SWITCH) {
+        let env = |name: &str| std::env::var(name).ok();
+        let databases = crate::effects::pg::Databases::from_env();
+        match site()
+            .and_then(|site| resume_pdf::ResumePdf::load(root, site, db.clone(), &databases, &env))
+        {
+            Ok(pdf) => {
+                let pdf = Arc::new(pdf);
+                router = router.route(
+                    resume_pdf::PATH,
+                    any(move |state, req| resume_pdf::serve(pdf.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", resume_pdf::SWITCH),
+        }
+    }
+    if on(cv_generation_pdf::SWITCH) {
+        match site()
+            .and_then(|site| cv_generation_pdf::CvGenerationPdf::load(root, site, db.clone()))
+        {
+            Ok(pdf) => {
+                let pdf = Arc::new(pdf);
+                for path in cv_generation_pdf::PATHS {
+                    let pdf = pdf.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| cv_generation_pdf::serve(pdf.clone(), state, req)),
+                    );
+                }
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", cv_generation_pdf::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);
