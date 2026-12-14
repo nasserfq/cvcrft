@@ -534,6 +534,28 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   test` 229; billing, coupon and OTP Rails tests 98 + 151 runs, no failures; packwerk, rubocop,
   brakeman clean.
 
+## Worker status (jobs in Rust)
+
+- `seera worker` (rust/app/src/worker/, rust/README.md Worker): a Sidekiq-compatible worker beside
+  Rails' Sidekiq. Handoff by queue: a class Rust owns (`SEERA_RUST_WORKER=on`, default off, and its
+  `RUST_ANYTHING_JOB_<CLASS>` not `original`) is pushed to `rust_<queue>` by Rails' client
+  middleware (`lib/rust_job_routing.rb`) and by the front door; Rails' Sidekiq never reads those
+  queues; what the worker cannot run goes back to the Rails queue untouched.
+- Ported: `SendOtpEmailJob` (SES `SendEmail` with SigV4, the email byte for byte Rails') and
+  `DataRetentionJob`. Equivalence (owner decision 2026-12-13): the same SES form body byte for
+  byte, the same rows, the same retry/dead entries; what differs is listed in the README (no
+  heartbeat, no Sentry event, no backtrace).
+- Docker: `bin/docker-entrypoint` runs it beside `bundle exec sidekiq` only with
+  `SEERA_RUST_WORKER=on`. config/deploy.yml untouched: off in production until that is set.
+- Not yet: StaleWorkSweeperJob (refunds, Seera Apply charges), the AI jobs (Bedrock, Jev),
+  Coach::TurnJob and its Action Cable stream.
+- Checks: `fixtures/worker-cross-check` 21 checks ok (in `fixtures/cross-check`, all of which pass);
+  `cargo test` 283; `test/lib/rust_job_routing_test.rb` 7 runs, test/jobs + lib + services 577 runs,
+  no failures; rubocop, packwerk, brakeman clean. Replay (worker off, as recorded) 905/908,
+  fallback 31.5% (286/908): the 3 failures are `home-accept-html`, `home-en`,
+  `home-session-signed-in` (`Link` preload header, the head-fragment cache flake), the same 3 a
+  parallel checkout of main gets; every switch `original` 908/908, 99.1% (900/908).
+
 ## Phase 5d status (buying over HTTPS)
 
 - `units/buy/moyasar.rs` speaks HTTPS: reqwest with rustls and ring (no OpenSSL, no aws-lc), the
@@ -591,7 +613,7 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 
 ## Rollback (every phase)
 
-1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy.
+1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy. One job class: `RUST_ANYTHING_JOB_<CLASS>=original`; every job: `SEERA_RUST_WORKER=off`.
 2. Whole release: the existing Rollback workflow (previous image).
 3. Rust off: `SEERA_FRONT_DOOR: "off"` in config/deploy.yml env.clear, then Deploy: the container starts Thruster and Puma on port 80 as before, with no Rust process. Or the last pre-Phase-1 image (kept tagged).
 

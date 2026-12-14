@@ -9,6 +9,7 @@ mod pdf_reader;
 #[allow(dead_code, unused_imports)]
 mod rails_session;
 mod units;
+mod worker;
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -22,7 +23,16 @@ use original::shutdown_signal;
 const STOP_BUDGET: Duration = Duration::from_secs(9);
 
 #[tokio::main]
-async fn main() {
+async fn main() -> std::process::ExitCode {
+    // `seera worker`: the Sidekiq-compatible worker for the jobs ported to Rust (src/worker/).
+    if std::env::args().nth(1).as_deref() == Some("worker") {
+        return worker::run().await;
+    }
+    front_door().await;
+    std::process::ExitCode::SUCCESS
+}
+
+async fn front_door() {
     original::report_fallbacks();
     let original = original::Original::start().await;
     let app = units::router().with_state(original.clone());

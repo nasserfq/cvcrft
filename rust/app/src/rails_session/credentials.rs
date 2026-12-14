@@ -27,6 +27,23 @@ pub fn derived_column_keys(
     rails_env: &str,
     env: impl Fn(&str) -> Option<String>,
 ) -> Result<(), String> {
+    let Some(yaml) = text(root, rails_env, env)? else {
+        return Ok(());
+    };
+    match primary_key_set(&yaml) {
+        Some(false) => Ok(()),
+        Some(true) => Err("the credentials hold active_record_encryption keys".into()),
+        None => Err("the credentials' YAML is not one Rust reads as Psych does".into()),
+    }
+}
+
+/// The credentials' YAML text as Rails finds and decrypts it; `None` when Rails reads no
+/// credentials (no file or no key).
+pub fn text(
+    root: &Path,
+    rails_env: &str,
+    env: impl Fn(&str) -> Option<String>,
+) -> Result<Option<String>, String> {
     let per_env = root.join(format!("config/credentials/{rails_env}.yml.enc"));
     let content_path = if per_env.exists() {
         per_env
@@ -53,16 +70,49 @@ pub fn derived_column_keys(
         None => None,
     };
     let (Some(key), true) = (key, content_path.exists()) else {
-        return Ok(());
+        return Ok(None);
     };
     let content = std::fs::read(&content_path).map_err(|e| e.to_string())?;
     let content = String::from_utf8(content).map_err(|_| "the credentials are not text")?;
-    let yaml = read(&key, content.trim_matches(ruby_strip_space))
-        .ok_or("the credentials do not decrypt as Rails reads them")?;
-    match primary_key_set(&yaml) {
-        Some(false) => Ok(()),
-        Some(true) => Err("the credentials hold active_record_encryption keys".into()),
-        None => Err("the credentials' YAML is not one Rust reads as Psych does".into()),
+    read(&key, content.trim_matches(ruby_strip_space))
+        .map(Some)
+        .ok_or_else(|| "the credentials do not decrypt as Rails reads them".to_string())
+}
+
+/// `Rails.application.credentials.dig(section, key)` for plain string values: `Ok(None)` when it
+/// is not there (or there are no credentials), `Err` when Rust cannot read the YAML as Psych would
+/// (tags, merge keys, several documents) or the value is not a string.
+pub fn string(
+    root: &Path,
+    rails_env: &str,
+    env: impl Fn(&str) -> Option<String>,
+    section: &str,
+    key: &str,
+) -> Result<Option<String>, String> {
+    let Some(text) = text(root, rails_env, env)? else {
+        return Ok(None);
+    };
+    if text.contains('!') || text.contains("<<") {
+        return Err("the credentials' YAML is not one Rust reads as Psych does".into());
+    }
+    let docs = YamlLoader::load_from_str(&text).map_err(|e| e.to_string())?;
+    let top = match docs.as_slice() {
+        [] => return Ok(None),
+        [Yaml::Hash(top)] => top,
+        [Yaml::Null] => return Ok(None),
+        _ => return Err("the credentials are not one YAML hash".into()),
+    };
+    let unread = || format!("credentials {section}.{key}: not read as Psych reads it");
+    let Some(section) = find(top, section).ok_or_else(unread)? else {
+        return Ok(None);
+    };
+    let Yaml::Hash(section) = section else {
+        return Err(unread());
+    };
+    match find(section, key).ok_or_else(unread)? {
+        None | Some(Yaml::Null) => Ok(None),
+        Some(Yaml::String(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(unread()),
     }
 }
 
@@ -234,6 +284,25 @@ mod tests {
         assert_eq!(
             derived_column_keys(&fixtures, "production", |_| Some(KEY.into())),
             Ok(())
+        );
+    }
+
+    #[test]
+    fn reads_a_credentials_string_as_dig_does() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/credentials");
+        const KEY: &str = "00112233445566778899aabbccddeeff";
+        let key = |var: &str| (var == "RAILS_MASTER_KEY").then(|| KEY.to_string());
+        let plain = fixtures.join("plain");
+        assert_eq!(
+            string(&plain, "production", key, "aws", "bucket"),
+            Ok(Some("x".into()))
+        );
+        assert_eq!(string(&plain, "production", key, "aws", "region"), Ok(None));
+        assert_eq!(string(&plain, "production", key, "smtp", "user"), Ok(None));
+        assert!(string(&plain, "production", key, "secret_key_base", "x").is_err());
+        assert_eq!(
+            string(&plain, "production", |_| None, "aws", "bucket"),
+            Ok(None)
         );
     }
 

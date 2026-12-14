@@ -1,4 +1,5 @@
 # Sidekiq configuration
+require Rails.root.join("lib/rust_job_routing").to_s
 # Disable strict argument checking to allow HashWithIndifferentAccess
 Sidekiq.strict_args!(false)
 
@@ -17,6 +18,17 @@ Sidekiq.configure_server do |config|
   # A job that ran out of retries (or was killed at once) lands in the Dead
   # set. Tell Sentry, so its new-issue email says so.
   config.death_handlers << ->(job, exception) { DeadJobReporter.call(job, exception) }
+
+  # The Rust worker's handoff (lib/rust_job_routing.rb): pushes from this process (the cron, the
+  # retry poller, jobs enqueuing jobs) go to rust_<queue> for the classes Rust owns. While the
+  # Rust worker is off, jobs it left in rust_ queues come back here at start.
+  config.client_middleware { |chain| chain.add RustJobRouting::ClientMiddleware }
+  config.on(:startup) do
+    next if RustJobRouting.enabled?
+
+    moved = config.redis { |redis| RustJobRouting.drain_to_rails!(redis) }
+    Rails.logger.info "[RustJobRouting] moved #{moved} jobs back from rust_ queues" if moved.positive?
+  end
 end
 
 # Recurring jobs (sidekiq-cron). The gem loads config/schedule.yml in its own
@@ -31,6 +43,7 @@ end
 
 Sidekiq.configure_client do |config|
   config.redis = { url: ENV.fetch("REDIS_URL", "redis://localhost:6379/0") }
+  config.client_middleware { |chain| chain.add RustJobRouting::ClientMiddleware }
 end
 
 # Configure Sidekiq web interface (optional)

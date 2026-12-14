@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# The Rust worker against Rails, job by job (worker_cross_check.rb, rust/README.md "Worker"): runs
+# the checks through `rust/rails-server --runner`, which starts the release worker
+# (`seera worker`, SEERA_BIN) and a local SES sink, so no mail leaves the machine.
+#
+#   DATABASE_URL=postgres://postgres:postgres@localhost:5432 REDIS_URL=redis://localhost:6379/13 \
+#     rust/fixtures/worker-cross-check
+#
+# REDIS_URL must name a Redis database of this checkout's own: the check empties its queues.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+: "${REDIS_URL:?set REDIS_URL to a Redis database only this checkout uses, e.g. redis://localhost:6379/13}"
+seera="${SEERA_BIN:-rust/app/target/release/seera}"
+if [ ! -x "$seera" ]; then
+  echo "$seera: no build; run (cd rust/app && cargo build --release) or set SEERA_BIN" >&2
+  exit 1
+fi
+export SEERA_BIN="$PWD/$seera"
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+export WORKER_CROSS_CHECK_LOG="$log"
+rust/rails-server --runner rust/fixtures/worker_cross_check.rb || { echo "--- worker log"; cat "$log"; exit 1; }
