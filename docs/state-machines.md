@@ -46,7 +46,7 @@ States: closed → open (5 provider failures — throttling, 5xx, timeouts, lost
   Sidekiq queue holds more than `AI_QUEUE_LIMIT`, default 200) it answers 429 JSON or redirects back
   with `ux_i18n.ai_busy` and `Retry-After`. Nothing is saved or charged.
 - Jobs: while open, `AiModel.ask` raises `AiCircuit::OpenError` without calling the provider (the
-  Rust worker's import jobs too, `rust/app/src/worker/bedrock.rs`, which also counts failures and
+  Rust worker's import and translation jobs too, `rust/app/src/worker/bedrock.rs`, which also counts failures and
   opens the breaker on the same Solid Cache rows). It is
   retryable everywhere: rows stay `processing` (translation gets `error_code: ai_unavailable`), nothing
   is charged or refunded, and `sidekiq_retry_in` waits `AiCircuit.retry_delay` (60–90 s) so the retry
@@ -167,6 +167,18 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Status: `GET /api/translation_status/:job_id`, answered from the row; 404 `not_found` if none.
 - Pollers: `pollTranslation` in `app/frontend/components/MultiStepResumeForm.jsx` — 1 s × 30, then 5 s,
   up to 45 min; the result is applied to form state even after the "taking longer" notice.
+- The Rust worker can run the job (`rust/app/src/worker/translation.rs`, switch
+  `RUST_ANYTHING_JOB_AI_TRANSLATION_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker):
+  the same `pending → processing` conditional update, early return on a finished row, prompts (read
+  from the Ruby file), `AiModel.complete` through the same breaker rows, retryable failures kept
+  `processing` with `retryable_error`/`last_error`/`error_code`, other failures `failed` with the same
+  `error_code` and refund (a failed success save keeps its assigned quality, tokens and metadata, as
+  Rails' dirty record does), the résumé summary and the completed row in one transaction,
+  `sidekiq_retry_in` and `sidekiq_retries_exhausted`. `metadata.backtrace` is `[]`. Jobs without
+  `translation_id`, work-experience translations and a résumé that is gone or invalid go back to Rails
+  before anything is written. A change to the job, `AiTranslation`'s validations, `fail_unfinished!`,
+  `ProfessionalSummaryText` or `Resume`'s summary validations must change it too, or set the switch
+  to `original`.
 
 ## CV import and LinkedIn import
 

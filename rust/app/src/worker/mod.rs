@@ -33,6 +33,7 @@ mod imports;
 mod jobs;
 mod ses;
 mod sweeper;
+mod translation;
 
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -625,7 +625,10 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   `sidekiq_retry_in` and `sidekiq_retries_exhausted`. Prompts read at start from the Ruby job files
   under `SEERA_ROOT` (the front-door image stage has no packs/). What differs (a JSON parse error's
   wording, no backtrace, no Sentry) is in the README.
-- Checks: rust/fixtures/worker-cross-check 57/57 (A-E), cargo fmt/clippy/test, rubocop.
+- `AiTranslationJob` (`worker/translation.rs`): summary and job-description translations, the
+  résumé summary write, retryable/final failures with the same `error_code`, refunds, dirty-record
+  failure saves; no `translation_id`, work experiences and invalid résumés go back to Rails.
+- Checks: rust/fixtures/worker-cross-check 102/102 (A-F), cargo fmt/clippy/test, rubocop.
 
 ## Rollback (every phase)
 

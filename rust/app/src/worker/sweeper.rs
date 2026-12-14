@@ -206,46 +206,11 @@ impl Jobs {
             .await?;
         let mut count = 0;
         for id in ids {
-            let mut tx = self.db.begin().await.map_err(Failure::pg)?;
-            let row = sqlx::query(
-                "SELECT status, metadata::text AS metadata, user_id FROM ai_translations \
-                 WHERE id = $1 LIMIT 1 FOR UPDATE",
-            )
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(Failure::pg)?;
-            let Some(row) = row else { continue };
-            let status: Option<String> = row.get("status");
-            if !matches!(status.as_deref(), Some("pending" | "processing")) {
-                continue;
-            }
-            let mut metadata = json_object(row.get("metadata"))?;
-            metadata.insert("error".into(), Value::from(MESSAGE));
-            metadata.insert("error_code".into(), Value::from("timeout"));
-            sqlx::query(
-                "UPDATE ai_translations SET status = 'failed', english_text = $2, \
-                 metadata = $3::jsonb, updated_at = $4::timestamp WHERE id = $1",
-            )
-            .bind(id)
-            .bind(format!("Translation failed: {MESSAGE}"))
-            .bind(Value::Object(metadata.clone()).to_string())
-            .bind(timestamp(SystemTime::now()))
-            .execute(&mut *tx)
-            .await
-            .map_err(Failure::pg)?;
-            tx.commit().await.map_err(Failure::pg)?;
-            count += 1;
-            // `AiTranslationJob.refund_overage(user_id, metadata)`.
-            if let Some(kind) = present(metadata.get("overage_kind")) {
-                let user_id: i64 = row.get("user_id");
-                if !self.user_exists(user_id).await? {
-                    continue;
-                }
-                let Some(key) = present(metadata.get("job_id")) else {
-                    return Err(Failure::new("ArgumentError", "key is required"));
-                };
-                self.refund(user_id, &kind, &key).await?;
+            if self
+                .translation_fail_unfinished(id, MESSAGE, "timeout")
+                .await?
+            {
+                count += 1;
             }
         }
         Ok(count)
@@ -306,7 +271,7 @@ impl Jobs {
             // `find_by(id:)&.refund_charge!` calls `user.id` on a missing user.
             return Err(Failure::new(
                 "NoMethodError",
-                "undefined method 'id' for nil",
+                "undefined method `id' for nil",
             ));
         }
         self.refund(user_id, "document_ai", &format!("{prefix}:{id}"))
@@ -385,6 +350,75 @@ impl Jobs {
         Ok(done == 1)
     }
 
+    /// `AiTranslation#fail_unfinished!(message, error_code:)`: under the row lock and only while
+    /// it is unfinished, `update_columns` (status, `english_text`, `metadata` merged with `error`
+    /// and `error_code`, `updated_at`), then `AiTranslationJob.refund_overage(user_id, metadata)`.
+    /// Whether it changed the row.
+    pub(super) async fn translation_fail_unfinished(
+        &self,
+        id: i64,
+        message: &str,
+        error_code: &str,
+    ) -> Result<bool, Failure> {
+        let mut tx = self.db.begin().await.map_err(Failure::pg)?;
+        let row = sqlx::query(
+            "SELECT status, metadata::text AS metadata, user_id FROM ai_translations \
+             WHERE id = $1 LIMIT 1 FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Failure::pg)?;
+        let Some(row) = row else {
+            return Err(Failure::new(
+                "ActiveRecord::RecordNotFound",
+                format!("Couldn't find AiTranslation with 'id'={id}"),
+            ));
+        };
+        let status: Option<String> = row.get("status");
+        if !matches!(status.as_deref(), Some("pending" | "processing")) {
+            return Ok(false);
+        }
+        let mut metadata = json_object(row.get("metadata"))?;
+        metadata.insert("error".into(), Value::from(message));
+        metadata.insert("error_code".into(), Value::from(error_code));
+        sqlx::query(
+            "UPDATE ai_translations SET status = 'failed', english_text = $2, \
+             metadata = $3::jsonb, updated_at = $4::timestamp WHERE id = $1",
+        )
+        .bind(id)
+        .bind(truncate(&format!("Translation failed: {message}"), 5000))
+        .bind(Value::Object(metadata.clone()).to_string())
+        .bind(timestamp(SystemTime::now()))
+        .execute(&mut *tx)
+        .await
+        .map_err(Failure::pg)?;
+        tx.commit().await.map_err(Failure::pg)?;
+        let user_id: i64 = row.get("user_id");
+        self.translation_refund_overage(user_id, &metadata).await?;
+        Ok(true)
+    }
+
+    /// `AiTranslationJob.refund_overage(user_id, options)`: the `overage_kind` charge under the
+    /// `job_id` key, when there is a kind and the user is still there.
+    pub(super) async fn translation_refund_overage(
+        &self,
+        user_id: i64,
+        options: &Map<String, Value>,
+    ) -> Result<(), Failure> {
+        let Some(kind) = present(options.get("overage_kind")) else {
+            return Ok(());
+        };
+        if !self.user_exists(user_id).await? {
+            return Ok(());
+        }
+        let Some(key) = present(options.get("job_id")) else {
+            return Err(Failure::new("ArgumentError", "key is required"));
+        };
+        self.refund(user_id, &kind, &key).await?;
+        Ok(())
+    }
+
     pub(super) async fn user_exists(&self, user_id: i64) -> Result<bool, Failure> {
         let found: Option<i32> = sqlx::query_scalar("SELECT 1 FROM users WHERE id = $1 LIMIT 1")
             .bind(user_id)
@@ -444,7 +478,7 @@ impl Jobs {
 }
 
 /// `(metadata || {})` of a json/jsonb column read as text: `Err` for a value Ruby cannot `merge`.
-fn json_object(text: Option<String>) -> Result<Map<String, Value>, Failure> {
+pub(super) fn json_object(text: Option<String>) -> Result<Map<String, Value>, Failure> {
     let value = match text {
         None => Value::Null,
         Some(text) => serde_json::from_str(&text)
@@ -455,9 +489,20 @@ fn json_object(text: Option<String>) -> Result<Map<String, Value>, Failure> {
         Value::Object(map) => Ok(map),
         _ => Err(Failure::new(
             "NoMethodError",
-            "undefined method 'merge' for a metadata that is not a Hash",
+            "undefined method `merge' for a metadata that is not a Hash",
         )),
     }
+}
+
+/// ActiveSupport's `String#truncate(length)`: past `length` characters, the first
+/// `length - 3` and `...`.
+pub(super) fn truncate(text: &str, length: usize) -> String {
+    if text.chars().count() <= length {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(length - 3).collect();
+    out.push_str("...");
+    out
 }
 
 /// Ruby's `value.presence`, as the string a key is built from (`to_s`): `None` for nil, false,

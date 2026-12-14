@@ -1148,6 +1148,7 @@ on its own switch, and one job runs in one of the two.
 | `DataRetentionJob` | `RUST_ANYTHING_JOB_DATA_RETENTION_JOB` | OTP codes older than a day deleted; failed CV analyses, CV imports and LinkedIn imports older than 30 days deleted and the extracted text of the rest cleared, in batches of 1000; counts logged |
 | `StaleWorkSweeperJob` | `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB` | `app/src/worker/sweeper.rs`: every `MODEL_NAMES` model's `fail_stale!(older_than: 30.minutes.ago)` in order, the same row locks and conditional updates (`fail_processing!`, `fail_unfinished!` with `CvAnalysis`'s validations, `fail_active!`, Seera Apply's `fallback!` and `fail_stale_send`), the same refunds (`UsageGate.refund!`: the charge by its ledger key, given back under `refund:<key>` with `units::billing::record`); counts logged. While a `sent` application waits for its charge (`Sender#charge!`, which is `UsageGate.allow!`), the job goes back to Rails untouched. `cv_generations.metadata` (a `json` column) is written as serde_json writes it: the same hash, but not ActiveSupport's `\u003c` escaping |
 | `CvImportJob`, `LinkedinImportJob` | `RUST_ANYTHING_JOB_CV_IMPORT_JOB`, `RUST_ANYTHING_JOB_LINKEDIN_IMPORT_JOB` | `app/src/worker/imports.rs`: plain `Sidekiq::Job` payloads (`args`); the row by id, terminal ones left alone, `mark_processing!` (validations, a write only on a change), `extracted_text` decrypted (`encrypts`; one Rust cannot read sends the job back), the prompts read when the worker starts from the Ruby job file under `SEERA_ROOT` (its `<<~PROMPT` heredocs; a mirrored line that changed, or a file not there, keeps the job in Rails), `AiModel.complete` on Bedrock (`app/src/worker/bedrock.rs`, below), the reply shaped as `parse_openai_response` does, `mark_completed!` under the row lock. `sidekiq_retry_in` (`AiCircuit.retry_delay` or `10 * (count + 1)`) and `sidekiq_retries_exhausted` (`fail_active!` with the error's message, its refund, `refund_overage`). Rust takes them only with `AI_PROVIDER=bedrock`, `RAILS_ENV=production` (the breaker in Solid Cache), AWS keys, and the column key Rails derives from `SECRET_KEY_BASE` |
+| `AiTranslationJob` | `RUST_ANYTHING_JOB_AI_TRANSLATION_JOB` | `app/src/worker/translation.rs`: plain `Sidekiq::Job` payload; the row by `options["translation_id"]`, `pending` to `processing` conditionally, a finished row left alone; the four prompts read at start from the Ruby job file (`#{' '}` as a space, `@arabic_text` the one interpolation; a mirrored line that changed keeps the job in Rails); `AiModel.complete` with the options' `temperature`/`max_tokens` and the job's Jev question; `parse_openai_response` (the fence, `JSON.parse`, `ProfessionalSummaryText.normalize`, `normalize_skills`, `to_json` with ActiveSupport's `\u003c` escaping); `EmptyTranslationError`; the résumé's `professional_summary_english`/`summary` (its Arabic check, a draft's partial validation) and the row's `update!` (its validations) in one transaction; `error_code_for`; `mark_translation_retryable`; `handle_translation_error` with the dirty attributes Rails keeps after a failed save; `sidekiq_retry_in` (`5 * (count + 1)`) and `sidekiq_retries_exhausted`. Back to Rails before any write: no `translation_id`, a work experience, a `temperature`/`max_tokens` without `to_f`/`to_i`, a résumé gone or (not a draft) invalid |
 
 The handoff (`app/src/worker/routing.rs`, `lib/rust_job_routing.rb`): a class is Rust's when
 `SEERA_RUST_WORKER=on` (default off), it is in `CLASSES` (the same list in both files; a Rust test
@@ -1194,7 +1195,10 @@ The import jobs run against a local fake Bedrock and Jev (never AWS): the same C
 bodies to the same model paths, Rust's requests signed as RubyLLM signs them, the same rows; a Jev
 rejection asks the strong model in both; an unparseable reply waits 10-20 s in the retry set; the
 last retry fails the row and refunds as Rails' `sidekiq_retries_exhausted` does; an open breaker
-sends nothing and waits 60-90 s; a 500 counts one breaker failure in both.
+sends nothing and waits 60-90 s; a 500 counts one breaker failure in both. AiTranslationJob (section F):
+a summary written to a résumé and to a draft, a reply that is not JSON, job descriptions, a Jev
+rejection, an empty jobs reply, an Arabic summary the résumé refuses, an `english_text` past 5000
+characters, a 500 and the last retry: the same requests, rows, résumés and refunds.
 
 `AiModel` in Rust (`app/src/worker/bedrock.rs`): the Converse request RubyLLM 2.1.1 renders for one
 system and one user text (the same JSON; `temperature`, `maxTokens`), SigV4 as RubyLLM signs it,
@@ -1212,10 +1216,12 @@ final failure's `error_message` reads differently (status, refund and retries ar
 reply whose top-level JSON is a string is refused (Rails indexes into it); no `error_backtrace`
 in the retry and dead entries (`backtrace: true`); Jev failures are logged, not sent to Sentry;
 connection errors are named `Faraday::ConnectionFailed`/`Faraday::TimeoutError` with reqwest's
-message.
+message. AiTranslationJob: `metadata.backtrace` is `[]` (Rails keeps five Ruby frames); an
+`english_text` that is a JSON array or object is written as JSON, not Ruby's `inspect`; floats in a
+job-descriptions `english_text` are spelled as serde_json spells them (the same numbers); integers
+past 64 bits read as floats.
 
-Not ported yet, and why: the other AI jobs (`AiTranslationJob`: the résumé and work-experience
-writes in one transaction; `CvAnalysisJob`: streaming (ConverseStream's event-stream frames) with
+Not ported yet, and why: the other AI jobs (`CvAnalysisJob`: streaming (ConverseStream's event-stream frames) with
 `progress` from the chunks; `CvGeneratorJob` and `CvGenerator::*`: the PDF renderer, not on main;
 `CvBuilderPdfJob`: the same; `JobApplications::MatchJob`, `SendJob`), `Coach::TurnJob`
 (streaming and the Action Cable broadcast) and the rest (`SloCheckJob`, the Seera Apply fetch and

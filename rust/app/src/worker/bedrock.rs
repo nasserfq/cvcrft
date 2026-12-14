@@ -664,7 +664,7 @@ fn form_component(segment: &str) -> String {
 }
 
 /// Ruby's `String#to_i` for a setting: leading digits, else 0.
-fn ruby_to_i(value: &str) -> i64 {
+pub(super) fn ruby_to_i(value: &str) -> i64 {
     let value = value.trim_start();
     let (sign, digits) = match value.strip_prefix('-') {
         Some(rest) => (-1, rest),
@@ -677,7 +677,7 @@ fn ruby_to_i(value: &str) -> i64 {
 }
 
 /// Ruby's `String#to_f`, for the plain decimal forms.
-fn ruby_to_f(value: &str) -> f64 {
+pub(super) fn ruby_to_f(value: &str) -> f64 {
     let value = value.trim_start();
     let end = value
         .char_indices()

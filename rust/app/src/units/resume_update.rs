@@ -489,7 +489,7 @@ fn arabic(fields: &[(&str, Option<String>)], stored: Option<&str>) -> bool {
 }
 
 /// `ArabicText::PATTERN`: `/[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/`.
-fn has_arabic(text: &str) -> bool {
+pub(crate) fn has_arabic(text: &str) -> bool {
     text.chars().any(|c| {
         matches!(c,
             '\u{0600}'..='\u{06FF}'

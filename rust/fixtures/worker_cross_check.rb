@@ -28,6 +28,11 @@
 #      the retry set 10-20 s out (`sidekiq_retry_in`); the last retry fails the import and refunds
 #      its charge as `sidekiq_retries_exhausted` does; an open breaker sends nothing and waits
 #      60-90 s; a 500 counts one breaker failure in both.
+#   F. AiTranslationJob against the same fake: a professional summary written to a résumé, job
+#      descriptions, a Jev rejection, an empty job-descriptions reply (failed and refunded), an
+#      Arabic summary the résumé refuses, a too-long english_text (saved with the failure, as
+#      Rails' dirty record is), a 500 (kept processing with retryable metadata, 5-15 s retry) and
+#      the last retry (failed and refunded): the same requests, rows, résumés and ledger entries.
 #
 # Everything it writes is under @worker.rust.test, removed first and last. Redis must be the
 # checkout's own database (REDIS_URL): the queues and sets it reads are emptied.
@@ -83,6 +88,7 @@ module WorkerCrossCheck
           check_data_retention
           check_stale_work_sweeper
           check_imports
+          check_translations
         end
       ensure
         Process.kill("TERM", worker)
@@ -580,6 +586,159 @@ module WorkerCrossCheck
     end
   end
 
+  def new_resume(user, draft: false)
+    Resume.create!(user: user, complete_name: "Sara Ali", email: "sara@example.com", is_draft: draft,
+                   professional_summary: "ملخص", professional_summary_english: nil, summary: nil)
+  end
+
+  # A translation as the controller saves it; the options its job gets.
+  def new_translation(user, arabic, resume, kind, extra = {})
+    metadata = { "temperature" => 0.7, "max_tokens" => kind == :jobs_translation ? 2000 : 500,
+                 (kind == :jobs_translation ? "job_descriptions" : "professional_summary") => true,
+                 "job_id" => SecureRandom.hex(12), "overage_kind" => kind.to_s }.merge(extra)
+    translation = AiTranslation.create!(user: user, arabic_text: arabic, resume: resume, ai_model: AiModel.default,
+                                        status: "pending", metadata: metadata)
+    Billing::Credits.grant!(user, 5, reason: "admin_adjustment", key: "translations-grant-#{translation.id}")
+    Billing::Credits.spend!(user, 1, reason: Billing::UsageGate::REASONS.fetch(kind),
+                                     key: "overage:#{kind}:#{user.id}:#{metadata['job_id']}")
+    [ translation, metadata.merge("translation_id" => translation.id) ]
+  end
+
+  # What the two runs must agree on: the row, the metadata without its own ids (a résumé time is
+  # compared by presence) and the refund.
+  def translation_state(translation)
+    translation.reload
+    metadata = translation.metadata.except("job_id", "translation_id")
+    metadata["resume_updated_at"] = metadata.key?("resume_updated_at") if metadata.key?("resume_updated_at")
+    # Rust has no Ruby backtrace to keep (rust/README.md Worker): compared as an Array.
+    metadata["backtrace"] = metadata["backtrace"].is_a?(Array) if metadata.key?("backtrace")
+    refund = CreditLedgerEntry.where(idempotency_key: "refund:overage:#{translation.metadata['overage_kind']}:" \
+                                                      "#{translation.user_id}:#{translation.metadata['job_id']}").pluck(:amount)
+    [ translation.status, translation.english_text, translation.translation_quality, translation.tokens_used, metadata, refund ]
+  end
+
+  def resume_state(resume)
+    resume.reload
+    [ resume.professional_summary_english, resume.summary ]
+  end
+
+  # Rails' perform and Rust's run of the same translation, each answered by `replies` (and Jev by
+  # `jev`); the Bedrock requests of both.
+  def translate_both(user, arabic, kind, replies, jev: [], resume: nil, draft: false, extra: {})
+    ra = resume && new_resume(user, draft: draft)
+    rb = resume && new_resume(user, draft: draft)
+    a, oa = new_translation(user, arabic, ra, kind, extra)
+    b, ob = new_translation(user, arabic, rb, kind, extra)
+    drain_bedrock
+    replies.each { |r| @bedrock_replies << r }
+    jev.each { |j| @jev_replies << j }
+    error = run_rails(AiTranslationJob, arabic, user.id, ra&.id, oa)
+    rails = drain_bedrock
+    replies.each { |r| @bedrock_replies << r }
+    jev.each { |j| @jev_replies << j }
+    jid = run_rust(AiTranslationJob, arabic, user.id, rb&.id, ob)
+    wait_until { b.reload.status != "pending" && (b.status != "processing" || b.metadata["retryable_error"]) }
+    sleep 0.3
+    { a: a, b: b, ra: ra, rb: rb, error: error, rails: rails, rust: drain_bedrock, jid: jid }
+  end
+
+  # F. AiTranslationJob.
+  def check_translations
+    user = User.create!(email: "translations@#{DOMAIN}", password: SecureRandom.hex(16), name: "Translations")
+    arabic = "مدير منتجات في شركة أكمي، أقود فريقاً من عشرة مهندسين. البريد sara@example.com والهاتف 0501234567"
+    summary = converse("```json\n" + { english_text: "Product manager leading a team of ten engineers.",
+                                         skills_extracted: [ { name: "Leadership", level: "expert", category: "soft" }, "Roadmaps", { name: " " } ],
+                                         translation_notes: "Expanded." }.to_json + "\n```")
+    same = lambda do |label, run, resume: false|
+      expect("F: #{label}: Rails runs", run[:error].nil?, run[:error].inspect)
+      expect("F: #{label}: the same Converse and Jev requests", comparable(run[:rust]) == comparable(run[:rails]),
+             [ comparable(run[:rails]), comparable(run[:rust]) ].inspect[0, 800])
+      expect("F: #{label}: signed as RubyLLM signs", run[:rust].any? && run[:rust].all? { |r| signed_as_ruby_llm?(r) })
+      expect("F: #{label}: the same row", translation_state(run[:b]) == translation_state(run[:a]),
+             [ translation_state(run[:a]), translation_state(run[:b]) ].inspect[0, 1500])
+      if resume
+        expect("F: #{label}: the same résumé", resume_state(run[:rb]) == resume_state(run[:ra]),
+               [ resume_state(run[:ra]), resume_state(run[:rb]) ].inspect)
+      end
+    end
+
+    # F1. A professional summary, written to the résumé (and to a draft's).
+    run = translate_both(user, arabic, :summary_translation, [ [ 200, summary ] ], resume: true)
+    same.call("summary to a résumé", run, resume: true)
+    expect("F: summary to a résumé: completed", run[:a].status == "completed" && run[:ra].summary.start_with?("Product manager"))
+    run = translate_both(user, arabic, :summary_translation, [ [ 200, summary ] ], resume: true, draft: true)
+    same.call("summary to a draft", run, resume: true)
+    run = translate_both(user, arabic, :summary_translation, [ [ 200, converse("Plain English text, no JSON.") ] ])
+    same.call("a reply that is not JSON", run)
+
+    # F2. Job descriptions.
+    jobs = converse({ jobs: [ { job_title: "مدير", company: "أكمي", responsibilities_english: [ "Led <product> & roadmap" ] } ],
+                      skills_extracted: [ { name: "Product" } ], translation_notes: nil }.to_json)
+    run = translate_both(user, "[مدير - أكمي]\nقيادة المنتج", :jobs_translation, [ [ 200, jobs ] ])
+    same.call("job descriptions", run)
+
+    # F3. A Jev rejection: the strong model's reply is kept.
+    strong = converse({ english_text: "Senior product manager." }.to_json)
+    run = translate_both(user, arabic, :summary_translation, [ [ 200, summary ], [ 200, strong ] ], jev: [ 0.1 ])
+    same.call("a Jev rejection", run)
+    expect("F: a Jev rejection: the strong model answers", run[:rails].last[:path].include?("anthropic") &&
+                                                           run[:a].english_text == "Senior product manager.")
+
+    # F4. No translated duties: failed, refunded.
+    empty = converse({ jobs: [ { job_title: "x", responsibilities_english: [ " " ] } ] }.to_json)
+    run = translate_both(user, "[مدير - أكمي]\nقيادة", :jobs_translation, [ [ 200, empty ] ])
+    same.call("an empty jobs reply", run)
+    expect("F: an empty jobs reply: failed and refunded", translation_state(run[:a]).then { |s| s[0] == "failed" && s[5] == [ 1 ] })
+
+    # F5. An Arabic summary the résumé refuses: failed, the résumé untouched.
+    arabic_reply = converse({ english_text: "مدير منتجات" }.to_json)
+    run = translate_both(user, arabic, :summary_translation, [ [ 200, arabic_reply ] ], resume: true)
+    same.call("an Arabic summary", run, resume: true)
+    expect("F: an Arabic summary: failed", run[:a].reload.status == "failed" && run[:ra].reload.summary.nil?)
+
+    # F6. An english_text over 5000 characters: the failure keeps the assigned quality and tokens.
+    long = converse({ jobs: [ { job_title: "x", responsibilities_english: [ "Led " * 1400 ] } ] }.to_json)
+    run = translate_both(user, "[مدير - أكمي]\nقيادة", :jobs_translation, [ [ 200, long ] ])
+    same.call("a too-long english_text", run)
+    expect("F: a too-long english_text: failed with its tokens", run[:a].reload.status == "failed" && run[:a].tokens_used == 150)
+
+    # F7. A 500 after RubyLLM's retries: processing, retryable metadata, the retry 5-15 s out.
+    run = translate_both(user, arabic, :summary_translation, Array.new(4) { [ 500, { "message" => "Internal" }.to_json ] })
+    found, score = retry_job(run[:jid])
+    delay = score && score - Time.now.to_f
+    expect("F: a 500: Rails raises ServerError", run[:error].is_a?(RubyLLM::ServerError), run[:error].inspect)
+    expect("F: a 500: the same row", translation_state(run[:b]) == translation_state(run[:a]),
+           [ translation_state(run[:a]), translation_state(run[:b]) ].inspect)
+    expect("F: a 500: the retry as sidekiq_retry_in says", found && found["error_class"] == "RubyLLM::ServerError" && delay.between?(3, 16),
+           [ found&.slice("error_class", "retry_count"), delay ].inspect)
+    Rails.cache.delete(AiCircuit::FAILURES_KEY)
+    Sidekiq.redis { |r| r.del("retry") }
+
+    # F8. The last retry: failed with the error's code, refunded.
+    a, oa = new_translation(user, arabic, nil, :summary_translation)
+    b, ob = new_translation(user, arabic, nil, :summary_translation)
+    AiTranslation.where(id: [ a.id, b.id ]).update_all(status: "processing")
+    @bedrock_replies << [ 500, { "message" => "Internal" }.to_json ] << [ 500, { "message" => "Internal" }.to_json ] <<
+      [ 500, { "message" => "Internal" }.to_json ] << [ 500, { "message" => "Internal" }.to_json ]
+    rails_error = run_rails(AiTranslationJob, arabic, user.id, nil, oa)
+    AiTranslationJob.sidekiq_retries_exhausted_block.call({ "args" => [ arabic, user.id, nil, oa ] }, rails_error) if rails_error
+    Rails.cache.delete(AiCircuit::FAILURES_KEY)
+    drain_bedrock
+    4.times { @bedrock_replies << [ 500, { "message" => "Internal" }.to_json ] }
+    payload = { "class" => "AiTranslationJob", "args" => [ arabic, user.id, nil, ob ], "queue" => "rust_default", "retry" => 3,
+                "retry_count" => 2, "backtrace" => true, "jid" => SecureRandom.hex(12), "created_at" => Time.now.to_f,
+                "enqueued_at" => Time.now.to_f }
+    Sidekiq.redis { |r| r.lpush("queue:rust_default", Sidekiq.dump_json(payload)) }
+    dead = wait_until { Sidekiq.redis { |r| r.zrange("dead", 0, -1) }.map { |j| Sidekiq.load_json(j) }.find { |j| j["jid"] == payload["jid"] } }
+    expect("F: the last retry ends in the dead set", dead && dead["error_class"] == "RubyLLM::ServerError", dead.inspect)
+    expect("F: the last retry fails and refunds as Rails does", translation_state(b) == translation_state(a) &&
+                                                               translation_state(a).then { |s| s[0] == "failed" && s[4]["error_code"] == "ai_unavailable" && s[5] == [ 1 ] },
+           [ translation_state(a), translation_state(b) ].inspect)
+    Rails.cache.delete(AiCircuit::FAILURES_KEY)
+    Sidekiq.redis { |r| r.del("dead") }
+    drain_bedrock
+  end
+
   def stale_posting
     @stale_employer ||= JobApplications::Employer.create!(name: "Sweeper", ats: "greenhouse", identifier: "sweeper-#{SecureRandom.hex(3)}")
     id = SecureRandom.hex(4)
@@ -666,7 +825,7 @@ module WorkerCrossCheck
 
   def cleanup!
     users = User.where("email LIKE ?", "%@#{DOMAIN}").ids
-    [ CvAnalysis, CvImport, LinkedinImport, CvGeneration, AiTranslation, JobApplications::Application,
+    [ CvAnalysis, CvImport, LinkedinImport, CvGeneration, AiTranslation, Resume, JobApplications::Application,
       CreditLedgerEntry ].each { |model| model.where(user_id: users).delete_all }
     JobApplications::Employer.where("identifier LIKE ?", "sweeper-%").find_each do |employer|
       JobApplications::Posting.where(employer_id: employer.id).delete_all

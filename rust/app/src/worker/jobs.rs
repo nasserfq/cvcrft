@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use super::bedrock::{AiModel, OPEN_ERROR, OPEN_FOR};
 use super::imports::{Import, Prompts};
 use super::ses::Ses;
+use super::translation::TranslationPrompts;
 use super::{Failure, Outcome, email};
 use crate::effects::pg::timestamp;
 use crate::rails_session::{ArEncryption, derived_column_keys};
@@ -25,6 +26,8 @@ pub struct Jobs {
     /// `CvImportJob`'s and `LinkedinImportJob`'s prompts, from their Ruby files.
     cv_import: Result<Prompts, String>,
     linkedin_import: Result<Prompts, String>,
+    /// `AiTranslationJob`'s prompts, from its Ruby file.
+    pub(super) translation_prompts: Result<TranslationPrompts, String>,
 }
 
 impl Jobs {
@@ -44,6 +47,7 @@ impl Jobs {
             encryption,
             cv_import: Import::Cv.load(root),
             linkedin_import: Import::Linkedin.load(root),
+            translation_prompts: TranslationPrompts::load(root),
         }
     }
 
@@ -57,6 +61,13 @@ impl Jobs {
                 self.encryption.as_ref().map_err(Clone::clone)?;
                 self.import_prompts(Import::from_class(class).expect("an import class"))
                     .map(|_| ())
+            }
+            "AiTranslationJob" => {
+                self.ai.as_ref().map_err(Clone::clone)?;
+                self.translation_prompts
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(Clone::clone)
             }
             _ => Err("not ported".into()),
         }
@@ -75,6 +86,7 @@ impl Jobs {
                 let kind = Import::from_class(class).expect("an import class");
                 self.import(kind, arguments).await
             }
+            ("AiTranslationJob", _) => self.translation(arguments).await,
             _ => Ok(Outcome::Rails(format!(
                 "{class} with arguments Rust does not read"
             ))),
@@ -98,6 +110,7 @@ impl Jobs {
         let circuit = (failure.class == OPEN_ERROR).then(|| OPEN_FOR + i64::from(rand % 30));
         match class {
             "CvImportJob" | "LinkedinImportJob" => circuit.or(Some(10 * (count + 1))),
+            "AiTranslationJob" => circuit.or(Some(5 * (count + 1))),
             _ => None,
         }
     }
@@ -105,9 +118,10 @@ impl Jobs {
     /// The class's `sidekiq_retries_exhausted` block, before the job goes to the dead set. Its
     /// errors are logged, as Sidekiq's `handle_exception` does.
     pub async fn retries_exhausted(&self, class: &str, arguments: &[Value], failure: &Failure) {
-        let done = match Import::from_class(class) {
-            Some(kind) => self.import_exhausted(kind, arguments, failure).await,
-            None => Ok(()),
+        let done = match (class, Import::from_class(class)) {
+            (_, Some(kind)) => self.import_exhausted(kind, arguments, failure).await,
+            ("AiTranslationJob", None) => self.translation_exhausted(arguments, failure).await,
+            _ => Ok(()),
         };
         if let Err(e) = done {
             eprintln!(

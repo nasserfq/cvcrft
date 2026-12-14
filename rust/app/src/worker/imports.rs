@@ -162,7 +162,7 @@ impl Prompts {
 /// The `<<~PROMPT ... PROMPT` heredoc right after `def_line`, as Ruby reads it: the least indent
 /// of its non-blank lines taken off every line, each line ending in `\n`. `Err` for a backslash
 /// (an escape Ruby would read) or a shape this does not read.
-fn heredoc(source: &str, def_line: &str) -> Result<String, String> {
+pub(super) fn heredoc(source: &str, def_line: &str) -> Result<String, String> {
     let start = source
         .find(def_line)
         .ok_or_else(|| format!("no {}", def_line.trim()))?
@@ -199,7 +199,7 @@ fn heredoc(source: &str, def_line: &str) -> Result<String, String> {
 }
 
 /// The id a job was given, as `find` takes it.
-fn record_id(value: &Value) -> Option<i64> {
+pub(super) fn record_id(value: &Value) -> Option<i64> {
     match value {
         Value::Number(n) => n.as_i64(),
         Value::String(s) if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) => {
@@ -389,7 +389,7 @@ impl Jobs {
             if !self.user_exists(user_id).await? {
                 return Err(Failure::new(
                     "NoMethodError",
-                    "undefined method 'id' for nil",
+                    "undefined method `id' for nil",
                 ));
             }
             self.refund(user_id, "document_ai", &key).await?;
@@ -446,7 +446,7 @@ pub fn json_body(content: Option<&str>) -> String {
 }
 
 /// Ruby's `String#strip`: ASCII whitespace (and NUL) off both ends.
-fn ruby_strip(text: &str) -> &str {
+pub(super) fn ruby_strip(text: &str) -> &str {
     let is_space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | '\0');
     text.trim_matches(is_space)
 }
@@ -463,7 +463,7 @@ fn parse_reply(content: Option<&str>) -> Result<Value, Failure> {
 
 /// Ruby's `parsed[key]` on what `JSON.parse` gave: a Hash's value, a String's substring, or the
 /// error Ruby raises for anything else.
-fn index(value: &Value, key: &str) -> Result<Option<Value>, Failure> {
+pub(super) fn index(value: &Value, key: &str) -> Result<Option<Value>, Failure> {
     match value {
         Value::Object(map) => Ok(map.get(key).cloned()),
         Value::String(s) => Ok(s.contains(key).then(|| Value::from(key))),
@@ -475,19 +475,23 @@ fn index(value: &Value, key: &str) -> Result<Option<Value>, Failure> {
         }
         Value::Null => Err(Failure::new(
             "NoMethodError",
-            "undefined method '[]' for nil",
+            "undefined method `[]' for nil",
+        )),
+        Value::Bool(b) => Err(Failure::new(
+            "NoMethodError",
+            format!("undefined method `[]' for {b}"),
         )),
         other => Err(Failure::new(
             "NoMethodError",
             format!(
-                "undefined method '[]' for an instance of {}",
+                "undefined method `[]' for an instance of {}",
                 ruby_class(other)
             ),
         )),
     }
 }
 
-fn ruby_class(value: &Value) -> &'static str {
+pub(super) fn ruby_class(value: &Value) -> &'static str {
     match value {
         Value::Null => "NilClass",
         Value::Bool(true) => "TrueClass",
@@ -501,7 +505,7 @@ fn ruby_class(value: &Value) -> &'static str {
 }
 
 /// Ruby truthiness.
-fn truthy(value: Option<&Value>) -> bool {
+pub(super) fn truthy(value: Option<&Value>) -> bool {
     !matches!(value, None | Some(Value::Null | Value::Bool(false)))
 }
 
@@ -515,7 +519,7 @@ fn or(value: Option<Value>, default: Value) -> Value {
 }
 
 /// ActiveSupport's `blank?` for JSON values.
-fn blank(value: Option<&Value>) -> bool {
+pub(super) fn blank(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null | Value::Bool(false)) => true,
         Some(Value::String(s)) => s.chars().all(char::is_whitespace),
@@ -687,7 +691,7 @@ fn normalize(
             return Err(Failure::new(
                 "NoMethodError",
                 format!(
-                    "undefined method 'map' for an instance of {}",
+                    "undefined method `map' for an instance of {}",
                     ruby_class(&other)
                 ),
             ));
