@@ -236,6 +236,10 @@ jobs:
       - name: Check the committed allow_browser verdicts
         run: git diff --exit-code rust/fixtures/user_agents.json
 
+      - name: Print the replay report
+        if: failure()
+        run: cat rust/app-cases/replay-report.md 2>/dev/null || true
+
       - name: Keep the replay report
         uses: actions/upload-artifact@v4
         if: failure()
@@ -281,6 +285,7 @@ jobs:
             docker run -d --name "web-$mode" --network host \
               -e RAILS_ENV=production -e SECRET_KEY_BASE=ci-only-not-secret -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=ci-only-not-secret \
               -e MOYASAR_SECRET_KEY=sk_test_ci_only -e MOYASAR_API_URL=http://127.0.0.1:9 \
+              -e GOOGLE_CLIENT_ID=ci-only.apps.googleusercontent.com -e GOOGLE_CLIENT_SECRET=ci-only-not-secret \
               -e DATABASE_HOST=localhost -e DATABASE_USER=postgres -e CVCRAFT_DATABASE_PASSWORD=postgres \
               -e DATABASE_NAME="cvcraft_ci_$mode" -e REDIS_URL=redis://localhost:6379/0 \
               -e HTTP_PORT="$port" -e SEERA_FRONT_DOOR="$mode" seera:ci

@@ -42,6 +42,41 @@ module SocialAuth
     raw.include?("BEGIN") ? raw.gsub("\\n", "\n") : Base64.decode64(raw)
   end
 
+  # GOOGLE_OAUTH_URL points Google sign-in at a local fake Google (rust/rails-server sets it for
+  # rust/fixtures/google-cross-check); production leaves it unset, and Google's own endpoints apply.
+  # The strategy's userinfo and tokeninfo URLs are constants, so FakeGoogle swaps them too.
+  def google_endpoints(env = ENV)
+    base = env["GOOGLE_OAUTH_URL"].presence or return {}
+
+    FakeGoogle.install(base)
+    { client_options: { site: base, authorize_url: "#{base}/o/oauth2/auth", token_url: "#{base}/token" } }
+  end
+
+  module FakeGoogle
+    def self.install(base)
+      require "omniauth-google-oauth2"
+      @base = base
+      OmniAuth::Strategies::GoogleOauth2.prepend(self) unless OmniAuth::Strategies::GoogleOauth2 <= self
+    end
+
+    def self.base = @base
+
+    def raw_info
+      @raw_info ||= access_token.get("#{FakeGoogle.base}/oauth2/v3/userinfo").parsed
+    end
+
+    private
+
+    def token_info(token)
+      return nil unless token
+
+      @token_info ||= Hash.new do |h, k|
+        h[k] = client.request(:post, "#{FakeGoogle.base}/oauth2/v3/tokeninfo", body: { access_token: k }).parsed
+      end
+      @token_info[token]
+    end
+  end
+
   # [id, secret, options] for config.omniauth. The test env gets placeholders
   # when the vars are blank, so nothing is decoded or read.
   def credentials(name, env = ENV)
@@ -50,7 +85,7 @@ module SocialAuth
 
     case name.to_sym
     when :google_oauth2
-      [ value.("GOOGLE_CLIENT_ID"), value.("GOOGLE_CLIENT_SECRET"), { scope: "email,profile", prompt: "select_account" } ]
+      [ value.("GOOGLE_CLIENT_ID"), value.("GOOGLE_CLIENT_SECRET"), { scope: "email,profile", prompt: "select_account", **google_endpoints(env) } ]
     when :linkedin
       [ value.("LINKEDIN_CLIENT_ID"), value.("LINKEDIN_CLIENT_SECRET"), { scope: "openid profile email" } ]
     when :apple

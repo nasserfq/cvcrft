@@ -325,10 +325,12 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
 - The Rust front door can do `start!` (`POST /credits/purchase`, switch `RUST_ANYTHING_UNIT_CREDITS_PURCHASE`)
   and the redirect's `settle!` (`GET /credits/complete`, `RUST_ANYTHING_UNIT_CREDITS_COMPLETE`) in
   `rust/app/src/units/buy/purchase.rs`: the same pending insert, `failed` on any invoice error, and
-  under `FOR UPDATE` the `purchase:<id>` grant, then `paid`. Both stay in Rails unless `MOYASAR_API_URL`
-  is plain `http://` and `SENTRY_DSN` is unset (no TLS client; with a DSN Rails reports errors to Sentry
-  and Rust does not), and a request with an incoming Sentry trace stays with Rails: off in
-  production today. The callback is always Rails'. Change both together.
+  under `FOR UPDATE` the `purchase:<id>` grant, then `paid`. Both speak HTTPS to Moyasar and run with
+  `SENTRY_DSN` set: the same failures reach Sentry from Rust (the `[billing]` error logs, an error event
+  for each 500; `rust/app/src/effects/sentry_report.rs`, rust/README.md, Buying with Sentry), and the
+  invoice calls carry an `http.client` span's trace headers. A request with an incoming Sentry trace
+  stays with Rails. A paid invoice that does not match logs `[billing] invoice ... does not match` from
+  both. The callback is always Rails'. Change both together.
 
 ## Credit wallet and ledger
 
@@ -381,5 +383,7 @@ Change both together.
 
 `users.privacy_accepted_at`, `privacy_policy_version`, written only by `User#record_privacy_consent!`.
 OTP: `send_otp` needs the consent flag; `verify_otp` records it when the flag is sent. The Rust `verify_otp` (`rust/app/src/units/otp/verify.rs`) writes the same two columns. Social sign-in
-(`accounts/app/services/social_sign_in.rb`) needs consent or an earlier `privacy_accepted_at`. The
+(`accounts/app/services/social_sign_in.rb`) needs consent or an earlier `privacy_accepted_at`; for
+Google the Rust front door does the same (`rust/app/src/units/google.rs`, rust/README.md Google
+sign-in), new user and identity included: change both together. The
 version is stored but not yet compared with `PrivacyPolicy::VERSION` (no re-consent on a policy bump).

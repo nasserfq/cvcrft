@@ -342,7 +342,7 @@ fn sign_up_name(email: &str) -> Option<&str> {
 
 /// Devise's `password = SecureRandom.hex(16)`: BCrypt at the app's cost, `$2a$` as the bcrypt gem
 /// writes it (no pepper).
-fn devise_password() -> Result<String, String> {
+pub(crate) fn devise_password() -> Result<String, String> {
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|e| e.to_string())?;
     let password: String = random.iter().map(|b| format!("{b:02x}")).collect();
@@ -354,7 +354,7 @@ fn devise_password() -> Result<String, String> {
 }
 
 /// LoginRedirect#safe_return_to: a same-site path (`/x`, not `//host` or `/\host`).
-fn safe_return_to(path: &str) -> Option<&str> {
+pub(crate) fn safe_return_to(path: &str) -> Option<&str> {
     let mut bytes = path.bytes();
     (bytes.next() == Some(b'/') && !matches!(bytes.next(), Some(b'/' | b'\\'))).then_some(path)
 }
