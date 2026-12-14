@@ -190,6 +190,9 @@ Rails.application.routes.draw do
   post "/auth/verify_otp", to: "auth#verify_otp"
   delete "/auth/logout", to: "auth#logout"
   get "/auth/status", to: "auth#status"
+  # One test account signs in with a secret token. 404 unless TEST_LOGIN_TOKEN and TEST_USER_EMAIL are set.
+  get "/test-login", to: "test_logins#show", as: :test_login
+  post "/test-login", to: "test_logins#create"
   # Apple Sign in returns here (form_post); bounced to the OmniAuth callback.
   post "/auth/apple/form_post", to: "social_auth#apple_form_post", as: :apple_form_post
 

@@ -1,5 +1,9 @@
 en:
   ux_i18n:
+    test_login:
+      title: "Test login"
+      token: "Token"
+      invalid: "That token didn't work."
     auth:
       too_many_attempts: "Too many attempts. Please try again in a little while."
       code_recently_sent: "A code was sent recently. Please check your email or try again in a little while."

@@ -156,6 +156,13 @@ ported for them; each page's view is
 next) and every route after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
 keeps checking Rails through the front door.
 
+The test login (`/test-login`, packs/accounts) stays in Rails on purpose too: no unit claims the
+path, so the fallback sends it there with the rate limit, CSRF and token check Rails has. The
+account it signs in counts as a tester for Billing, Coach and Seera Apply (`TestLogin.user?` in each
+`enabled_for?`); `Flag` in `units/resume_edit.rs`, which every unit reads those flags through, does
+the same while `TEST_LOGIN_TOKEN` (32+ characters) and `TEST_USER_EMAIL` are set. `rails-server`
+unsets both, so recordings never see it.
+
 ## HTML pages
 
 `app/src/units/html/` holds what the page units share. Rust serves a page only
@@ -534,7 +541,7 @@ educations, languages), the email load test and the Sidekiq web UI (`/sidekiq`).
 
 Phase 5 (packs/billing): `GET /credits` (`app/src/units/credits.rs`, `RUST_ANYTHING_UNIT_CREDITS`)
 and the header's credit chip on the résumé edit page, for the users billing is on for
-(`BILLING_ENABLED=true`, or the email in `BILLING_TESTERS`, read at start).
+(`BILLING_ENABLED=true`, the test login account, or the email in `BILLING_TESTERS`, read at start).
 `app/src/units/billing.rs` holds what they share: `Ledger`, the app's database with writes allowed
 (its own pool, as config/database.yml's production block says), and the wallet write
 `Billing::Credits.record!` makes, in one transaction: the user's row `FOR UPDATE`, the idempotency

@@ -2,9 +2,11 @@
 module Coach
   # Off unless COACH_ENABLED is "true". COACH_TESTERS is a comma-separated
   # list of emails that see it while it's off, for trying it in production.
+  # The test login account (TestLogin) always sees it.
   def self.enabled_for?(user)
     return false unless user
     return true if ENV["COACH_ENABLED"] == "true"
+    return true if TestLogin.user?(user)
 
     testers = ENV.fetch("COACH_TESTERS", "").split(",").map { |email| email.strip.downcase }
     testers.include?(user.email.to_s.downcase)

@@ -68,16 +68,32 @@ const RESUME_COLUMNS: [(&str, Kind); 11] = [
 
 /// A feature flag as `Coach.enabled_for?`, `JobApplications.enabled_for?` and
 /// `Billing.enabled_for?` read it: on for everyone when `<NAME>_ENABLED` is `true`, else for the
-/// emails in `<NAME>_TESTERS` (comma-separated, stripped, any case). `units::app_page` reads them too.
+/// test login account (`TestLogin.user?`), else for the emails in `<NAME>_TESTERS`
+/// (comma-separated, stripped, any case). `units::app_page` reads them too.
 pub struct Flag {
     everyone: bool,
+    /// `TestLogin.email` while `TestLogin.enabled?`, else `None`.
+    test_user: Option<String>,
     testers: Vec<String>,
+}
+
+/// `TestLogin::MIN_TOKEN_LENGTH`.
+const TEST_LOGIN_MIN_TOKEN_LENGTH: usize = 32;
+
+/// `TestLogin.email` when `TestLogin.enabled?`: `TEST_LOGIN_TOKEN` of 32 or more characters and
+/// `TEST_USER_EMAIL` not blank once stripped. Left as written (not downcased here): `off_for`
+/// sends text that is not ASCII to Rails.
+pub fn test_login_email(var: &impl Fn(&str) -> Option<String>) -> Option<String> {
+    let token = var("TEST_LOGIN_TOKEN").unwrap_or_default();
+    let email = ruby_strip(&var("TEST_USER_EMAIL").unwrap_or_default()).to_string();
+    (token.chars().count() >= TEST_LOGIN_MIN_TOKEN_LENGTH && !email.is_empty()).then_some(email)
 }
 
 impl Flag {
     pub fn load(var: &impl Fn(&str) -> Option<String>, name: &str) -> Self {
         Self {
             everyone: var(&format!("{name}_ENABLED")).as_deref() == Some("true"),
+            test_user: test_login_email(var),
             testers: var(&format!("{name}_TESTERS"))
                 .unwrap_or_default()
                 .split(',')
@@ -94,6 +110,15 @@ impl Flag {
         }
         if email.is_empty() || !email.is_ascii() || self.testers.iter().any(|t| !t.is_ascii()) {
             return None;
+        }
+        if let Some(test_user) = &self.test_user {
+            if !test_user.is_ascii() {
+                return None;
+            }
+            // `TestLogin.user?`: the user's email stripped and downcased.
+            if ruby_strip(email).eq_ignore_ascii_case(test_user) {
+                return Some(false);
+            }
         }
         let email = email.to_ascii_lowercase();
         Some(!self.testers.iter().any(|t| t.to_ascii_lowercase() == email))
@@ -482,5 +507,100 @@ mod tests {
         assert_eq!(everyone.off_for("a@x.test"), Some(false));
         let not_quite = Flag::load(&env(&[("BILLING_ENABLED", "TRUE")]), "BILLING");
         assert_eq!(not_quite.off_for("a@x.test"), Some(true));
+    }
+
+    /// `TestLogin.user?` in each `enabled_for?`: the test account is a tester for every flag
+    /// while `TEST_LOGIN_TOKEN` (32+ characters) and `TEST_USER_EMAIL` are both set.
+    #[test]
+    fn the_test_login_account_is_a_tester() {
+        let token = "t".repeat(32);
+        let short = "t".repeat(31);
+        let load = |pairs: Vec<(&'static str, String)>| {
+            Flag::load(
+                &move |name: &str| {
+                    pairs
+                        .iter()
+                        .find(|(n, _)| *n == name)
+                        .map(|(_, v)| v.clone())
+                },
+                "COACH",
+            )
+        };
+        let on = load(vec![
+            ("TEST_LOGIN_TOKEN", token.clone()),
+            ("TEST_USER_EMAIL", " Test@X.test ".into()),
+            ("COACH_TESTERS", "a@x.test".into()),
+        ]);
+        assert_eq!(on.off_for("test@x.test"), Some(false));
+        assert_eq!(on.off_for("TEST@x.test"), Some(false));
+        assert_eq!(on.off_for("a@x.test"), Some(false));
+        assert_eq!(on.off_for("c@x.test"), Some(true));
+        let short_token = load(vec![
+            ("TEST_LOGIN_TOKEN", short),
+            ("TEST_USER_EMAIL", "test@x.test".into()),
+        ]);
+        assert_eq!(short_token.off_for("test@x.test"), Some(true));
+        let no_email = load(vec![
+            ("TEST_LOGIN_TOKEN", token.clone()),
+            ("TEST_USER_EMAIL", "  ".into()),
+        ]);
+        assert_eq!(no_email.off_for("test@x.test"), Some(true));
+        let no_token = load(vec![("TEST_USER_EMAIL", "test@x.test".into())]);
+        assert_eq!(no_token.off_for("test@x.test"), Some(true));
+        let unsure = load(vec![
+            ("TEST_LOGIN_TOKEN", token),
+            ("TEST_USER_EMAIL", "té@x.test".into()),
+        ]);
+        assert_eq!(unsure.off_for("c@x.test"), None);
+    }
+
+    /// The Rails lines `Flag` and `test_login_email` copy: change them together.
+    #[test]
+    fn copies_test_login_as_rails_declares_it() {
+        let root = std::path::Path::new(crate::original::ROOT);
+        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect(path);
+        let test_login = read("packs/accounts/app/services/test_login.rb");
+        for line in [
+            "MIN_TOKEN_LENGTH = 32",
+            "token.length >= MIN_TOKEN_LENGTH && email.present?",
+            "ENV.fetch(\"TEST_USER_EMAIL\", \"\").strip.downcase",
+            "address.to_s.strip.downcase == email",
+            "def self.token = ENV.fetch(\"TEST_LOGIN_TOKEN\", \"\")",
+        ] {
+            assert!(test_login.contains(line), "test_login.rb: {line}");
+        }
+        for (path, name) in [
+            ("packs/billing/app/services/billing.rb", "BILLING"),
+            ("packs/coach/app/services/coach.rb", "COACH"),
+            (
+                "packs/job_applications/app/services/job_applications.rb",
+                "SEERA_APPLY",
+            ),
+        ] {
+            let module = read(path);
+            let body = module
+                .split("def self.enabled_for?(user)")
+                .nth(1)
+                .and_then(|rest| rest.split("\n  end").next())
+                .expect(path);
+            let lines: Vec<&str> = body
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            assert_eq!(
+                lines,
+                [
+                    "return false unless user".to_string(),
+                    format!("return true if ENV[\"{name}_ENABLED\"] == \"true\""),
+                    "return true if TestLogin.user?(user)".to_string(),
+                    format!(
+                        "testers = ENV.fetch(\"{name}_TESTERS\", \"\").split(\",\").map {{ |email| email.strip.downcase }}"
+                    ),
+                    "testers.include?(user.email.to_s.downcase)".to_string(),
+                ],
+                "{path}"
+            );
+        }
     }
 }
