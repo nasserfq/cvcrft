@@ -236,6 +236,10 @@ jobs:
       - name: Check the committed allow_browser verdicts
         run: git diff --exit-code rust/fixtures/user_agents.json
 
+      - name: Print the replay report
+        if: failure()
+        run: cat rust/app-cases/replay-report.md 2>/dev/null || true
+
       - name: Keep the replay report
         uses: actions/upload-artifact@v4
         if: failure()
