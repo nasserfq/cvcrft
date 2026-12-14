@@ -17,9 +17,8 @@
 //!   `ATS_PREVIEW_CDN_HOST` (`CvGenerationHelper`), read at start.
 //! - `Billing.enabled_for?(nil)` is false: the pricing table never shows to this visitor.
 //!
-//! The fragment caches (`landing_cached?`) leave the page as it renders; Rails sends the
-//! stylesheet's preload `Link` only when the head fragment is rendered afresh, which is once per
-//! 10 minutes, so Rust leaves it off as a cache hit does.
+//! The fragment caches (`landing_cached?`) leave the page as it renders. The view sets
+//! `preload_links_header: false` on its stylesheet, so neither side sends a preload `Link`.
 
 use std::collections::HashMap;
 use std::path::Path;
