@@ -22,11 +22,17 @@ pub const CLASSES: &[&str] = &[
     "CvImportJob",
     "LinkedinImportJob",
     "AiTranslationJob",
+    "CvAnalysisJob",
 ];
 
 /// The classes of `CLASSES` that are plain `Sidekiq::Job`s (no ActiveJob wrapper): their payload's
 /// `args` are `perform`'s arguments.
-pub const NATIVE: &[&str] = &["CvImportJob", "LinkedinImportJob", "AiTranslationJob"];
+pub const NATIVE: &[&str] = &[
+    "CvImportJob",
+    "LinkedinImportJob",
+    "AiTranslationJob",
+    "CvAnalysisJob",
+];
 
 /// Whether the Rust worker is on: `SEERA_RUST_WORKER=on` (default off).
 pub fn enabled(env: &impl Fn(&str) -> Option<String>) -> bool {

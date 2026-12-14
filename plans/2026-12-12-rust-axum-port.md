@@ -628,7 +628,9 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - `AiTranslationJob` (`worker/translation.rs`): summary and job-description translations, the
   résumé summary write, retryable/final failures with the same `error_code`, refunds, dirty-record
   failure saves; no `translation_id`, work experiences and invalid résumés go back to Rails.
-- Checks: rust/fixtures/worker-cross-check 102/102 (A-F), cargo fmt/clippy/test, rubocop.
+- `CvAnalysisJob` (`worker/analysis.rs`): both parts streamed over ConverseStream (event stream
+  frames decoded in `bedrock.rs`), the progress tracker, Jev and the strong model, retries.
+- Checks: rust/fixtures/worker-cross-check 117/117 (A-G), cargo fmt/clippy/test, rubocop.
 
 ## Rollback (every phase)
 

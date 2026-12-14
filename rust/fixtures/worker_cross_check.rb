@@ -33,12 +33,18 @@
 #      Arabic summary the résumé refuses, a too-long english_text (saved with the failure, as
 #      Rails' dirty record is), a 500 (kept processing with retryable metadata, 5-15 s retry) and
 #      the last retry (failed and refunded): the same requests, rows, résumés and ledger entries.
+#   G. CvAnalysisJob: both parts streamed (ConverseStream: the fake answers in AWS event stream
+#      frames), side by side: the same requests, the same completed row (results, model, tokens,
+#      progress 100); a Jev rejection of both parts asks the strong model (not streamed); an
+#      unparseable reply waits in the retry set as Sidekiq's own backoff says; a 500 on both parts
+#      counts two breaker failures; the last retry fails the row.
 #
 # Everything it writes is under @worker.rust.test, removed first and last. Redis must be the
 # checkout's own database (REDIS_URL): the queues and sets it reads are emptied.
 require "socket"
 require "tmpdir"
 require "active_support/encrypted_configuration"
+require "aws-eventstream"
 
 module WorkerCrossCheck
   DOMAIN = "worker.rust.test"
@@ -64,6 +70,7 @@ module WorkerCrossCheck
     @bedrock = Queue.new
     @bedrock_replies = Queue.new
     @jev_replies = Queue.new
+    @part_replies = { scores: Queue.new, details: Queue.new }
     bedrock_port = start_bedrock
     AI_ENV.merge!("AWS_ENDPOINT_URL_BEDROCK_RUNTIME" => "http://127.0.0.1:#{bedrock_port}",
                   "JEV_API_BASE" => "http://127.0.0.1:#{bedrock_port}")
@@ -89,6 +96,7 @@ module WorkerCrossCheck
           check_stale_work_sweeper
           check_imports
           check_translations
+          check_analyses
         end
       ensure
         Process.kill("TERM", worker)
@@ -380,22 +388,52 @@ module WorkerCrossCheck
         body = client.read(headers["content-length"].to_i)
         path = line.split[1]
         @bedrock << { path: path, headers: headers, body: body }
+        part = @part_replies.keys.find { |key| body.include?(PART_MARKERS.fetch(key)) && !@part_replies[key].empty? }
         status, reply =
           if path == "/v1/systemone"
             noul = @jev_replies.empty? ? 0.9 : @jev_replies.pop
             [ 200, { "answers" => { "good" => { "noul" => noul } }, "model" => "jev-1" }.to_json ]
+          elsif part
+            @part_replies[part].pop
           elsif @bedrock_replies.empty?
             [ 200, converse("{}") ]
           else
             @bedrock_replies.pop
           end
-        client.write("HTTP/1.1 #{status} X\r\nContent-Type: application/json\r\nContent-Length: #{reply.bytesize}\r\nConnection: close\r\n\r\n#{reply}")
+        type = "application/json"
+        if path.end_with?("/converse-stream") && status == 200
+          reply = event_stream(reply)
+          type = "application/vnd.amazon.eventstream"
+        end
+        client.write("HTTP/1.1 #{status} X\r\nContent-Type: #{type}\r\nContent-Length: #{reply.bytesize}\r\nConnection: close\r\n\r\n")
+        client.write(reply)
         client.close
       rescue StandardError => e
         warn "bedrock: #{e.class}: #{e.message}"
       end
     end
     server.addr[1]
+  end
+
+  # Which analysis part a Converse request is for, by its system prompt.
+  PART_MARKERS = { scores: "section_scores", details: "detailed_feedback" }.freeze
+
+  # A Converse reply as ConverseStream sends it: messageStart, the text in deltas of 40
+  # characters, messageStop and the usage, each an AWS event stream frame.
+  def event_stream(converse_json)
+    reply = JSON.parse(converse_json)
+    text = reply.dig("output", "message", "content", 0, "text").to_s
+    events = [ [ "messageStart", { "role" => "assistant" } ] ]
+    text.scan(/.{1,40}/m).each { |piece| events << [ "contentBlockDelta", { "contentBlockIndex" => 0, "delta" => { "text" => piece } } ] }
+    events << [ "contentBlockStop", { "contentBlockIndex" => 0 } ]
+    events << [ "messageStop", { "stopReason" => "end_turn" } ]
+    events << [ "metadata", { "usage" => reply["usage"], "metrics" => { "latencyMs" => 10 } } ]
+    encoder = Aws::EventStream::Encoder.new
+    events.map do |type, payload|
+      headers = { ":event-type" => type, ":message-type" => "event", ":content-type" => "application/json" }
+                .transform_values { |v| Aws::EventStream::HeaderValue.new(value: v, type: "string") }
+      encoder.encode(Aws::EventStream::Message.new(headers: headers, payload: StringIO.new(payload.to_json)))
+    end.join.b
   end
 
   def converse(text)
@@ -735,6 +773,132 @@ module WorkerCrossCheck
                                                                translation_state(a).then { |s| s[0] == "failed" && s[4]["error_code"] == "ai_unavailable" && s[5] == [ 1 ] },
            [ translation_state(a), translation_state(b) ].inspect)
     Rails.cache.delete(AiCircuit::FAILURES_KEY)
+    Sidekiq.redis { |r| r.del("dead") }
+    drain_bedrock
+  end
+
+  def new_analysis(user, text, language: "en", target_job: nil)
+    CvAnalysis.create!(user: user, status: "pending", original_filename: "cv.pdf", extracted_text: text,
+                       language: language, target_job: target_job)
+  end
+
+  def analysis_state(analysis)
+    analysis.reload
+    [ analysis.status, analysis.progress, analysis.analysis_results, analysis.ai_model, analysis.tokens_used, analysis.error_message ]
+  end
+
+  # The requests of a parallel run, in a stable order.
+  def sorted(requests)
+    comparable(requests).sort_by(&:inspect)
+  end
+
+  def queue_parts(scores, details)
+    Array(scores).each { |r| @part_replies[:scores] << r }
+    Array(details).each { |r| @part_replies[:details] << r }
+  end
+
+  # G. CvAnalysisJob.
+  def check_analyses
+    user = User.create!(email: "analyses@#{DOMAIN}", password: SecureRandom.hex(16), name: "Analyses")
+    text = "Sara Ali\nProduct Manager at Acme 2020-2024\nsara@example.com 0501234567\nRiyadh"
+    scores = converse({ overall_score: 72, section_scores: { ats_compatibility: { score: 80, feedback: "Good." } },
+                        strengths: [ "Clear roles" ], improvements: [ { issue: "No numbers", suggestion: "Add metrics", priority: "high" } ],
+                        ats_tips: [] }.to_json)
+    details = converse("```json\n" + { detailed_feedback: { work_experience: "Solid." },
+                                         keyword_analysis: { found_keywords: [ "roadmap" ], missing_keywords: [ "SQL" ] } }.to_json + "\n```")
+
+    # G1. Both parts streamed, side by side.
+    [ [ "en", "Product Manager" ], [ "ar", nil ] ].each do |language, job|
+      a = new_analysis(user, text, language: language, target_job: job)
+      b = new_analysis(user, text, language: language, target_job: job)
+      drain_bedrock
+      queue_parts([ [ 200, scores ] ], [ [ 200, details ] ])
+      error = run_rails(CvAnalysisJob, a.id)
+      rails = drain_bedrock
+      queue_parts([ [ 200, scores ] ], [ [ 200, details ] ])
+      run_rust(CvAnalysisJob, b.id)
+      wait_until { b.reload.status == "completed" }
+      sleep 0.2
+      rust = drain_bedrock
+      label = "G: #{language}"
+      expect("#{label}: Rails completes", error.nil? && a.reload.status == "completed", error.inspect)
+      expect("#{label}: streamed", rust.count { |r| r[:path].end_with?("/converse-stream") } == 2)
+      expect("#{label}: the same ConverseStream and Jev requests", sorted(rust) == sorted(rails),
+             [ sorted(rails), sorted(rust) ].inspect[0, 800])
+      expect("#{label}: signed as RubyLLM signs", rust.all? { |r| signed_as_ruby_llm?(r) })
+      expect("#{label}: the same row", analysis_state(b) == analysis_state(a), [ analysis_state(a), analysis_state(b) ].inspect[0, 1200])
+    end
+
+    # G2. Jev rejects both parts: each asks the strong model, not streamed.
+    a = new_analysis(user, text)
+    b = new_analysis(user, text)
+    strong_scores = scores.sub("72", "75")
+    drain_bedrock
+    queue_parts([ [ 200, scores ], [ 200, strong_scores ] ], [ [ 200, details ], [ 200, details ] ])
+    2.times { @jev_replies << 0.1 }
+    run_rails(CvAnalysisJob, a.id)
+    rails = drain_bedrock
+    queue_parts([ [ 200, scores ], [ 200, strong_scores ] ], [ [ 200, details ], [ 200, details ] ])
+    2.times { @jev_replies << 0.1 }
+    run_rust(CvAnalysisJob, b.id)
+    wait_until { b.reload.status == "completed" }
+    sleep 0.2
+    rust = drain_bedrock
+    expect("G: a Jev rejection asks the strong model in both", sorted(rust) == sorted(rails) &&
+                                                               rails.count { |r| r[:path].include?("anthropic") && r[:path].end_with?("/converse") } == 2,
+           rails.map { |r| r[:path] }.inspect)
+    expect("G: a Jev rejection: the same row", analysis_state(b) == analysis_state(a) && a.analysis_results["overall_score"] == 75,
+           [ analysis_state(a), analysis_state(b) ].inspect[0, 600])
+
+    # G3. Not JSON: processing, the retry as Sidekiq's own backoff says (15-25 s).
+    b = new_analysis(user, text)
+    queue_parts([ [ 200, converse("Sorry.") ] ], [ [ 200, details ] ])
+    jid = run_rust(CvAnalysisJob, b.id)
+    found, score = retry_job(jid)
+    delay = score && score - Time.now.to_f
+    expect("G: an unparseable reply retries with Sidekiq's backoff",
+           found && found["error_class"] == "RuntimeError" && found["queue"] == "rust_default" && delay.between?(13, 26) &&
+             b.reload.status == "processing",
+           [ found&.slice("error_class", "error_message"), delay, b.status ].inspect)
+    Sidekiq.redis { |r| r.del("retry") }
+
+    # G4. A 500 on both parts (after RubyLLM's retries): two breaker failures, in both.
+    a = new_analysis(user, text)
+    b = new_analysis(user, text)
+    failing = Array.new(4) { [ 500, { "message" => "Internal" }.to_json ] }
+    drain_bedrock
+    queue_parts(failing, failing)
+    rails_error = run_rails(CvAnalysisJob, a.id)
+    rails_failures = Rails.cache.read(AiCircuit::FAILURES_KEY)
+    rails_attempts = drain_bedrock.size
+    Rails.cache.delete(AiCircuit::FAILURES_KEY)
+    queue_parts(failing, failing)
+    jid = run_rust(CvAnalysisJob, b.id)
+    found, = retry_job(jid)
+    rust_attempts = drain_bedrock.size
+    expect("G: a 500 on both parts counts two breaker failures in both",
+           rails_error.is_a?(RubyLLM::ServerError) && rails_failures.to_i == 2 && Rails.cache.read(AiCircuit::FAILURES_KEY).to_i == 2 &&
+             rust_attempts == rails_attempts && found && found["error_class"] == "RubyLLM::ServerError",
+           [ rails_error.class, rails_failures, Rails.cache.read(AiCircuit::FAILURES_KEY), rails_attempts, rust_attempts, found&.slice("error_class") ].inspect)
+    Rails.cache.delete(AiCircuit::FAILURES_KEY)
+    Sidekiq.redis { |r| r.del("retry") }
+
+    # G5. The last retry fails the row with the error's message.
+    a = new_analysis(user, text)
+    b = new_analysis(user, text)
+    queue_parts([ [ 200, converse("Sorry.") ] ], [ [ 200, details ] ])
+    rails_error = run_rails(CvAnalysisJob, a.id)
+    CvAnalysisJob.sidekiq_retries_exhausted_block.call({ "args" => [ a.id ] }, rails_error) if rails_error
+    queue_parts([ [ 200, converse("Sorry.") ] ], [ [ 200, details ] ])
+    payload = { "class" => "CvAnalysisJob", "args" => [ b.id ], "queue" => "rust_default", "retry" => 3, "retry_count" => 2,
+                "jid" => SecureRandom.hex(12), "created_at" => Time.now.to_f, "enqueued_at" => Time.now.to_f }
+    Sidekiq.redis { |r| r.lpush("queue:rust_default", Sidekiq.dump_json(payload)) }
+    dead = wait_until { Sidekiq.redis { |r| r.zrange("dead", 0, -1) }.map { |j| Sidekiq.load_json(j) }.find { |j| j["jid"] == payload["jid"] } }
+    # The JSON parser's wording differs on purpose (rust/README.md Worker): compared by its prefix.
+    state = ->(x) { analysis_state(x).tap { |s| s[5] = s[5].to_s[/\AFailed to parse AI response as JSON: /] } }
+    expect("G: the last retry ends in the dead set and fails the row",
+           dead && b.reload.status == "failed" && state.call(b) == state.call(a) && a.status == "failed",
+           [ dead&.slice("error_class"), analysis_state(a), analysis_state(b) ].inspect[0, 600])
     Sidekiq.redis { |r| r.del("dead") }
     drain_bedrock
   end

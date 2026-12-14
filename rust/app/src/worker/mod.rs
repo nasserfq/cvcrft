@@ -27,6 +27,7 @@
 
 pub mod routing;
 
+mod analysis;
 mod bedrock;
 mod email;
 mod imports;

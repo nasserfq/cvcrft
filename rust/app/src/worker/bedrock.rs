@@ -65,6 +65,10 @@ struct Jev {
 /// Bedrock as `AiModel` reaches it, with the breaker in Solid Cache.
 pub struct AiModel {
     client: reqwest::Client,
+    /// For ConverseStream: no total timeout; `AI_TIMEOUT` bounds each read, as Net::HTTP's
+    /// `read_timeout` does.
+    stream_client: reqwest::Client,
+    read_timeout: Option<Duration>,
     base: String,
     host: String,
     region: String,
@@ -112,15 +116,20 @@ impl AiModel {
             .unwrap_or_default()
             .to_string();
         let timeout = env("AI_TIMEOUT").map(|v| ruby_to_i(&v)).unwrap_or(120);
-        let mut builder = reqwest::Client::builder()
-            .use_preconfigured_tls(tls_config())
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none());
-        if timeout > 0 {
-            let timeout = Duration::from_secs(timeout.unsigned_abs());
-            builder = builder.timeout(timeout).connect_timeout(timeout);
+        let builder = || {
+            reqwest::Client::builder()
+                .use_preconfigured_tls(tls_config())
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+        };
+        let read_timeout = (timeout > 0).then(|| Duration::from_secs(timeout.unsigned_abs()));
+        let (mut plain, mut stream) = (builder(), builder());
+        if let Some(timeout) = read_timeout {
+            plain = plain.timeout(timeout).connect_timeout(timeout);
+            stream = stream.connect_timeout(timeout);
         }
-        let client = builder.build().map_err(|e| e.to_string())?;
+        let client = plain.build().map_err(|e| e.to_string())?;
+        let stream_client = stream.build().map_err(|e| e.to_string())?;
         let jev = present("JEV_API_KEY").map(|key| Jev {
             base: present("JEV_API_BASE")
                 .unwrap_or_else(|| "https://api.typesafe.ai".into())
@@ -130,6 +139,8 @@ impl AiModel {
         });
         Ok(Self {
             client,
+            stream_client,
+            read_timeout,
             base,
             host,
             region,
@@ -205,6 +216,174 @@ impl AiModel {
                 }
                 Err(failure)
             }
+        }
+    }
+
+    /// `AiModel.complete` with a block: the default model's reply streamed (ConverseStream), the
+    /// character count of every chunk's text sent to `progress` (0 for a chunk without text, as
+    /// `chunk.content.to_s.length`). A Jev rejection asks the strong model without streaming, as
+    /// `complete` does.
+    pub async fn complete_streaming(
+        &self,
+        system: &str,
+        user: &str,
+        temperature: f64,
+        max_tokens: i64,
+        check: Option<&str>,
+        progress: &tokio::sync::mpsc::UnboundedSender<usize>,
+    ) -> Result<Reply, Failure> {
+        let reply = self
+            .ask_streaming(system, user, temperature, max_tokens, progress)
+            .await?;
+        let (Some(question), Some(strong)) = (check, &self.strong_model) else {
+            return Ok(reply);
+        };
+        let output = reply.content.clone().unwrap_or_default();
+        if self.passes(question, user, &output).await != Some(false) {
+            return Ok(reply);
+        }
+        eprintln!(
+            "worker: [AiModel] Jev rejected {} reply, regenerating on {strong}",
+            self.default_model
+        );
+        self.ask(system, user, temperature, max_tokens, strong)
+            .await
+    }
+
+    /// `AiModel.ask` with a block, on the default model, through `AiCircuit.call`.
+    async fn ask_streaming(
+        &self,
+        system: &str,
+        user: &str,
+        temperature: f64,
+        max_tokens: i64,
+        progress: &tokio::sync::mpsc::UnboundedSender<usize>,
+    ) -> Result<Reply, Failure> {
+        if self.open().await? {
+            return Err(Failure::new(OPEN_ERROR, OPEN_MESSAGE));
+        }
+        let body = Self::converse_body(system, user, temperature, max_tokens);
+        let path = format!(
+            "/model/{}/converse-stream",
+            self.default_model.replace('/', "%2F")
+        );
+        let mut attempt = 0;
+        let outcome = loop {
+            let mut started = false;
+            match self.stream_once(&path, &body, progress, &mut started).await {
+                Ok(reply) => break Ok(reply),
+                Err((failure, retry_after)) => {
+                    // Faraday::Retry's `retry_if`: never once a chunk was delivered.
+                    if started || !retryable(&failure.class) || attempt >= MAX_RETRIES {
+                        break Err(failure);
+                    }
+                    if !self.sleep_before_retry(attempt, retry_after).await {
+                        break Err(failure);
+                    }
+                    attempt += 1;
+                }
+            }
+        };
+        match outcome {
+            Ok(reply) => {
+                self.record_success().await?;
+                Ok(reply)
+            }
+            Err(failure) => {
+                if provider_failure(&failure.class) {
+                    self.record_failure().await?;
+                }
+                Err(failure)
+            }
+        }
+    }
+
+    fn converse_body(system: &str, user: &str, temperature: f64, max_tokens: i64) -> String {
+        json!({
+            "messages": [{"role": "user", "content": [{"text": user}]}],
+            "system": [{"text": system}],
+            "inferenceConfig": {"temperature": temperature, "maxTokens": max_tokens},
+        })
+        .to_string()
+    }
+
+    /// One ConverseStream request: `Converse::Streaming#stream_response`. `started` turns true
+    /// with the first chunk built, after which Faraday does not retry.
+    async fn stream_once(
+        &self,
+        path: &str,
+        body: &str,
+        progress: &tokio::sync::mpsc::UnboundedSender<usize>,
+        started: &mut bool,
+    ) -> Result<Reply, (Failure, Option<f64>)> {
+        let mut request = self
+            .stream_client
+            .post(format!("{}{path}", self.base))
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/vnd.amazon.eventstream");
+        for (name, value) in self.sign(path, body, SystemTime::now()) {
+            request = request.header(name, value);
+        }
+        let sent = self.within(request.body(body.to_string()).send()).await?;
+        let mut answer = sent.map_err(|e| (transport_failure(&e), None))?;
+        let status = answer.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(classify(Ok(answer), bedrock_error_message)
+                .await
+                .err()
+                .unwrap_or_else(|| (error_for(status, ""), None)));
+        }
+        let mut decoder = EventStream::default();
+        let mut text = String::new();
+        let (mut input_tokens, mut output_tokens) = (None, None);
+        loop {
+            let chunk = self.within(answer.chunk()).await?;
+            let Some(chunk) = chunk.map_err(|e| (transport_failure(&e), None))? else {
+                break;
+            };
+            if let Some(failure) = non_eventstream_error(&chunk) {
+                return Err((failure, None));
+            }
+            decoder.push(&chunk);
+            while let Some(frame) = decoder.next().map_err(|f| (f, None))? {
+                let Some(event) = decode_event(&frame) else {
+                    continue;
+                };
+                if let Some(failure) = stream_error(&event) {
+                    return Err((failure, None));
+                }
+                let delta = delta_text(&event);
+                let (input, output) = event_tokens(&event);
+                input_tokens = input.or(input_tokens);
+                output_tokens = output.or(output_tokens);
+                *started = true;
+                let chars = delta.as_deref().map_or(0, |t| t.chars().count());
+                if let Some(delta) = delta {
+                    text.push_str(&delta);
+                }
+                let _ = progress.send(chars);
+            }
+        }
+        Ok(Reply {
+            content: (!text.is_empty()).then_some(text),
+            input_tokens,
+            output_tokens,
+        })
+    }
+
+    /// `future` under `AI_TIMEOUT`, as one Net::HTTP read: `Faraday::TimeoutError` past it.
+    async fn within<T>(
+        &self,
+        future: impl std::future::Future<Output = T>,
+    ) -> Result<T, (Failure, Option<f64>)> {
+        match self.read_timeout {
+            None => Ok(future.await),
+            Some(limit) => tokio::time::timeout(limit, future).await.map_err(|_| {
+                (
+                    Failure::new("Faraday::TimeoutError", "Net::ReadTimeout"),
+                    None,
+                )
+            }),
         }
     }
 
@@ -434,6 +613,226 @@ impl AiModel {
         }
         Ok(())
     }
+}
+
+/// A transport error as Faraday names it.
+fn transport_failure(e: &reqwest::Error) -> Failure {
+    if e.is_timeout() {
+        Failure::new("Faraday::TimeoutError", e.to_string())
+    } else {
+        Failure::new("Faraday::ConnectionFailed", e.to_string())
+    }
+}
+
+/// One AWS event stream message: its string headers and payload.
+#[derive(Debug, Default)]
+struct Frame {
+    headers: Vec<(String, Option<String>)>,
+    payload: Vec<u8>,
+}
+
+impl Frame {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n == name)
+            .and_then(|(_, v)| v.as_deref())
+    }
+}
+
+/// `Aws::EventStream::Decoder`: frames out of the bytes as they arrive (prelude: total and
+/// headers length, CRC32; headers; payload; CRC32 of the whole).
+#[derive(Default)]
+struct EventStream {
+    buffer: Vec<u8>,
+}
+
+impl EventStream {
+    fn push(&mut self, bytes: &[u8]) {
+        self.buffer.extend_from_slice(bytes);
+    }
+
+    fn next(&mut self) -> Result<Option<Frame>, Failure> {
+        let b = &self.buffer;
+        if b.len() < 12 {
+            return Ok(None);
+        }
+        let word = |at: usize| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        let total = word(0) as usize;
+        let headers_len = word(4) as usize;
+        if crc32fast::hash(&b[..8]) != word(8) {
+            return Err(Failure::new(
+                "Aws::EventStream::Errors::PreludeChecksumError",
+                "Prelude checksum mismatch",
+            ));
+        }
+        if total < 16 + headers_len {
+            return Err(Failure::new(
+                "Aws::EventStream::Errors::PreludeChecksumError",
+                "Prelude checksum mismatch",
+            ));
+        }
+        if b.len() < total {
+            return Ok(None);
+        }
+        if crc32fast::hash(&b[..total - 4]) != word(total - 4) {
+            return Err(Failure::new(
+                "Aws::EventStream::Errors::MessageChecksumError",
+                "Message checksum mismatch",
+            ));
+        }
+        let mut frame = Frame::default();
+        let headers = &b[12..12 + headers_len];
+        let mut at = 0;
+        while at < headers.len() {
+            let name_len = headers[at] as usize;
+            let name =
+                String::from_utf8_lossy(headers.get(at + 1..at + 1 + name_len).unwrap_or_default())
+                    .into_owned();
+            at += 1 + name_len;
+            let Some(&kind) = headers.get(at) else { break };
+            at += 1;
+            let fixed = |n: usize| (None, n);
+            let (value, used) = match kind {
+                0 | 1 => fixed(0),
+                2 => fixed(1),
+                3 => fixed(2),
+                4 => fixed(4),
+                5 | 8 => fixed(8),
+                9 => fixed(16),
+                6 | 7 => {
+                    let len = headers
+                        .get(at..at + 2)
+                        .map_or(0, |l| u16::from_be_bytes([l[0], l[1]]) as usize);
+                    let bytes = headers.get(at + 2..at + 2 + len).unwrap_or_default();
+                    let value = (kind == 7).then(|| String::from_utf8_lossy(bytes).into_owned());
+                    (value, 2 + len)
+                }
+                _ => break,
+            };
+            at += used;
+            frame.headers.push((name, value));
+        }
+        frame.payload = b[12 + headers_len..total - 4].to_vec();
+        self.buffer.drain(..total);
+        Ok(Some(frame))
+    }
+}
+
+/// `decode_event`: an error frame, an exception under its type, or the event's JSON (`bytes`
+/// unwrapped); `None` for a payload that is not JSON.
+fn decode_event(frame: &Frame) -> Option<Value> {
+    if frame.header(":message-type") == Some("error") {
+        let detail: Vec<&str> = [frame.header(":error-code"), frame.header(":error-message")]
+            .into_iter()
+            .flatten()
+            .collect();
+        let mut event = json!({"type": "error"});
+        if !detail.is_empty() {
+            event["error"] = json!({"message": detail.join(": ")});
+        }
+        return Some(event);
+    }
+    let exception = (frame.header(":message-type") == Some("exception")).then(|| {
+        frame
+            .header(":exception-type")
+            .unwrap_or("streamingException")
+    });
+    let event = serde_json::from_slice::<Value>(&frame.payload)
+        .ok()
+        .and_then(|outer| match outer.get("bytes") {
+            Some(Value::String(bytes)) => {
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD
+                    .decode(bytes)
+                    .ok()
+                    .and_then(|raw| serde_json::from_slice(&raw).ok())
+            }
+            _ => Some(outer),
+        });
+    match exception {
+        None => event,
+        Some(kind) => {
+            let payload = event.unwrap_or_else(
+                || json!({"message": String::from_utf8_lossy(&frame.payload).into_owned()}),
+            );
+            Some(json!({ kind: payload }))
+        }
+    }
+}
+
+/// `raise_stream_error` for an error or exception event.
+fn stream_error(event: &Value) -> Option<Failure> {
+    let map = event.as_object()?;
+    if map.get("type").and_then(Value::as_str) == Some("error") {
+        let message = event
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .unwrap_or("Bedrock streaming error");
+        return Some(error_for(500, message));
+    }
+    let key = map.keys().find(|k| k.ends_with("Exception"))?;
+    let message = match map[key].get("message") {
+        Some(Value::String(m)) => m.clone(),
+        Some(Value::Null) | None => key.clone(),
+        Some(other) => other.to_string(),
+    };
+    let status = match key.as_str() {
+        "throttlingException" => 429,
+        "validationException" => 400,
+        "accessDeniedException" | "unrecognizedClientException" => 401,
+        "serviceUnavailableException" => 503,
+        _ => 500,
+    };
+    Some(error_for(status, &message))
+}
+
+/// `handle_non_eventstream_error_chunk`: an SSE or JSON error where frames were expected.
+fn non_eventstream_error(chunk: &[u8]) -> Option<Failure> {
+    let text = String::from_utf8_lossy(chunk);
+    let payload = if text.starts_with("event: error") {
+        text.lines()
+            .find(|l| l.starts_with("data:"))?
+            .trim_start_matches("data:")
+            .trim()
+            .to_string()
+    } else if text.trim_start().starts_with('{') && text.contains("\"error\"") {
+        text.into_owned()
+    } else {
+        return None;
+    };
+    let parsed: Value = serde_json::from_str(&payload).ok()?;
+    let message = parsed
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .or_else(|| parsed.get("message").and_then(Value::as_str))
+        .unwrap_or("Bedrock streaming error");
+    Some(error_for(500, message))
+}
+
+/// `extract_content_delta`: the delta's `text`.
+fn delta_text(event: &Value) -> Option<String> {
+    let delta = event
+        .pointer("/contentBlockDelta/delta")
+        .or_else(|| event.get("delta"))?;
+    let delta = match delta {
+        Value::String(s) if !s.is_empty() => serde_json::from_str::<Value>(s).ok()?,
+        other => other.clone(),
+    };
+    delta
+        .get("text")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+/// `extract_input_tokens` and `extract_output_tokens` of an event.
+fn event_tokens(event: &Value) -> (Option<i64>, Option<i64>) {
+    let metadata = event.pointer("/metadata/usage");
+    let usage = event.get("usage");
+    let get = |u: Option<&Value>, k: &str| u.and_then(|u| u.get(k)).and_then(Value::as_i64);
+    let input = get(metadata, "inputTokens").or_else(|| get(usage, "inputTokens"));
+    let output = get(metadata, "outputTokens").or_else(|| get(usage, "outputTokens"));
+    (input, output)
 }
 
 /// `AiCircuit::PROVIDER_FAILURES`.

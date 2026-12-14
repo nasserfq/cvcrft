@@ -46,7 +46,7 @@ States: closed → open (5 provider failures — throttling, 5xx, timeouts, lost
   Sidekiq queue holds more than `AI_QUEUE_LIMIT`, default 200) it answers 429 JSON or redirects back
   with `ux_i18n.ai_busy` and `Retry-After`. Nothing is saved or charged.
 - Jobs: while open, `AiModel.ask` raises `AiCircuit::OpenError` without calling the provider (the
-  Rust worker's import and translation jobs too, `rust/app/src/worker/bedrock.rs`, which also counts failures and
+  Rust worker's import, translation and analysis jobs too, `rust/app/src/worker/bedrock.rs`, which also counts failures and
   opens the breaker on the same Solid Cache rows). It is
   retryable everywhere: rows stay `processing` (translation gets `error_code: ai_unavailable`), nothing
   is charged or refunded, and `sidekiq_retry_in` waits `AiCircuit.retry_delay` (60–90 s) so the retry
@@ -138,6 +138,14 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   (`extracted_text` encrypted as `encrypts` does), then `CvAnalysisJob` pushed. A failed push fails the
   row as the action's `rescue` does (`fail_unfinished!`). A change to `create`, the model's defaults or
   validations, the job's arguments or `sidekiq_options` must change it too, or set the switch to `original`.
+- The Rust worker can run the job (`rust/app/src/worker/analysis.rs`, switch
+  `RUST_ANYTHING_JOB_CV_ANALYSIS_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker): the same
+  early return, `mark_processing!`, both parts streamed side by side (ConverseStream, `bedrock.rs`),
+  `progress` written as `ProgressTracker` does (5-95, only up, every 0.75 s at most), the first failure in
+  `PARTS` order raised, `merge_parts`, `mark_completed!`, `sidekiq_retry_in` (the breaker's delay, else
+  Sidekiq's) and `sidekiq_retries_exhausted` (`fail_unfinished!`). Intermediate `progress` values depend
+  on timing in both. A change to the job, `ProgressTracker`, the model's `mark_*!`/validations or
+  `AiModel` must change it too, or set the switch to `original`.
 
 ## AI translation
 

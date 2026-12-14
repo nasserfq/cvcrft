@@ -149,48 +149,9 @@ impl Jobs {
             .await?;
         let mut count = 0;
         for id in ids {
-            let mut tx = self.db.begin().await.map_err(Failure::pg)?;
-            let row = sqlx::query(
-                "SELECT a.status, a.original_filename, a.language, \
-                 EXISTS (SELECT 1 FROM users u WHERE u.id = a.user_id) AS user_exists \
-                 FROM cv_analyses a WHERE a.id = $1 LIMIT 1 FOR UPDATE OF a",
-            )
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(Failure::pg)?;
-            let Some(row) = row else { continue };
-            let status: String = row.get("status");
-            if status != "pending" && status != "processing" {
-                continue;
+            if self.analysis_fail_unfinished(id, MESSAGE).await? {
+                count += 1;
             }
-            // `update!`'s validations: `belongs_to :user`, `original_filename` present, `language`
-            // in LANGUAGES or blank. Rails raises; the row stays as it was.
-            let filename: Option<String> = row.get("original_filename");
-            let language: Option<String> = row.get("language");
-            let user_exists: bool = row.get("user_exists");
-            let language_ok = match language.as_deref() {
-                None => true,
-                Some(l) => l.trim().is_empty() || l == "ar" || l == "en",
-            };
-            if !user_exists || blank(filename.as_deref()) || !language_ok {
-                return Err(Failure::new(
-                    "ActiveRecord::RecordInvalid",
-                    "Validation failed",
-                ));
-            }
-            sqlx::query(
-                "UPDATE cv_analyses SET status = 'failed', error_message = $2, \
-                 updated_at = $3::timestamp WHERE id = $1",
-            )
-            .bind(id)
-            .bind(MESSAGE)
-            .bind(timestamp(SystemTime::now()))
-            .execute(&mut *tx)
-            .await
-            .map_err(Failure::pg)?;
-            tx.commit().await.map_err(Failure::pg)?;
-            count += 1;
         }
         Ok(count)
     }
@@ -519,10 +480,6 @@ pub(super) fn present(value: Option<&Value>) -> Option<String> {
         // An array or hash key: Ruby's `to_s` of it is not JSON; no such key is ever written.
         _ => None,
     }
-}
-
-fn blank(value: Option<&str>) -> bool {
-    value.is_none_or(|s| s.trim().is_empty())
 }
 
 #[cfg(test)]

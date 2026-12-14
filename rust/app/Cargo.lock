@@ -1718,6 +1718,7 @@ dependencies = [
  "base64 0.23.1",
  "bcrypt",
  "cbc",
+ "crc32fast",
  "flate2",
  "getrandom 0.4.4",
  "hmac",

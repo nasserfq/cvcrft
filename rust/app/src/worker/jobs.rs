@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 use sqlx::PgPool;
 
+use super::analysis::AnalysisPrompts;
 use super::bedrock::{AiModel, OPEN_ERROR, OPEN_FOR};
 use super::imports::{Import, Prompts};
 use super::ses::Ses;
@@ -28,6 +29,8 @@ pub struct Jobs {
     linkedin_import: Result<Prompts, String>,
     /// `AiTranslationJob`'s prompts, from its Ruby file.
     pub(super) translation_prompts: Result<TranslationPrompts, String>,
+    /// `CvAnalysisJob`'s prompts, from its Ruby file.
+    pub(super) analysis_prompts: Result<AnalysisPrompts, String>,
 }
 
 impl Jobs {
@@ -48,6 +51,7 @@ impl Jobs {
             cv_import: Import::Cv.load(root),
             linkedin_import: Import::Linkedin.load(root),
             translation_prompts: TranslationPrompts::load(root),
+            analysis_prompts: AnalysisPrompts::load(root),
         }
     }
 
@@ -61,6 +65,14 @@ impl Jobs {
                 self.encryption.as_ref().map_err(Clone::clone)?;
                 self.import_prompts(Import::from_class(class).expect("an import class"))
                     .map(|_| ())
+            }
+            "CvAnalysisJob" => {
+                self.ai.as_ref().map_err(Clone::clone)?;
+                self.encryption.as_ref().map_err(Clone::clone)?;
+                self.analysis_prompts
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(Clone::clone)
             }
             "AiTranslationJob" => {
                 self.ai.as_ref().map_err(Clone::clone)?;
@@ -87,6 +99,7 @@ impl Jobs {
                 self.import(kind, arguments).await
             }
             ("AiTranslationJob", _) => self.translation(arguments).await,
+            ("CvAnalysisJob", _) => self.analysis(arguments).await,
             _ => Ok(Outcome::Rails(format!(
                 "{class} with arguments Rust does not read"
             ))),
@@ -111,6 +124,7 @@ impl Jobs {
         match class {
             "CvImportJob" | "LinkedinImportJob" => circuit.or(Some(10 * (count + 1))),
             "AiTranslationJob" => circuit.or(Some(5 * (count + 1))),
+            "CvAnalysisJob" => circuit,
             _ => None,
         }
     }
@@ -121,6 +135,7 @@ impl Jobs {
         let done = match (class, Import::from_class(class)) {
             (_, Some(kind)) => self.import_exhausted(kind, arguments, failure).await,
             ("AiTranslationJob", None) => self.translation_exhausted(arguments, failure).await,
+            ("CvAnalysisJob", None) => self.analysis_exhausted(arguments, failure).await,
             _ => Ok(()),
         };
         if let Err(e) = done {
