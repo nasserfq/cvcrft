@@ -260,6 +260,8 @@ module CoachTurnCrossCheck
   def setup(name, path, messages, charged: false, draft: {})
     user = User.create!(email: "#{name}@#{DOMAIN}", password: SecureRandom.hex(16), name: "Turn #{name}")
     chat = Coach::Chat.create!(user:, path:, draft:)
+    # Earlier checks may have left rows on a channel of the same name (the cable database outlives theirs).
+    SolidCable::Message.where(channel: "coach:#{chat.id}").delete_all
     created = messages.map { |role, content| chat.messages.create!(role:, content:) }
     turn = created.reverse.find { |m| m.role == "user" }
     if charged && turn
