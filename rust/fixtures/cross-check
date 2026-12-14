@@ -60,6 +60,10 @@ rust/fixtures/coach-writes-cross-check
 env -u SECRET_KEY_BASE rust/fixtures/pdf-render-cross-check
 env -u SECRET_KEY_BASE rust/fixtures/pdf-http-cross-check
 
+# The Rust worker (`seera worker`) against Rails' jobs: the handoff, SendOtpEmailJob's SES request
+# (a local sink) and DataRetentionJob's rows.
+rust/fixtures/worker-cross-check
+
 # Buying over HTTPS, Rails and Rust in turn through a running front door (release build), Moyasar
 # a local TLS sink whose CA only those processes trust.
 rust/fixtures/moyasar-tls-cross-check
