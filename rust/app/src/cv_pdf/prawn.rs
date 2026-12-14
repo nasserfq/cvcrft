@@ -834,7 +834,7 @@ impl<'f> Document<'f> {
             // `print_line`
             let line_width = wrap.accumulated;
             let mut accumulated = 0.0;
-            let fragments: Vec<Fragment> = arranger.fragments.drain(..).collect();
+            let fragments: Vec<Fragment> = std::mem::take(&mut arranger.fragments);
             for fragment in fragments {
                 if fragment.text == "\n" {
                     break;
