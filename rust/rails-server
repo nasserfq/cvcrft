@@ -72,6 +72,8 @@ export COUPONS_FILE=rust/fixtures/coupons.yml
 export MOYASAR_SECRET_KEY=sk_test_rust_record_not_a_secret
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE \
   POSTHOG_API_KEY SENTRY_DSN AZURE_OPENAI_API_KEY JEV_API_KEY
+# The test login stays off (/test-login a 404, no extra tester), so the recording is the same everywhere.
+unset TEST_LOGIN_TOKEN TEST_USER_EMAIL
 # Sentry stays off, except for rust/fixtures/otp-cross-check's Sentry pass, which points a dummy
 # DSN at its own local sink (RUST_RECORD_SENTRY_DSN) so nothing leaves the machine.
 if [ -n "${RUST_RECORD_SENTRY_DSN:-}" ]; then

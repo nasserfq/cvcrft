@@ -2,10 +2,12 @@
 # Talks to resume_builder only through ResumeBuilder::PublicApi.
 module JobApplications
   # Off unless SEERA_APPLY_ENABLED is "true". SEERA_APPLY_TESTERS is a
-  # comma-separated list of emails that see it while it's off.
+  # comma-separated list of emails that see it while it's off; the test
+  # login account (TestLogin) always does.
   def self.enabled_for?(user)
     return false unless user
     return true if ENV["SEERA_APPLY_ENABLED"] == "true"
+    return true if TestLogin.user?(user)
 
     testers = ENV.fetch("SEERA_APPLY_TESTERS", "").split(",").map { |email| email.strip.downcase }
     testers.include?(user.email.to_s.downcase)

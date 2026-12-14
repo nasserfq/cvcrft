@@ -1,0 +1,45 @@
+# End-to-end check of the live site (https://cvcrft.com) in a real browser,
+# signed in as the test account through /test-login. Run it from Actions ›
+# E2E › Run workflow. Needs the TEST_LOGIN_TOKEN repo secret (the same one
+# Deploy sends to the app). It spends no credits and calls no AI: it edits and
+# then deletes one draft CV. Screenshots and the summary are the run's artifact.
+name: E2E
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-live
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install Playwright and Chromium
+        working-directory: e2e
+        run: |
+          npm install --no-package-lock --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Run against https://cvcrft.com
+        working-directory: e2e
+        env:
+          TEST_LOGIN_TOKEN: ${{ secrets.TEST_LOGIN_TOKEN }}
+          E2E_BASE_URL: https://cvcrft.com
+        run: node live.mjs
+      - name: Upload screenshots and summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-live
+          path: e2e/artifacts/
+          if-no-files-found: warn
+          retention-days: 14

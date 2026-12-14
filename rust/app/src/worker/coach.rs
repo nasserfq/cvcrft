@@ -49,7 +49,7 @@ pub(super) const SOURCES: &[(&str, &str)] = &[
     ),
     (
         "packs/coach/app/services/coach.rb",
-        "b0d4db1570409f4534cd25d662d3a23fabd51750bfa62a4761c409cfbf34dec4",
+        "da30fd3df5bbe1c52d4368f6bbed9d5857f39c35ce22da714de72466ad87c880",
     ),
     (
         "packs/coach/app/services/coach/agent.rb",
