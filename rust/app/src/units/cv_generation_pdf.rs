@@ -19,7 +19,6 @@
 
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::extract::{Request, State};
 use axum::http::HeaderValue;
 use axum::response::Response;
@@ -57,7 +56,7 @@ enum Action {
 pub struct CvGenerationPdf {
     site: Arc<Site>,
     db: PgUsers,
-    not_found: Bytes,
+    not_found: html::NotFoundPages,
 }
 
 /// What the action does with a generation's row.
@@ -73,12 +72,11 @@ enum Stored {
 
 impl CvGenerationPdf {
     pub fn load(root: &std::path::Path, site: Arc<Site>, db: PgUsers) -> Result<Self, String> {
-        let path = root.join("public/404.html");
-        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let not_found = html::NotFoundPages::load(root)?;
         Ok(Self {
             site,
             db,
-            not_found: Bytes::from(not_found),
+            not_found,
         })
     }
 
@@ -171,7 +169,7 @@ impl CvGenerationPdf {
 
     fn not_found(&self, visit: &Visit) -> Response {
         html::not_found(
-            &self.not_found,
+            self.not_found.page(visit),
             visit.head(),
             Some(visit.request_id()),
             visit.started(),

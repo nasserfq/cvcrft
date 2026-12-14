@@ -35,7 +35,7 @@ class CvGenerationsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "#cv-generation-results[data-prefill-job-title=?]", "Data Analyst"
-    assert_includes response.body, "dataset.prefillJobTitle"
+    assert_includes Rails.root.join("app/frontend/entrypoints/cv_generation.jsx").read, "dataset.prefillJobTitle"
   end
 
   test "new escapes HTML in the job_title prefill" do

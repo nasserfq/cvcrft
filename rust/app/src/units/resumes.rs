@@ -27,7 +27,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::extract::{Request, State};
 use axum::response::Response;
 use serde_json::{Map, Value as Json};
@@ -231,18 +230,17 @@ pub struct Resumes {
     site: Arc<Site>,
     db: PgUsers,
     /// public/404.html, Rails' answer to `RecordNotFound`.
-    not_found: Bytes,
+    not_found: html::NotFoundPages,
 }
 
 impl Resumes {
     /// Reads public/404.html under the Rails root.
     pub fn load(root: &Path, site: Arc<Site>, db: PgUsers) -> Result<Self, String> {
-        let path = root.join("public/404.html");
-        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let not_found = html::NotFoundPages::load(root)?;
         Ok(Self {
             site,
             db,
-            not_found: Bytes::from(not_found),
+            not_found,
         })
     }
 
@@ -263,7 +261,7 @@ impl Resumes {
             .ok()?;
         if !owned {
             return Some(html::not_found(
-                &self.not_found,
+                self.not_found.page(&visit),
                 visit.head(),
                 Some(visit.request_id()),
                 visit.started(),
@@ -570,7 +568,7 @@ mod tests {
         let resumes = Resumes {
             site: Arc::new(Site::for_tests("resumes-test-not-a-secret")),
             db: PgUsers::with_options(options),
-            not_found: Bytes::new(),
+            not_found: html::NotFoundPages::default(),
         };
         let mut compared = 0;
         for (name, resume) in fixtures.as_object().expect("résumés") {

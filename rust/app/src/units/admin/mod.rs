@@ -29,7 +29,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
@@ -148,7 +148,7 @@ pub struct Admin {
     stylesheet: String,
     javascript: String,
     stylesheet_link: String,
-    not_found: Bytes,
+    not_found: html::NotFoundPages,
     pub(crate) redis: Option<health::RedisConfig>,
 }
 
@@ -168,9 +168,7 @@ impl Admin {
         };
         let stylesheet = asset("administrate/application.css")?;
         let javascript = asset("administrate/application.js")?;
-        let not_found_path = root.join("public/404.html");
-        let not_found = std::fs::read(&not_found_path)
-            .map_err(|e| format!("{}: {e}", not_found_path.display()))?;
+        let not_found = html::NotFoundPages::load(root)?;
         Ok(Self {
             stylesheet_link: format!("<{stylesheet}>; rel=preload; as=style; nopush"),
             site,
@@ -179,7 +177,7 @@ impl Admin {
             rails: Rails::with_env(&var)?,
             stylesheet,
             javascript,
-            not_found: Bytes::from(not_found),
+            not_found,
             redis: health::RedisConfig::from_env(&var),
         })
     }
@@ -349,7 +347,7 @@ impl Admin {
                     Ok(main) => main?,
                     Err(NotFound) => {
                         return Some(html::not_found(
-                            &self.not_found,
+                            self.not_found.page(&visit),
                             visit.head(),
                             Some(visit.request_id()),
                             visit.started(),

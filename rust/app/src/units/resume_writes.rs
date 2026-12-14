@@ -12,7 +12,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::http::Method;
 use axum::response::Response;
 use sqlx::PgPool;
@@ -42,18 +41,17 @@ pub struct ResumeWrites {
     db: PgUsers,
     writer: PgPool,
     /// public/404.html, Rails' answer to `RecordNotFound`.
-    not_found: Bytes,
+    not_found: html::NotFoundPages,
 }
 
 impl ResumeWrites {
     pub fn load(root: &Path, site: Arc<Site>, db: PgUsers, writer: PgPool) -> Result<Self, String> {
-        let path = root.join("public/404.html");
-        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let not_found = html::NotFoundPages::load(root)?;
         Ok(Self {
             site,
             db,
             writer,
-            not_found: Bytes::from(not_found),
+            not_found,
         })
     }
 
@@ -98,7 +96,7 @@ impl ResumeWrites {
                 let _ = tx.rollback().await;
                 return (visit.format == Format::Html).then(|| {
                     html::not_found(
-                        &self.not_found,
+                        self.not_found.page(&visit),
                         false,
                         Some(visit.request_id()),
                         visit.started(),

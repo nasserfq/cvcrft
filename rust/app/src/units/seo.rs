@@ -22,7 +22,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::body::Bytes;
 use axum::extract::{Request, State};
 use axum::http::Method;
 use axum::response::Response;
@@ -56,7 +55,7 @@ pub struct Seo {
     cities: Vec<Json>,
     job_titles: Vec<Json>,
     /// public/404.html, as PublicExceptions sends it.
-    not_found: Bytes,
+    not_found: super::html::NotFoundPages,
 }
 
 /// What a path asks for.
@@ -100,15 +99,13 @@ impl Seo {
             }
             Ok(entries)
         };
-        let not_found_path = root.join("public/404.html");
-        let not_found = std::fs::read(&not_found_path)
-            .map_err(|e| format!("{}: {e}", not_found_path.display()))?;
+        let not_found = super::html::NotFoundPages::load(root)?;
         let seo = Self {
             site,
             categories: list("categories")?,
             cities: list("cities")?,
             job_titles: list("job_titles")?,
-            not_found: Bytes::from(not_found),
+            not_found,
         };
         for job in &seo.job_titles {
             for key in ["title_ar", "title_en", "description_ar", "description_en"] {
@@ -144,7 +141,7 @@ impl Seo {
             Route::CityJobs(slug) => self.city_jobs(slug, visit.locale),
         };
         let Some((template, page)) = page else {
-            return Some(self.not_found(req.method() == Method::HEAD, req));
+            return Some(self.not_found(req.method() == Method::HEAD, req, &visit));
         };
         let body = self
             .site
@@ -328,9 +325,9 @@ impl Seo {
     }
 
     /// `ActionController::RoutingError` in production: Rails' 404 page (`html::not_found`).
-    fn not_found(&self, head: bool, req: &Request) -> Response {
+    fn not_found(&self, head: bool, req: &Request, visit: &Visit) -> Response {
         super::html::not_found(
-            &self.not_found,
+            self.not_found.page(visit),
             head,
             crate::headers::request_id(req.headers()),
             Instant::now(),
@@ -512,9 +509,34 @@ mod tests {
             .expect("a 404");
         assert_eq!(
             head.headers()["content-length"],
-            seo.not_found.len().to_string()
+            seo.not_found.for_locale("ar").len().to_string()
         );
         assert!(body(head).is_empty());
+    }
+
+    #[test]
+    fn the_404_comes_in_the_visitors_language() {
+        let seo = seo();
+        let lang = |target: &str, headers: &[(&str, &str)]| {
+            let response = seo
+                .answer(&request(Method::GET, target, headers))
+                .expect("a 404");
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            let page = body(response);
+            page[page.find("<html lang=\"").expect("<html") + 12..][..2].to_string()
+        };
+        assert_eq!(lang("/jobs/atlantis", &[]), "ar");
+        assert_eq!(lang("/jobs/atlantis?locale=en", &[]), "en");
+        assert_eq!(lang("/jobs/atlantis", &[("cookie", "locale=en")]), "en");
+        assert_eq!(
+            lang("/jobs/atlantis?locale=ar", &[("cookie", "locale=en")]),
+            "ar"
+        );
+        assert_eq!(
+            lang("/jobs/atlantis?locale=fr", &[("cookie", "locale=en")]),
+            "en"
+        );
+        assert_eq!(lang("/jobs/atlantis", &[("cookie", "locale=ar")]), "ar");
     }
 
     #[test]

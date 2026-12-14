@@ -175,54 +175,45 @@ fn slugs(list: &Yaml, name: &str) -> Result<Vec<String>, String> {
 /// app/views/sitemaps/index.xml.erb over the controller's pages. Slugs are plain (see [`slugs`]),
 /// so `<%= %>` escapes nothing.
 fn render(jobs: &[String], cities: &[String]) -> String {
-    let mut pages: Vec<(String, &str, &str, bool)> = vec![
-        ("/".into(), "weekly", "1.0", false),
-        ("/cv-templates".into(), "weekly", "0.9", false),
-        ("/jobs".into(), "weekly", "0.9", false),
-        ("/privacy".into(), "monthly", "0.3", false),
-        ("/terms".into(), "monthly", "0.3", true),
+    let mut pages: Vec<(String, &str, &str)> = vec![
+        ("/".into(), "weekly", "1.0"),
+        ("/cv-templates".into(), "weekly", "0.9"),
+        ("/jobs".into(), "weekly", "0.9"),
+        ("/privacy".into(), "monthly", "0.3"),
+        ("/terms".into(), "monthly", "0.3"),
     ];
     pages.extend(
         jobs.iter()
-            .map(|job| (format!("/cv-templates/{job}"), "monthly", "0.8", false)),
+            .map(|job| (format!("/cv-templates/{job}"), "monthly", "0.8")),
     );
     pages.extend(
         cities
             .iter()
-            .map(|city| (format!("/jobs/{city}"), "monthly", "0.8", false)),
+            .map(|city| (format!("/jobs/{city}"), "monthly", "0.8")),
     );
     for city in cities {
-        pages.extend(jobs.iter().map(|job| {
-            (
-                format!("/cv-templates/{city}/{job}"),
-                "monthly",
-                "0.7",
-                false,
-            )
-        }));
+        pages.extend(
+            jobs.iter()
+                .map(|job| (format!("/cv-templates/{city}/{job}"), "monthly", "0.7")),
+        );
     }
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"\n        \
          xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n",
     );
-    for (path, changefreq, priority, arabic_only) in &pages {
+    for (path, changefreq, priority) in &pages {
         let ar = format!("{SITE_URL}{path}");
         let en = format!("{SITE_URL}{path}?locale=en");
-        let locs: &[&String] = if *arabic_only { &[&ar] } else { &[&ar, &en] };
-        for loc in locs {
+        for loc in [&ar, &en] {
             xml.push_str(&format!(
                 "  <url>\n    <loc>{loc}</loc>\n    <changefreq>{changefreq}</changefreq>\n    \
-                 <priority>{priority}</priority>\n"
+                 <priority>{priority}</priority>\n    \
+                 <xhtml:link rel=\"alternate\" hreflang=\"ar\" href=\"{ar}\" />\n    \
+                 <xhtml:link rel=\"alternate\" hreflang=\"en\" href=\"{en}\" />\n    \
+                 <xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"{ar}\" />\n  \
+                 </url>\n"
             ));
-            if !arabic_only {
-                xml.push_str(&format!(
-                    "    <xhtml:link rel=\"alternate\" hreflang=\"ar\" href=\"{ar}\" />\n    \
-                     <xhtml:link rel=\"alternate\" hreflang=\"en\" href=\"{en}\" />\n    \
-                     <xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"{ar}\" />\n"
-                ));
-            }
-            xml.push_str("  </url>\n");
         }
     }
     xml.push_str("</urlset>\n");
@@ -342,12 +333,13 @@ mod tests {
     }
 
     #[test]
-    fn renders_every_page_in_both_locales_but_terms() {
+    fn renders_every_page_in_both_locales() {
         let xml = render(&["a-job".into()], &["city".into()]);
         assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"\n        xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n  <url>\n    <loc>https://cvcrft.com/</loc>\n"), "{xml}");
-        assert!(xml.contains("  <url>\n    <loc>https://cvcrft.com/terms</loc>\n    <changefreq>monthly</changefreq>\n    <priority>0.3</priority>\n  </url>\n"));
+        assert!(xml.contains("  <url>\n    <loc>https://cvcrft.com/terms</loc>\n    <changefreq>monthly</changefreq>\n    <priority>0.3</priority>\n    <xhtml:link rel=\"alternate\" hreflang=\"ar\" href=\"https://cvcrft.com/terms\" />\n"));
+        assert!(xml.contains("  <url>\n    <loc>https://cvcrft.com/terms?locale=en</loc>\n    <changefreq>monthly</changefreq>\n    <priority>0.3</priority>\n    <xhtml:link rel=\"alternate\" hreflang=\"ar\" href=\"https://cvcrft.com/terms\" />\n    <xhtml:link rel=\"alternate\" hreflang=\"en\" href=\"https://cvcrft.com/terms?locale=en\" />\n"));
         assert!(xml.contains("    <loc>https://cvcrft.com/cv-templates/city/a-job?locale=en</loc>\n    <changefreq>monthly</changefreq>\n    <priority>0.7</priority>\n    <xhtml:link rel=\"alternate\" hreflang=\"ar\" href=\"https://cvcrft.com/cv-templates/city/a-job\" />\n    <xhtml:link rel=\"alternate\" hreflang=\"en\" href=\"https://cvcrft.com/cv-templates/city/a-job?locale=en\" />\n    <xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"https://cvcrft.com/cv-templates/city/a-job\" />\n  </url>\n</urlset>\n"));
-        assert_eq!(xml.matches("<url>").count(), 2 * 8 - 1);
+        assert_eq!(xml.matches("<url>").count(), 2 * 8);
     }
 
     #[test]

@@ -22,7 +22,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use axum::body::Bytes;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -52,7 +51,7 @@ pub struct ResumePdf {
     db: PgUsers,
     cache: PgPool,
     fonts: Arc<Fonts>,
-    not_found: Bytes,
+    not_found: html::NotFoundPages,
 }
 
 impl ResumePdf {
@@ -74,14 +73,13 @@ impl ResumePdf {
         for locale in ["ar", "en"] {
             site.views.text(locale, RATE_LIMITED)?;
         }
-        let path = root.join("public/404.html");
-        let not_found = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let not_found = html::NotFoundPages::load(root)?;
         Ok(Self {
             fonts: Arc::new(Fonts::load(root)?),
             site,
             db,
             cache: databases.cache().clone(),
-            not_found: Bytes::from(not_found),
+            not_found,
         })
     }
 
@@ -106,7 +104,7 @@ impl ResumePdf {
             Ok(saved) => saved,
             Err(load::LoadError::NotFound) => {
                 return Some(html::not_found(
-                    &self.not_found,
+                    self.not_found.page(&visit),
                     visit.head(),
                     Some(visit.request_id()),
                     visit.started(),

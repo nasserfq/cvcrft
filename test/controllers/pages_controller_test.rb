@@ -52,8 +52,32 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, "OpenAI"
   end
 
+  test "terms renders the Arabic terms by default" do
+    get terms_url(locale: "ar")
+
+    assert_response :success
+    assert_select "html[lang=ar][dir=rtl]"
+    assert_select "h2", text: /مسؤوليات المستخدم/
+    assert_select "link[rel=canonical][href=?]", "https://cvcrft.com/terms"
+    assert_select "link[rel=alternate][hreflang=en][href=?]", "https://cvcrft.com/terms?locale=en"
+  end
+
+  test "terms renders the English terms for the en locale" do
+    get terms_url(locale: "en")
+
+    assert_response :success
+    assert_select "html[lang=en][dir=ltr]"
+    assert_select "title", text: "Terms and Conditions — Seera AI"
+    assert_select "h2", text: /Limitation of liability/
+    assert_select "link[rel=canonical][href=?]", "https://cvcrft.com/terms?locale=en"
+    assert_select "main a[href=?]", privacy_path, text: "Privacy Policy"
+    assert_includes response.body, "nasser@cvcrft.com"
+    assert_includes response.body, VERSION_DATE
+    assert_not_includes response.body, "مسؤوليات المستخدم"
+  end
+
   test "legal pages render icons inline without the iconify runtime" do
-    [ privacy_url(locale: "ar"), privacy_url(locale: "en"), terms_url ].each do |url|
+    [ privacy_url(locale: "ar"), privacy_url(locale: "en"), terms_url, terms_url(locale: "en") ].each do |url|
       get url
 
       assert_response :success

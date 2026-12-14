@@ -1,5 +1,6 @@
-# Labels for the privacy page shell (app/views/pages/privacy.html.erb).
-# The policy text itself lives in app/views/pages/privacy/_body_ar.html.erb.
+# Labels for the privacy and terms page shells (app/views/pages/privacy.html.erb,
+# app/views/pages/terms.html.erb). The text itself lives in
+# app/views/pages/privacy/_body_ar.html.erb and app/views/pages/terms/_body_ar.html.erb.
 ar:
   pdpl_pages:
     privacy:
@@ -10,5 +11,11 @@ ar:
       last_updated: "آخر تحديث: %{date}"
       back_home: "العودة للصفحة الرئيسية"
     terms:
+      title: "الشروط والأحكام — سيرة"
+      meta_description: "الشروط والأحكام لاستخدام موقع سيرة - منشئ السيرة الذاتية بالذكاء الاصطناعي"
+      badge: "اتفاقية الاستخدام"
+      heading_html: "الشروط <span class=\"bg-gradient-to-l from-primary to-action bg-clip-text text-transparent\">والأحكام</span>"
+      last_updated: "آخر تحديث: %{date}"
+      back_home: "العودة للصفحة الرئيسية"
       privacy_link_html: "تخضع معالجة بياناتك الشخصية لـ%{link}، وهي جزء لا يتجزأ من هذه الشروط."
       privacy_link_text: "سياسة الخصوصية"
