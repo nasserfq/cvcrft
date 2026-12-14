@@ -692,6 +692,25 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - Differs by design (README, Worker): chunk timing, a tool JSON parse error's wording, float
   spelling and key order in broadcasts, no Sentry.
 
+## Action Cable status (/cable in Rust)
+
+- `/cable` (`units/cable.rs`, with `cable/websocket.rs` and `cable/listener.rs`): the handshake and
+  frames as websocket-driver 0.8 speaks them, `ApplicationCable::Connection`'s Warden user,
+  `welcome`, 3 s pings, `Coach::ChatChannel` and `ApplicationCable::Channel` subscriptions (confirm,
+  reject), unsubscribe, and Solid Cable rows streamed by one listener per front door. Switch
+  `RUST_ANYTHING_UNIT_CABLE`, off unless `rust`. Another origin, a plain request, a session Rust
+  cannot read or a database error go to Rails. docs/state-machines.md updated.
+- `effects/as_json.rs`: `ActiveSupport::JSON.encode` and Ruby's float spelling, shared by the coach
+  job and the stream.
+- Checks: rust/fixtures/cable-cross-check 47/47 steps with identical frames (Rails' /cable and
+  Rust's, through two front doors), rust/fixtures/coach-writes-cross-check with the unit on and off,
+  cargo fmt/clippy/test (374 passed), rubocop, packwerk; bin/rust-record then replay 952/952 by
+  default, with every switch `original` and with `RUST_ANYTHING_UNIT_CABLE=rust` (the recording has
+  no WebSocket case).
+- Differs by design (README, Action Cable): ping timing, commands answered in order, an array
+  `chat_id`, exotic constant spellings, a `message` re-running `subscribed`, the internal
+  remote-disconnect channel.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy. One job class: `RUST_ANYTHING_JOB_<CLASS>=original`; every job: `SEERA_RUST_WORKER=off`.

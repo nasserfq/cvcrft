@@ -4,8 +4,9 @@
 //! here are wired by hand (they port Rails middleware, a static file and a controller, not a
 //! bridged crate; `crate::headers` adds what Rails adds around them), each with the kill
 //! switch `wire` would give it: `RUST_ANYTHING_UNIT_<NAME>=original` sends it back to Rails,
-//! read once at start. Re-add them if `wire` rewrites this file. CI replays with every
-//! `RUST_ANYTHING_UNIT_*` name found in `src/` set to `original`.
+//! read once at start (`cable` is the exception: off unless `RUST_ANYTHING_UNIT_CABLE=rust`).
+//! Re-add them if `wire` rewrites this file. CI replays with every `RUST_ANYTHING_UNIT_*` name
+//! found in `src/` set to `original`.
 
 pub mod admin;
 pub mod ai_tools;
@@ -13,6 +14,7 @@ pub mod ai_writes;
 pub mod app_page;
 pub mod billing;
 pub mod buy;
+pub mod cable;
 pub mod coach;
 pub mod credits;
 pub mod cv_generation_pdf;
@@ -57,7 +59,13 @@ use html::Site;
 
 pub fn router() -> Router<Original> {
     router_with(|switch| {
-        let on = std::env::var(switch).map_or(true, |value| value != "original");
+        let value = std::env::var(switch).ok();
+        let on = if switch == cable::SWITCH {
+            // Off by default: on only when asked for.
+            cable::opted_in(value.as_deref())
+        } else {
+            value.is_none_or(|value| value != "original")
+        };
         eprintln!(
             "front door: {switch} {}",
             if on { "on (Rust)" } else { "original (Rails)" }
@@ -565,6 +573,19 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                     }
                 }),
             );
+        }
+    }
+    if on(cable::SWITCH) {
+        let pool = crate::effects::pg::Databases::from_env().cable().clone();
+        match cable::Cable::load(root, db.clone(), pool) {
+            Ok(cable) => {
+                let cable = Arc::new(cable);
+                router = router.route(
+                    cable::PATH,
+                    any(move |state, req| cable::serve(cable.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", cable::SWITCH),
         }
     }
     if on(coach::SWITCH) {

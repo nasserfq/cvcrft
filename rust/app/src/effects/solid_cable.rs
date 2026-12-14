@@ -17,7 +17,7 @@
 use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 
 use super::pg::timestamp;
 
@@ -81,6 +81,53 @@ async fn trim(pool: &PgPool) -> Result<(), sqlx::Error> {
         .await?;
     }
     tx.commit().await
+}
+
+/// `SolidCable::Message.maximum(:id) || 0`.
+pub async fn last_id(pool: &PgPool) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar::<_, Option<i64>>("SELECT MAX(\"id\") FROM \"solid_cable_messages\"")
+        .fetch_one(pool)
+        .await
+        .map(Option::unwrap_or_default)
+}
+
+/// One row the listener delivers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub id: i64,
+    pub channel: String,
+    pub payload: String,
+}
+
+/// `SolidCable::Message.broadcastable(channels, last_id)`: the rows past `after` for these
+/// channels' hashes, in id order. A row whose channel or payload is not UTF-8 is skipped (Rails
+/// would send it as it is; nothing Seera broadcasts is).
+pub async fn since(
+    pool: &PgPool,
+    channels: &[String],
+    after: i64,
+) -> Result<Vec<Message>, sqlx::Error> {
+    let hashes: Vec<i64> = channels.iter().map(|c| channel_hash(c)).collect();
+    let rows = sqlx::query(
+        "SELECT \"id\", \"channel\", \"payload\" FROM \"solid_cable_messages\" \
+         WHERE \"channel_hash\" = ANY($1) AND \"id\" >= $2 ORDER BY \"id\" ASC",
+    )
+    .bind(&hashes)
+    .bind(after.saturating_add(1))
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            let channel = String::from_utf8(row.get::<Vec<u8>, _>(1)).ok()?;
+            let payload = String::from_utf8(row.get::<Vec<u8>, _>(2)).ok()?;
+            Some(Message {
+                id: row.get(0),
+                channel,
+                payload,
+            })
+        })
+        .collect())
 }
 
 #[cfg(test)]

@@ -32,6 +32,7 @@ use super::imports::{blank, heredoc, index, record_id, ruby_strip, truthy};
 use super::jobs::Jobs;
 use super::sweeper::{json_object, truncate};
 use super::{Failure, Outcome};
+use crate::effects::as_json::ruby_float;
 use crate::effects::pg::timestamp;
 use crate::units::resume_update::has_arabic;
 use crate::units::writes::{self, Stamp};
@@ -780,38 +781,6 @@ fn ruby_to_s(value: &Option<Value>) -> String {
             _ => n.to_string(),
         },
         Some(other) => other.to_string(),
-    }
-}
-
-/// Ruby's `Float#to_s`: decimal for exponents -4..=14, else `1.0e+20`.
-pub(super) fn ruby_float(f: f64) -> String {
-    if !f.is_finite() {
-        return if f.is_nan() {
-            "NaN".into()
-        } else if f > 0.0 {
-            "Infinity".into()
-        } else {
-            "-Infinity".into()
-        };
-    }
-    let sci = format!("{f:e}");
-    let (mantissa, exponent) = sci.split_once('e').expect("an exponent");
-    let exponent: i32 = exponent.parse().expect("an exponent");
-    if (-4..15).contains(&exponent) {
-        let plain = format!("{f}");
-        if plain.contains('.') {
-            plain
-        } else {
-            format!("{plain}.0")
-        }
-    } else {
-        let mantissa = if mantissa.contains('.') {
-            mantissa.to_string()
-        } else {
-            format!("{mantissa}.0")
-        };
-        let sign = if exponent < 0 { '-' } else { '+' };
-        format!("{mantissa}e{sign}{:02}", exponent.abs())
     }
 }
 

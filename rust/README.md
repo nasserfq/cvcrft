@@ -134,6 +134,7 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | LinkedIn writes | `RUST_ANYTHING_UNIT_LINKEDIN_WRITES` | `LinkedinImportsController#update`, `#save_to_cv` (when the résumé exists) and `#destroy` (`PATCH`/`DELETE /linkedin-import/:id`, `POST /linkedin-import/:id/save-to-cv`). See LinkedIn import writes |
 | CV import | `RUST_ANYTHING_UNIT_CV_IMPORT` | `CvImportsController#create` (`POST /cv-import`, the builder's import dialog) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the PDF's text (`pdf_reader`), the encrypted `cv_imports` row, the free use (or the row destroyed at the limit) and `CvImportJob` in Sidekiq. See CV uploads |
 | CV analysis | `RUST_ANYTHING_UNIT_CV_ANALYSIS` | `CvAnalysesController#create` (`POST /cv-analysis` and `/cv-analysis.json`, JSON or the form's redirects) for the same users: the rate limit, the AI breaker and queue, the PDF's text, the free use, the encrypted `cv_analyses` row and `CvAnalysisJob`. See CV uploads |
+| Action Cable | `RUST_ANYTHING_UNIT_CABLE` (off unless `rust`) | `/cable`: the WebSocket, `ApplicationCable::Connection` (the session's Warden user), `Coach::ChatChannel` and `ApplicationCable::Channel`, Solid Cable's rows streamed. Off by default: on only with `RUST_ANYTHING_UNIT_CABLE=rust`. See Action Cable |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -788,7 +789,8 @@ Stays in Rails, and why:
 - The ready dashboard (tracker and matches): not ported yet.
 - The documents (`GET /my-jobs/applications/:id/cv`, `proof`).
 - `/cable` (Action Cable, `Coach::ChatChannel`) and `Coach::TurnJob`'s Bedrock stream: the front door
-  tunnels the WebSocket to Rails, and Rails broadcasts each chunk.
+  tunnels the WebSocket to Rails unless `RUST_ANYTHING_UNIT_CABLE=rust` (see Action Cable), and
+  Rails broadcasts each chunk unless the job runs in Rust (see Worker).
 
 ## Email code
 
@@ -1122,8 +1124,8 @@ transitions Rust makes.
 | `PATCH /my-jobs/sending`, `approve` (`SendJob`, `retry: false`, `apply_browser`), `skip`, the `stale` alert | `answer`, the documents |
 
 Charges: `Coach.charge!` is `:free` for every user Rust serves (billing off, no coupon), so the
-ledger is not touched. `/cable` and `Coach::TurnJob` stay in Rails: the front door tunnels the
-WebSocket, and `fixtures/coach-writes-cross-check` (in `fixtures/cross-check`) subscribes through it
+ledger is not touched. `/cable` and `Coach::TurnJob` stay in Rails by default (see Action Cable and
+Worker): the front door tunnels the WebSocket, and `fixtures/coach-writes-cross-check` (in `fixtures/cross-check`) subscribes through it
 to a chat whose message Rust saved and whose job Rust pushed, runs Rails' worker code on that job
 (the model's reply stubbed), and receives the chunks and `done`. It also checks that Rails reads
 every row Rust wrote and that Sidekiq normalizes Rust's three jobs to the same keys.
@@ -1426,3 +1428,52 @@ answers' status, headers, `Location` and body, the sessions after each (keys and
 session id after a sign-in, the CSRF token kept), the users and identities written, and every
 request Google read (method, path, headers in order, body). The replay recording has no Google
 case: Google is off there (no credentials), so the unit is off too.
+
+## Action Cable
+
+`app/src/units/cable.rs` (`RUST_ANYTHING_UNIT_CABLE`) answers `/cable` when the switch is `rust`;
+unset, `original` or anything else leaves it to Rails (the front door tunnels the WebSocket), so it
+is off until someone turns it on. It follows actioncable 8.1.4, solid_cable 3.0.12 and
+websocket-driver 0.8.0 (Gemfile.lock) and the three channel files, pinned by SHA-256 with
+`config/cable.yml`; a change to any, or `config.action_cable` set in `config/application.rb` or
+`config/environments/production.rb`, keeps the unit off.
+
+- The handshake: a `GET` upgrade with `Upgrade: websocket`, version 13 and a key, whose `Origin` is
+  `https://` and its `Host` (`allow_same_origin_as_host`, HTTPS under `assume_ssl`). The 101 carries
+  `Sec-WebSocket-Accept` and the first protocol the client offers of `actioncable-v1-json` and
+  `actioncable-unsupported`. Anything else goes to Rails (its 404 `Page not found` for another
+  origin or a plain request).
+- The user: `env["warden"].user`, the session cookie's Warden key with its salt checked; no
+  remember-me, as in Rails. Nobody: `disconnect` (`unauthorized`, `reconnect: false`) and a close
+  (1000). A session or Warden key Rust cannot read, or a database error, goes to Rails.
+- Then `welcome`, a ping with the time every 3 seconds, and the commands: `subscribe` to
+  `Coach::ChatChannel` (the user's chat by `chat_id` as Active Record casts it: numbers, numeric
+  strings, floats truncated, anything else or out of range finds nothing and is rejected) or
+  `ApplicationCable::Channel` (confirmed), once per identifier; `unsubscribe`; nothing for the rest.
+- The stream: one Solid Cable listener per front door polls `solid_cable_messages` every 0.1 s
+  (`cable` database, `CABLE_DATABASE_NAME`) while anyone is subscribed, from the newest row at
+  subscription, and sends each row as `{"identifier":…,"message":…}`, the payload decoded and
+  encoded again as `ActiveSupport::JSON` does.
+
+What differs, by design:
+
+| | Rails | Rust |
+| --- | --- | --- |
+| pings | one server-wide 3 s timer: the first comes 0-3 s after `welcome` | 3 s after `welcome`, then every 3 s |
+| commands | run on 4 worker threads, so two quick ones may answer out of order | answered in order |
+| a `chat_id` that is an array | looked up among its values | nothing sent |
+| a channel spelled through another constant (`Object::Coach::ChatChannel`) | found by `safe_constantize` | nothing sent |
+| a `message` command with `action: "subscribed"` on a chat subscription | runs `subscribed` again, so each broadcast then comes twice | nothing |
+| an integer literal past 64 bits in a payload | kept | sent as a float (`1.0e+20`); Seera broadcasts none |
+| `action_cable/<user>` (remote disconnect) | subscribed | not subscribed; the app never broadcasts to it |
+| a second subscriber to a chat already streamed on the same server | shares the channel's last id | its own, from the newest row |
+
+Checked: `cargo test` (the frames, the handshake, the casts, the pins) and
+`fixtures/cable-cross-check` (in `fixtures/cross-check`): two front doors, one leaving `/cable` to
+Rails and one with the unit on, the same 47 steps against each, every frame compared (a step's frames
+as a set, pings apart): the handshake with three protocol offers, another origin and a plain `GET`
+(both journaled as Rails' on the Rust side), signed out, a changed password, then one signed-in
+socket through 33 subscribe and other commands (the user's chats, another user's, ids of every JSON
+type, other channels, broken identifiers and commands), broadcasts written by Rails to three chats,
+unsubscribing and subscribing again, and the client's close. `fixtures/coach-writes-cross-check`
+passes with the unit on too (`RUST_ANYTHING_UNIT_CABLE=rust`, also in `fixtures/cross-check`).

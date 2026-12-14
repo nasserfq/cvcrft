@@ -13,7 +13,7 @@
 //! two résumés updated at the same instant (their order in the picker is the database's).
 //!
 //! The writes are `units::ai_writes::coach`; the Action Cable stream (`/cable`,
-//! `Coach::ChatChannel`) stays with Rails, and so does `Coach::TurnJob`.
+//! `Coach::ChatChannel`) is `units::cable` (off by default), and `Coach::TurnJob` the worker's.
 
 use std::path::Path;
 use std::sync::Arc;

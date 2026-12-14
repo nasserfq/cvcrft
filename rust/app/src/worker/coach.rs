@@ -37,6 +37,7 @@ use super::bedrock::{OPEN_ERROR, Streamed, StreamedToolCall, ToolInput};
 use super::generation::unchanged;
 use super::jobs::Jobs;
 use super::{Failure, Outcome};
+use crate::effects::as_json::{encode as active_support_json, ruby_float};
 use crate::effects::pg::timestamp;
 use crate::effects::solid_cable;
 
@@ -1547,7 +1548,7 @@ fn ruby_inspect(value: &Value) -> String {
     match value {
         Value::Null => "nil".into(),
         Value::Bool(b) => b.to_string(),
-        Value::Number(n) if n.is_f64() => super::translation::ruby_float(n.as_f64().unwrap_or(0.0)),
+        Value::Number(n) if n.is_f64() => ruby_float(n.as_f64().unwrap_or(0.0)),
         Value::Number(n) => n.to_string(),
         Value::String(s) => {
             let mut out = String::from("\"");
@@ -1616,58 +1617,6 @@ fn blank(value: &Value) -> bool {
 /// `String#present?`: not empty and not only `[[:space:]]`.
 fn present(text: &str) -> bool {
     !text.chars().all(char::is_whitespace)
-}
-
-/// `ActiveSupport::JSON.encode`: `<`, `>`, `&`, U+2028 and U+2029 escaped, floats as Ruby
-/// spells them.
-fn active_support_json(value: &Value) -> String {
-    let mut out = String::new();
-    write_json(value, &mut out);
-    out
-}
-
-fn write_json(value: &Value, out: &mut String) {
-    match value {
-        Value::Number(n) if n.is_f64() => {
-            let f = n.as_f64().unwrap_or(0.0);
-            out.push_str(&super::translation::ruby_float(f));
-        }
-        Value::String(s) => {
-            for c in Value::from(s.as_str()).to_string().chars() {
-                match c {
-                    '<' => out.push_str("\\u003c"),
-                    '>' => out.push_str("\\u003e"),
-                    '&' => out.push_str("\\u0026"),
-                    '\u{2028}' => out.push_str("\\u2028"),
-                    '\u{2029}' => out.push_str("\\u2029"),
-                    c => out.push(c),
-                }
-            }
-        }
-        Value::Array(items) => {
-            out.push('[');
-            for (i, v) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                write_json(v, out);
-            }
-            out.push(']');
-        }
-        Value::Object(map) => {
-            out.push('{');
-            for (i, (k, v)) in map.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                write_json(&Value::from(k.as_str()), out);
-                out.push(':');
-                write_json(v, out);
-            }
-            out.push('}');
-        }
-        other => out.push_str(&other.to_string()),
-    }
 }
 
 #[cfg(test)]

@@ -54,6 +54,11 @@ rust/fixtures/ai-writes-cross-check
 # build), the coach's /cable stream included.
 rust/fixtures/coach-writes-cross-check
 
+# /cable in Rails and in Rust, frame by frame, through two running front doors (release build); then
+# the coach writes again with /cable in Rust, so the stream Rails' worker broadcasts reaches Rust's socket.
+rust/fixtures/cable-cross-check
+RUST_ANYTHING_UNIT_CABLE=rust rust/fixtures/coach-writes-cross-check
+
 # The CV PDFs: Rust's drawings against Prawn's for every seeded résumé in every template, then the
 # PDFs Rust draws over HTTP, Rails and Rust in turn through running front doors (release build).
 # Both seed with seed_pdf.rb, whose cookies need rust/rails-server's own key.

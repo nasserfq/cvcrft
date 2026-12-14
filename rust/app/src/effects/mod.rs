@@ -1,6 +1,7 @@
 //! What a unit writes besides its answer, in the formats Rails writes and reads them, so Rails and
 //! its Sidekiq worker carry on from a Rust write as from their own:
 //!
+//! - `as_json`: `ActiveSupport::JSON.encode` of parsed JSON, floats as Ruby spells them.
 //! - `pg`: the app's database and Solid Cache's (`cvcraft_production_cache`, or `CACHE_DATABASE_NAME`), writable, connected
 //!   as config/database.yml's production block connects; `timestamp` prints a time as Active
 //!   Record binds it.
@@ -19,6 +20,7 @@
 //! A unit decides everything that could send the request to Rails before its first write: once
 //! Rust has written, it answers.
 
+pub mod as_json;
 pub mod https;
 pub mod pg;
 pub mod remote_ip;

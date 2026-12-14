@@ -305,6 +305,12 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   `propose_rewrite`, the same broadcasts as Solid Cable rows. Every Ruby file it follows is pinned
   by SHA-256: a change to the job, `Coach`, the agent, tools, draft, judge, extract, `Chat`,
   `Message`, `Credits` or `AiCircuit` keeps the job in Rails until the port is checked.
+- The stream can be served by the Rust front door (`rust/app/src/units/cable.rs`, switch
+  `RUST_ANYTHING_UNIT_CABLE`, off unless `rust`): the same Warden user from the session, the same
+  `Coach::ChatChannel` check (the user's own chat or `reject_subscription`), and the same Solid Cable
+  rows polled every 0.1 s from the newest one at subscription. It changes no state. A change to the
+  channel, the connection, config/cable.yml or the broadcast shapes must change it too, or keep the
+  switch unset.
 
 ## Seera Apply fetch and match
 
