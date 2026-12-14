@@ -784,7 +784,7 @@ fn ruby_to_s(value: &Option<Value>) -> String {
 }
 
 /// Ruby's `Float#to_s`: decimal for exponents -4..=14, else `1.0e+20`.
-fn ruby_float(f: f64) -> String {
+pub(super) fn ruby_float(f: f64) -> String {
     if !f.is_finite() {
         return if f.is_nan() {
             "NaN".into()

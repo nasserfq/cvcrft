@@ -296,8 +296,15 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   `perform_later` pushes it. It also makes a scratch chat, rejects a proposal (`proposals - [proposal]`
   under the lock, no broadcast) and answers `accept`/`reject` of a missing proposal and the
   `send_to_seera` redirects that make no résumé. An import, `accept` of a proposal, the credit charge
-  and `TurnJob` stay in Rails. A change to `message`, `turn_running?`, `charge!`, `settle_proposal`,
+  stay in Rails. A change to `message`, `turn_running?`, `charge!`, `settle_proposal`,
   the job's arguments or queue must change it too, or set the switch to `original`.
+- `TurnJob` can run in the Rust worker (`rust/app/src/worker/coach.rs`, switch
+  `RUST_ANYTHING_JOB_COACH_TURN_JOB`, only with `SEERA_RUST_WORKER=on`): the same end of a turn
+  (the reply saved, or `end_turn!` and `Coach.refund!` with the same ledger keys), the same
+  `AiCircuit.call` around the extraction and the reply, the same row locks for `save_section` and
+  `propose_rewrite`, the same broadcasts as Solid Cable rows. Every Ruby file it follows is pinned
+  by SHA-256: a change to the job, `Coach`, the agent, tools, draft, judge, extract, `Chat`,
+  `Message`, `Credits` or `AiCircuit` keeps the job in Rails until the port is checked.
 
 ## Seera Apply fetch and match
 

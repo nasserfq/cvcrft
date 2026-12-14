@@ -96,5 +96,5 @@ production:
   migrations_paths: db/queue_migrate
  cable:
   <<: *primary_production
-  database: cvcraft_production_cable
+  database: <%= ENV.fetch("CABLE_DATABASE_NAME", "cvcraft_production_cable") %>
   migrations_paths: db/cable_migrate

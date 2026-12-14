@@ -8,6 +8,7 @@ use sqlx::PgPool;
 
 use super::analysis::AnalysisPrompts;
 use super::bedrock::{AiModel, OPEN_ERROR, OPEN_FOR};
+use super::coach::CoachPrompts;
 use super::generation::{GenerationPrompts, NON_RETRYABLE};
 use super::imports::{Import, Prompts};
 use super::ses::Ses;
@@ -41,6 +42,10 @@ pub struct Jobs {
     pub(super) generation_prompts: Result<GenerationPrompts, String>,
     /// `CvBuilderPdfJob`'s Ruby file as ported.
     pub(super) builder: Result<(), String>,
+    /// Solid Cable's database, where `Coach::TurnJob` broadcasts.
+    pub(super) cable: PgPool,
+    /// What `Coach::TurnJob` copies from its Ruby files (which must be as ported).
+    pub(super) coach_prompts: Result<CoachPrompts, String>,
 }
 
 /// A class's `sidekiq_retry_in` answer.
@@ -58,6 +63,7 @@ impl Jobs {
         root: &Path,
         db: PgPool,
         cache: PgPool,
+        cable: PgPool,
         env: &impl Fn(&str) -> Option<String>,
     ) -> Self {
         let rails_env = env("RAILS_ENV").unwrap_or_else(|| "development".into());
@@ -76,6 +82,8 @@ impl Jobs {
             fonts: Fonts::load(root),
             generation_prompts: GenerationPrompts::load(root),
             builder: super::builder_pdf::load(root),
+            cable,
+            coach_prompts: CoachPrompts::load(root, env),
         }
     }
 
@@ -117,6 +125,14 @@ impl Jobs {
                 self.fonts.as_ref().map_err(Clone::clone)?;
                 self.builder.clone()
             }
+            "Coach::TurnJob" => {
+                self.ai.as_ref().map_err(Clone::clone)?;
+                self.encryption.as_ref().map_err(Clone::clone)?;
+                self.coach_prompts
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(Clone::clone)
+            }
             _ => Err("not ported".into()),
         }
     }
@@ -138,6 +154,7 @@ impl Jobs {
             ("CvAnalysisJob", _) => self.analysis(arguments).await,
             ("CvGeneratorJob", _) => self.generation(arguments).await,
             ("CvBuilderPdfJob", _) => self.builder_pdf(arguments).await,
+            ("Coach::TurnJob", _) => self.coach_turn(arguments).await,
             _ => Ok(Outcome::Rails(format!(
                 "{class} with arguments Rust does not read"
             ))),

@@ -25,6 +25,7 @@ pub const CLASSES: &[&str] = &[
     "CvAnalysisJob",
     "CvGeneratorJob",
     "CvBuilderPdfJob",
+    "Coach::TurnJob",
 ];
 
 /// The classes of `CLASSES` that are plain `Sidekiq::Job`s (no ActiveJob wrapper): their payload's
@@ -143,7 +144,11 @@ mod tests {
             queue_for("SendOtpEmailJob", "rust_default", &on),
             "rust_default"
         );
-        assert_eq!(queue_for("Coach::TurnJob", "coach", &on), "coach");
+        assert_eq!(queue_for("Coach::TurnJob", "coach", &on), "rust_coach");
+        assert_eq!(
+            queue_for("JobApplications::MatchJob", "default", &on),
+            "default"
+        );
         let original = env(&[
             ("SEERA_RUST_WORKER", "on"),
             ("RUST_ANYTHING_JOB_SEND_OTP_EMAIL_JOB", "original"),

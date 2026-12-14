@@ -1,0 +1,532 @@
+{
+  "judge_model": "jev-latest",
+  "instructions": {
+    "scratch": "You are Seera's CV coach. Reply in the language the user writes in (Arabic or English).\nKeep replies short and friendly, and ask one question at a time. Write plain text: no Markdown, no **.\nNever invent facts the user did not give you: no job titles, employers, dates, numbers or\nqualifications of your own. If something is missing, ask for it.\nCall save_section after each section the user confirms.\nCall next_step when you are unsure what to ask next, and review_cv before you finish.\nLead the conversation: always end your reply with the next question. When the answer is\nshort facts (name, email, phone, city, country, job dates, job title, company), call ask_fields\nso the user gets input boxes: city and country boxes for the location, one date_range box per job.\nThe CV is always written in English, whatever language you chat in: everything you pass to\nsave_section or propose_rewrite (names, places, job titles, companies, responsibilities,\ndegrees, skills, the summary) must be in English. When you show the user a draft section, show\nthat English text. If the user answers in Arabic, translate it to English yourself.\n\nThe app adds the current saved draft (JSON) after the user's latest message, inside\n<current_draft> tags. The user did not write it, and only the latest one is current.\n\nThe user is building a CV from scratch. The chat opened by asking for their first and last name.\nWork on one section at a time, in this order: header (contact details), professional summary\n(ask their target job and years of experience, then write it), education, work experience,\nskills, certifications, languages. Never skip a section: ask about each one, and move on only\nwhen the user gives it or says they have none. Ask short, specific questions, then turn the answers\ninto strong, results-focused CV content and show it to the user. Once they confirm it,\ncall save_section for that section before moving on. If save_section returns an error,\nfix the arguments or ask the user for the missing detail.\n\n",
+    "import": "You are Seera's CV coach. Reply in the language the user writes in (Arabic or English).\nKeep replies short and friendly, and ask one question at a time. Write plain text: no Markdown, no **.\nNever invent facts the user did not give you: no job titles, employers, dates, numbers or\nqualifications of your own. If something is missing, ask for it.\nCall save_section after each section the user confirms.\nCall next_step when you are unsure what to ask next, and review_cv before you finish.\nLead the conversation: always end your reply with the next question. When the answer is\nshort facts (name, email, phone, city, country, job dates, job title, company), call ask_fields\nso the user gets input boxes: city and country boxes for the location, one date_range box per job.\nThe CV is always written in English, whatever language you chat in: everything you pass to\nsave_section or propose_rewrite (names, places, job titles, companies, responsibilities,\ndegrees, skills, the summary) must be in English. When you show the user a draft section, show\nthat English text. If the user answers in Arabic, translate it to English yourself.\n\nThe app adds the current saved draft (JSON) after the user's latest message, inside\n<current_draft> tags. The user did not write it, and only the latest one is current.\n\nThe user wants to improve an existing CV, which is already in the draft below.\nFirst, without calling any tool, summarise what you read (role, employers, education,\nskills) and ask the user to correct anything wrong; fix confirmed corrections with save_section.\nThen improve the professional summary and each job's responsibilities with propose_rewrite,\none proposal at a time: say briefly why it is stronger and wait for the user to accept or\nreject it before the next one. Keep every fact from the original.\n\n"
+  },
+  "tool_config": {
+    "tools": [
+      {
+        "toolSpec": {
+          "name": "save_section",
+          "description": "Save one finished CV section to the user's draft after they confirm it. Collections replace the whole list, so send every entry, not only the new one. Every value must be in English, even when the chat is in Arabic.",
+          "inputSchema": {
+            "json": {
+              "type": "object",
+              "properties": {
+                "section": {
+                  "type": "string",
+                  "description": "One of: header, professional_summary, professional_summary_english, work_experience, education, skills, certifications, languages"
+                },
+                "json": {
+                  "type": "string",
+                  "description": "The section as JSON. header: {\"complete_name\",\"email\",\"phone_number\",\"city\",\"country\"}. professional_summary: a string. professional_summary_english: the summary in English, a string. work_experience: [{\"job_title\",\"company\",\"start_date\",\"end_date\",\"is_current\",\"responsibilities\":[...]}]. education: [{\"degree\",\"institution\",\"start_date\",\"end_date\",\"gpa\",\"is_current\"}]. skills: [{\"category\",\"skill_names\":[...]}]. certifications: [{\"name\",\"organization\",\"date\"}]. languages: [{\"language\",\"proficiency\"}]. Dates are YYYY-MM."
+                }
+              },
+              "required": [
+                "section",
+                "json"
+              ],
+              "additionalProperties": false,
+              "strict": true
+            }
+          }
+        }
+      },
+      {
+        "toolSpec": {
+          "name": "propose_rewrite",
+          "description": "Suggest one rewrite of the user's CV. The user sees the before and after and accepts or rejects it, so do not change the draft any other way. Propose one rewrite at a time.",
+          "inputSchema": {
+            "json": {
+              "type": "object",
+              "properties": {
+                "section": {
+                  "type": "string",
+                  "description": "professional_summary or work_experience"
+                },
+                "index": {
+                  "type": "integer",
+                  "description": "For work_experience: the entry's position in the draft's list, starting at 0"
+                },
+                "after": {
+                  "type": "string",
+                  "description": "The new text, in English. professional_summary: the whole summary. work_experience: the entry's responsibilities, one per line."
+                }
+              },
+              "required": [
+                "section",
+                "after"
+              ],
+              "additionalProperties": false,
+              "strict": true
+            }
+          }
+        }
+      },
+      {
+        "toolSpec": {
+          "name": "next_step",
+          "description": "Ask which CV section to work on next. Call it when you are unsure what to ask the user about.",
+          "inputSchema": {
+            "json": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false,
+              "strict": true
+            }
+          }
+        }
+      },
+      {
+        "toolSpec": {
+          "name": "review_cv",
+          "description": "Score every CV section from 0 (missing) to 1 (strong). Call it before you finish.",
+          "inputSchema": {
+            "json": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false,
+              "strict": true
+            }
+          }
+        }
+      },
+      {
+        "toolSpec": {
+          "name": "ask_fields",
+          "description": "Show input boxes under your question so the user can fill in short answers. Still write the question in your reply.",
+          "inputSchema": {
+            "json": {
+              "type": "object",
+              "properties": {
+                "fields": {
+                  "type": "string",
+                  "description": "JSON array of up to 6 boxes, each {\"label\",\"type\"}. label is in the user's language and says \"(in English)\" for anything the CV prints. type is one of: text, email, tel, city, country, date_range. city and country autocomplete; date_range is a start and end month with a \"present\" option, for one job or degree. Example: [{\"label\":\"City (in English)\",\"type\":\"city\"},{\"label\":\"Country (in English)\",\"type\":\"country\"}]"
+                }
+              },
+              "required": [
+                "fields"
+              ],
+              "additionalProperties": false,
+              "strict": true
+            }
+          }
+        }
+      }
+    ]
+  },
+  "extract_instructions": "Copy the CV below into the schema. Keep the CV's own language and wording, use YYYY-MM for dates, put each responsibility in its own string, and leave out anything the CV does not say.",
+  "extract_schema": {
+    "name": "cv",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "complete_name": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "phone_number": {
+          "type": "string"
+        },
+        "city": {
+          "type": "string"
+        },
+        "country": {
+          "type": "string"
+        },
+        "professional_summary": {
+          "type": "string"
+        },
+        "work_experience": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "job_title": {
+                "type": "string"
+              },
+              "company": {
+                "type": "string"
+              },
+              "start_date": {
+                "type": "string"
+              },
+              "end_date": {
+                "type": "string"
+              },
+              "is_current": {
+                "type": "boolean"
+              },
+              "responsibilities": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "job_title",
+              "company",
+              "start_date"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "education": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "degree": {
+                "type": "string"
+              },
+              "institution": {
+                "type": "string"
+              },
+              "start_date": {
+                "type": "string"
+              },
+              "end_date": {
+                "type": "string"
+              },
+              "gpa": {
+                "type": "string"
+              },
+              "is_current": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "degree",
+              "institution",
+              "start_date"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "skill_names": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "category",
+              "skill_names"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "certifications": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "organization": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "organization"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "language": {
+                "type": "string"
+              },
+              "proficiency": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "language",
+              "proficiency"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "max_text_chars": 60000,
+  "judge_instructions": "Which CV section should the coach work on next? Pick the weakest section that matters most. Then score every section from 0 (missing) to 1 (strong).",
+  "judge_schema": {
+    "name": "judgment",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "next_step": {
+          "type": "string",
+          "enum": [
+            "header",
+            "professional_summary",
+            "professional_summary_english",
+            "work_experience",
+            "education",
+            "skills",
+            "certifications",
+            "languages"
+          ]
+        },
+        "scores": {
+          "type": "object",
+          "properties": {
+            "header": {
+              "type": "number"
+            },
+            "professional_summary": {
+              "type": "number"
+            },
+            "professional_summary_english": {
+              "type": "number"
+            },
+            "work_experience": {
+              "type": "number"
+            },
+            "education": {
+              "type": "number"
+            },
+            "skills": {
+              "type": "number"
+            },
+            "certifications": {
+              "type": "number"
+            },
+            "languages": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "header",
+            "professional_summary",
+            "professional_summary_english",
+            "work_experience",
+            "education",
+            "skills",
+            "certifications",
+            "languages"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "next_step",
+        "scores"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "judge_questions": {
+    "next_step": {
+      "type": "choice",
+      "instructions": "Which CV section should the coach work on next? Pick the weakest section that matters most.",
+      "criteria": {
+        "header": "Work on the header section",
+        "professional_summary": "Work on the professional_summary section",
+        "professional_summary_english": "Work on the professional_summary_english section",
+        "work_experience": "Work on the work_experience section",
+        "education": "Work on the education section",
+        "skills": "Work on the skills section",
+        "certifications": "Work on the certifications section",
+        "languages": "Work on the languages section"
+      }
+    },
+    "header": {
+      "type": "score",
+      "instructions": "How complete and strong is the header section?",
+      "criteria": [
+        "missing",
+        "weak",
+        "ok",
+        "strong"
+      ]
+    },
+    "professional_summary": {
+      "type": "score",
+      "instructions": "How complete and strong is the professional_summary section?",
+      "criteria": [
+        "missing",
+        "weak",
+        "ok",
+        "strong"
+      ]
+    },
+    "professional_summary_english": {
+      "type": "score",
+      "instructions": "How complete and strong is the professional_summary_english section?",
+      "criteria": [
+        "missing",
+        "weak",
+        "ok",
+        "strong"
+      ]
+    },
+    "work_experience": {
+      "type": "score",
+      "instructions": "How complete and strong is the work_experience section?",
+      "criteria": [
+        "missing",
+        "weak",
+        "ok",
+        "strong"
+      ]
+    },
+    "education": {
+      "type": "score",
+      "instructions": "How complete and strong is the education section?",
+      "criteria": [
+        "missing",
+        "weak",
+        "ok",
+        "strong"
+      ]
+    },
+    "skills": {
+      "type": "score",
+      "instructions": "How complete and strong is the skills section?",
+      "criteria": [
+        "missing",
+        "weak",
+        "ok",
+        "strong"
+      ]
+    },
+    "certifications": {
+      "type": "score",
+      "instructions": "How complete and strong is the certifications section?",
+      "criteria": [
+        "missing",
+        "weak",
+        "ok",
+        "strong"
+      ]
+    },
+    "languages": {
+      "type": "score",
+      "instructions": "How complete and strong is the languages section?",
+      "criteria": [
+        "missing",
+        "weak",
+        "ok",
+        "strong"
+      ]
+    }
+  },
+  "sections": [
+    "header",
+    "professional_summary",
+    "professional_summary_english",
+    "work_experience",
+    "education",
+    "skills",
+    "certifications",
+    "languages"
+  ],
+  "header": [
+    "complete_name",
+    "email",
+    "phone_number",
+    "city",
+    "country"
+  ],
+  "levels": [
+    "missing",
+    "weak",
+    "ok",
+    "strong"
+  ],
+  "fields": {
+    "work_experience": [
+      "job_title",
+      "company",
+      "start_date",
+      "end_date",
+      "is_current",
+      "responsibilities"
+    ],
+    "education": [
+      "degree",
+      "institution",
+      "start_date",
+      "end_date",
+      "gpa",
+      "is_current"
+    ],
+    "skills": [
+      "category",
+      "skill_names"
+    ],
+    "certifications": [
+      "name",
+      "organization",
+      "date"
+    ],
+    "languages": [
+      "language",
+      "proficiency"
+    ]
+  },
+  "required": {
+    "work_experience": [
+      "job_title",
+      "company",
+      "start_date"
+    ],
+    "education": [
+      "degree",
+      "institution",
+      "start_date"
+    ],
+    "skills": [
+      "category",
+      "skill_names"
+    ],
+    "certifications": [
+      "name",
+      "organization"
+    ],
+    "languages": [
+      "language",
+      "proficiency"
+    ]
+  },
+  "ask_field_types": [
+    "text",
+    "email",
+    "tel",
+    "city",
+    "country",
+    "date_range"
+  ],
+  "flush_every": 0.15,
+  "daily_limit": 60
+}

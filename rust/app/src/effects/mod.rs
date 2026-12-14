@@ -4,6 +4,7 @@
 //! - `pg`: the app's database and Solid Cache's (`cvcraft_production_cache`, or `CACHE_DATABASE_NAME`), writable, connected
 //!   as config/database.yml's production block connects; `timestamp` prints a time as Active
 //!   Record binds it.
+//! - `solid_cable`: `ActionCable.server.broadcast` on Solid Cable, and what its listener polls.
 //! - `solid_cache`: `Rails.cache.increment` (Solid Cache 1.0.10, cache format 7.1), which
 //!   `rate_limit` counts with.
 //! - `sidekiq`: `perform_later` through Sidekiq 8.1's ActiveJob adapter: the job JSON pushed to
@@ -24,4 +25,5 @@ pub mod remote_ip;
 pub mod sentry;
 pub mod sentry_report;
 pub mod sidekiq;
+pub mod solid_cable;
 pub mod solid_cache;

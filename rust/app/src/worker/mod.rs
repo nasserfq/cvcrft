@@ -30,6 +30,7 @@ pub mod routing;
 mod analysis;
 mod bedrock;
 mod builder_pdf;
+mod coach;
 mod email;
 mod generation;
 mod imports;
@@ -129,6 +130,7 @@ pub async fn run() -> std::process::ExitCode {
         &root,
         databases.primary().clone(),
         databases.cache().clone(),
+        databases.cable().clone(),
         &env,
     );
     for class in routing::CLASSES {

@@ -230,7 +230,8 @@ module WorkerCrossCheck
   def check_handoff
     stopped = { "SEERA_RUST_WORKER" => "on" }
     expect("A: SendOtpEmailJob routes to rust_default", RustJobRouting.queue_for("SendOtpEmailJob", "default", stopped) == "rust_default")
-    expect("A: Coach::TurnJob stays in its queue", RustJobRouting.queue_for("Coach::TurnJob", "coach", stopped) == "coach")
+    expect("A: Coach::TurnJob routes to rust_coach", RustJobRouting.queue_for("Coach::TurnJob", "coach", stopped) == "rust_coach")
+    expect("A: MatchJob stays in its queue", RustJobRouting.queue_for("JobApplications::MatchJob", "default", stopped) == "default")
     expect("A: CvGeneratorJob routes to rust_default", RustJobRouting.queue_for("CvGeneratorJob", "default", stopped) == "rust_default")
     expect("A: off by default", RustJobRouting.queue_for("SendOtpEmailJob", "default", {}) == "default")
     expect("A: the switch's original", RustJobRouting.queue_for("SendOtpEmailJob", "rust_default",

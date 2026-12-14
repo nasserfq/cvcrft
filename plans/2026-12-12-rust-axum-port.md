@@ -676,6 +676,22 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
 - Differs by design: PDF bytes (so `pdf_data`, `pdf_size`), `error_backtrace` `[]`, as in the
   README. Not ported: `Coach::TurnJob` (Action Cable), Seera Apply jobs.
 
+## Worker status (coach turn in Rust)
+
+- `Coach::TurnJob` (`worker/coach.rs`): the extraction for an import, the agent's tool loop over
+  ConverseStream (`bedrock.rs` now reads tool calls from the stream), the five tools, Jev or the
+  fast model as judge, the 0.15 s chunk flushes, the reply or the refund, every broadcast written
+  to Solid Cable (`effects/solid_cable.rs`) for Rails' Action Cable to deliver. Switch
+  `RUST_ANYTHING_JOB_COACH_TURN_JOB` under `SEERA_RUST_WORKER` (default off). docs/state-machines.md
+  updated.
+- `CABLE_DATABASE_NAME` (default `cvcraft_production_cable`) in config/database.yml and the front
+  door, so a checkout's cross-checks use their own cable database.
+- Checks: rust/fixtures/coach-turn-cross-check 51/51 (A-G, Rails' `perform_now` against the Rust
+  worker on twin chats, fake Bedrock and Jev), cargo fmt/clippy/test, rubocop, packwerk,
+  test/lib/rust_job_routing_test.rb.
+- Differs by design (README, Worker): chunk timing, a tool JSON parse error's wording, float
+  spelling and key order in broadcasts, no Sentry.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy. One job class: `RUST_ANYTHING_JOB_<CLASS>=original`; every job: `SEERA_RUST_WORKER=off`.

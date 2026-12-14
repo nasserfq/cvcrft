@@ -1,6 +1,7 @@
 //! The databases Rust writes to, connected as Rails connects in production (config/database.yml):
-//! `primary` (`DATABASE_NAME`) and `cache` (`CACHE_DATABASE_NAME`, default
-//! `cvcraft_production_cache`, Solid Cache's), from the
+//! `primary` (`DATABASE_NAME`), `cache` (`CACHE_DATABASE_NAME`, default
+//! `cvcraft_production_cache`, Solid Cache's) and `cable` (`CABLE_DATABASE_NAME`, default
+//! `cvcraft_production_cable`, Solid Cable's), from the
 //! same `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_USER` and `CVCRAFT_DATABASE_PASSWORD`. Unlike
 //! `rails_session::PgUsers`, these connections may write. Both connect on first use.
 
@@ -14,11 +15,14 @@ use crate::headers::civil_from_days;
 /// config/database.yml's `cache` database in production, unless `CACHE_DATABASE_NAME` names
 /// another (a recording checkout's own, so another checkout's `Rails.cache.clear` misses it).
 pub const CACHE_DATABASE: &str = "cvcraft_production_cache";
+/// config/database.yml's `cable` database in production, unless `CABLE_DATABASE_NAME` names another.
+pub const CABLE_DATABASE: &str = "cvcraft_production_cable";
 
 #[derive(Clone)]
 pub struct Databases {
     primary: PgPool,
     cache: PgPool,
+    cable: PgPool,
 }
 
 impl Databases {
@@ -29,9 +33,12 @@ impl Databases {
     pub fn with_env(env: impl Fn(&str) -> Option<String>) -> Self {
         let primary = crate::rails_session::connect_options(&env);
         let cache = crate::rails_session::connect_options(&env).database(&cache_database(&env));
+        let cable = crate::rails_session::connect_options(&env)
+            .database(&env("CABLE_DATABASE_NAME").unwrap_or_else(|| CABLE_DATABASE.into()));
         Self {
             primary: pool(primary),
             cache: pool(cache),
+            cable: pool(cable),
         }
     }
 
@@ -43,6 +50,11 @@ impl Databases {
     /// Solid Cache's database (`SolidCache::Record`).
     pub fn cache(&self) -> &PgPool {
         &self.cache
+    }
+
+    /// Solid Cable's database (`SolidCable::Record`, config/cable.yml's `connects_to`).
+    pub fn cable(&self) -> &PgPool {
+        &self.cable
     }
 }
 
