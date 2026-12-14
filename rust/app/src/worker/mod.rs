@@ -30,6 +30,7 @@ pub mod routing;
 mod email;
 mod jobs;
 mod ses;
+mod sweeper;
 
 use std::path::PathBuf;
 use std::sync::Arc;

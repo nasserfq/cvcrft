@@ -1146,6 +1146,7 @@ on its own switch, and one job runs in one of the two.
 | --- | --- | --- |
 | `SendOtpEmailJob` | `RUST_ANYTHING_JOB_SEND_OTP_EMAIL_JOB` | The code read only while `valid`, `SeeraEmail.otp(code)` (Arabic then English, `app/src/worker/email.rs`, byte for byte Rails' HTML, text and subject, checked against `fixtures/emails/`, written by `fixtures/emails.rb`), sent through SES's `SendEmail` as aws-sdk-ses sends it (`app/src/worker/ses.rs`: the same form body, SigV4, aws-sdk's timeouts and 3 retries, `Aws::SES::Errors::<Code>` on an error answer). Rust takes it only when the credentials hold `aws.access_key_id`, `secret_access_key` and `from_email` (`rails_session::credentials_string`); otherwise its jobs go back to Rails |
 | `DataRetentionJob` | `RUST_ANYTHING_JOB_DATA_RETENTION_JOB` | OTP codes older than a day deleted; failed CV analyses, CV imports and LinkedIn imports older than 30 days deleted and the extracted text of the rest cleared, in batches of 1000; counts logged |
+| `StaleWorkSweeperJob` | `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB` | `app/src/worker/sweeper.rs`: every `MODEL_NAMES` model's `fail_stale!(older_than: 30.minutes.ago)` in order, the same row locks and conditional updates (`fail_processing!`, `fail_unfinished!` with `CvAnalysis`'s validations, `fail_active!`, Seera Apply's `fallback!` and `fail_stale_send`), the same refunds (`UsageGate.refund!`: the charge by its ledger key, given back under `refund:<key>` with `units::billing::record`); counts logged. While a `sent` application waits for its charge (`Sender#charge!`, which is `UsageGate.allow!`), the job goes back to Rails untouched. `cv_generations.metadata` (a `json` column) is written as serde_json writes it: the same hash, but not ActiveSupport's `\u003c` escaping |
 
 The handoff (`app/src/worker/routing.rs`, `lib/rust_job_routing.rb`): a class is Rust's when
 `SEERA_RUST_WORKER=on` (default off), it is in `CLASSES` (the same list in both files; a Rust test
@@ -1184,13 +1185,14 @@ checkout's credentials (the cross-check's throwaway file).
 database only this checkout uses) runs Rails' job and Rust's on the same input: the handoff both
 ways, SendOtpEmailJob's SES request against a local sink (the same form body byte for byte, signed
 for the same key and region; an expired code sends nothing in either; an SES error leaves Rust's job
-in the retry set as Sidekiq would), and DataRetentionJob's rows (Rails' run rolled back, then
-Rust's, the same rows deleted, cleared and touched).
+in the retry set as Sidekiq would), DataRetentionJob's rows (Rails' run rolled back, then
+Rust's, the same rows deleted, cleared and touched), and StaleWorkSweeperJob's (stale and fresh
+rows of all six models, some charged: the same statuses, messages, metadata, touched rows, ledger
+entries and balances; a sent application waiting for its charge sends the job back to Rails).
 
-Not ported yet, and why: `StaleWorkSweeperJob` (refunds through `UsageGate`, and
-`JobApplications::Application.fail_stale!` charges a confirmed send), the AI jobs
-(`AiTranslationJob`, `CvAnalysisJob`, `CvImportJob`, `CvGeneratorJob`, `JobApplications::MatchJob`,
-`SendJob`: Bedrock's SigV4 clients, prompts, the breaker and the PDF renderer), `Coach::TurnJob`
+Not ported yet, and why: the AI jobs (`AiTranslationJob`, `CvAnalysisJob`, `CvImportJob`,
+`LinkedinImportJob`, `CvGeneratorJob`, `JobApplications::MatchJob`, `SendJob`: Bedrock's SigV4
+clients, prompts, the breaker and the PDF renderer), `Coach::TurnJob`
 (streaming and the Action Cable broadcast) and the rest (`SloCheckJob`, the Seera Apply fetch and
 dispatch, `CvBuilderPdfJob`, the admin's load tests) stay in Rails. `AiCircuit.queue_size` and
 the front door's backpressure read (`effects::sidekiq::Redis::queue_size`) count `rust_<queue>` with

@@ -13,7 +13,7 @@
 # no longer owns goes back to its own queue.
 module RustJobRouting
   PREFIX = "rust_".freeze
-  CLASSES = %w[SendOtpEmailJob DataRetentionJob].freeze
+  CLASSES = %w[SendOtpEmailJob DataRetentionJob StaleWorkSweeperJob].freeze
 
   module_function
 

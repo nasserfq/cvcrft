@@ -30,7 +30,7 @@ impl Jobs {
     pub fn ready(&self, class: &str) -> Result<(), String> {
         match class {
             "SendOtpEmailJob" => self.ses.as_ref().map(|_| ()).map_err(Clone::clone),
-            "DataRetentionJob" => Ok(()),
+            "DataRetentionJob" | "StaleWorkSweeperJob" => Ok(()),
             _ => Err("not ported".into()),
         }
     }
@@ -43,6 +43,7 @@ impl Jobs {
                 None => Ok(Outcome::Rails("an id that is not an integer".into())),
             },
             ("DataRetentionJob", []) => self.data_retention().await,
+            ("StaleWorkSweeperJob", []) => self.stale_work_sweeper().await,
             _ => Ok(Outcome::Rails(format!(
                 "{class} with arguments Rust does not read"
             ))),

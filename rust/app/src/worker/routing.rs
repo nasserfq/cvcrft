@@ -15,7 +15,7 @@
 pub const PREFIX: &str = "rust_";
 
 /// The job classes the Rust worker can run (`RustJobRouting::CLASSES`).
-pub const CLASSES: &[&str] = &["SendOtpEmailJob", "DataRetentionJob"];
+pub const CLASSES: &[&str] = &["SendOtpEmailJob", "DataRetentionJob", "StaleWorkSweeperJob"];
 
 /// Whether the Rust worker is on: `SEERA_RUST_WORKER=on` (default off).
 pub fn enabled(env: &impl Fn(&str) -> Option<String>) -> bool {

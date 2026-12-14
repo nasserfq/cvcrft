@@ -67,6 +67,14 @@ CvGeneration and AiTranslation have partial `updated_at` indexes whose `WHERE` m
 query (`status = 'processing'`, `status IN UNFINISHED_STATUSES`); change both together.
 `CvGeneration::MAX_PROCESSING_TIME` = `STALE_AFTER + 10.minutes` (40 min) is the longest a row can stay
 unfinished; pollers use it.
+- The Rust worker can run it (`rust/app/src/worker/sweeper.rs`, switch
+  `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker):
+  the same queries, row locks, conditional updates and `fail_*!` writes in the same order, and
+  `UsageGate.refund!` as Rails makes it (the charge found by its ledger key, `Credits.grant!` of its
+  amount under `refund:<ledger key>`, user row lock). While a `sent` application waits for its charge
+  (`Sender#charge!`, `UsageGate.allow!`) the job goes back to Rails before anything is written. A
+  change to any model's `fail_stale!`/`fail_*!`, `refund_overage`, `refund!` or `MODEL_NAMES` must
+  change it too, or set the switch to `original`.
 
 ## CV generation
 

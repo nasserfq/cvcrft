@@ -611,6 +611,16 @@ deploy config are untouched. How to record and replay: `rust/README.md`.
   answers, headers, bodies, sessions, users and identities, and all 35 requests Google read are the
   same).
 
+## Worker status (AI jobs in Rust)
+
+- `AiCircuit.queue_size` and the front door's backpressure read count `rust_<queue>` with
+  `<queue>`, first, so a job that moves to the Rust worker stays under `AI_QUEUE_LIMIT`.
+- `StaleWorkSweeperJob` (`worker/sweeper.rs`): all six models' `fail_stale!`, the same locks,
+  conditional updates and `UsageGate.refund!`; a sent application waiting for its charge
+  (`UsageGate.allow!`) sends the job back to Rails untouched. Switch
+  `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB`, off with `SEERA_RUST_WORKER` (default off).
+- Checks: rust/fixtures/worker-cross-check 27/27 (A-D), cargo fmt/clippy/test, rubocop.
+
 ## Rollback (every phase)
 
 1. One route group: `RUST_ANYTHING_UNIT_<NAME>=original` in config/deploy.yml env.clear, then Deploy. One job class: `RUST_ANYTHING_JOB_<CLASS>=original`; every job: `SEERA_RUST_WORKER=off`.

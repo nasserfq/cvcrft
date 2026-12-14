@@ -1,0 +1,528 @@
+//! `StaleWorkSweeperJob#perform` (packs/ai_tools/app/jobs/stale_work_sweeper_job.rb): every
+//! model's `fail_stale!(older_than: 30.minutes.ago)`, in `MODEL_NAMES` order, each row as Rails
+//! moves it (docs/state-machines.md, StaleWorkSweeperJob):
+//!
+//! - `CvGeneration`: `processing` rows, by id, each `fail_processing!("timed out")` under the row
+//!   lock (`metadata` merged with `"error"`), then `CvGeneratorJob.refund_overage`.
+//! - `CvAnalysis`: `pending`/`processing` rows, by id, each `fail_unfinished!("timed out")` under the
+//!   row lock (`update!`: status, `error_message`, `updated_at`; its validations checked first).
+//! - `AiTranslation`: `pending`/`processing` rows, by id, each `fail_unfinished!` under the row lock
+//!   (`english_text`, `metadata` merged with `error` and `error_code: timeout`), then
+//!   `AiTranslationJob.refund_overage`.
+//! - `CvImport`, `LinkedinImport`: `fail_active!(id, "timed out")`, the conditional update, then the
+//!   `document_ai` refund under `"<kind>:<id>"`.
+//! - `JobApplications::Application`: stale `preparing` rows to `failed_fallback`
+//!   (`prepare_failed`), stale `sending` rows as `fail_stale_send` moves them.
+//!
+//! Refunds are `Billing::UsageGate.refund!`: the charge found by its ledger key, `Credits.grant!`
+//! of its amount back under `refund:<ledger key>` (`units::billing::record`, the user row lock).
+//!
+//! Rails runs the job instead (it goes back before anything is written) while a `sent` application
+//! waits for its charge: `Sender#charge!` is `UsageGate.allow!`, which Rust does not make.
+
+use std::time::{Duration, SystemTime};
+
+use serde_json::{Map, Value};
+use sqlx::{PgConnection, Row};
+
+use super::jobs::Jobs;
+use super::{Failure, Outcome};
+use crate::effects::pg::timestamp;
+
+/// `StaleWorkSweeperJob::STALE_AFTER`.
+pub const STALE_AFTER: Duration = Duration::from_secs(30 * 60);
+const MESSAGE: &str = "timed out";
+/// `JobApplications::Application::STATUSES - TERMINAL`.
+const APPLICATION_UNFINISHED: &str =
+    "('preparing', 'needs_answer', 'needs_approval', 'queued', 'sending')";
+/// `JobApplications::Application::MAX_ATTEMPTS`.
+const MAX_ATTEMPTS: i32 = 3;
+
+impl Jobs {
+    pub(super) async fn stale_work_sweeper(&self) -> Result<Outcome, Failure> {
+        let now = SystemTime::now();
+        let cutoff = timestamp(now - STALE_AFTER);
+        let charge_waiting: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM apply_applications WHERE status = 'sent' AND charge IS NULL \
+             AND sent_at < $1::timestamp LIMIT 1",
+        )
+        .bind(&cutoff)
+        .fetch_optional(&self.db)
+        .await
+        .map_err(Failure::pg)?;
+        if let Some(id) = charge_waiting {
+            return Ok(Outcome::Rails(format!(
+                "application {id} waits for Sender#charge! (UsageGate.allow!)"
+            )));
+        }
+        let counts = [
+            ("cv_generations", self.sweep_generations(&cutoff).await?),
+            ("cv_analyses", self.sweep_analyses(&cutoff).await?),
+            ("ai_translations", self.sweep_translations(&cutoff).await?),
+            (
+                "cv_imports",
+                self.sweep_imports("cv_imports", "cv_import", &cutoff)
+                    .await?,
+            ),
+            (
+                "linkedin_imports",
+                self.sweep_imports("linkedin_imports", "linkedin_import", &cutoff)
+                    .await?,
+            ),
+            (
+                "job_applications_applications",
+                self.sweep_applications(&cutoff).await?,
+            ),
+        ];
+        let line: Vec<String> = counts
+            .iter()
+            .map(|(name, count)| format!("{name}_failed={count}"))
+            .collect();
+        eprintln!("worker: [StaleWorkSweeperJob] {}", line.join(" "));
+        Ok(Outcome::Done)
+    }
+
+    async fn ids(&self, sql: &'static str, cutoff: &str) -> Result<Vec<i64>, Failure> {
+        sqlx::query_scalar(sql)
+            .bind(cutoff)
+            .fetch_all(&self.db)
+            .await
+            .map_err(Failure::pg)
+    }
+
+    /// `CvGeneration.fail_stale!`.
+    async fn sweep_generations(&self, cutoff: &str) -> Result<u64, Failure> {
+        let ids = self
+            .ids(
+                "SELECT id FROM cv_generations WHERE status = 'processing' \
+                 AND updated_at < $1::timestamp ORDER BY id",
+                cutoff,
+            )
+            .await?;
+        let mut count = 0;
+        for id in ids {
+            let mut tx = self.db.begin().await.map_err(Failure::pg)?;
+            let row = sqlx::query(
+                "SELECT status, metadata::text AS metadata, user_id FROM cv_generations \
+                 WHERE id = $1 LIMIT 1 FOR UPDATE",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(Failure::pg)?;
+            let Some(row) = row else { continue };
+            let status: Option<String> = row.get("status");
+            if status.as_deref() != Some("processing") {
+                continue;
+            }
+            let mut metadata = json_object(row.get("metadata"))?;
+            metadata.insert("error".into(), Value::from(MESSAGE));
+            sqlx::query(
+                "UPDATE cv_generations SET status = 'failed', metadata = $2::json, \
+                 updated_at = $3::timestamp WHERE id = $1",
+            )
+            .bind(id)
+            .bind(Value::Object(metadata.clone()).to_string())
+            .bind(timestamp(SystemTime::now()))
+            .execute(&mut *tx)
+            .await
+            .map_err(Failure::pg)?;
+            tx.commit().await.map_err(Failure::pg)?;
+            count += 1;
+            // `CvGeneratorJob.refund_overage(user_id, metadata)`.
+            if let Some(key) = present(metadata.get("overage_key")) {
+                let user_id: i64 = row.get("user_id");
+                self.refund(user_id, "job_based_generation", &key).await?;
+            }
+        }
+        Ok(count)
+    }
+
+    /// `CvAnalysis.fail_stale!`.
+    async fn sweep_analyses(&self, cutoff: &str) -> Result<u64, Failure> {
+        let ids = self
+            .ids(
+                "SELECT id FROM cv_analyses WHERE status IN ('pending', 'processing') \
+                 AND updated_at < $1::timestamp ORDER BY id",
+                cutoff,
+            )
+            .await?;
+        let mut count = 0;
+        for id in ids {
+            let mut tx = self.db.begin().await.map_err(Failure::pg)?;
+            let row = sqlx::query(
+                "SELECT a.status, a.original_filename, a.language, \
+                 EXISTS (SELECT 1 FROM users u WHERE u.id = a.user_id) AS user_exists \
+                 FROM cv_analyses a WHERE a.id = $1 LIMIT 1 FOR UPDATE OF a",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(Failure::pg)?;
+            let Some(row) = row else { continue };
+            let status: String = row.get("status");
+            if status != "pending" && status != "processing" {
+                continue;
+            }
+            // `update!`'s validations: `belongs_to :user`, `original_filename` present, `language`
+            // in LANGUAGES or blank. Rails raises; the row stays as it was.
+            let filename: Option<String> = row.get("original_filename");
+            let language: Option<String> = row.get("language");
+            let user_exists: bool = row.get("user_exists");
+            let language_ok = match language.as_deref() {
+                None => true,
+                Some(l) => l.trim().is_empty() || l == "ar" || l == "en",
+            };
+            if !user_exists || blank(filename.as_deref()) || !language_ok {
+                return Err(Failure::new(
+                    "ActiveRecord::RecordInvalid",
+                    "Validation failed",
+                ));
+            }
+            sqlx::query(
+                "UPDATE cv_analyses SET status = 'failed', error_message = $2, \
+                 updated_at = $3::timestamp WHERE id = $1",
+            )
+            .bind(id)
+            .bind(MESSAGE)
+            .bind(timestamp(SystemTime::now()))
+            .execute(&mut *tx)
+            .await
+            .map_err(Failure::pg)?;
+            tx.commit().await.map_err(Failure::pg)?;
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    /// `AiTranslation.fail_stale!`.
+    async fn sweep_translations(&self, cutoff: &str) -> Result<u64, Failure> {
+        let ids = self
+            .ids(
+                "SELECT id FROM ai_translations WHERE status IN ('pending', 'processing') \
+                 AND updated_at < $1::timestamp ORDER BY id",
+                cutoff,
+            )
+            .await?;
+        let mut count = 0;
+        for id in ids {
+            let mut tx = self.db.begin().await.map_err(Failure::pg)?;
+            let row = sqlx::query(
+                "SELECT status, metadata::text AS metadata, user_id FROM ai_translations \
+                 WHERE id = $1 LIMIT 1 FOR UPDATE",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(Failure::pg)?;
+            let Some(row) = row else { continue };
+            let status: Option<String> = row.get("status");
+            if !matches!(status.as_deref(), Some("pending" | "processing")) {
+                continue;
+            }
+            let mut metadata = json_object(row.get("metadata"))?;
+            metadata.insert("error".into(), Value::from(MESSAGE));
+            metadata.insert("error_code".into(), Value::from("timeout"));
+            sqlx::query(
+                "UPDATE ai_translations SET status = 'failed', english_text = $2, \
+                 metadata = $3::jsonb, updated_at = $4::timestamp WHERE id = $1",
+            )
+            .bind(id)
+            .bind(format!("Translation failed: {MESSAGE}"))
+            .bind(Value::Object(metadata.clone()).to_string())
+            .bind(timestamp(SystemTime::now()))
+            .execute(&mut *tx)
+            .await
+            .map_err(Failure::pg)?;
+            tx.commit().await.map_err(Failure::pg)?;
+            count += 1;
+            // `AiTranslationJob.refund_overage(user_id, metadata)`.
+            if let Some(kind) = present(metadata.get("overage_kind")) {
+                let user_id: i64 = row.get("user_id");
+                if !self.user_exists(user_id).await? {
+                    continue;
+                }
+                let Some(key) = present(metadata.get("job_id")) else {
+                    return Err(Failure::new("ArgumentError", "key is required"));
+                };
+                self.refund(user_id, &kind, &key).await?;
+            }
+        }
+        Ok(count)
+    }
+
+    /// `CvImport.fail_stale!` / `LinkedinImport.fail_stale!`: `fail_active!` per id, then
+    /// `refund_charge!` (`document_ai`, key `"<prefix>:<id>"`).
+    async fn sweep_imports(
+        &self,
+        table: &'static str,
+        prefix: &str,
+        cutoff: &str,
+    ) -> Result<u64, Failure> {
+        let select = format!(
+            "SELECT id FROM {table} WHERE status IN ('pending', 'processing') \
+             AND updated_at < $1::timestamp"
+        );
+        // `table` is one of this file's constants; values are bound.
+        let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(select.as_str()))
+            .bind(cutoff)
+            .fetch_all(&self.db)
+            .await
+            .map_err(Failure::pg)?;
+        let mut count = 0;
+        for id in ids {
+            if self.fail_active(table, prefix, id, MESSAGE).await? {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    /// `CvImport.fail_active!(id, message)` / `LinkedinImport.fail_active!`: the conditional update,
+    /// then `refund_charge!` (`document_ai`, key `"<prefix>:<id>"`). Whether it changed the row.
+    pub(super) async fn fail_active(
+        &self,
+        table: &str,
+        prefix: &str,
+        id: i64,
+        message: &str,
+    ) -> Result<bool, Failure> {
+        let update = format!(
+            "UPDATE {table} SET status = 'failed', error_message = $2, updated_at = $3::timestamp \
+             WHERE id = $1 AND status IN ('pending', 'processing') RETURNING user_id"
+        );
+        // `table` is `cv_imports` or `linkedin_imports`; values are bound.
+        let user_id: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(update.as_str()))
+            .bind(id)
+            .bind(message)
+            .bind(timestamp(SystemTime::now()))
+            .fetch_optional(&self.db)
+            .await
+            .map_err(Failure::pg)?;
+        let Some(user_id) = user_id else {
+            return Ok(false);
+        };
+        if !self.user_exists(user_id).await? {
+            // `find_by(id:)&.refund_charge!` calls `user.id` on a missing user.
+            return Err(Failure::new(
+                "NoMethodError",
+                "undefined method 'id' for nil",
+            ));
+        }
+        self.refund(user_id, "document_ai", &format!("{prefix}:{id}"))
+            .await?;
+        Ok(true)
+    }
+
+    /// `JobApplications::Application.fail_stale!` without its charging part (see the module).
+    async fn sweep_applications(&self, cutoff: &str) -> Result<u64, Failure> {
+        let mut count = 0;
+        let preparing = self
+            .ids(
+                "SELECT id FROM apply_applications WHERE status = 'preparing' \
+                 AND updated_at < $1::timestamp ORDER BY id",
+                cutoff,
+            )
+            .await?;
+        for id in preparing {
+            if self.application_fallback(id, "prepare_failed").await? {
+                count += 1;
+            }
+        }
+        let sending: Vec<(i64, bool, i32)> = sqlx::query_as(
+            "SELECT id, submit_clicked_at IS NOT NULL, attempts FROM apply_applications \
+             WHERE status = 'sending' AND claimed_at < $1::timestamp ORDER BY id",
+        )
+        .bind(cutoff)
+        .fetch_all(&self.db)
+        .await
+        .map_err(Failure::pg)?;
+        for (id, clicked, attempts) in sending {
+            let moved = if clicked {
+                self.application_fallback(id, "unconfirmed").await?
+            } else {
+                let set = if attempts >= MAX_ATTEMPTS {
+                    "status = 'failed_fallback', error_code = 'timeout'"
+                } else {
+                    "status = 'queued', claimed_at = NULL"
+                };
+                let sql = format!(
+                    "UPDATE apply_applications SET {set}, updated_at = $2::timestamp \
+                     WHERE id = $1 AND status = 'sending' AND submit_clicked_at IS NULL"
+                );
+                // `set` is one of the two constants above; values are bound.
+                sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                    .bind(id)
+                    .bind(timestamp(SystemTime::now()))
+                    .execute(&self.db)
+                    .await
+                    .map_err(Failure::pg)?
+                    .rows_affected()
+                    == 1
+            };
+            if moved {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    /// `Application#fallback!(code)`: `transition!(from: STATUSES - TERMINAL, to: "failed_fallback",
+    /// error_code:, hold: nil)`.
+    async fn application_fallback(&self, id: i64, code: &str) -> Result<bool, Failure> {
+        let sql = format!(
+            "UPDATE apply_applications SET error_code = $2, hold = NULL, status = 'failed_fallback', \
+             updated_at = $3::timestamp WHERE id = $1 AND status IN {APPLICATION_UNFINISHED}"
+        );
+        let done = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(id)
+            .bind(code)
+            .bind(timestamp(SystemTime::now()))
+            .execute(&self.db)
+            .await
+            .map_err(Failure::pg)?
+            .rows_affected();
+        Ok(done == 1)
+    }
+
+    pub(super) async fn user_exists(&self, user_id: i64) -> Result<bool, Failure> {
+        let found: Option<i32> = sqlx::query_scalar("SELECT 1 FROM users WHERE id = $1 LIMIT 1")
+            .bind(user_id)
+            .fetch_optional(&self.db)
+            .await
+            .map_err(Failure::pg)?;
+        Ok(found.is_some())
+    }
+
+    /// `Billing::UsageGate.refund!(user, kind, key:)`: the charge under
+    /// `overage:<kind>:<user id>:<key>`, given back once (`Credits.grant!`, reason `refund`, key
+    /// `refund:<ledger key>`). Nothing when the user is gone or nothing was charged.
+    pub(super) async fn refund(
+        &self,
+        user_id: i64,
+        kind: &str,
+        key: &str,
+    ) -> Result<bool, Failure> {
+        if !self.user_exists(user_id).await? {
+            return Ok(false);
+        }
+        let ledger_key = format!("overage:{kind}:{user_id}:{key}");
+        let charge: Option<(i64, i32)> = sqlx::query_as(
+            "SELECT id, amount FROM credit_ledger_entries WHERE idempotency_key = $1 \
+             AND user_id = $2 LIMIT 1",
+        )
+        .bind(&ledger_key)
+        .bind(user_id)
+        .fetch_optional(&self.db)
+        .await
+        .map_err(Failure::pg)?;
+        let Some((charge_id, amount)) = charge else {
+            return Ok(false);
+        };
+        let refund = amount
+            .checked_neg()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| Failure::new("ArgumentError", "amount must be positive"))?;
+        let metadata =
+            serde_json::json!({"kind": kind, "refunded_entry_id": charge_id}).to_string();
+        let mut tx = self.db.begin().await.map_err(Failure::pg)?;
+        let conn: &mut PgConnection = &mut tx;
+        crate::units::billing::record(
+            conn,
+            user_id,
+            refund,
+            "refund",
+            &format!("refund:{ledger_key}"),
+            &metadata,
+            SystemTime::now(),
+        )
+        .await
+        .map_err(Failure::pg)?;
+        tx.commit().await.map_err(Failure::pg)?;
+        Ok(true)
+    }
+}
+
+/// `(metadata || {})` of a json/jsonb column read as text: `Err` for a value Ruby cannot `merge`.
+fn json_object(text: Option<String>) -> Result<Map<String, Value>, Failure> {
+    let value = match text {
+        None => Value::Null,
+        Some(text) => serde_json::from_str(&text)
+            .map_err(|e| Failure::new("JSON::ParserError", e.to_string()))?,
+    };
+    match value {
+        Value::Null => Ok(Map::new()),
+        Value::Object(map) => Ok(map),
+        _ => Err(Failure::new(
+            "NoMethodError",
+            "undefined method 'merge' for a metadata that is not a Hash",
+        )),
+    }
+}
+
+/// Ruby's `value.presence`, as the string a key is built from (`to_s`): `None` for nil, false,
+/// a blank string or an empty collection.
+pub(super) fn present(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::Null | Value::Bool(false) => None,
+        Value::String(s) if s.trim().is_empty() => None,
+        Value::String(s) => Some(s.clone()),
+        Value::Array(a) if a.is_empty() => None,
+        Value::Object(o) if o.is_empty() => None,
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(true) => Some("true".into()),
+        // An array or hash key: Ruby's `to_s` of it is not JSON; no such key is ever written.
+        _ => None,
+    }
+}
+
+fn blank(value: Option<&str>) -> bool {
+    value.is_none_or(|s| s.trim().is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_presence_as_ruby_does() {
+        assert_eq!(present(None), None);
+        assert_eq!(present(Some(&Value::Null)), None);
+        assert_eq!(present(Some(&Value::from("  "))), None);
+        assert_eq!(present(Some(&Value::from("k1"))), Some("k1".into()));
+        assert_eq!(present(Some(&Value::from(7))), Some("7".into()));
+        assert_eq!(present(Some(&Value::from(false))), None);
+    }
+
+    #[test]
+    fn merges_into_metadata_as_ruby_does() {
+        assert!(json_object(None).unwrap().is_empty());
+        assert!(json_object(Some("null".into())).unwrap().is_empty());
+        let mut map = json_object(Some(r#"{"error":"x","overage_key":"k"}"#.into())).unwrap();
+        map.insert("error".into(), Value::from(MESSAGE));
+        assert_eq!(
+            Value::Object(map).to_string(),
+            r#"{"error":"timed out","overage_key":"k"}"#
+        );
+        assert!(json_object(Some("[1]".into())).is_err());
+    }
+
+    /// The job's constants, as stale_work_sweeper_job.rb and application.rb say.
+    #[test]
+    fn reads_the_ruby_constants() {
+        let job = include_str!("../../../../packs/ai_tools/app/jobs/stale_work_sweeper_job.rb");
+        assert!(job.contains("STALE_AFTER = 30.minutes"));
+        assert!(job.contains(
+            "MODEL_NAMES = %w[CvGeneration CvAnalysis AiTranslation CvImport LinkedinImport JobApplications::Application]"
+        ));
+        let app = include_str!(
+            "../../../../packs/job_applications/app/models/job_applications/application.rb"
+        );
+        assert!(app.contains(
+            "STATUSES = %w[preparing needs_answer needs_approval queued sending sent failed_fallback skipped]"
+        ));
+        assert!(app.contains("TERMINAL = %w[sent failed_fallback skipped]"));
+        assert!(app.contains(&format!("MAX_ATTEMPTS = {MAX_ATTEMPTS}\n")));
+        assert_eq!(STALE_AFTER.as_secs(), 1800);
+    }
+}
