@@ -57,19 +57,21 @@ struct Copy {
 fn copy() -> &'static Copy {
     static COPY: OnceLock<Copy> = OnceLock::new();
     COPY.get_or_init(|| {
+        // Read from the repository at first use, as other units read config/: the image's
+        // front-door build stage has only rust/app.
+        let read = |name: &str| {
+            let path = std::path::Path::new(crate::original::ROOT)
+                .join("config/locales")
+                .join(name);
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        };
         let load = |text: &str, locale: &str| {
             let docs = YamlLoader::load_from_str(text).expect("config/locales/emails.*.yml");
             docs[0][locale]["emails"].clone()
         };
         Copy {
-            ar: load(
-                include_str!("../../../../config/locales/emails.ar.yml"),
-                "ar",
-            ),
-            en: load(
-                include_str!("../../../../config/locales/emails.en.yml"),
-                "en",
-            ),
+            ar: load(&read("emails.ar.yml"), "ar"),
+            en: load(&read("emails.en.yml"), "en"),
         }
     })
 }
