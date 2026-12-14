@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# GET /resumes/:id/generate_pdf where Rust draws the PDF, through the front door with the PDF units
+# off (Rails answers) and on (Rust answers): the same status, headers, cookies and session
+# (pdf_render/http_check.rb), then the same pages, text runs and positions (pdf_render/compare.rb).
+# The replay cannot check these cases: their PDF bytes differ by design (rust/README.md, CV PDFs).
+#
+#   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/pdf-http-cross-check [REPORT.json]
+#
+# Starts two front doors (rust/front-door, the release build unless SEERA_BIN says otherwise) on
+# the recording database (DATABASE_NAME, default cvcraft_rust_record), seeded by seed_pdf.rb, and
+# stops them. Needs psql and pdftoppm (poppler-utils).
+set -euo pipefail
+# seed_pdf.rb writes the session cookies with rust/rails-server's dummy key, which http_check.rb reads.
+unset SECRET_KEY_BASE
+cd "$(dirname "$0")/../.."
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+
+dir=$(mktemp -d)
+pids=()
+trap 'for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done; rm -rf "$dir"' EXIT
+
+RAILS_LOG_LEVEL=error rust/rails-server --runner rust/fixtures/seed_pdf.rb --drawn "$dir/drawn.jsonl"
+
+# A front door on a free port, its environment given before it; sets `port`. Not in a subshell,
+# so the trap stops it.
+start() {
+  local log server
+  port=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
+  log="$dir/front-door-$port.log"
+  env "$@" rust/front-door "$port" >"$log" 2>&1 &
+  server=$!
+  pids+=("$server")
+  for _ in $(seq 120); do
+    if curl -fsS -o /dev/null "http://127.0.0.1:$port/up" 2>/dev/null; then break; fi
+    if ! kill -0 "$server" 2>/dev/null; then cat "$log" >&2; exit 1; fi
+    sleep 1
+  done
+}
+start RUST_ANYTHING_UNIT_RESUME_PDF=original RUST_ANYTHING_UNIT_CV_GENERATION_PDF=original
+rails_port=$port
+start
+rust_port=$port
+if grep -E "UNIT_RESUME_PDF off" "$dir/front-door-$rust_port.log"; then exit 1; fi
+
+cache="${DATABASE_URL%/}/${CACHE_DATABASE_NAME:-cvcraft_production_cache}"
+ruby rust/fixtures/pdf_render/http_check.rb "$dir/drawn.jsonl" "http://127.0.0.1:$rails_port" \
+  "http://127.0.0.1:$rust_port" "$dir/pdfs" "$cache"
+echo "Of these, the front door left to Rails:"
+grep "RESUME_PDF: résumé" "$dir/front-door-$rust_port.log" | sort | uniq -c || echo "  none"
+bundle exec ruby rust/fixtures/pdf_render/compare.rb "$dir/pdfs/rails" "$dir/pdfs/rust" ${1:+"$1"}

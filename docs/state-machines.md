@@ -94,6 +94,11 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Stale PDFs: `download_pdf`/`view_pdf` call `CvGenerationPdfRegenerator.refresh_if_stale`, which redraws a
   completed generation whose `metadata["pdf_version"]` isn't `CvGenerator::PdfRenderer::VERSION` (no AI, no
   charge, status unchanged); a failed redraw keeps serving the old PDF.
+- The Rust front door (`rust/app/src/units/cv_generation_pdf.rs`, switch
+  `RUST_ANYTHING_UNIT_CV_GENERATION_PDF`) sends a stored PDF only when `refresh_if_stale` would not redraw
+  it; a stale one (and so every redraw, the only write on these routes) goes to Rails. It writes nothing,
+  charges nothing and changes no status. A change to `stale?`, `PdfRenderer::VERSION` or the metadata
+  keys must change it too, or set the switch to `original` (rust/README.md, CV PDFs).
 - The Rust front door (`rust/app/src/units/ai_writes/generations.rs`, switch
   `RUST_ANYTHING_UNIT_AI_GENERATE`) makes three of these transitions for users with billing off and no
   coupon: new → processing (JSON `create`: free use, the row with its `metadata` as the `json` column
@@ -198,6 +203,11 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 
 - `save_draft` never turns a finished resume back into a draft. Saving renders no PDF; PDFs are drawn
   on request by `Api::TranslationsController#export_pdf` → `CvBuilderPdfJob#perform` (inline).
+- `GET /resumes/:id/generate_pdf` draws the saved résumé's PDF (`ResumePdfService`): no row is written,
+  nothing is charged; it counts in the `pdf` rate limit (10 a minute per user, Solid Cache, plain-text
+  429). A preview of a résumé with draft data first saves the draft into it (`ResumeDraftSync`). The
+  Rust front door (`rust/app/src/units/resume_pdf.rs`, switch `RUST_ANYTHING_UNIT_RESUME_PDF`) draws it
+  too, counting the same rate limit, and leaves that preview to Rails.
 - Background writers (translation job) must not fail on a draft's missing fields; see AI translation.
 - The Rust front door (`rust/app/src/units/resume_drafts.rs`, switch `RUST_ANYTHING_UNIT_RESUME_DRAFTS`)
   also serves autosave and open a draft, with the same lock, 409 rule and model validations, and sends

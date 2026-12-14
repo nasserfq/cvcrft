@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The CV PDFs Rust draws (rust/app/src/cv_pdf/) against Prawn's (Rails), for every résumé of
+# rust/fixtures/seed_pdf.rb in every ATS template: same pages, same text runs in the same order
+# (pdf-reader), positions within 0.01 pt, and page 1's pixels (pdftoppm). Fails on any difference.
+#
+#   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/pdf-render-cross-check [REPORT.json]
+#
+# Seeds the recording database (DATABASE_NAME, default cvcraft_rust_record) as rust/rails-server
+# does. Needs pdftoppm (poppler-utils).
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+
+RAILS_LOG_LEVEL=error rust/rails-server --runner rust/fixtures/seed_pdf.rb --rails "$dir/rails"
+
+# rust/rails-server's way from DATABASE_URL to database.yml's variables, for the Rust test.
+rest="${DATABASE_URL#*://}"
+rest="${rest%%/*}"
+credentials="${rest%@*}"
+host="${rest##*@}"
+(
+  cd rust/app
+  DATABASE_USER="${credentials%%:*}" CVCRAFT_DATABASE_PASSWORD="${credentials#*:}" \
+    DATABASE_HOST="${host%%:*}" DATABASE_PORT="${host##*:}" \
+    DATABASE_NAME="${DATABASE_NAME:-cvcraft_rust_record}" PDF_RENDER_DIR="$dir/rust" \
+    cargo test -q cv_pdf::tests::dump_pdfs -- --ignored --exact >/dev/null
+)
+
+bundle exec ruby rust/fixtures/pdf_render/compare.rb "$dir/rails" "$dir/rust" ${1:+"$1"}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Seeds the recording database again (fixtures/seed.rb with billing.rb, seed_ai.rb,
-# seed_coach.rb, as bin/rust-record does): bin/rust-record's --db-reset, run before every start of
+# seed_coach.rb, seed_pdf.rb, as bin/rust-record does): bin/rust-record's --db-reset, run before every start of
 # Rails in record and replay, so the write cases always start from the same rows. All three:
 # seed.rb deletes and inserts its users again, which takes the Coach chats of its Arabic user with
 # them (cascade). The landing is rendered again once the users are reset (seed.rb --warm-home), as
@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 : "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
-for seed in seed seed_ai seed_coach; do
+for seed in seed seed_ai seed_coach seed_pdf; do
   RAILS_LOG_LEVEL=error rust/rails-server --runner "rust/fixtures/$seed.rb"
 done
 # The email code cases' users, codes, rate limits and jobs (fixtures/otp_state.rb), after the seeds

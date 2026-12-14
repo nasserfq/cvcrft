@@ -1136,6 +1136,42 @@ rust/fixtures/coach_writes.rb --inputs`); 51 are Rust's, 16 Rails' on purpose (l
 right column).
 
 
+## CV PDFs
+
+The builder's PDF and the stored PDFs of AI generations. `app/src/cv_pdf/` draws a résumé as
+`ResumePdfService` and Prawn 2.5 draw it, in all eleven ATS styles (`AtsStylePresets`, the legacy
+`Classic01` for `original_classic`): Prawn's text layout (ttfunk's integer widths and kerning,
+`LineWrap`, `Arranger`, `Text::Box`, stretchy bounding boxes, page breaks) and the templates line by
+line. The font is the one Rails embeds (`PdfFonts`: Liberation Sans regular and bold from
+`vendor/fonts/liberation-sans`), embedded as a subset (`subsetter`) with `ToUnicode`, so the text
+is selectable and searchable and the PDF opens on iPhone; no built-in Helvetica.
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| `GET /resumes/:id/generate_pdf` (`units/resume_pdf.rs`, `RUST_ANYTHING_UNIT_RESUME_PDF`): the user, `set_resume` (404, the English summary), the `pdf` rate limit (10 a minute in Solid Cache, the plain-text 429 in the user's language), `template` and its fallbacks, `send_data` with the filename and disposition | a HEAD; `preview=true` for a résumé with draft data (`ResumeDraftSync` writes); a filename that is not ASCII; text `PdfText.sanitize` would change (Arabic, control characters, anything outside Windows-1252); dates only `Date.parse` reads; sorts with ties Ruby could order either way; `skill_names` that are not strings; summaries that look like JSON |
+| `GET /cv_generations/:id/download_pdf`, `view_pdf`, `preview`, `preview_resume` (`units/cv_generation_pdf.rs`, `RUST_ANYTHING_UNIT_CV_GENERATION_PDF`): the stored PDF as it is, the headers (`Accept-Ranges` for view), the `regenerate` redirect, the missing-PDF redirect with its alert, 404s | a HEAD; a stale PDF (`refresh_if_stale` redraws and writes the row); metadata that is not an object; `pdf_data` that is not strict Base64 by line; a filename that is not an ASCII string |
+
+What differs from Rails by design: the bytes of a PDF Rust draws, and so its `ETag` and
+`Content-Length`. Its pages, text, order, positions, sizes, font and colours are Prawn's. Nothing
+on these routes is charged or refunded (`docs/state-machines.md`).
+
+Checked: `fixtures/pdf-render-cross-check` draws every résumé of `fixtures/seed_pdf.rb` in every
+style with Rails and Rust and compares them with pdf-reader (pages, text runs in order, x/y within
+0.01 pt, sizes) and page 1's pixels (pdftoppm): 143 cases, 104 drawn by Rust, 39 left to Rails, 0
+different, worst dx/dy 0.0000, 0.00000 of pixels different. `fixtures/pdf-http-cross-check` sends
+the requests whose PDF Rust draws (`seed_pdf.rb --drawn`, 61) to a front door with both switches
+`original` and to one with them on: the same status, headers (but `ETag`, `Content-Length`),
+cookies and decrypted session, and the same PDFs by the same measures. Both run in
+`fixtures/cross-check`.
+
+Recording: `fixtures/seed_pdf.rb` (in `bin/rust-record` and `db-reset.sh`) seeds three users, 13
+résumés and 11 generations with stored PDFs. The replay cannot compare a PDF Rust draws (binary
+bodies are compared byte for byte, and normalizers do not apply to them), so `inputs/resume_pdf.jsonl`
+(`seed_pdf.rb --inputs`, 44 cases) holds only answers that are the same bytes from both: the stored
+PDFs, the PDFs Rails draws, the redirects, the 404s and the 429 Rust gives (after ten PDFs Rails
+drew for the same user); the drawn ones are the HTTP cross-check's. The file sorts after
+`public.jsonl`, so the landing cases still run within the 10 minutes its warmed fragments last.
+
 ## Worker
 
 `seera worker` (`app/src/worker/`) is a Sidekiq-compatible worker for the job classes ported to
