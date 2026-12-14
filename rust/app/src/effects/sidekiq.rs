@@ -150,11 +150,18 @@ impl Redis {
 }
 
 impl Redis {
-    /// `Sidekiq::Queue.new(queue).size`: `LLEN queue:<queue>`, which `AiCircuit.queue_size` reads.
+    /// `AiCircuit.queue_size(queue)`: `LLEN queue:<queue>` plus `LLEN queue:rust_<queue>` (the
+    /// Rust worker's twin of the queue, `crate::worker::routing::PREFIX`), as Rails counts both.
     pub async fn queue_size(&self, queue: &str) -> Result<i64, String> {
         let list = format!("queue:{queue}");
-        let replies = self.integers(&[vec![b"LLEN", list.as_bytes()]]).await?;
-        Ok(replies[0])
+        let twin = format!("queue:{}{queue}", crate::worker::routing::PREFIX);
+        let replies = self
+            .integers(&[
+                vec![b"LLEN", list.as_bytes()],
+                vec![b"LLEN", twin.as_bytes()],
+            ])
+            .await?;
+        Ok(replies.iter().sum())
     }
 
     /// Runs `commands` one after another on one connection (after `AUTH` and `SELECT`), each

@@ -54,7 +54,8 @@ States: closed → open (5 provider failures — throttling, 5xx, timeouts, lost
 - Regenerate runs inline: an `OpenError` refunds, releases the claim and shows `ux_i18n.ai_busy`.
 - The Rust front door's AI requests (`rust/app/src/units/ai_writes/`) read the same state before
   answering: the `ai_circuit:open_until` Solid Cache row (an expired one deleted, as `Rails.cache.read`
-  does) and `LLEN queue:<queue>` against `AI_QUEUE_LIMIT`. They never write the breaker. A change to
+  does) and `LLEN queue:<queue>` plus `LLEN queue:rust_<queue>` (the Rust worker's twin, which
+  `AiCircuit.queue_size` counts too) against `AI_QUEUE_LIMIT`. They never write the breaker. A change to
   `OPEN_KEY`, the cache format or `busy?` must change them too.
 
 ## StaleWorkSweeperJob

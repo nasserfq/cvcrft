@@ -1192,9 +1192,9 @@ Not ported yet, and why: `StaleWorkSweeperJob` (refunds through `UsageGate`, and
 (`AiTranslationJob`, `CvAnalysisJob`, `CvImportJob`, `CvGeneratorJob`, `JobApplications::MatchJob`,
 `SendJob`: Bedrock's SigV4 clients, prompts, the breaker and the PDF renderer), `Coach::TurnJob`
 (streaming and the Action Cable broadcast) and the rest (`SloCheckJob`, the Seera Apply fetch and
-dispatch, `CvBuilderPdfJob`, the admin's load tests) stay in Rails. Before an AI job moves,
-`AiCircuit.queue_size` (and the front door's `LLEN queue:<queue>`) must count its `rust_` queue
-too, or the backpressure limit stops seeing it.
+dispatch, `CvBuilderPdfJob`, the admin's load tests) stay in Rails. `AiCircuit.queue_size` and
+the front door's backpressure read (`effects::sidekiq::Redis::queue_size`) count `rust_<queue>` with
+`<queue>`, so an AI job that moves to Rust stays under `AI_QUEUE_LIMIT`.
 
 ## Buying over HTTPS
 

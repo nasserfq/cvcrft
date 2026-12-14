@@ -9,7 +9,8 @@ require "sidekiq/api"
 # (Solid Cache in production), so web and Sidekiq share it.
 #
 # Backpressure: `busy?` is also true when the Sidekiq queue an AI job uses has
-# more than AI_QUEUE_LIMIT jobs waiting.
+# more than AI_QUEUE_LIMIT jobs waiting (with its `rust_` twin, which the Rust
+# worker reads).
 module AiCircuit
   FAILURE_LIMIT = 5
   WINDOW = 60.seconds
@@ -84,13 +85,16 @@ module AiCircuit
     ENV.fetch("AI_QUEUE_LIMIT", DEFAULT_QUEUE_LIMIT).to_i
   end
 
-  # Jobs waiting in a Sidekiq queue. In Sidekiq's fake test mode the queue is
-  # the in-memory array. Redis down counts as empty: backpressure never blocks
-  # on its own outage (the enqueue then fails and refunds as before).
+  # Jobs waiting in a Sidekiq queue, its Rust worker twin included
+  # (`rust_<queue>`, lib/rust_job_routing.rb): a job of a class the Rust
+  # worker owns waits there instead. In Sidekiq's fake test mode the queues
+  # are the in-memory arrays. Redis down counts as empty: backpressure never
+  # blocks on its own outage (the enqueue then fails and refunds as before).
   def queue_size(queue)
-    return Sidekiq::Queues[queue.to_s].size if defined?(Sidekiq::Testing) && Sidekiq::Testing.fake?
+    names = [ queue.to_s, "#{RustJobRouting::PREFIX}#{queue}" ]
+    return names.sum { |name| Sidekiq::Queues[name].size } if defined?(Sidekiq::Testing) && Sidekiq::Testing.fake?
 
-    Sidekiq::Queue.new(queue.to_s).size
+    names.sum { |name| Sidekiq::Queue.new(name).size }
   rescue RedisClient::Error => e
     Rails.logger.warn("[AiCircuit] queue size unknown: #{e.class}")
     0
