@@ -82,6 +82,11 @@ env:
     # Rust front door (rust/README.md): "off" starts Thruster and Puma on port
     # 80 as before. One Rust route back to Rails: RUST_ANYTHING_UNIT_<NAME>: original.
     SEERA_FRONT_DOOR: "on"
+    # Rust worker (rust/app/src/worker) runs the ported Sidekiq jobs beside Sidekiq;
+    # "off" (or one class back: RUST_ANYTHING_JOB_<CLASS>: original) returns them to Rails.
+    SEERA_RUST_WORKER: "on"
+    # /cable (coach live replies) in Rust; "original" returns it to Rails.
+    RUST_ANYTHING_UNIT_CABLE: rust
     # Sentry DSNs are meant to be public (they only allow sending events).
     SENTRY_DSN: https://058e816b8430efc0f1c2913d87129bc8@o4512250318618624.ingest.us.sentry.io/4512250323140608
 
