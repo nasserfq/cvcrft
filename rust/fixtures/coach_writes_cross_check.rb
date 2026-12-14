@@ -192,7 +192,8 @@ module CoachWritesCrossCheck
     end
     received = []
     deadline = Time.now + 15
-    until received.any? { |m| m["type"] == "done" } || Time.now > deadline
+    # Action Cable may deliver `done` before the last chunk (the job says so), so wait for both.
+    until (received.any? { |m| m["type"] == "done" } && received.any? { |m| m["type"] == "chunk" }) || Time.now > deadline
       frame = read_frame(socket, deadline)
       next unless frame
 
