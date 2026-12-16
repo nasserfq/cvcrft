@@ -1,0 +1,198 @@
+{#
+  packs/ai_tools/app/views/cv_generations/new.html.erb (CvGenerationsController#new), without a flash;
+  its content_for :head is cv_generations/_new_head.html.
+#}
+{% set muted = "color: rgb(var(--sr-ink-rgb) / 0.7)" %}
+
+<div dir="{{ dir }}" class="sr-page relative overflow-clip leading-relaxed" style="color: var(--sr-ink); animation-name: sr-riseUp">
+  <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
+    {{ "" }}
+
+    <!-- Header -->
+    <header class="flex flex-col items-center text-center gap-5">
+      <span class="glass-soft sr-up inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="animation-delay: 0s; color: rgb(var(--sr-ink-rgb) / 0.9)">
+        <span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>
+        {{ t('cv_generation.badge') }}
+      </span>
+      <h1 class="m-0 font-semibold" style="font-size: clamp(34px, 4.6vw, 56px); line-height: 1.15; letter-spacing: -0.02em">
+        {% set words = t('cv_generation.title') | words %}
+        {%+ for word in words %}<span class="sr-w" style="{{ 'color: var(--sr-main-text); ' if loop.last and words | length > 1 else '' }}animation-delay: {{ loop.index0 | delay }}s">{{ word }}</span> {% endfor +%}
+      </h1>
+      <p class="sr-up m-0 font-light text-[17px] max-w-[56ch]" style="animation-delay: .35s; {{ muted }}">{{ t('cv_generation.description') }}</p>
+    </header>
+
+        <div id="cv-generation-results"{% if prefill_job_title %} data-prefill-job-title="{{ prefill_job_title }}"{% endif %}>
+          <div id="cv-generation-bootstrapping" class="glass sr-up rounded-[32px] py-14 px-6 flex flex-col items-center gap-4 text-center" style="animation-delay: .45s" role="status">
+            <span class="glass-soft sr-float w-14 h-14 rounded-2xl flex items-center justify-center" style="color: var(--sr-main-text)">
+              <svg class="sr-spin" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 019 9"></path><circle cx="12" cy="12" r="9" stroke-opacity="0.2"></circle></svg>
+            </span>
+            <p class="m-0 text-[15px]" style="color: rgb(var(--sr-ink-rgb) / 0.7)">{{ t('cv_generation.loading_data') }}</p>
+          </div>
+</div>        <div id="cvgen-progress-home" hidden>
+          {%+ with progress = {
+                "id": "cvgen-progress",
+                "dir": "ltr" if locale == "en" else "rtl",
+                "badge": t('cv_generation.badge'),
+                "title": t('cv_generation.generating_cv'),
+                "subtitle": t('cv_generation.please_wait'),
+                "steps": [
+                  {"label": "Reading your resume" if locale == "en" else "قراءة سيرتك الذاتية", "at": 0},
+                  {"label": "Matching the job description" if locale == "en" else "مطابقة الوصف الوظيفي", "at": 15},
+                  {"label": "Writing your tailored CV" if locale == "en" else "كتابة السيرة المخصصة", "at": 40},
+                  {"label": "Building the PDF" if locale == "en" else "تجهيز ملف PDF", "at": 85}
+                ],
+                "error_title": t('cv_generation.error_occurred'),
+                "error_text": t('cv_generation.unknown_error'),
+                "retry_label": t('cv_generation.create_resume'),
+                "retry_href": "/cv_generations/new"
+              } %}{% include "shared/_ai_progress.html" %}{% endwith +%}
+        </div>
+      </div>
+      <!-- Pass translations to JavaScript -->
+      <script>
+        window.CV_GENERATION_MAX_WAIT_SECONDS = {{ max_wait_seconds }};
+        window.CV_TRANSLATIONS = {
+          job_description_label: "{{ t('cv_generation.job_description_label') | j }}",
+          job_description_placeholder: "{{ t('cv_generation.job_description_placeholder') | j }}",
+          select_resume_label: "{{ t('cv_generation.select_resume_label') | j }}",
+          no_resumes: "{{ t('cv_generation.no_resumes') | j }}",
+          create_resume: "{{ t('cv_generation.create_resume') | j }}",
+          error_occurred: "{{ t('cv_generation.error_occurred') | j }}",
+          unknown_error: "{{ t('cv_generation.unknown_error') | j }}",
+          render_error: "{{ t('cv_generation.render_error') | j }}",
+          generating: "{{ t('cv_generation.generating') | j }}",
+          max_reached: "{{ t('cv_generation.max_reached', max='{max}') | j }}",
+          generating_cv: "{{ t('cv_generation.generating_cv') | j }}",
+          please_wait: "{{ t('cv_generation.please_wait') | j }}",
+          selected: "{{ t('cv_generation.selected') | j }}",
+          job_description_prefix: "{{ t('cv_generation.job_description_prefix') | j }}",
+          cv_created_success: "{{ t('cv_generation.cv_created_success') | j }}",
+          delete: "{{ t('cv_generation.delete') | j }}",
+          pdf_ready: "{{ t('cv_generation.pdf_ready') | j }}",
+          new_professional_summary: "{{ t('cv_generation.new_professional_summary') | j }}",
+          preview_pdf: "{{ t('cv_generation.preview_pdf') | j }}",
+          download_pdf: "{{ t('cv_generation.download_pdf') | j }}",
+          pdf_not_available: "{{ t('cv_generation.pdf_not_available') | j }}",
+          pdf_not_generated: "{{ t('cv_generation.pdf_not_generated') | j }}",
+          error_prefix: "{{ t('cv_generation.error_prefix') | j }}",
+          cv_preview: "{{ t('cv_generation.cv_preview') | j }}",
+          close: "{{ t('cv_generation.close') | j }}",
+          loading_pdf: "{{ t('cv_generation.loading_pdf') | j }}",
+          open_in_new_window: "{{ t('cv_generation.open_in_new_window') | j }}",
+          download_failed: "{{ t('cv_generation.download_failed') | j }}",
+          generated_cv_name: "{{ t('cv_generation.generated_cv_name', id='{id}') | j }}",
+          not_specified: "{{ t('cv_generation.not_specified') | j }}",
+          ai_generated_content: "{{ t('cv_generation.ai_generated_content') | j }}",
+          delete_confirm: "{{ t('cv_generation.delete_confirm') | j }}",
+          delete_failed: "{{ t('cv_generation.delete_failed') | j }}",
+          delete_error: "{{ t('cv_generation.delete_error') | j }}",
+          delete_generated_confirm: "{{ t('cv_generation.delete_generated_confirm') | j }}",
+          delete_generated_failed: "{{ t('cv_generation.delete_generated_failed') | j }}",
+          delete_generated_error: "{{ t('cv_generation.delete_generated_error') | j }}",
+          max_limit_reached: "{{ t('cv_generation.max_limit_reached', max='{max}') | j }}",
+          loading_data: "{{ t('cv_generation.loading_data') | j }}",
+          ai_generated: "{{ t('cv_generation.ai_generated') | j }}",
+          last_generated: "{{ t('cv_generation.last_generated') | j }}",
+          pdf_available: "{{ t('cv_generation.pdf_available') | j }}",
+          processing: "{{ t('cv_generation.processing') | j }}",
+          generation_failed: "{{ t('cv_generation.generation_failed') | j }}",
+          professional_summary: "{{ t('cv_generation.professional_summary') | j }}",
+          cv_builder_resume: "{{ t('cv_generation.cv_builder_resume') | j }}",
+          ready_to_enhance: "{{ t('cv_generation.ready_to_enhance') | j }}",
+          created_on: "{{ t('cv_generation.created_on') | j }}",
+          basic_resume: "{{ t('cv_generation.basic_resume') | j }}",
+          preview: "{{ t('cv_generation.preview') | j }}",
+          download: "{{ t('cv_generation.download') | j }}",
+          ats_template_label: "{{ t('cv_generation.ats_template_label') | j }}",
+          preview_template: "{{ t('cv_generation.preview_template') | j }}",
+          use_template: "{{ t('cv_generation.use_template') | j }}",
+          select_resume_and_job: "{{ t('cv_generation.select_resume_and_job') | j }}",
+          toast_close: "{{ t('cv_generation_toast.close') | j }}",
+          get_more_credits: "{{ t('cv_generation_toast.get_more_credits') | j }}"
+        };
+        window.CV_ATS_TEMPLATES = {{ ats_templates_json | safe }};
+        window.CV_DEFAULT_ATS_TEMPLATE = {{ default_ats_template_json | safe }};
+      </script>
+      <!-- Glass toast: replaces window.alert() on this standalone page -->
+      <div id="cv-toast-region" class="fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4 pointer-events-none"></div>
+      <script>
+        window.cvSafeUrl = function (url) {
+          // Only same-origin paths or http(s) URLs; never javascript: or data:.
+          if (typeof url !== 'string' || !url.trim()) return null;
+          try {
+            const parsed = new URL(url, window.location.origin);
+            return (parsed.protocol === 'https:' || parsed.protocol === 'http:') ? parsed.href : null;
+          } catch (_) {
+            return null;
+          }
+        };
+
+        window.cvToast = function (message, options) {
+          const opts = options || {};
+          const region = document.getElementById('cv-toast-region');
+          if (!region) { console.warn(message); return; }
+
+          const toast = document.createElement('div');
+          toast.setAttribute('role', opts.type === 'info' ? 'status' : 'alert');
+          toast.className = 'glass pointer-events-auto w-full max-w-md rounded-2xl px-4 py-3 text-sm text-mist shadow-2xl flex items-start gap-3 border ' +
+            (opts.type === 'info' ? 'border-line-2' : 'border-err/40');
+          toast.style.transition = 'opacity .2s ease, transform .2s ease';
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(8px)';
+
+          const dot = document.createElement('span');
+          dot.className = 'mt-1.5 h-2 w-2 shrink-0 rounded-full ' + (opts.type === 'info' ? 'bg-primary' : 'bg-err');
+          dot.setAttribute('aria-hidden', 'true');
+
+          const body = document.createElement('div');
+          body.className = 'min-w-0 flex-1 leading-relaxed';
+          const text = document.createElement('p');
+          text.textContent = String(message || '');
+          body.appendChild(text);
+
+          const href = window.cvSafeUrl(opts.linkUrl);
+          if (href) {
+            const link = document.createElement('a');
+            link.href = href;
+            link.textContent = opts.linkLabel || href;
+            link.className = 'mt-1 inline-block font-semibold text-action underline underline-offset-2';
+            body.appendChild(link);
+          }
+
+          const close = document.createElement('button');
+          close.type = 'button';
+          close.className = 'sr-hit shrink-0 -m-1 h-8 w-8 inline-flex items-center justify-center rounded-full text-mist/70 hover:text-mist hover:bg-fill/10';
+          close.setAttribute('aria-label', (window.CV_TRANSLATIONS && window.CV_TRANSLATIONS.toast_close) || 'Dismiss');
+          close.textContent = '\u00D7';
+
+          let timer = null;
+          const dismiss = function () {
+            clearTimeout(timer);
+            toast.style.opacity = '0';
+            toast.style.transform = 'translateY(8px)';
+            setTimeout(function () { toast.remove(); }, 200);
+          };
+          close.addEventListener('click', dismiss);
+
+          toast.appendChild(dot);
+          toast.appendChild(body);
+          toast.appendChild(close);
+          region.appendChild(toast);
+          while (region.children.length > 3) region.firstElementChild.remove();
+
+          requestAnimationFrame(function () {
+            toast.style.opacity = '1';
+            toast.style.transform = 'none';
+          });
+          timer = setTimeout(dismiss, href ? 10000 : 5000);
+          toast.addEventListener('mouseenter', function () { clearTimeout(timer); });
+          toast.addEventListener('mouseleave', function () { timer = setTimeout(dismiss, 3000); });
+        };
+
+        window.cvEscapeHtml = function (value) {
+          return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+          });
+        };
+      </script>
+</div>

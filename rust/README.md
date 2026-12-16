@@ -120,6 +120,9 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Imports | `RUST_ANYTHING_UNIT_IMPORTS` | `CvImportsController#status`, `#show` and `LinkedinImportsController#status` as JSON for a signed-in user. See Imports and AI tools |
 | AI tools | `RUST_ANYTHING_UNIT_AI_TOOLS` | `CvAnalysesController#status`, `Api::TranslationsController#translation_status`, `CvGenerationsController#status`, `#count`, `#stats` as JSON for a signed-in user. See Imports and AI tools |
 | Coach | `RUST_ANYTHING_UNIT_COACH` | `Coach::ChatsController#index` and `#show` (`GET /coach`, `GET /coach/chats/:id`) for a signed-in user, messages decrypted (Active Record encryption). See Coach and Seera Apply |
+| CV analysis pages | `RUST_ANYTHING_UNIT_CV_ANALYSIS_PAGES` | `CvAnalysesController#new` and `#show` (`GET /cv-analysis`, `GET /cv-analysis/:id`: the results, or the processing page) for a signed-in user. See AI pages |
+| CV generation pages | `RUST_ANYTHING_UNIT_CV_GENERATION_PAGES` | `CvGenerationsController#index`, `#new` (the Vite generator's page) and `#show` for a signed-in user, and Rails' 404 for `edit` and `update` (no such actions). See AI pages |
+| Résumé list page | `RUST_ANYTHING_UNIT_RESUME_LIST` | `ResumesController#index` in HTML (`GET /resumes`) for a signed-in user whose drafts the deduplicator leaves alone. See AI pages |
 | Seera Apply | `RUST_ANYTHING_UNIT_MY_JOBS` | `JobApplications::DashboardController#show` before the preferences are ready, and `ProfilesController#edit` (`GET /my-jobs`, `GET /my-jobs/setup`) for a signed-in user. See Coach and Seera Apply |
 | Credits | `RUST_ANYTHING_UNIT_CREDITS` | `CreditsController#index` (`GET /credits`) for a signed-in user: Rails' 404 when billing is off for them, else the credits page with its signup-bonus write (see Billing) |
 | Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
@@ -750,6 +753,48 @@ translations and generations in every status, with Arabic and HTML-special text,
 repeated key in a `json` column and a builder-export generation. `seed_ai.rb --inputs` writes the
 70 cases of `inputs/ai.jsonl` (signed in, each status, each format, another user's and missing
 rows, signed out, a flash, odd ids, HEAD).
+
+## AI pages
+
+Phase 5b, the HTML pages of the AI tools: `app/src/units/ai_pages/` (`analysis.rs`,
+`generations.rs`, `resume_list.rs`), in the app layout of `app/src/units/app_page.rs`
+(`respond_with` passes what a view sets with `content_for`: `head`, `body_class`,
+`ambient_scrolls`, `description`). Other units already route `/resumes` and `/cv_generations/...`,
+so these answer from one middleware layer (`ai_pages::wire`, after the fallback and before
+`trailing_slash`): a request a unit serves never reaches the routes; every other request, and every
+one a unit leaves to Rails, goes on unchanged. Their views are in `app/src/templates/cv_analyses/`,
+`cv_generations/`, `resumes/index.html` and `shared/_ai_progress.html`; the helpers they need
+(`j`, the hero's word delays, `number_with_delimiter`, `number_to_human_size`, the icon outline) are
+`ai_pages::register`.
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| `GET /cv-analysis`: the upload form with its `form_tag` token | signed out, a flash, other query keys, browsers `allow_browser` refuses, Billing on (as `app_page`) |
+| `GET /cv-analysis/:id`: a completed analysis (`analysis_results` as `json_escape(to_json)` prints them, the Vite results app), otherwise the processing page; another's or none: the redirect to `/cv-analysis` with the `not_found` alert | `track_event` that would reach PostHog (`analytics_consent=granted`), an id that is not plain digits, a float in `analysis_results` |
+| `GET /cv_generations`: `ai_generated.recent.without_pdf_data`, a plain `resume_id` filter, each card's `button_to` forms; no saved CV: the redirect to `/resumes/new` with the `need_resume_for_job` alert | `?recent_with_pdf` and `.json` (JSON), two generations made at the same instant, a status outside the model's, a `draft_data` that is not an object, a `saved_at` that is not ISO 8601, a `pdf_size` that is not an integer |
+| `GET /cv_generations/new`: the Vite tags (`entrypoints/pdf_preview.js`, `entrypoints/cv_generation.jsx`) in `head`, the ATS templates with their preview URLs and `?v=` hashes, the normalized `template`, the squished `job_title` | the translations the generator reads that are missing in a locale (none today) |
+| `GET /cv_generations/:id`: the user's own; another's or none: the 404 page. `GET /cv_generations/:id/edit` and `PATCH`/`PUT /cv_generations/:id`: the 404 page (`ActionNotFound`) | a draft's `resume_id` that is not a plain id |
+| `GET /resumes` (HTML): drafts, saved CVs (with `linkedin_import_for_edit`'s link) and completed generations, their counters and filters | drafts the deduplicator could group (two with one email, or an email outside ASCII), rows made at the same instant, a CV with two LinkedIn imports, a step that is not an integer, a `saved_at` that is not ISO 8601 with its offset |
+
+`STALE_AFTER` (for `MAX_PROCESSING_TIME`) and the regenerate cost are read from the Ruby at start
+(`ai_pages::read_constant`); a unit that cannot read them stays off.
+
+Recording: `fixtures/ai_pages.rb` (`reset` in `fixtures/db-reset.sh`, `dump` in
+`fixtures/db-dump.sh`, `--inputs` writes the requests) owns the users under `@aip5.rust.test` and
+their résumés, generations, analyses, rate limits and jobs. 78 cases in `inputs/ai_pages.jsonl`
+(`aip-*`): every status of an analysis and a generation, Arabic and English, HEAD, another user's
+row and a missing one, no saved CV, duplicate drafts; and what Rails keeps: a flash, consent, JSON,
+an odd id, and the writes below.
+
+Stays in Rails, and why:
+
+- `CvGenerationsController#destroy`, `#save_draft`, `#resume_draft` and `#regenerate` (a free use
+  runs the AI inline in the request): charges, free-use counters and refunds (docs/state-machines.md)
+  are not ported for them yet. Their cases (`aip-w-*`) check that the layer leaves them to Rails.
+- `ResumesController#optimize_ats` (`AtsOptimizationService`'s keyword scoring) and
+  `GET /api/export_pdf` (its `pdf` rate limit counts before the action, so Rust cannot hand a
+  request back after counting it; the PDF itself is drawn by `cv_pdf` in the worker's
+  `CvBuilderPdfJob`).
 
 ## Coach and Seera Apply
 

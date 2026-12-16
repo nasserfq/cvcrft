@@ -9,6 +9,7 @@
 //! found in `src/` set to `original`.
 
 pub mod admin;
+pub mod ai_pages;
 pub mod ai_tools;
 pub mod ai_writes;
 pub mod app_page;
@@ -850,7 +851,8 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", cv_generation_pdf::SWITCH),
         }
     }
-    let mut router = router.fallback(original::proxy);
+    let router = router.fallback(original::proxy);
+    let mut router = ai_pages::wire(router, root, site(), db.clone(), &on);
     if on(trailing_slash::SWITCH) {
         router = router.layer(axum::middleware::from_fn(trailing_slash::redirect));
     }

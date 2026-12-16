@@ -1,0 +1,57 @@
+{#
+  packs/ai_tools/app/views/cv_analyses/processing.html.erb (CvAnalysesController#show before the
+  analysis completes). analysis: id, en (language "en"), filename, failed, progress (to_i),
+  error_message (presence); show_path_json and status_path_json are the paths `to_json`ed.
+#}
+{% set en = analysis.en %}
+{% set dir = "ltr" if en else "rtl" %}
+
+<div dir="{{ dir }}" lang="{{ 'en' if en else 'ar' }}" class="sr-page relative overflow-clip leading-relaxed" style="color: var(--sr-ink)">
+  <div aria-hidden="true" class="absolute inset-0 pointer-events-none overflow-hidden">
+    <div class="sr-orb3" style="position: absolute; top: 900px; right: 4%; width: 620px; height: 620px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow), transparent 65%); filter: blur(50px)"></div>
+    <div class="sr-orb2" style="position: absolute; top: 1600px; left: -160px; width: 680px; height: 680px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow-2), transparent 65%); filter: blur(60px)"></div>
+    <div class="sr-orb1" style="position: absolute; top: 2400px; right: 12%; width: 720px; height: 720px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow), transparent 65%); filter: blur(60px)"></div>
+    <div class="sr-orb2" style="position: absolute; top: 3200px; left: 6%; width: 640px; height: 640px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow-2), transparent 65%); filter: blur(60px)"></div>
+  </div>
+  <div class="relative mx-auto max-w-[820px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
+    {%+ with progress = {
+          "id": "cv-analysis-progress",
+          "dir": dir,
+          "badge": "AI CV analysis" if en else "تحليل السيرة بالذكاء الاصطناعي",
+          "title": "Analyzing your CV..." if en else "جاري تحليل سيرتك الذاتية...",
+          "subtitle": "The AI is reading your CV and scoring every section." if en else "يقرأ الذكاء الاصطناعي سيرتك ويقيّم كل قسم فيها.",
+          "filename": analysis.filename,
+          "steps": [
+            {"label": "File uploaded" if en else "تم رفع الملف", "at": 0},
+            {"label": "Reading your CV" if en else "قراءة السيرة الذاتية", "at": 6},
+            {"label": "Scoring sections" if en else "تقييم الأقسام", "at": 25},
+            {"label": "Writing the report" if en else "كتابة التقرير", "at": 70}
+          ],
+          "error_title": "Something went wrong" if en else "حدث خطأ",
+          "error_text": analysis.error_message or ("We could not finish the analysis. Please try again." if en else "حدث خطأ أثناء التحليل، يرجى المحاولة مرة أخرى."),
+          "retry_label": "Try again" if en else "حاول مرة أخرى",
+          "retry_href": "/cv-analysis"
+        } %}{% include "shared/_ai_progress.html" %}{% endwith +%}
+  </div>
+</div>
+
+<script>
+  (function () {
+    var el = document.getElementById('cv-analysis-progress');
+    var SP = window.SeeraProgress;
+    if (!el || !SP) return;
+    var showUrl = {{ analysis.show_path_json | safe }};
+
+    {% if analysis.failed %}
+      SP.fail(el);
+    {% else %}
+      SP.start(el, { expectedSeconds: 30, cap: 90 });
+      SP.set(el, {{ analysis.progress }});
+      SP.poll(el, {
+        url: {{ analysis.status_path_json | safe }},
+        interval: 1000,
+        onComplete: function (data) { window.location.href = data.redirect_url || showUrl; }
+      });
+    {% endif %}
+  })();
+</script>
