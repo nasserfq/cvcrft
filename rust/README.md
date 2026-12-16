@@ -78,7 +78,7 @@ recording and the build both go through the same Thruster. All must print
 of cases Rails still answers (32.6% now, 240/737: the résumé, résumé writes, billing, buying, sign-in,
 email code, admin, imports and AI tools, and Coach and Seera Apply cases include ones Rails must
 keep, such as signed-out visits, flashes, CSRF failures and other formats, the 19 Moyasar
-callbacks Rust only shadows, and the `*-old-safari` cases get Rails' 406).
+callbacks (replay sets `http_proxy`, which keeps the Moyasar units off: see Moyasar callback), and the `*-old-safari` cases get Rails' 406).
 For the same cases it only goes down. With
 every kill switch set to `original` it is 98.9% (729/737), not 100%: the 8 cases recorded with
 `X-Cache: hit` are answered from Thruster's cache and never reach the front
@@ -122,7 +122,7 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Coach | `RUST_ANYTHING_UNIT_COACH` | `Coach::ChatsController#index` and `#show` (`GET /coach`, `GET /coach/chats/:id`) for a signed-in user, messages decrypted (Active Record encryption). See Coach and Seera Apply |
 | Seera Apply | `RUST_ANYTHING_UNIT_MY_JOBS` | `JobApplications::DashboardController#show` before the preferences are ready, and `ProfilesController#edit` (`GET /my-jobs`, `GET /my-jobs/setup`) for a signed-in user. See Coach and Seera Apply |
 | Credits | `RUST_ANYTHING_UNIT_CREDITS` | `CreditsController#index` (`GET /credits`) for a signed-in user: Rails' 404 when billing is off for them, else the credits page with its signup-bonus write (see Billing) |
-| Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
+| Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers while Moyasar callback is `original`; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
 | Send code | `RUST_ANYTHING_UNIT_SEND_OTP` | `AuthController#send_otp` (`POST /auth/send_otp`) for a visitor who is not signed in: both rate limits in Solid Cache, the code's row, `SendOtpEmailJob` in Sidekiq, the flash and the redirect. See Email code |
 | Verify code | `RUST_ANYTHING_UNIT_VERIFY_OTP` | `AuthController#verify_otp` (`POST /auth/verify_otp`) for a visitor who is not signed in: the rate limit, `verify!`, the user and their consent, Devise's sign-in on the session, the flash and the redirect. See Email code |
 | Google sign-in | `RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN` | OmniAuth's `google_oauth2` request phase (`POST /users/auth/google_oauth2`) and callback with `Users::OmniauthCallbacksController#google_oauth2` (`GET /users/auth/google_oauth2/callback`) for a visitor who is not signed in: the state, Google's three calls, SocialSignIn, Devise's sign-in. On only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. See Google sign-in |
@@ -134,6 +134,9 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | LinkedIn writes | `RUST_ANYTHING_UNIT_LINKEDIN_WRITES` | `LinkedinImportsController#update`, `#save_to_cv` (when the résumé exists) and `#destroy` (`PATCH`/`DELETE /linkedin-import/:id`, `POST /linkedin-import/:id/save-to-cv`). See LinkedIn import writes |
 | CV import | `RUST_ANYTHING_UNIT_CV_IMPORT` | `CvImportsController#create` (`POST /cv-import`, the builder's import dialog) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the PDF's text (`pdf_reader`), the encrypted `cv_imports` row, the free use (or the row destroyed at the limit) and `CvImportJob` in Sidekiq. See CV uploads |
 | CV analysis | `RUST_ANYTHING_UNIT_CV_ANALYSIS` | `CvAnalysesController#create` (`POST /cv-analysis` and `/cv-analysis.json`, JSON or the form's redirects) for the same users: the rate limit, the AI breaker and queue, the PDF's text, the free use, the encrypted `cv_analyses` row and `CvAnalysisJob`. See CV uploads |
+| Moyasar callback | `RUST_ANYTHING_UNIT_MOYASAR_CALLBACK` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`, Moyasar's redirect and webhook): the invoice ids, the purchase, `Checkout#settle!` (the invoice fetched with the secret key, the grant under the row lock, paid or failed), `head :ok`, 503 on Moyasar's error, Sentry and Rails' 500 otherwise. Off as Buy credits. See Billing |
+| LinkedIn pages | `RUST_ANYTHING_UNIT_LINKEDIN_PAGES` | `LinkedinImportsController#new` and `#show` (`GET /linkedin-import`, `/linkedin-import/:id`, `/linkedin-import/:id/edit`) for a signed-in user billing is off for, in the app layout. See LinkedIn import |
+| LinkedIn import | `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT` | `LinkedinImportsController#create` (`POST /linkedin-import`, JSON or the form's redirects) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free allowance, the PDF's text (`pdf_reader`), the encrypted `linkedin_imports` row, the free use (or the row destroyed at the limit) and `LinkedinImportJob` in Sidekiq. See LinkedIn import |
 | Action Cable | `RUST_ANYTHING_UNIT_CABLE` (off unless `rust`) | `/cable`: the WebSocket, `ApplicationCable::Connection` (the session's Warden user), `Coach::ChatChannel` and `ApplicationCable::Channel`, Solid Cable's rows streamed. Off by default: on only with `RUST_ANYTHING_UNIT_CABLE=rust`. See Action Cable |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
@@ -558,17 +561,17 @@ time billing looks at a user.
 | `GET /credits` with billing on: balance (after the bonus), the two packs (prices, per-credit price, `data-delay`), the newest 20 ledger entries (`created_at DESC, id DESC`, `%Y-%m-%d %H:%M` UTC), the purchase forms' per-form tokens, the chip | a flash (`complete` and `purchase` leave one), a reason outside `CreditLedgerEntry::REASONS`, Coach or Seera Apply on, a locale Rails would save, another query key, JSON (406), the browsers `allow_browser` refuses |
 | the résumé edit page with billing on: the chip (`header_credit_balance`: the balance when positive, else `Billing::Credits.balance`, which may grant the bonus; only after the résumé is found) and `data-billing-enabled="true"` | as the edit page above |
 
-Moyasar's callback, `POST /credits/moyasar/callback` (`app/src/units/moyasar_callback.rs`,
-`RUST_ANYTHING_UNIT_MOYASAR_SHADOW`), runs in **shadow mode**: Rails answers every call and does
-every write; Rust reads the invoice ids as `callback_invoice_ids` does (`id`, `data[invoice_id]`,
+Moyasar's callback, `POST /credits/moyasar/callback`, is Rust's (`app/src/units/buy/callback.rs`,
+`RUST_ANYTHING_UNIT_MOYASAR_CALLBACK`; see Moyasar callback below). With that switch `original`, the
+shadow (`app/src/units/moyasar_callback.rs`, `RUST_ANYTHING_UNIT_MOYASAR_SHADOW`) runs instead: Rails
+answers every call and does every write; Rust reads the invoice ids as `callback_invoice_ids` does (`id`, `data[invoice_id]`,
 `data[id]`; JSON, form or query; anything else is skipped), reads the purchases they name and their
 `purchase:<id>` ledger entries, lets Rails answer, then reads them again and checks the change
 against `Checkout#settle!`'s rules (paid stays paid; `503` changes nothing; pending or failed to
 paid with `paid_at` and exactly one entry of the purchase's credits, reason and metadata;
 pending to failed with no entry; nothing else). It logs one line per call after the response
 has gone out: `front door: moyasar shadow: ok ...` or `... DIFF ...` (grep the container log for
-`DIFF`). Rust does not answer it because `settle!` reads the invoice from Moyasar's API, which Rust
-does not call yet; a second fetch from the shadow would be a second outbound call.
+`DIFF`).
 
 `POST /credits/purchase`, `GET /credits/complete` and coupon redemption are in Rust too: see Buying.
 
@@ -735,7 +738,8 @@ rows); the coupons are the keys of `config/coupons.yml` and their redemptions Re
 `REDIS_URL` (Rails' default `redis://localhost:6379/1`), checked with one pipelined
 `SISMEMBER` per coupon. A Redis or database error sends the request to Rails.
 
-Stays in Rails, and why: the uploads and AI requests (`POST /cv-import`, `/linkedin-import`,
+Stays in Rails, and why (CV import, CV analysis and LinkedIn import have since moved to Rust: see
+CV uploads and LinkedIn import): the uploads and AI requests (`POST /cv-import`, `/linkedin-import`,
 `/cv-analysis`, `/api/translate_*`, `/cv_generations` and retry, regenerate, resume_draft): each
 reads the PDF with pdf-reader (Rust would need identical text), writes Active Record-encrypted
 text, throttles in Solid Cache, refuses while `AiCircuit.busy?`, charges through
@@ -882,8 +886,8 @@ redirects and the `new` page), a `cancel` whose `metadata` holds an `overage_key
 through the credit ledger), `metadata` with floats Rust would not print back as Ruby does
 (`printable`), a temperature that is not a plain decimal, a `regenerate` with a free use left (it
 runs `CvGeneratorJob` inline: the AI call happens in the request) or a `regenerating_at` that is not
-an integer, `resume_draft`, the LinkedIn upload (`POST /linkedin-import`; CV import and CV analysis: see CV
-uploads below), and every job. A push that fails after the row is saved fails the row as `translation_enqueue_failed`
+an integer, `resume_draft`, the PDF uploads (CV import and CV analysis: see CV uploads below; LinkedIn import:
+see LinkedIn import), and every job. A push that fails after the row is saved fails the row as `translation_enqueue_failed`
 does, but its 500's `message` is Rust's error text, not Ruby's (Redis was answering `LLEN` a moment
 before, so this needs Redis to fail between two calls). With `SENTRY_DSN` set the jobs carry the
 `trace_propagation_headers` of the trace Rails would start for the request, as the email code's do
@@ -1097,7 +1101,7 @@ invoice fetch, then under `FOR UPDATE` `failed` (expired, failed, canceled, from
 grant (`purchase:<id>`, metadata pack and invoice id) and `paid`; then "credits added" or "pending".
 Both units speak HTTPS to Moyasar (see Buying over HTTPS) and, with `SENTRY_DSN` set as in
 production, report the same failures to Sentry as Rails (see Buying with Sentry).
-The callback stays in shadow (see Billing).
+The callback is Rust's too: see Moyasar callback.
 
 Recording: 24 `coupon-*`, 14 `credits-purchase-*` and 21 `credits-settle-*` cases in
 `inputs/billing.jsonl` (`seed.rb --billing-inputs`), four more billing testers in
@@ -1392,6 +1396,58 @@ above, headers and env masked for ports and times) and the `[billing]` log items
 reported one event or log for each failure and nothing for a success. Purchase statuses and the
 balance match too. `cargo test` covers the messages Ruby printed for each odd Moyasar body, the
 refused connection, the EOF and its one GET retry, the header filters and the DSN's envelope URL.
+
+## Moyasar callback
+
+`POST /credits/moyasar/callback` (`app/src/units/buy/callback.rs`,
+`RUST_ANYTHING_UNIT_MOYASAR_CALLBACK`) is Moyasar's browser redirect and its webhook. As
+`CreditsController#moyasar_callback` (CSRF skipped, no sign-in): the invoice ids as
+`callback_invoice_ids` reads them (`id`, `data[invoice_id]`, `data[id]`; JSON, form or query),
+`CreditPurchase.find_by(moyasar_invoice_id:)`, then `Checkout#settle!`, the same code `complete`
+runs (`units/buy/complete.rs`):
+
+| Step | What Rust does, as Rails |
+| --- | --- |
+| verify | no signature exists: a callback is only a hint. A purchase already `paid` is left alone; otherwise the invoice is fetched from Moyasar with the secret key (`GET /invoices/:id`, Basic auth, HTTPS) and only Moyasar's answer counts |
+| paid | the fetched invoice's id, `amount.to_i` and `currency.to_s.upcase` must be the purchase's; then under the purchase's row lock `Credits.grant!` under `purchase:<id>` (idempotent: a replayed or concurrent callback finds the entry and grants nothing) and `paid` with `paid_at`; a mismatch is logged (`[billing] invoice ... does not match purchase ...`) and changes nothing |
+| failed | `expired`, `failed`, `canceled`, `cancelled` for the same id fails a pending purchase |
+| answer | `head :ok` (no body, `no-cache`, `text/html`, or `application/json` for that exact `Accept`; no cookie); Moyasar's error: `[billing] callback settle failed: ...` and `head :service_unavailable`; anything else raised: Sentry's event and Rails' 500 (page or JSON) |
+
+Rails keeps: a request with a cookie, `X-Requested-With`, `sentry-trace` or `baggage`, a browser
+`allow_browser` refuses, a chunked or oversized body, an `Accept` Rails would answer otherwise, a
+`locale` or `format` parameter, two purchases for the ids, a row Rust cannot read; and every call
+while `http_proxy` is set (as Buy credits). With the switch `original` the shadow above runs
+instead (see Billing), so the comparison path stays available.
+
+Cross-check: `fixtures/moyasar-callback-cross-check` (run by `fixtures/cross-check`) runs the TLS
+Moyasar sink (modes `down` for a 503, `invoice {json}` to change the paid invoice) and the Sentry
+sink, then `fixtures/moyasar_callback_cross_check.rb` posts the same 22 steps on each side over 18
+purchases: paid, replayed, forged `initiated`, amount, currency or id tampered, lowercase currency,
+expired, failed for another id, Moyasar down, a garbage or dropped answer, a list, the webhook form,
+a numeric id, failed then paid, JSON, canceled, unknown, `{}`, an id list and five concurrent
+callbacks. It compares the answers, what Moyasar read, Sentry's events and logs, the purchases, the
+ledger and the balances, checks the grants (six of 100, one per paid purchase) and that only Rails'
+side is in the fallback journal. The 19 `callback-*` recorded cases replay against Rails (replay
+sets `http_proxy`).
+
+## LinkedIn import
+
+The pages (`app/src/units/linkedin_pages.rs`, `RUST_ANYTHING_UNIT_LINKEDIN_PAGES`) and the upload
+(`app/src/units/ai_writes/linkedin_import.rs`, `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT`), for a
+signed-in user billing is off for. `linkedin_pages::routes` puts `/linkedin-import` and its member
+routes on one dispatcher with the status poller (Imports) and the writes (LinkedIn import writes).
+
+| Rust serves | Rails keeps |
+| --- | --- |
+| `new`: the upload form (its per-form token), the steps, the progress card (`shared/_ai_progress`), the script's `j t(...)` texts | signed out, a flash in the session, JSON (406), billing on |
+| `show` (and `/edit`): not the user's → redirect to `/linkedin-import` with `Import not found`; not `completed` → redirect to its status page; else the editor's Vite entry and `parsed_data.to_json` in the head | a float in `parsed_data`, an id Rails casts (`12abc`) |
+| `create`: as CV import (rate limit `linkedin-import`, the breaker and queue), then no file (422 or the alert), `UsageGate.available?` (no free use left: 429 `limit_reached`, or the alert), the text, the row (`pending`, encrypted), `allow!` (the free use; none left: the row destroyed, the limit), `LinkedinImportJob` (`retry: 3`, `backtrace: true`), the JSON or the redirect to the status page; after the row, a failure is `fail_active!` and the 500 | billing on (the overage charge of 2 credits, `credits_upsell`), a past `linkedin_import` charge in the ledger, a PDF `pdf_reader` will not read as the gem (rotated pages, a damaged file: Rails prints the gem's message), no text, over 10 MB, a blank file name, PostHog consent, `sentry-trace`/`baggage` |
+
+So past the free allowance a LinkedIn import is still paid: Rails charges it.
+
+Recording: `fixtures/linkedin_import.rb` (users under `@li5.rust.test`, seeded imports, rate limits,
+a ledger user; `reset` and `dump` in `db-reset.sh`/`db-dump.sh`, the rows' text decrypted) writes the
+41 `li-page-*` and `li-import-*` cases in `inputs/linkedin_import.jsonl`.
 
 ## Google sign-in
 

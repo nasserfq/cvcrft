@@ -123,6 +123,17 @@ impl AppPage {
     /// The view in the app layout with the signed-in header, and the `Link` header the view's then
     /// the layout's tags send. `visit.print_tokens()` must have run (the view's forms used them).
     pub fn respond(&self, visit: Visit, viewer: Viewer, page: Page<'_>) -> Option<Response> {
+        self.respond_with_head(visit, viewer, page, None)
+    }
+
+    /// As `respond`, with the view's `content_for :head` (rendered) in the layout's head.
+    pub fn respond_with_head(
+        &self,
+        visit: Visit,
+        viewer: Viewer,
+        page: Page<'_>,
+        head: Option<String>,
+    ) -> Option<Response> {
         let sentry = self.sentry.as_ref().map(|sentry| {
             minijinja::context! {
                 dsn => sentry.dsn.clone(),
@@ -138,6 +149,7 @@ impl AppPage {
                 "layouts/application.html",
                 visit.context(minijinja::context! {
                     content => Value::from_safe_string(page.content),
+                    head => head.map(Value::from_safe_string),
                     title => page.title,
                     original_url => format!("{}{}", page.base_url, page.fullpath),
                     base_url => page.base_url,
