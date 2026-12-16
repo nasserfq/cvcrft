@@ -98,6 +98,14 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/pages/terms/_body_en.html"),
     ),
     (
+        "profiles/show.html",
+        include_str!("../../templates/profiles/show.html"),
+    ),
+    (
+        "shared/_confirm_dialog.html",
+        include_str!("../../templates/shared/_confirm_dialog.html"),
+    ),
+    (
         "resumes/new.html",
         include_str!("../../templates/resumes/new.html"),
     ),

@@ -135,6 +135,15 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | CV import | `RUST_ANYTHING_UNIT_CV_IMPORT` | `CvImportsController#create` (`POST /cv-import`, the builder's import dialog) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the PDF's text (`pdf_reader`), the encrypted `cv_imports` row, the free use (or the row destroyed at the limit) and `CvImportJob` in Sidekiq. See CV uploads |
 | CV analysis | `RUST_ANYTHING_UNIT_CV_ANALYSIS` | `CvAnalysesController#create` (`POST /cv-analysis` and `/cv-analysis.json`, JSON or the form's redirects) for the same users: the rate limit, the AI breaker and queue, the PDF's text, the free use, the encrypted `cv_analyses` row and `CvAnalysisJob`. See CV uploads |
 | Action Cable | `RUST_ANYTHING_UNIT_CABLE` (off unless `rust`) | `/cable`: the WebSocket, `ApplicationCable::Connection` (the session's Warden user), `Coach::ChatChannel` and `ApplicationCable::Channel`, Solid Cable's rows streamed. Off by default: on only with `RUST_ANYTHING_UNIT_CABLE=rust`. See Action Cable |
+| Health check | `RUST_ANYTHING_UNIT_UP` | `ApplicationController#health_check` (`GET`/`HEAD /up`): `HealthProbe`'s Postgres `SELECT 1` and Redis `PING`, 200 or 503 with `status`, `checks`, `failing`, `timestamp`, `no-store`. Rails keeps a session or remember-me cookie, a body, `If-None-Match`, XHR. See Account |
+| PostHog proxy | `RUST_ANYTHING_UNIT_POSTHOG_PROXY` | `PosthogProxyController` (`/ingest`, `/ingest/*`, `/decide`, `/decide/*`, `/ph-static/*`): GET, POST and OPTIONS streamed to `VITE_PUBLIC_POSTHOG_HOST` (or its `-assets` host) with Rails' path, headers, timeouts and proxy, gzip and deflate decoded, Rails' CORS and response headers, 502 on failure. See Account |
+| Auth status | `RUST_ANYTHING_UNIT_AUTH_STATUS` | `AuthController#status` (`GET /auth/status`) for anyone: `{"authenticated":false}`, or the user's id, email and `created_at`. See Account |
+| Language switch | `RUST_ANYTHING_UNIT_LOCALE` | `LocalesController#update` (the header's form: `POST /locale/:locale` with `_method=patch`): the forgery check, the user's saved locale, the locale cookie, `redirect_back`. See Account |
+| Translation limit | `RUST_ANYTHING_UNIT_TRANSLATION_LIMIT` | `Api::TranslationsController#translation_limit` (`GET /api/translation_limit[.json]`) for a signed-in user: `UserUsageLimits#as_json` with the credits block when billing is on. See Account |
+| Profile | `RUST_ANYTHING_UNIT_PROFILE` | `ProfilesController#show` (`GET /profile`): the account page in the app layout for a signed-in user without a flash or analytics consent. See Account |
+| Profile delete | `RUST_ANYTHING_UNIT_PROFILE_DELETE` | `ProfilesController#destroy` (`DELETE /profile`, the page's form): the PDPL erasure, as `user.destroy!` runs it, then the redemptions forgotten, sign-out and the notice. See Account |
+| Profile export | `RUST_ANYTHING_UNIT_PROFILE_EXPORT` | `ProfilesController#export` (`GET /profile/export`): the PDPL export, `UserDataExport` as Rails writes it (decrypted texts, no PDF bytes). See Account |
+| Coupon API | `RUST_ANYTHING_UNIT_REDEEM_COUPON_API` | `Api::CouponsController#redeem` (`POST /api/redeem_coupon`, JSON) for a signed-in user: the rate limit, `CouponService.redeem` (shared with Coupons) and the limits after it. See Account |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -149,12 +158,12 @@ make what Rails makes, and gzip requests are answered by Rust too.
 Not ported yet, and why (the admin panel's read pages, the imports and AI tools polling
 endpoints, the Coach and Seera Apply pages, the email code and the résumé page, list JSON, new,
 drafts, delete, item forms, update and create are in Rust, see their sections):
-`PATCH /locale/:locale` (saves a signed-in user's locale), Apple and LinkedIn sign-in (see Sign-in), the uploads
+Apple and LinkedIn sign-in (see Sign-in), the uploads
 and AI requests (see Imports and AI tools), the HTML pages for signed-in visitors other than the
 résumé edit, résumé, Coach and Seera Apply pages (the app layout and its signed-in header are
 ported for them; each page's view is
-next) and every route after them. `/up` stays in Rails on purpose, so kamal-proxy's health check
-keeps checking Rails through the front door.
+next) and every route after them. `/up` is Rust's (see Account): the front door only listens once
+Rails answers its own `/up` (`original::READY`), and exits when Rails does.
 
 The test login (`/test-login`, packs/accounts) stays in Rails on purpose too: no unit claims the
 path, so the fallback sends it there with the rate limit, CSRF and token check Rails has. The
@@ -1484,3 +1493,48 @@ socket through 33 subscribe and other commands (the user's chats, another user's
 type, other channels, broken identifiers and commands), broadcasts written by Rails to three chats,
 unsubscribing and subscribing again, and the client's close. `fixtures/coach-writes-cross-check`
 passes with the unit on too (`RUST_ANYTHING_UNIT_CABLE=rust`, also in `fixtures/cross-check`).
+
+## Account
+
+The account's small routes (`units/account/`, `units/up.rs`, `units/posthog_proxy.rs`,
+`units/buy/coupon_api.rs`), each with its kill switch in Units. Who Rust serves, and what Rails
+keeps, is in each file's head; in short: a session Rust reads, the user found and the saved locale
+settled, no flash, no analytics consent where Rails would send PostHog an event, the forgery check
+passed for the writes.
+
+- `DELETE /profile` (PDPL erasure) runs `user.destroy!` as Active Record does it, in one
+  transaction with `OtpVerification.where(email:).delete_all`: each `dependent:` in the models'
+  order (identities; each résumé with its sections, translations and generations, its imports kept
+  with no résumé; the user's translations, generations, imports, analyses; ledger, purchases and
+  coupon redemptions with `delete_all`), then the user's row, whose foreign keys cascade to the
+  Coach and Seera Apply rows. No model has a destroy callback, so no job, mail or refund. After
+  the commit: `CouponRedemptionStore.forget_user!`, sign-out, the notice, the redirect to `/`.
+  `destroy.rs`'s tests fail when the models' associations or the foreign keys change.
+- `GET /profile/export` writes `UserDataExport#to_json` byte for byte (`JSON.pretty_generate`, times
+  as `Time#to_s`, encrypted texts decrypted with the keys Rails derives, `pdf_data` left out).
+- The PostHog proxy is not recorded: the recording's HTTP effects would have to stand in for
+  PostHog, and pointing `VITE_PUBLIC_POSTHOG_HOST` at them changes every recorded page's CSP. It
+  was compared with Rails against a local upstream (paths, forwarded headers, bodies, gzip, empty,
+  204, 404, missing `Content-Type`, OPTIONS, the 502); Rails also sends sentry-ruby's
+  `Sentry-Trace` and `Baggage`, which Rust leaves out.
+
+Cases (`acct-*` in `inputs/account.jsonl`, written by `fixtures/account.rb --inputs`; its `reset`
+and `dump` run in `db-reset.sh` and `db-dump.sh`): `/up` in JSON and HEAD, the status signed out
+(with and without a session) and in, the limits, the profile full (résumés, a blank name, drafts,
+six generations of every kind) and empty, the export, the language switch signed in, again and
+signed out, the coupon API (blank, unknown, redeemed, again, no token), the deletion, a failed
+token and the second deletion of a user who is gone (Rails), signed-out visits (Rails). The
+recording normalizes the coupon field's random placeholder and the export's dated file name.
+
+`rust/fixtures/profile-cross-check` (run by `cross-check`) seeds twin users with a row in every
+table the export reads and the erasure touches (encrypted texts, a PDF, a bystander's import of
+their résumé, coupon redemptions in Redis), then compares Rails' export (in the runner's process)
+with Rust's (through the front door) byte for byte, `exported_at` aside, and deletes one twin
+through Rails and the other through Rust: the same redirect, notice, sign-out and rows left.
+
+### No Rails (`SEERA_ORIGINAL=none`)
+
+With `SEERA_ORIGINAL=none` the front door starts no Rails and answers the routes no unit claims
+with Rails' 404 (`public/404.html`, `404.en.html` for `?locale=en` or the `en` locale cookie, the
+JSON for a `.json` path or `Accept: application/json`), as Rails does for an unknown route. A
+request a unit would hand to Rails gets 503. Without it nothing changes: the fallback is Rails.

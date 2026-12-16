@@ -41,8 +41,8 @@ pub const SWITCH: &str = "RUST_ANYTHING_UNIT_REDEEM_COUPON";
 pub const PATH: &str = "/profile/redeem_coupon";
 
 /// `rate_limit_per_user to: 5, within: 10.minutes, only: :redeem_coupon, name: "coupon"`.
-const LIMIT: i64 = 5;
-const WITHIN: Duration = Duration::from_secs(600);
+pub(super) const LIMIT: i64 = 5;
+pub(super) const WITHIN: Duration = Duration::from_secs(600);
 
 /// One coupon of config/coupons.yml, as `ConfigCoupon` reads what the redemption checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,11 +55,18 @@ pub struct Coupon {
     pub bonus_credits: i64,
     /// `expires_at` as seconds since the epoch (UTC, `Time.zone.parse`).
     expires_at: Option<i64>,
+    /// What `UserUsageLimits` and `ConfigCoupon#as_json` read (`units::account::usage`).
+    pub unlimited: bool,
+    pub unlimited_coach: bool,
+    pub bonus_summary_translations: i64,
+    pub bonus_jobs_translations: i64,
+    pub bonus_cv_builder_generations: i64,
+    pub bonus_job_based_generations: i64,
 }
 
 impl Coupon {
     /// `redeemable?` at `now`.
-    fn redeemable(&self, now: SystemTime) -> bool {
+    pub(crate) fn redeemable(&self, now: SystemTime) -> bool {
         let now = now
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
@@ -69,7 +76,7 @@ impl Coupon {
     }
 
     /// `allowed_for?(user)` for an email Rust has checked is ASCII.
-    fn allowed_for(&self, email: &str) -> bool {
+    pub(crate) fn allowed_for(&self, email: &str) -> bool {
         self.emails.is_empty() || self.emails.contains(&digest(email))
     }
 }
@@ -128,29 +135,37 @@ impl Registry {
                 Some(other) => Err(format!("{code}: {name}: {other:?}")),
             };
             let active = flag("active", true)?;
-            flag("unlimited", false)?;
-            flag("unlimited_coach", false)?;
-            let mut bonus_credits = 0;
-            for name in [
+            let unlimited = flag("unlimited", false)?;
+            let unlimited_coach = flag("unlimited_coach", false)?;
+            let mut bonuses = [0i64; 5];
+            for (i, name) in [
                 "bonus_summary_translations",
                 "bonus_jobs_translations",
                 "bonus_cv_builder_generations",
                 "bonus_job_based_generations",
                 "bonus_credits",
-            ] {
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 let value = match get(name) {
                     None | Some(Yaml::Null) => 0,
                     Some(Yaml::Integer(value)) => *value,
                     Some(other) => return Err(format!("{code}: {name}: {other:?}")),
                 };
-                if name == "bonus_credits" {
-                    // A grant past the integer column fails in Rails after the redemption.
-                    if value > i64::from(i32::MAX) {
-                        return Err(format!("{code}: bonus_credits {value} is out of range"));
-                    }
-                    bonus_credits = value;
+                // A grant past the integer column fails in Rails after the redemption.
+                if name == "bonus_credits" && value > i64::from(i32::MAX) {
+                    return Err(format!("{code}: bonus_credits {value} is out of range"));
                 }
+                bonuses[i] = value;
             }
+            let [
+                bonus_summary_translations,
+                bonus_jobs_translations,
+                bonus_cv_builder_generations,
+                bonus_job_based_generations,
+                bonus_credits,
+            ] = bonuses;
             let emails = match get("emails") {
                 None | Some(Yaml::Null) => Vec::new(),
                 Some(Yaml::String(email)) if hex_digest(email) => vec![email.to_ascii_uppercase()],
@@ -177,9 +192,20 @@ impl Registry {
                 emails,
                 bonus_credits,
                 expires_at,
+                unlimited,
+                unlimited_coach,
+                bonus_summary_translations,
+                bonus_jobs_translations,
+                bonus_cv_builder_generations,
+                bonus_job_based_generations,
             });
         }
         Ok(Self { coupons: out })
+    }
+
+    /// `CouponRegistry.all`, in the file's order.
+    pub fn coupons(&self) -> &[Coupon] {
+        &self.coupons
     }
 
     /// `CouponRegistry.find(code)` for a code that is not blank (and ASCII): the first coupon
@@ -360,10 +386,10 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 
 /// What the unit loads at start, besides `Buy`.
 pub struct Coupons {
-    buy: Arc<Buy>,
-    registry: Registry,
+    pub(super) buy: Arc<Buy>,
+    pub(crate) registry: Registry,
     /// `CouponRedemptionStore::RedisBackend`'s client: `REDIS_URL`, default database 1.
-    redis: Redis,
+    pub(crate) redis: Redis,
 }
 
 impl Coupons {
@@ -485,13 +511,17 @@ async fn answer(
     }
 }
 
-enum Redeemed {
+pub(super) enum Redeemed {
     Already,
     Now,
 }
 
 /// `CouponRedemptionStore.redeemed?`, `.redeem!` and the bonus `grant!`, in Rails' order.
-async fn redeem(coupons: &Coupons, coupon: &Coupon, user_id: i64) -> Result<Redeemed, String> {
+pub(super) async fn redeem(
+    coupons: &Coupons,
+    coupon: &Coupon,
+    user_id: i64,
+) -> Result<Redeemed, String> {
     let key = format!("coupon:redemptions:{}", coupon.code);
     let member = user_id.to_string();
     let ismember = vec![b"SISMEMBER".as_slice(), key.as_bytes(), member.as_bytes()];
@@ -546,6 +576,25 @@ mod tests {
     const A: &str = "07D78B3FF724E36B3DBB807C0823A326BD7C68AD96AEEB6CA5218C181C76B1A6";
     const B: &str = "2769C4A506902D7E335FA656650F7C620955FF4B67CDF1B03A64403F8CC199BF";
 
+    impl Coupon {
+        /// A coupon with nothing set but its code, as `ConfigCoupon.new(code)` makes it.
+        pub fn plain(code: &str) -> Self {
+            Coupon {
+                code: code.into(),
+                active: true,
+                emails: Vec::new(),
+                bonus_credits: 0,
+                expires_at: None,
+                unlimited: false,
+                unlimited_coach: false,
+                bonus_summary_translations: 0,
+                bonus_jobs_translations: 0,
+                bonus_cv_builder_generations: 0,
+                bonus_job_based_generations: 0,
+            }
+        }
+    }
+
     #[test]
     fn digests_as_coupon_registry() {
         // `CouponRegistry.digest(" abc\t")` as Ruby printed it.
@@ -594,6 +643,7 @@ mod tests {
                     emails: vec![],
                     bonus_credits: 25,
                     expires_at: Some(1_798_859_045),
+                    ..Coupon::plain(A)
                 },
                 Coupon {
                     code: B.into(),
@@ -601,6 +651,8 @@ mod tests {
                     emails: vec![B.into()],
                     bonus_credits: 0,
                     expires_at: None,
+                    unlimited: true,
+                    ..Coupon::plain(B)
                 }
             ]
         );
@@ -647,6 +699,7 @@ mod tests {
             emails: vec![digest("Owner@Example.com")],
             bonus_credits: 0,
             expires_at: Some(1_000),
+            ..Coupon::plain(A)
         };
         let at = |secs| UNIX_EPOCH + Duration::from_secs(secs);
         assert!(coupon.redeemable(at(999)));
