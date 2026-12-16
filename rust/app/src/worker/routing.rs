@@ -19,6 +19,7 @@ pub const CLASSES: &[&str] = &[
     "SendOtpEmailJob",
     "DataRetentionJob",
     "StaleWorkSweeperJob",
+    "SloCheckJob",
     "CvImportJob",
     "LinkedinImportJob",
     "AiTranslationJob",

@@ -833,7 +833,8 @@ Stays in Rails, and why:
   off: a `RAILS_ENV` other than `production` (another cache), a `REDIS_URL` other than plain
   `redis://`.
 - A Rust answer sends no PostHog exception event for the 500 above (Rails' `auto_capture_exceptions`
-  would), and writes no Solid Cache expiry (Rails' own writes still trigger it).
+  would). Its counter writes trigger Solid Cache's expiry as Rails' writes do
+  (`effects::solid_cache::track_writes`).
 
 Cases (`send-otp-*`, `verify-otp-*` in `inputs/auth.jsonl`, `seed.rb --auth-inputs`): Arabic and
 English, the locale cookie, `return_to` from the form and from the session, the header token, a
@@ -1192,6 +1193,7 @@ on its own switch, and one job runs in one of the two.
 | `SendOtpEmailJob` | `RUST_ANYTHING_JOB_SEND_OTP_EMAIL_JOB` | The code read only while `valid`, `SeeraEmail.otp(code)` (Arabic then English, `app/src/worker/email.rs`, byte for byte Rails' HTML, text and subject, checked against `fixtures/emails/`, written by `fixtures/emails.rb`), sent through SES's `SendEmail` as aws-sdk-ses sends it (`app/src/worker/ses.rs`: the same form body, SigV4, aws-sdk's timeouts and 3 retries, `Aws::SES::Errors::<Code>` on an error answer). Rust takes it only when the credentials hold `aws.access_key_id`, `secret_access_key` and `from_email` (`rails_session::credentials_string`); otherwise its jobs go back to Rails |
 | `DataRetentionJob` | `RUST_ANYTHING_JOB_DATA_RETENTION_JOB` | OTP codes older than a day deleted; failed CV analyses, CV imports and LinkedIn imports older than 30 days deleted and the extracted text of the rest cleared, in batches of 1000; counts logged |
 | `StaleWorkSweeperJob` | `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB` | `app/src/worker/sweeper.rs`: every `MODEL_NAMES` model's `fail_stale!(older_than: 30.minutes.ago)` in order, the same row locks and conditional updates (`fail_processing!`, `fail_unfinished!` with `CvAnalysis`'s validations, `fail_active!`, Seera Apply's `fallback!` and `fail_stale_send`), the same refunds (`UsageGate.refund!`: the charge by its ledger key, given back under `refund:<key>` with `units::billing::record`); counts logged. While a `sent` application waits for its charge (`Sender#charge!`, which is `UsageGate.allow!`), the job goes back to Rails untouched. `cv_generations.metadata` (a `json` column) is written as serde_json writes it: the same hash, but not ActiveSupport's `\u003c` escaping |
+| `SloCheckJob` | `RUST_ANYTHING_JOB_SLO_CHECK_JOB` | `app/src/worker/slo_check.rs`: the 24 h AI stats with the Health page's SQL (`units::admin::health::ai_window`), a kind with at least 20 finished under 98 % warns Sentry; the dead set's size (`ZCARD dead`) against the count kept in Solid Cache (`production:slo_check_job/dead_count`, read and written as `Rails.cache` does), a warning when it grew. The same message, level `warning`, tags, extra and dated fingerprint, so Sentry groups Rails' and Rust's warnings as one issue; sent through `effects::sentry_report::Reporter` (Rust's SDK name, no Ruby context). Sentry off where Rails' is; a Sentry setup Rust cannot read keeps the job in Rails |
 | `CvImportJob`, `LinkedinImportJob` | `RUST_ANYTHING_JOB_CV_IMPORT_JOB`, `RUST_ANYTHING_JOB_LINKEDIN_IMPORT_JOB` | `app/src/worker/imports.rs`: plain `Sidekiq::Job` payloads (`args`); the row by id, terminal ones left alone, `mark_processing!` (validations, a write only on a change), `extracted_text` decrypted (`encrypts`; one Rust cannot read sends the job back), the prompts read when the worker starts from the Ruby job file under `SEERA_ROOT` (its `<<~PROMPT` heredocs; a mirrored line that changed, or a file not there, keeps the job in Rails), `AiModel.complete` on Bedrock (`app/src/worker/bedrock.rs`, below), the reply shaped as `parse_openai_response` does, `mark_completed!` under the row lock. `sidekiq_retry_in` (`AiCircuit.retry_delay` or `10 * (count + 1)`) and `sidekiq_retries_exhausted` (`fail_active!` with the error's message, its refund, `refund_overage`). Rust takes them only with `AI_PROVIDER=bedrock`, `RAILS_ENV=production` (the breaker in Solid Cache), AWS keys, and the column key Rails derives from `SECRET_KEY_BASE` |
 | `AiTranslationJob` | `RUST_ANYTHING_JOB_AI_TRANSLATION_JOB` | `app/src/worker/translation.rs`: plain `Sidekiq::Job` payload; the row by `options["translation_id"]`, `pending` to `processing` conditionally, a finished row left alone; the four prompts read at start from the Ruby job file (`#{' '}` as a space, `@arabic_text` the one interpolation; a mirrored line that changed keeps the job in Rails); `AiModel.complete` with the options' `temperature`/`max_tokens` and the job's Jev question; `parse_openai_response` (the fence, `JSON.parse`, `ProfessionalSummaryText.normalize`, `normalize_skills`, `to_json` with ActiveSupport's `\u003c` escaping); `EmptyTranslationError`; the résumé's `professional_summary_english`/`summary` (its Arabic check, a draft's partial validation) and the row's `update!` (its validations) in one transaction; `error_code_for`; `mark_translation_retryable`; `handle_translation_error` with the dirty attributes Rails keeps after a failed save; `sidekiq_retry_in` (`5 * (count + 1)`) and `sidekiq_retries_exhausted`. Back to Rails before any write: no `translation_id`, a work experience, a `temperature`/`max_tokens` without `to_f`/`to_i`, a résumé gone or (not a draft) invalid |
 | `CvAnalysisJob` | `RUST_ANYTHING_JOB_CV_ANALYSIS_JOB` | `app/src/worker/analysis.rs`: plain `Sidekiq::Job` payload; the row (`find`), a finished one left alone, `extracted_text` decrypted (one Rust cannot read sends the job back), `mark_processing!`; both `PARTS` at once, each `AiModel.complete` with a block, which is ConverseStream (`bedrock.rs`: `/converse-stream`, the same body and signature, AWS event stream frames with their CRCs, text deltas, usage from the `metadata` event, exception and error frames classified as RubyLLM does, no Faraday retry once a chunk arrived, `AI_TIMEOUT` per read); every chunk's characters into `ProgressTracker` (5-95 %, only up, 0.75 s throttle, `update_column`); Jev on each reply, a rejected one asked again on the strong model without streaming; the first failure in `PARTS` order; `parse_part`, `merge_parts`, `mark_completed!` (`AiModel.default`, both replies' tokens); `sidekiq_retry_in` (the breaker's 60-90 s, else Sidekiq's `count**4 + 15`) and `sidekiq_retries_exhausted` (`fail_unfinished!`). The prompts are read at start from the Ruby file (`#{language}`, the part's instructions, `#{context_text}`, `#{extracted_text}`) |
@@ -1217,8 +1219,8 @@ config/sidekiq.yml's `max_retries` (3), then the `dead` set (6 months, 10 000 jo
 retries moved back every 5 s (Rails' poller moves them too, through the middleware); on SIGTERM no
 new jobs, and a job still running 8 s later pushed back to its queue. What differs, on purpose:
 no process heartbeat (the Sidekiq page does not list the Rust worker), no Sentry transaction or
-error event for a Rust job (its failure is logged; the dead set still gets it, and `SloCheckJob`,
-in Rails, still counts dead jobs), and `error_class` names the Ruby exception a failure stands for
+error event for a Rust job (its failure is logged; the dead set still gets it, and `SloCheckJob`
+still counts dead jobs), and `error_class` names the Ruby exception a failure stands for
 (`Aws::SES::Errors::MessageRejected`, `PG::Error`), with no backtrace.
 
 Production: the worker role (`bundle exec sidekiq`) starts it too when `SEERA_RUST_WORKER=on`
@@ -1285,8 +1287,28 @@ so `pdf_size` and `pdf_data`) are Rust's drawing of the same pages and text (the
 `metadata.error_backtrace` is `[]` (Rails keeps the Ruby backtrace); floats in `metadata` are spelled
 as serde_json spells them. Both PDF jobs: the temporary file's bytes, as above.
 
-Not ported yet, and why: `JobApplications::MatchJob`, `SendJob` and the rest (`SloCheckJob`, the Seera Apply fetch and
-dispatch, the admin's load tests) stay in Rails. `AiCircuit.queue_size` and
+Not ported yet, and why: `JobApplications::MatchJob`, `SendJob` and the rest (the Seera Apply fetch and
+dispatch, the admin's load tests) stay in Rails.
+
+Scheduling (`app/src/worker/cron.rs`): with `SEERA_RUST_CRON=on` (default off) the worker, not
+sidekiq-cron, enqueues config/schedule.yml's five jobs at the same times (UTC): `data_retention`
+`15 3 * * *`, `stale_work_sweeper` `*/10 * * * *`, `slo_check` `5 * * * *`, `seera_apply_fetch`
+`30 4 * * *`, `seera_apply_dispatch` `*/15 * * * *`. The table is Rust's own (a test compares it
+with the YAML). Every 10 s each worker process looks for a run due (at most 60 s late, sidekiq-cron's
+grace), claims it with sidekiq-cron's own `ZADD cron_job:default:<name>:enqueued` (1 for the first
+caller only; trimmed to 24 h, 48 h expiry), then pushes the ActiveJob payload `perform_later` makes,
+to `rust_<queue>` or `<queue>` by the class's switch. One run is enqueued once across containers,
+and also while a Rails Sidekiq with the old schedule overlaps a deploy. An entry disabled on the
+Sidekiq page stays disabled. The same variable makes config/initializers/sidekiq.rb skip the file
+and sidekiq-cron's poller. Move scheduling to Rust: `SEERA_RUST_CRON: "on"` beside
+`SEERA_RUST_WORKER: "on"` in config/deploy.yml and Deploy; `"off"` (or unset) gives it back to
+sidekiq-cron. The worker must run (`SEERA_RUST_WORKER=on`) for Rust to schedule.
+
+Solid Cache expiry: every Rust write to the cache (the rate limits, the breaker, `SloCheckJob`'s
+count) calls `effects::solid_cache::track_writes` after its commit, which runs Solid Cache 1.0.10's
+`Entry.expire` in the background on 2 % of writes as the gem does: the moving-average size estimate
+(10 000 samples, the estimates row it keeps), over 256 MB any of the 300 oldest rows else those older
+than 2 weeks, 100 of them deleted at random. `AiCircuit.queue_size` and
 the front door's backpressure read (`effects::sidekiq::Redis::queue_size`) count `rust_<queue>` with
 `<queue>`, so an AI job that moves to Rust stays under `AI_QUEUE_LIMIT`.
 
