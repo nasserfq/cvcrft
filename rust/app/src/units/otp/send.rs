@@ -184,6 +184,7 @@ async fn count(
         }
     };
     tx.commit().await?;
+    solid_cache::track_writes(otp.db.cache(), 1 + u64::from(email.is_some()));
     Ok(Some((ip, email)))
 }
 

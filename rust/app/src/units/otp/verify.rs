@@ -207,6 +207,7 @@ async fn count(otp: &Otp, key: &str, now: SystemTime) -> Result<Option<i64>, sql
     match solid_cache::increment(&mut tx, key, WITHIN, now).await? {
         Some(count) => {
             tx.commit().await?;
+            solid_cache::track_writes(otp.db.cache(), 1);
             Ok(Some(count))
         }
         None => {

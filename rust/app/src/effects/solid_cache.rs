@@ -9,14 +9,18 @@
 //! (`SELECT ... FOR UPDATE`), adds to a live entry keeping its expiry or starts a new one at the
 //! amount expiring `expires_in` later, and upserts it, in one transaction.
 //!
-//! Not reproduced: Solid Cache's expiry, which a Rails process starts on about 2% of its writes
-//! (`track_writes`) to trim the table to `max_size` and `max_age`. It runs on Rails' own writes
-//! still; it deletes no live rate-limit entry sooner or later because of it.
+//! Expiry (`track_writes`, `expire`): Solid Cache trims the table on about 2 % of its writes, and
+//! Rust's writes count as Rails' do. Every caller that writes (`increment`, `write_unless_exist`
+//! when it wrote, `write`) calls `track_writes` after its commit; the trim runs in the background
+//! as Solid Cache's `:thread` expiry does, with config/cache.yml's settings: `max_size` 256 MB,
+//! `max_age` 2 weeks (the gem's default; cache.yml's is commented out), batches of 100.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
+
+use super::pg::timestamp;
 
 /// `ActiveSupport::Cache::Coder::SIGNATURE`.
 const SIGNATURE: [u8; 2] = [0x00, 0x11];
@@ -328,6 +332,285 @@ pub async fn write_unless_exist(
     Ok(true)
 }
 
+/// `Rails.cache.write(key, value)` with no `expires_in` (`Store#write_entry`, `Entry.write`): the
+/// row upserted by `key_hash`, whatever it held, then `track_writes(1)`.
+pub async fn write(pool: &PgPool, key: &str, value: i64) -> Result<(), sqlx::Error> {
+    let Some(marshal) = marshal_integer(value) else {
+        return Ok(());
+    };
+    let mut payload = SIGNATURE.to_vec();
+    payload.push(OBJECT_DUMP_TYPE);
+    payload.extend_from_slice(&(-1.0f64).to_le_bytes());
+    payload.extend_from_slice(&(-1i32).to_le_bytes());
+    payload.extend_from_slice(&marshal);
+    upsert(pool, key.as_bytes(), &payload).await?;
+    track_writes(pool, 1);
+    Ok(())
+}
+
+/// `Rails.cache.read(key)` of an Integer written with no expiry (or not yet expired); `None` for no
+/// entry, an expired one (deleted, as `Store#read` does) or one Rust does not read.
+pub async fn read_integer(
+    pool: &PgPool,
+    key: &str,
+    now: SystemTime,
+) -> Result<Option<i64>, sqlx::Error> {
+    let row: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT \"solid_cache_entries\".\"key\", \"solid_cache_entries\".\"value\" \
+         FROM \"solid_cache_entries\" WHERE \"solid_cache_entries\".\"key_hash\" = $1",
+    )
+    .bind(key_hash(key))
+    .fetch_optional(pool)
+    .await?;
+    let Some((stored_key, value)) = row else {
+        return Ok(None);
+    };
+    if stored_key.as_slice() != key.as_bytes() {
+        return Ok(None);
+    }
+    let now = now
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
+    match load(&value) {
+        Stored::Count {
+            expires_at: Some(at),
+            ..
+        } if at <= now => {
+            delete(pool, key).await?;
+            Ok(None)
+        }
+        Stored::Count { value, .. } => Ok(Some(value)),
+        Stored::Missing | Stored::Unknown => Ok(None),
+    }
+}
+
+/// `Entry.write(key, value)`: `upsert_all` on `key_hash`, `byte_size` the key and value plus
+/// `ESTIMATED_ROW_OVERHEAD`.
+async fn upsert(pool: &PgPool, key: &[u8], value: &[u8]) -> Result<(), sqlx::Error> {
+    let byte_size = i32::try_from(key.len() + value.len() + ROW_OVERHEAD).unwrap_or(i32::MAX);
+    let key_hash = {
+        let digest = Sha256::digest(key);
+        i64::from_be_bytes(digest[..8].try_into().expect("8 bytes"))
+    };
+    sqlx::query(
+        "INSERT INTO \"solid_cache_entries\" (\"key\",\"value\",\"key_hash\",\"byte_size\",\"created_at\") \
+         VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP) ON CONFLICT (\"key_hash\") DO UPDATE SET \
+         \"key\"=excluded.\"key\",\"value\"=excluded.\"value\",\"byte_size\"=excluded.\"byte_size\" \
+         RETURNING \"id\"",
+    )
+    .bind(key)
+    .bind(value)
+    .bind(key_hash)
+    .bind(byte_size)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+// Solid Cache 1.0.10's expiry (`SolidCache::Store::Expiry`, `Entry::Expiration`, `Entry::Size`),
+// with config/cache.yml's options.
+
+/// `expiry_batch_size` (default).
+const EXPIRY_BATCH_SIZE: usize = 100;
+/// `Expiry::EXPIRY_MULTIPLIER`.
+const EXPIRY_MULTIPLIER: f64 = 2.0;
+/// `max_age`: the gem's default, 2 weeks (cache.yml's own is commented out).
+pub const MAX_AGE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+/// cache.yml's `max_size: 256.megabytes`.
+pub const MAX_SIZE: i64 = 256 * 1024 * 1024;
+/// `SolidCache.configuration.size_estimate_samples` (default).
+const SIZE_ESTIMATE_SAMPLES: i64 = 10_000;
+/// `MovingAverageEstimate::ESTIMATES_KEY`, `MAX_RETAINED_ESTIMATES`, `TARGET_SAMPLED_FRACTION`.
+const ESTIMATES_KEY: &str = "__solid_cache_entry_size_moving_average_estimates";
+const MAX_RETAINED_ESTIMATES: usize = 50;
+const TARGET_SAMPLED_FRACTION: f64 = 0.0005;
+
+/// `Expiry#track_writes(count)`: `expiry_batches(count)` expiries in the background (Solid
+/// Cache's `:thread` method), each `Entry.expire(100, max_age:, max_entries: nil, max_size:)`.
+/// Errors are logged, as the store's `error_handler` does.
+pub fn track_writes(pool: &PgPool, count: u64) {
+    for _ in 0..expiry_batches(count, random_unit()) {
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            if let Err(e) = expire(&pool, SystemTime::now()).await {
+                eprintln!("solid cache: expiry: {e}");
+            }
+        });
+    }
+}
+
+/// `expiry_batches(count)`: `count * expires_per_write` (2 % a write) batches, the fraction left
+/// over as a chance of one more; `rand` in `0.0..1.0`.
+pub fn expiry_batches(count: u64, rand: f64) -> u64 {
+    let expires_per_write = (1.0 / EXPIRY_BATCH_SIZE as f64) * EXPIRY_MULTIPLIER;
+    let exact = count as f64 * expires_per_write;
+    let batches = exact.floor();
+    batches as u64 + u64::from(rand < exact - batches)
+}
+
+/// `Entry.expire(100, ...)`: when the cache is over `MAX_SIZE` (by the moving-average estimate)
+/// any of the 300 oldest rows by id, otherwise those of them created over `MAX_AGE` ago; 100 of
+/// them at random deleted. Returns how many it deleted.
+pub async fn expire(pool: &PgPool, now: SystemTime) -> Result<u64, sqlx::Error> {
+    let full = MAX_SIZE < estimated_size(pool).await?;
+    let cutoff = timestamp(now - MAX_AGE);
+    let candidates: Vec<i64> = sqlx::query_scalar(
+        "SELECT \"candidates\".\"id\" FROM (SELECT \"solid_cache_entries\".\"id\", \
+         \"solid_cache_entries\".\"created_at\" FROM \"solid_cache_entries\" \
+         ORDER BY \"solid_cache_entries\".\"id\" ASC LIMIT $1) \"candidates\" \
+         WHERE $2 OR \"candidates\".\"created_at\" < $3::timestamp",
+    )
+    .bind((EXPIRY_BATCH_SIZE * 3) as i64)
+    .bind(full)
+    .bind(cutoff)
+    .fetch_all(pool)
+    .await?;
+    let ids = sample(candidates, EXPIRY_BATCH_SIZE);
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let deleted = sqlx::query(
+        "DELETE FROM \"solid_cache_entries\" WHERE \"solid_cache_entries\".\"id\" = ANY($1)",
+    )
+    .bind(&ids)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(deleted)
+}
+
+/// `Entry.estimated_size`: `MovingAverageEstimate#size`, which reads and writes the estimates row.
+async fn estimated_size(pool: &PgPool) -> Result<i64, sqlx::Error> {
+    let max_records: Option<i64> = sqlx::query_scalar(
+        "SELECT max(\"solid_cache_entries\".\"id\") - min(\"solid_cache_entries\".\"id\") + 1 \
+         FROM \"solid_cache_entries\"",
+    )
+    .fetch_one(pool)
+    .await?;
+    let max_records = max_records.unwrap_or(0);
+    let (outliers_size, _count, cutoff): (Option<i64>, i64, Option<i32>) = sqlx::query_as(
+        "SELECT sum(byte_size)::bigint, count(*), min(byte_size) FROM (SELECT \"solid_cache_entries\".\"byte_size\" \
+         FROM \"solid_cache_entries\" ORDER BY \"solid_cache_entries\".\"byte_size\" DESC LIMIT $1) subquery",
+    )
+    .bind(SIZE_ESTIMATE_SAMPLES)
+    .fetch_one(pool)
+    .await?;
+    let fraction = sampled_fraction(max_records, SIZE_ESTIMATE_SAMPLES);
+    let non_outliers = match cutoff {
+        Some(cutoff) if fraction != 0.0 => {
+            let (start, end) = sample_range(fraction, random_unit());
+            let sampled: Option<i64> = sqlx::query_scalar(
+                "SELECT SUM(\"solid_cache_entries\".\"byte_size\")::bigint FROM \"solid_cache_entries\" \
+                 WHERE \"solid_cache_entries\".\"key_hash\" BETWEEN $1 AND $2 AND (byte_size <= $3)",
+            )
+            .bind(start)
+            .bind(end)
+            .bind(cutoff)
+            .fetch_one(pool)
+            .await?;
+            (sampled.unwrap_or(0) as f64 / fraction).round() as i64
+        }
+        _ => 0,
+    };
+    let latest = outliers_size.unwrap_or(0) + non_outliers;
+    let previous: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT \"solid_cache_entries\".\"key\", \"solid_cache_entries\".\"value\" \
+         FROM \"solid_cache_entries\" WHERE \"solid_cache_entries\".\"key_hash\" = $1",
+    )
+    .bind(key_hash(ESTIMATES_KEY))
+    .fetch_optional(pool)
+    .await?;
+    let previous = match previous {
+        Some((key, value)) if key == ESTIMATES_KEY.as_bytes() => parse_estimates(&value),
+        _ => Vec::new(),
+    };
+    let (values, size) = moving_average(previous, latest, retained_estimates(max_records));
+    let joined: Vec<String> = values.iter().map(i64::to_string).collect();
+    upsert(pool, ESTIMATES_KEY.as_bytes(), joined.join("|").as_bytes()).await?;
+    Ok(size)
+}
+
+/// `Estimate#sampled_fraction`.
+pub fn sampled_fraction(max_records: i64, samples: i64) -> f64 {
+    if max_records <= samples {
+        0.0
+    } else {
+        (samples as f64 / (max_records - samples) as f64).min(1.0)
+    }
+}
+
+/// `Estimate#sample_range`: all of `KEY_HASH_ID_RANGE` at fraction 1, else a random window of
+/// `(2**64 * fraction).to_i` within it; `rand` in `0.0..1.0`.
+pub fn sample_range(fraction: f64, rand: f64) -> (i64, i64) {
+    if fraction >= 1.0 {
+        return (i64::MIN, i64::MAX);
+    }
+    let size = (18_446_744_073_709_551_616.0 * fraction) as i128;
+    let span = (i128::from(i64::MAX) - size) - i128::from(i64::MIN);
+    let start = i128::from(i64::MIN) + ((span as f64 * rand) as i128).clamp(0, span);
+    let end = start + size;
+    (
+        i64::try_from(start).unwrap_or(i64::MIN),
+        i64::try_from(end).unwrap_or(i64::MAX),
+    )
+}
+
+/// `MovingAverageEstimate#retained_estimates` (`max_records / samples` in integers).
+pub fn retained_estimates(max_records: i64) -> usize {
+    let for_target = ((max_records / SIZE_ESTIMATE_SAMPLES) as f64 * TARGET_SAMPLED_FRACTION)
+        .floor() as usize
+        + 1;
+    for_target.min(MAX_RETAINED_ESTIMATES)
+}
+
+/// `latest_values` (the previous estimates and this one, the last `retained`) and their mean,
+/// rounded.
+pub fn moving_average(mut previous: Vec<i64>, latest: i64, retained: usize) -> (Vec<i64>, i64) {
+    previous.push(latest);
+    let values = previous.split_off(previous.len().saturating_sub(retained));
+    let size = (values.iter().sum::<i64>() as f64 / values.len() as f64).round() as i64;
+    (values, size)
+}
+
+/// `value.split("|").map(&:to_i)` (`presence`: an empty value is none).
+fn parse_estimates(value: &[u8]) -> Vec<i64> {
+    String::from_utf8_lossy(value)
+        .split('|')
+        .filter(|_| !value.is_empty())
+        .map(|part| {
+            let digits: String = part
+                .trim_start()
+                .chars()
+                .enumerate()
+                .take_while(|(i, c)| c.is_ascii_digit() || (*i == 0 && (*c == '-' || *c == '+')))
+                .map(|(_, c)| c)
+                .collect();
+            digits.parse().unwrap_or(0)
+        })
+        .collect()
+}
+
+/// `Array#sample(count)`: up to `count` of `items`, chosen at random.
+fn sample(mut items: Vec<i64>, count: usize) -> Vec<i64> {
+    let take = count.min(items.len());
+    for i in 0..take {
+        let mut random = [0u8; 8];
+        getrandom::fill(&mut random).expect("the system's random numbers");
+        let j = i + (u64::from_le_bytes(random) % (items.len() - i) as u64) as usize;
+        items.swap(i, j);
+    }
+    items.truncate(take);
+    items
+}
+
+/// `rand`: a float in `0.0..1.0`.
+fn random_unit() -> f64 {
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random).expect("the system's random numbers");
+    (u64::from_le_bytes(random) >> 11) as f64 / (1u64 << 53) as f64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,5 +756,43 @@ mod tests {
         text.extend_from_slice(b"\x04\x08I\"\x06x\x06:\x06ET");
         assert_eq!(read_payload(&text, now), Read::Unknown);
         assert_eq!(read_payload(b"", now), Read::Unknown);
+    }
+
+    #[test]
+    fn expires_as_solid_cache_does() {
+        // 2 % a write: one write is a 2 % chance of one batch; 150 writes are 3 batches.
+        assert_eq!(expiry_batches(1, 0.019), 1);
+        assert_eq!(expiry_batches(1, 0.021), 0);
+        assert_eq!(expiry_batches(150, 0.99), 3);
+        assert_eq!(expiry_batches(125, 0.49), 3);
+        assert_eq!(expiry_batches(125, 0.51), 2);
+        // `sampled_fraction`: none under the sample count, capped at 1.
+        assert_eq!(sampled_fraction(0, 10_000), 0.0);
+        assert_eq!(sampled_fraction(10_000, 10_000), 0.0);
+        assert_eq!(sampled_fraction(15_000, 10_000), 1.0);
+        assert_eq!(sampled_fraction(1_010_000, 10_000), 0.01);
+        assert_eq!(sample_range(1.0, 0.3), (i64::MIN, i64::MAX));
+        let (start, end) = sample_range(0.5, 0.0);
+        assert_eq!(start, i64::MIN);
+        assert_eq!(i128::from(end) - i128::from(start), 1i128 << 63);
+        let (start, end) = sample_range(0.25, 0.999_999);
+        assert_eq!(i128::from(end) - i128::from(start), 1i128 << 62);
+        // `retained_estimates`: 1 below 20 million rows, at most 50.
+        assert_eq!(retained_estimates(0), 1);
+        assert_eq!(retained_estimates(19_999_999), 1);
+        assert_eq!(retained_estimates(20_000_000), 2);
+        assert_eq!(retained_estimates(i64::MAX), 50);
+        assert_eq!(moving_average(vec![], 7, 1), (vec![7], 7));
+        assert_eq!(moving_average(vec![1, 2, 4], 5, 2), (vec![4, 5], 5));
+        assert_eq!(moving_average(vec![1, 2], 4, 3), (vec![1, 2, 4], 2));
+        assert_eq!(parse_estimates(b"12|x|-3"), vec![12, 0, -3]);
+        assert_eq!(parse_estimates(b""), Vec::<i64>::new());
+        let picked = sample((0..300).collect(), 100);
+        assert_eq!(picked.len(), 100);
+        let mut unique = picked.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 100);
+        assert_eq!(sample(vec![1, 2], 100).len(), 2);
     }
 }

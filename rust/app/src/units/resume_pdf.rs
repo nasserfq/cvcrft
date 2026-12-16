@@ -181,6 +181,7 @@ impl ResumePdf {
         match solid_cache::increment(&mut tx, key, WITHIN, now).await? {
             Some(count) => {
                 tx.commit().await?;
+                solid_cache::track_writes(&self.cache, 1);
                 Ok(Some(count))
             }
             None => {

@@ -175,6 +175,7 @@ impl Buy {
         match solid_cache::increment(&mut tx, key, within, now).await? {
             Some(count) => {
                 tx.commit().await?;
+                solid_cache::track_writes(&self.cache, 1);
                 Ok(Some(count))
             }
             None => {

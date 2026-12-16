@@ -222,7 +222,10 @@ impl AiWrites {
             let mut tx = self.db.cache().begin().await?;
             let count = solid_cache::increment(&mut tx, &key, throttle.within, now).await?;
             match count {
-                Some(_) => tx.commit().await?,
+                Some(_) => {
+                    tx.commit().await?;
+                    solid_cache::track_writes(self.db.cache(), 1);
+                }
                 None => tx.rollback().await?,
             }
             Ok::<_, sqlx::Error>(count)

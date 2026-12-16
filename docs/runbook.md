@@ -71,6 +71,10 @@ billing, the coach and Seera Apply, with normal quotas and credits.
 
 When an SLO is missed two weeks running, fix reliability before new features.
 
+Recurring jobs (config/schedule.yml) run from sidekiq-cron, or from the Rust worker when `SEERA_RUST_CRON=on`
+(worker logs `worker: cron: <name> ... to <queue>` per run). A run missing: check that variable and
+`SEERA_RUST_WORKER`, then the `cron_job:default:<name>:enqueued` set in Redis (docs/state-machines.md).
+
 ## 4. After an incident
 
 Add five lines to `docs/incidents.md`.

@@ -239,8 +239,8 @@ module WorkerCrossCheck
 
     # A Rails job pushed by hand into rust_default (as if its switch went back to original):
     # the worker hands it back to default unchanged but for queue.
-    payload = { "retry" => true, "queue" => "rust_default", "wrapped" => "SloCheckJob",
-                "args" => [ { "job_class" => "SloCheckJob", "arguments" => [] } ],
+    payload = { "retry" => true, "queue" => "rust_default", "wrapped" => "JobApplications::DispatchJob",
+                "args" => [ { "job_class" => "JobApplications::DispatchJob", "arguments" => [] } ],
                 "class" => "Sidekiq::ActiveJob::Wrapper", "jid" => SecureRandom.hex(12),
                 "created_at" => 1, "enqueued_at" => 1 }
     Sidekiq.redis { |r| r.lpush("queue:rust_default", Sidekiq.dump_json(payload)) }
