@@ -666,15 +666,12 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", credits::SWITCH),
         }
     }
+    // Moyasar's callback: answered by `buy::callback` when it is on (with the shadow check for
+    // what it leaves to Rails), else shadowed alone; routed after Buying below.
+    let mut shadow: Option<Arc<moyasar_callback::Shadow>> = None;
     if on(moyasar_callback::SWITCH) {
         match ledger.clone() {
-            Ok(ledger) => {
-                let shadow = Arc::new(moyasar_callback::Shadow::new(ledger));
-                router = router.route(
-                    moyasar_callback::PATH,
-                    any(move |state, req| moyasar_callback::serve(shadow.clone(), state, req)),
-                );
-            }
+            Ok(ledger) => shadow = Some(Arc::new(moyasar_callback::Shadow::new(ledger))),
             Err(why) => eprintln!("front door: {} off: {why}", moyasar_callback::SWITCH),
         }
     }
@@ -742,11 +739,13 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             }
         }
     }
-    // Buying credits and redeeming coupons (units/buy): one `Buy` for the three switches.
+    // Buying credits and redeeming coupons (units/buy): one `Buy` for the four switches.
     let redeem_coupon = on(buy::coupon::SWITCH);
     let purchase = on(buy::purchase::PURCHASE_SWITCH);
     let complete = on(buy::complete::COMPLETE_SWITCH);
-    if redeem_coupon || purchase || complete {
+    let callback = on(buy::callback::SWITCH);
+    let mut callback_routed = false;
+    if redeem_coupon || purchase || complete || callback {
         let env = |name: &str| std::env::var(name).ok();
         let loaded = ledger.clone().and_then(|ledger| {
             site().and_then(|site| {
@@ -758,6 +757,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             (buy::coupon::SWITCH, redeem_coupon),
             (buy::purchase::PURCHASE_SWITCH, purchase),
             (buy::complete::COMPLETE_SWITCH, complete),
+            (buy::callback::SWITCH, callback),
         ];
         match loaded.map(Arc::new) {
             Ok(shared) => {
@@ -775,7 +775,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                         Err(why) => eprintln!("front door: {} off: {why}", buy::coupon::SWITCH),
                     }
                 }
-                if purchase || complete {
+                if purchase || complete || callback {
                     match buy::purchase::Payments::load(shared, &env) {
                         Ok(payments) => {
                             let payments = Arc::new(payments);
@@ -789,12 +789,33 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                                 );
                             }
                             if complete {
+                                let payments = payments.clone();
                                 router = router.route(
                                     buy::complete::COMPLETE_PATH,
                                     any(move |state, req| {
                                         buy::complete::serve_complete(payments.clone(), state, req)
                                     }),
                                 );
+                            }
+                            if callback {
+                                match buy::callback::Callback::load(payments, shadow.clone()) {
+                                    Ok(loaded) => {
+                                        let loaded = Arc::new(loaded);
+                                        router = router.route(
+                                            buy::callback::PATH,
+                                            any(move |state, req| {
+                                                buy::callback::serve(loaded.clone(), state, req)
+                                            }),
+                                        );
+                                        callback_routed = true;
+                                    }
+                                    Err(why) => {
+                                        eprintln!(
+                                            "front door: {} off: {why}",
+                                            buy::callback::SWITCH
+                                        )
+                                    }
+                                }
                             }
                         }
                         Err(why) => {
@@ -815,6 +836,12 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 }
             }
         }
+    }
+    if let Some(shadow) = shadow.filter(|_| !callback_routed) {
+        router = router.route(
+            moyasar_callback::PATH,
+            any(move |state, req| moyasar_callback::serve(shadow.clone(), state, req)),
+        );
     }
     // The CV PDFs (`cv_pdf`): the builder's PDF and the stored PDFs of AI generations.
     if on(resume_pdf::SWITCH) {

@@ -34,19 +34,23 @@ const UNPAID_FINAL_STATUSES: [&str; 4] = ["expired", "failed", "canceled", "canc
 /// `CreditPurchase::STATUSES`.
 const STATUSES: [&str; 3] = ["pending", "paid", "failed"];
 
-/// The purchase as `complete` reads it.
-struct Purchase {
-    id: i64,
+/// The purchase as `complete` (and the callback, `super::callback`) reads it.
+pub(super) struct Purchase {
+    pub(super) id: i64,
     pack: String,
     credits: i32,
     amount_halalas: i32,
     currency: String,
     status: String,
-    moyasar_invoice_id: Option<String>,
+    pub(super) moyasar_invoice_id: Option<String>,
 }
 
+/// The columns `Purchase::from_row` reads: id, pack, credits, amount_halalas, currency, status,
+/// moyasar_invoice_id.
+pub(super) type PurchaseRow = (i64, String, i32, i32, String, String, Option<String>);
+
 impl Purchase {
-    fn from_row(row: (i64, String, i32, i32, String, String, Option<String>)) -> Self {
+    pub(super) fn from_row(row: PurchaseRow) -> Self {
         let (id, pack, credits, amount_halalas, currency, status, moyasar_invoice_id) = row;
         Self {
             id,
@@ -61,13 +65,13 @@ impl Purchase {
 
     /// `validates :pack, :credits, :amount_halalas, :currency, presence: true` and the status's
     /// inclusion: what `update!` checks before writing.
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         !self.pack.chars().all(char::is_whitespace)
             && !self.currency.chars().all(char::is_whitespace)
             && STATUSES.contains(&self.status.as_str())
     }
 
-    fn paid(&self) -> bool {
+    pub(super) fn paid(&self) -> bool {
         self.status == "paid"
     }
 }
@@ -162,7 +166,16 @@ async fn complete(
         }
         _ => return Some(finish(payments, &scope, visit, &base_url, id).await),
     };
-    match settle(payments, &scope, &purchase, &invoice_id, trace).await {
+    match settle(
+        payments,
+        &scope,
+        &purchase,
+        &invoice_id,
+        trace,
+        COMPLETE_SWITCH,
+    )
+    .await
+    {
         Settled::Done => Some(finish(payments, &scope, visit, &base_url, id).await),
         Settled::MoyasarError(why) => {
             let line = format!("[billing] settle failed: {why}");
@@ -211,7 +224,7 @@ async fn finish(
     }
 }
 
-enum Settled {
+pub(super) enum Settled {
     /// `settle!` returned (whatever it wrote).
     Done,
     /// `MoyasarClient::Error`: the action's rescue.
@@ -220,13 +233,15 @@ enum Settled {
     Raised(RubyError),
 }
 
-/// `Checkout#settle!` once the purchase is pending or failed and has an invoice.
-async fn settle(
+/// `Checkout#settle!` once the purchase is pending or failed and has an invoice. `switch` names
+/// the unit in the log (`complete` or the callback).
+pub(super) async fn settle(
     payments: &Payments,
     scope: &Scope<'_>,
     purchase: &Purchase,
     invoice_id: &str,
     trace: &RequestTrace<'_>,
+    switch: &str,
 ) -> Settled {
     let invoice = match payments.moyasar.fetch_invoice(invoice_id, trace).await {
         Answer::Data(invoice) => invoice,
@@ -248,7 +263,7 @@ async fn settle(
                 "[billing] invoice {invoice_id} does not match purchase {}",
                 purchase.id
             );
-            payments.log_error(scope, COMPLETE_SWITCH, &line);
+            payments.log_error(scope, switch, &line);
             Settled::Done
         }
         Err(raise) => Settled::Raised(index_error(raise, &invoice)),

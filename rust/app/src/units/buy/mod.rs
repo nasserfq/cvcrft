@@ -18,6 +18,7 @@
 //! Everything that sends a request to Rails is decided before the first write (the counter); from
 //! there on Rust answers, as Rails would, with Rails' 500 page for what Rails does not rescue.
 
+pub mod callback;
 pub mod complete;
 pub mod coupon;
 pub mod moyasar;
