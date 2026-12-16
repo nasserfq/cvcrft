@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "Seera",
+    "slug": "seera",
+    "scheme": "seera",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.cvcrft.seera",
+      "supportsTablet": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sharing",
+      ["expo-localization", { "supportedLocales": ["en", "ar"] }],
+      "expo-font"
+    ],
+    "extra": {
+      "apiUrl": "https://cvcrft.com"
+    }
+  }
+}

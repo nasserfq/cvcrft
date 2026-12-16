@@ -11,12 +11,14 @@
 pub mod admin;
 pub mod ai_tools;
 pub mod ai_writes;
+pub mod api_me;
 pub mod app_page;
 pub mod billing;
 pub mod buy;
 pub mod cable;
 pub mod coach;
 pub mod credits;
+pub mod cv_analysis_json;
 pub mod cv_generation_pdf;
 pub mod google;
 pub mod home;
@@ -848,6 +850,33 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 }
             }
             Err(why) => eprintln!("front door: {} off: {why}", cv_generation_pdf::SWITCH),
+        }
+    }
+    // The iOS app's reads (plans/2026-12-16-ios-app.md): routes with no Rails twin.
+    if on(api_me::SWITCH) {
+        match site() {
+            Ok(site) => {
+                let me = Arc::new(api_me::ApiMe::load(site, db.clone(), |name| {
+                    std::env::var(name).ok()
+                }));
+                router = router.route(
+                    api_me::PATH,
+                    any(move |state, req| api_me::serve(me.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", api_me::SWITCH),
+        }
+    }
+    if on(cv_analysis_json::SWITCH) {
+        match site() {
+            Ok(site) => {
+                let analyses = Arc::new(cv_analysis_json::CvAnalysisJson::new(site, db.clone()));
+                router = router.route(
+                    cv_analysis_json::PATH,
+                    any(move |state, req| cv_analysis_json::serve(analyses.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", cv_analysis_json::SWITCH),
         }
     }
     let mut router = router.fallback(original::proxy);
