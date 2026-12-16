@@ -6,7 +6,7 @@
 //!   `Host`, Basic auth of `MOYASAR_SECRET_KEY` and an empty password, `Content-Type` with a body)
 //!   and the `sentry-trace` and `baggage` sentry-ruby's Net::HTTP patch adds (`effects::sentry`: with
 //!   a DSN, a new `http.client` span in the request's transaction; without, the propagation
-//!   context; for a request with no incoming trace: `super::incoming_trace`); 5 s to connect
+//!   context, continuing an incoming trace as sentry-ruby does); 5 s to connect
 //!   (TLS handshake included), 15 s to read, no redirects followed, no proxy; over HTTPS (the
 //!   default base) with the peer verified against the system's CA store (`tls_config`);
 //! - the answer: the body inflated as Net::HTTP inflates `gzip` and `deflate`, `presence || "{}"`,
@@ -729,9 +729,11 @@ impl Moyasar {
                     .header("Content-Type", "application/json")
                     .body(body.clone());
             }
-            request = request
-                .header("Sentry-Trace", header("sentry-trace"))
-                .header("Baggage", header("baggage"));
+            request = request.header("Sentry-Trace", header("sentry-trace"));
+            // A continued trace with an empty incoming baggage sends none (as sentry-ruby).
+            if trace.contains_key("baggage") {
+                request = request.header("Baggage", header("baggage"));
+            }
             let result = match request.send().await {
                 Ok(response) => {
                     let status = response.status().as_u16();
@@ -1233,17 +1235,6 @@ mod tests {
             "{answer:?}"
         );
         assert!(server.await.expect("served").is_empty());
-    }
-
-    #[test]
-    fn leaves_an_incoming_trace_to_rails() {
-        let mut headers = HeaderMap::new();
-        assert!(!super::super::incoming_trace(&headers));
-        headers.insert("baggage", "sentry-trace_id=abc".parse().unwrap());
-        assert!(super::super::incoming_trace(&headers));
-        headers.clear();
-        headers.insert("sentry-trace", "abc-def".parse().unwrap());
-        assert!(super::super::incoming_trace(&headers));
     }
 
     #[test]

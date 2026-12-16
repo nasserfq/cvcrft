@@ -35,6 +35,10 @@ async fn main() -> std::process::ExitCode {
 
 async fn front_door() {
     original::report_fallbacks();
+    // Server-side PostHog (`track_event`), as config/initializers/posthog.rb sets it up.
+    effects::posthog::init(std::path::Path::new(original::ROOT), |name| {
+        std::env::var(name).ok()
+    });
     let original = original::Original::start().await;
     let app = units::router().with_state(original.clone());
     let port = std::env::var("PORT")
@@ -73,5 +77,9 @@ async fn front_door() {
         original.stop();
         std::process::exit(1);
     }
-    original.finish(STOP_BUDGET).await;
+    // posthog-rails' `at_exit`: what is queued goes out while Rails finishes.
+    tokio::join!(
+        effects::posthog::flush(STOP_BUDGET),
+        original.finish(STOP_BUDGET)
+    );
 }

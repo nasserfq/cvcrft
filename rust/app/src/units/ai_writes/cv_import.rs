@@ -28,7 +28,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value as Json, json};
 
 use super::uploads::{MAX_PDF, Uploads, pdf_file};
-use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume, traced};
+use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
@@ -68,7 +68,8 @@ fn sidekiq_options() -> [(&'static str, Json); 3] {
 
 pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Request) -> Response {
     if req.uri().path() != PATH || req.method() != Method::POST {
-        return original::proxy(State(original), req).await;
+        return original::fallback("ai_writes/cv_import", "other-route", State(original), req)
+            .await;
     }
     let headers = req.headers().clone();
     let (write, sent) = match writes::read_upload(req, up.ai.site.keys(), Csrf::Always, false).await
@@ -77,13 +78,18 @@ pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Requ
         Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
     };
     if let Some(write) = write
-        && !traced(&headers)
         && let Some(trace) = up.ai.trace(&headers)
         && let Some(response) = create(&up, write, &headers, &trace).await
     {
         return response;
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "ai_writes/cv_import",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
 async fn create(

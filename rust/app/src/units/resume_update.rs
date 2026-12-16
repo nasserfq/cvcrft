@@ -14,7 +14,7 @@
 //! saved with the rest when it differs. Rust serves a request only when Rails is sure to save:
 //! every model validation is ported (`Resume`, and each new section row's); anything they refuse
 //! (Rails answers 422 or renders the form), a value Rust does not cast as Active Record does, or a
-//! `track_event` that would reach PostHog (`analytics_consent=granted`, for create and a draft's
+//! `track_event` Rust cannot send (PostHog credentials it cannot read, for create and a draft's
 //! finish) goes to Rails, and nothing is written. Another user's résumé or none goes to Rails too.
 //!
 //! What `resume_params` permits, as Rust reads it: the résumé's seven text fields as text or nil;
@@ -229,7 +229,7 @@ impl ResumeUpdate {
 
     async fn answer(&self, mut write: Write, action: Action) -> Option<Response> {
         let finish = matches!(action, Action::Update(_)) && write.visit.format == Format::Json;
-        if write.analytics_consent && (finish || action == Action::Create) {
+        if write.analytics.unknown() && (finish || action == Action::Create) {
             return None;
         }
         let params = resume_params(&write.params)?;
@@ -248,7 +248,12 @@ impl ResumeUpdate {
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
             .ok()?;
         let saved = save(&mut tx, user.id, action, finish, &params, now).await;
-        let Saved { id, row, leading } = match saved {
+        let Saved {
+            id,
+            row,
+            leading,
+            created,
+        } = match saved {
             Ok(Some(saved)) => saved,
             Ok(None) => {
                 let _ = tx.rollback().await;
@@ -275,8 +280,17 @@ impl ResumeUpdate {
         let Write {
             mut visit,
             base_url,
+            analytics,
             ..
         } = write;
+        // `track_event("resume_created")`: a create, or a draft's finish.
+        if created {
+            analytics.track(
+                user.id,
+                "resume_created",
+                serde_json::json!({ "resume_id": id }),
+            );
+        }
         match body {
             Some(body) => {
                 let status = match action {
@@ -313,6 +327,7 @@ async fn save(
         return Ok(None);
     }
     let mut leading = Vec::new();
+    let mut created = action == Action::Create;
     let id = match action {
         Action::Update(id) => {
             let locked = sqlx::query_scalar::<_, i64>(LOCK_SQL)
@@ -332,6 +347,7 @@ async fn save(
                 update_row(tx, id, &assigned, now).await?;
             }
             leading = leading_keys(params, assigned.from_english, finish);
+            created = finish && assigned.was_draft;
             if finish {
                 for section in &NESTED {
                     let sql = format!(
@@ -366,7 +382,12 @@ async fn save(
         insert_row(tx, id, row, now).await?;
     }
     let row = read_row(tx, user_id, id).await?.ok_or("the saved row")?;
-    Ok(Some(Saved { id, row, leading }))
+    Ok(Some(Saved {
+        id,
+        row,
+        leading,
+        created,
+    }))
 }
 
 /// What `save` leaves: the résumé's id, its row, and the attributes `as_json` prints first.
@@ -374,6 +395,8 @@ struct Saved {
     id: i64,
     row: String,
     leading: Vec<&'static str>,
+    /// `resume_created` is tracked: a create, or a draft's finish.
+    created: bool,
 }
 
 /// The attributes a found record's `as_json` prints before the rest (in column order): Active
@@ -420,6 +443,7 @@ async fn read_row(
 struct Assigned {
     fields: Vec<(&'static str, Option<String>)>,
     is_draft: bool,
+    was_draft: bool,
     changed: bool,
     /// `set_resume` wrote the English summary into the summary.
     from_english: bool,
@@ -474,6 +498,7 @@ fn assign(row: &str, params: &Params, finish: bool) -> Option<Assigned> {
     Some(Assigned {
         fields: after,
         is_draft,
+        was_draft,
         changed,
         from_english,
     })
@@ -857,7 +882,9 @@ pub async fn serve(
     let site = match (&update, &destroy) {
         (Some(update), _) => update.site(),
         (None, Some(destroy)) => destroy.site(),
-        (None, None) => return original::proxy(State(original), req).await,
+        (None, None) => {
+            return original::fallback("resume_update", "unit-off", State(original), req).await;
+        }
     };
     let (write, sent) = match writes::read(req, site.keys(), Csrf::SkippedForJson).await {
         Ok(read) => read,
@@ -884,7 +911,13 @@ pub async fn serve(
             return response;
         }
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "resume_update",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
 #[cfg(test)]

@@ -34,7 +34,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
-use super::{AiWrites, Busy, Refusal, Throttle, traced};
+use super::{AiWrites, Busy, Refusal, Throttle};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::Job;
 use crate::effects::solid_cache;
@@ -181,7 +181,7 @@ pub async fn serve(
     req: Request,
 ) -> Response {
     let Some((action, id)) = route(req.uri().path()) else {
-        return original::proxy(State(original), req).await;
+        return original::fallback("ai_writes/apply", "other-route", State(original), req).await;
     };
     let headers = req.headers().clone();
     let (write, sent) = match writes::read(req, apply.ai.site.keys(), Csrf::Always).await {
@@ -189,12 +189,17 @@ pub async fn serve(
         Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
     };
     if let Some(write) = write
-        && !traced(&headers)
         && let Some(response) = answer(&apply, write, action, id, &headers).await
     {
         return response;
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "ai_writes/apply",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
 async fn answer(

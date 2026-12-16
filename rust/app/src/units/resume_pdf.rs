@@ -203,7 +203,7 @@ pub async fn serve(
             return response;
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("resume_pdf", "declined", State(original), req).await
 }
 
 /// The résumé id of `/resumes/<id>/generate_pdf`. `None` for an id that is not plain digits,

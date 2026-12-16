@@ -23,8 +23,7 @@
 //! Sentry log with a DSN) goes to `/login` with the return path.
 //!
 //! Once the code is sent to Google Rust answers whatever happens: Google takes a code once.
-//! Rails keeps everything decided before: analytics consent (PostHog), an incoming Sentry trace,
-//! a return path Rails would refuse in a header, any session or query Rust does not read.
+//! Rails keeps everything decided before: a return path Rails would refuse in a header, any session or query Rust does not read.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -41,10 +40,10 @@ use super::otp::verify::{devise_password, safe_return_to};
 use super::otp::{Posted, login_path, privacy_policy_version, read_body, ruby_blank, valid_email};
 use crate::effects::https::{native_roots, tls_config};
 use crate::effects::pg::{Databases, timestamp};
+use crate::effects::posthog::{Analytics, RequestFacts};
 use crate::effects::sentry::{RequestTrace, Sentry};
 use crate::effects::sentry_report::{Reporter, RubyError, Scope};
 use crate::original::{self, Original};
-use crate::rails_session::request_cookie;
 
 /// Kill switch: `RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN=original` leaves both paths to Rails.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN";
@@ -286,7 +285,7 @@ pub async fn serve_request(
     {
         return response;
     }
-    original::proxy(State(original), req).await
+    original::fallback("google", "declined", State(original), req).await
 }
 
 fn request_phase(google: &Google, req: &Request, body: &[u8]) -> Option<Response> {
@@ -392,7 +391,7 @@ pub async fn serve_callback(
     if let Some(plan) = callback_plan(&google, &req) {
         return callback(&google, plan, req.headers()).await;
     }
-    original::proxy(State(original), req).await
+    original::fallback("google", "declined", State(original), req).await
 }
 
 struct Plan<'a> {
@@ -400,16 +399,13 @@ struct Plan<'a> {
     code: String,
     base: String,
     trace: RequestTrace<'a>,
+    analytics: Analytics,
 }
 
 /// Everything that sends the callback to Rails, decided before Google is called.
 fn callback_plan<'a>(google: &'a Google, req: &Request) -> Option<Plan<'a>> {
     let headers = req.headers();
-    if req.uri().path() != CALLBACK_PATH
-        || headers.contains_key("sentry-trace")
-        || headers.contains_key("baggage")
-        || request_cookie(headers, "analytics_consent").is_some_and(|v| v == "granted")
-    {
+    if req.uri().path() != CALLBACK_PATH {
         return None;
     }
     let visit = Visit::read_social_callback(req, google.site.keys(), &CALLBACK_QUERY)?;
@@ -428,11 +424,26 @@ fn callback_plan<'a>(google: &'a Google, req: &Request) -> Option<Plan<'a>> {
     }
     let base = html::base_url(headers)?;
     let trace = google.sentry.request(headers)?;
+    let analytics = Analytics::read(&RequestFacts {
+        headers,
+        method: req.method().as_str(),
+        path: req.uri().path(),
+        query: req.uri().query(),
+        base_url: &base,
+        peer: req
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|info| info.0.ip()),
+    });
+    if analytics.unknown() {
+        return None;
+    }
     Some(Plan {
         code: code.to_string(),
         visit,
         base,
         trace,
+        analytics,
     })
 }
 
@@ -496,8 +507,8 @@ struct Auth {
 
 /// Where SocialSignIn and the action end.
 enum SignIn {
-    /// The user's id and `encrypted_password`.
-    User(i64, String),
+    /// The user's id, `encrypted_password` and whether the user was made here.
+    User(i64, String, bool),
     /// `result.error`.
     Refused(&'static str),
     /// An exception the action does not rescue: Rails' 500.
@@ -510,6 +521,7 @@ async fn callback(google: &Google, plan: Plan<'_>, headers: &HeaderMap) -> Respo
         code,
         base,
         trace,
+        analytics,
     } = plan;
     let request_id = visit.request_id();
     let scope = Scope {
@@ -541,9 +553,16 @@ async fn callback(google: &Google, plan: Plan<'_>, headers: &HeaderMap) -> Respo
     let consent = visit.take("social_privacy_consent") == Some(Json::Bool(true));
     let return_to = take_string(&mut visit, "social_return_to");
     match sign_in(google, &auth, consent, visit.locale).await {
-        SignIn::User(id, encrypted_password) => {
+        SignIn::User(id, encrypted_password, created) => {
             eprintln!("front door: {SWITCH}: User {id} signed in with {PROVIDER}");
             visit.sign_in_user(id, &encrypted_password);
+            // `identify_user` and `track_event("user_logged_in")`, in the background.
+            analytics.identify_then_track(
+                google.db.primary().clone(),
+                id,
+                "user_logged_in",
+                serde_json::json!({"login_method": "google", "new_user": created}),
+            );
             let path = return_to
                 .as_deref()
                 .and_then(safe_return_to)
@@ -991,9 +1010,12 @@ async fn call(
         request = request
             .header("Accept-Encoding", ACCEPT_ENCODING)
             .header("Accept", "*/*")
-            .header("Sentry-Trace", sentry_header("sentry-trace"))
-            .header("Baggage", sentry_header("baggage"))
-            .header("Host", &endpoint.host);
+            .header("Sentry-Trace", sentry_header("sentry-trace"));
+        // A continued trace with an empty incoming baggage sends none (sentry-ruby leaves it out).
+        if sentry.contains_key("baggage") {
+            request = request.header("Baggage", sentry_header("baggage"));
+        }
+        request = request.header("Host", &endpoint.host);
         if let Some(body) = &body {
             request = request.body(body.clone());
         }
@@ -1182,7 +1204,7 @@ fn id_token_claims(token: &str, client_id: &str, now: i64) -> Result<(), Failure
 /// `SocialSignIn.call(auth, consent:)` and the action's `sign_in`.
 async fn sign_in(google: &Google, auth: &Auth, consent: bool, locale: &'static str) -> SignIn {
     match social_sign_in(google, auth, consent, locale).await {
-        Ok(Ok(user)) => SignIn::User(user.id, user.encrypted_password),
+        Ok(Ok((user, created))) => SignIn::User(user.id, user.encrypted_password, created),
         Ok(Err(error)) => SignIn::Refused(error),
         Err(raised) => SignIn::Raised(raised),
     }
@@ -1201,12 +1223,14 @@ async fn social_sign_in(
     auth: &Auth,
     consent: bool,
     locale: &'static str,
-) -> Decided {
+) -> Result<Result<(User, bool), &'static str>, RubyError> {
+    // `Result#created`: a user made here (none had the email).
+    let made = |decided: Decided, created: bool| decided.map(|r| r.map(|user| (user, created)));
     if auth.uid.contains('\0') {
         return Err(null_byte());
     }
     if let Some(user) = find_identity(google, &auth.uid).await? {
-        return finish(google, user, consent).await;
+        return made(finish(google, user, consent).await, false);
     }
     if ruby_blank(&auth.email) {
         return Ok(Err("no_email"));
@@ -1222,13 +1246,14 @@ async fn social_sign_in(
     if !consent && !user.as_ref().is_some_and(|u| u.consented) {
         return Ok(Err("consent_required"));
     }
+    let new = user.is_none();
     let created = create(google, auth, user, locale).await?;
     match created {
-        Created::User(user) => finish(google, user, consent).await,
+        Created::User(user) => made(finish(google, user, consent).await, new),
         Created::Invalid => Ok(Err("invalid")),
         // `RecordNotUnique`: a double-clicked callback linked it first.
         Created::Taken => match find_identity(google, &auth.uid).await? {
-            Some(user) => finish(google, user, consent).await,
+            Some(user) => made(finish(google, user, consent).await, false),
             None => Ok(Err("invalid")),
         },
     }

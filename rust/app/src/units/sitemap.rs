@@ -136,7 +136,7 @@ pub async fn serve(
 ) -> Response {
     match sitemap.answer(&req) {
         Some(response) => response,
-        None => original::proxy(State(original), req).await,
+        None => original::fallback("sitemap", "declined", State(original), req).await,
     }
 }
 

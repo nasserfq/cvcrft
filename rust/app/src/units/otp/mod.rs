@@ -28,6 +28,7 @@ use axum::response::Response;
 
 use super::html::{self, Site, Visit};
 use crate::effects::pg::Databases;
+use crate::effects::posthog::{Analytics, RequestFacts};
 use crate::effects::sentry::{Sentry, cgi_escape};
 use crate::effects::sidekiq::Redis;
 use crate::rails_session::{Keys, verified_request};
@@ -153,12 +154,14 @@ pub(crate) struct Posted {
     pub(crate) form: Vec<(&'static str, String)>,
     pub(crate) base: String,
     pub(crate) remote_ip: String,
+    /// `analytics_consent?` and what `track_event` sends (`verify_otp` signs in and tracks).
+    pub(crate) analytics: Analytics,
 }
 
 impl Posted {
     /// `None` when Rails should answer: anything `Visit::read_anonymous_form` refuses, a body
-    /// that is not a plain form of the `fields` (each at most once), a failed forgery check, an
-    /// incoming Sentry trace (Rails would continue it), a visitor address Rust cannot read.
+    /// that is not a plain form of the `fields` (each at most once), a failed forgery check, a
+    /// visitor address Rust cannot read.
     fn read(
         req: &Request,
         body: &[u8],
@@ -179,11 +182,7 @@ impl Posted {
         read_visit: fn(&Request, &Keys) -> Option<Visit>,
     ) -> Option<Self> {
         let headers = req.headers();
-        if req.uri().path() != path
-            || headers.contains_key("x-http-method-override")
-            || headers.contains_key("sentry-trace")
-            || headers.contains_key("baggage")
-        {
+        if req.uri().path() != path || headers.contains_key("x-http-method-override") {
             return None;
         }
         let form = read_form(headers, body, fields)?;
@@ -219,11 +218,20 @@ impl Posted {
             .get::<ConnectInfo<SocketAddr>>()
             .map(|info| info.0.ip());
         let remote_ip = remote_ip(headers, peer)?;
+        let analytics = Analytics::read(&RequestFacts {
+            headers,
+            method: req.method().as_str(),
+            path: req.uri().path(),
+            query: req.uri().query(),
+            base_url: &base,
+            peer,
+        });
         Some(Self {
             visit,
             form,
             base,
             remote_ip,
+            analytics,
         })
     }
 

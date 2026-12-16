@@ -31,7 +31,16 @@
 //! `Sentry::from_env` refuses what it cannot read as Rails would (`SENTRY_SPOTLIGHT`, a DSN or
 //! sample rate outside the shapes below, a release Sentry would detect from git or files), and
 //! `Sentry::request` a request whose sampler input it cannot read (a second or non-ASCII
-//! `User-Agent`); an incoming `sentry-trace` or `baggage` stays with Rails (`otp::Posted::read`).
+//! `User-Agent`).
+//!
+//! An incoming `sentry-trace` (the browser's SDK sends one with every same-origin fetch) is
+//! continued as sentry-ruby's `PropagationContext` and `Hub#continue_trace` continue it: its trace
+//! id and parent span, its sampled flag (the sampler's `parent_sampled`), and the incoming
+//! `baggage`'s `sentry-` items, frozen (passed on as they came, never the head baggage above; an
+//! empty one is left out). A baggage `org_id` other than the DSN's starts a new trace instead.
+//! `Sentry::request` refuses (Rails answers) only what Rust would read otherwise: a second
+//! `sentry-trace` or `baggage` header, or one that is not plain ASCII; with tracing on and no
+//! sampled flag, a baggage `sample_rand` that is not a plain decimal.
 
 use axum::http::{HeaderMap, header};
 use serde_json::{Map, Value};
@@ -70,7 +79,34 @@ pub struct RequestTrace<'a> {
     trace_id: String,
     root_span_id: String,
     span_id: String,
+    /// The incoming trace this request continues, if any.
+    continued: Option<Continued>,
 }
+
+/// What a continued trace carries on: the incoming parent span, the incoming baggage (frozen) and,
+/// with tracing on, the transaction's sampling decision.
+struct Continued {
+    parent_span_id: Option<String>,
+    baggage: Vec<(Vec<u8>, Vec<u8>)>,
+    sampled: Option<bool>,
+}
+
+/// An incoming `sentry-trace` as `PropagationContext.extract_sentry_trace` reads it, with the
+/// incoming baggage (`Baggage.from_incoming_header`).
+#[derive(Debug, PartialEq)]
+struct Incoming {
+    trace_id: Option<String>,
+    parent_span_id: Option<String>,
+    parent_sampled: Option<bool>,
+    /// The `sentry-` items, unescaped, in the order first seen (a repeated key keeps its place and
+    /// takes the last value, as a Ruby Hash).
+    baggage: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+/// `PropagationContext::SENTRY_TRACE_REGEXP`.
+static SENTRY_TRACE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"\A([0-9a-f]{32})?-?([0-9a-f]{16})?-?([01])?\z").expect("a regex")
+});
 
 impl Sentry {
     /// As `Sentry.init` in config/initializers/sentry.rb configures it from the environment.
@@ -121,12 +157,16 @@ impl Sentry {
         })
     }
 
-    /// The trace Rails starts for a request with no incoming trace. `None` when Rust cannot tell
-    /// what the sampler returns for it.
+    /// The trace Rails' Sentry middleware starts for a request, or the incoming one it continues.
+    /// `None` when Rust cannot tell what Sentry would make of the request.
     pub fn request(&self, headers: &HeaderMap) -> Option<RequestTrace<'_>> {
-        let sample_rate = match self.traces_sample_rate {
-            None => None,
-            Some(rate) => {
+        let incoming = self.incoming(headers)?;
+        let parent_sampled = incoming.as_ref().and_then(|i| i.parent_sampled);
+        let sample_rate = match (self.traces_sample_rate, parent_sampled) {
+            (None, _) => None,
+            // `SentryTracesSampler`: the parent's decision first.
+            (Some(_), Some(parent)) => Some(if parent { 1.0 } else { 0.0 }),
+            (Some(rate), None) => {
                 // `env["HTTP_USER_AGENT"].to_s.match?(/\Aoha\//)`.
                 let mut agents = headers.get_all(header::USER_AGENT).iter();
                 let load_test = match (agents.next(), agents.next()) {
@@ -139,13 +179,79 @@ impl Sentry {
                 Some(if load_test { 0.0 } else { rate })
             }
         };
+        let (trace_id, continued) = match incoming {
+            None => (uuid_hex(), None),
+            Some(incoming) => {
+                let trace_id = incoming.trace_id.clone().unwrap_or_else(uuid_hex);
+                // `set_initial_sample_decision` on the continued transaction.
+                let sampled = match (sample_rate, parent_sampled) {
+                    (None, _) => None,
+                    (Some(_), Some(parent)) => Some(parent),
+                    (Some(rate), None) => {
+                        let rand = incoming.sample_rand(&trace_id)?;
+                        Some((0.0..=1.0).contains(&rate) && rate != 0.0 && rand < rate)
+                    }
+                };
+                let continued = Continued {
+                    parent_span_id: incoming.parent_span_id,
+                    baggage: incoming.baggage,
+                    sampled,
+                };
+                (trace_id, Some(continued))
+            }
+        };
         Some(RequestTrace {
             sentry: self,
             sample_rate,
-            trace_id: uuid_hex(),
+            trace_id,
             root_span_id: span_hex(),
             span_id: span_hex(),
+            continued,
         })
+    }
+
+    /// The incoming trace sentry-ruby would continue: `Some(None)` for none (no `sentry-trace`,
+    /// one it cannot read, or a baggage `org_id` other than the DSN's), `None` when Rust would
+    /// read the headers otherwise than Rack (a repeated header, bytes outside ASCII).
+    fn incoming(&self, headers: &HeaderMap) -> Option<Option<Incoming>> {
+        let one = |name: &str| -> Option<Option<&str>> {
+            let mut values = headers.get_all(name).iter();
+            match (values.next(), values.next()) {
+                (None, _) => Some(None),
+                (Some(value), None) => Some(Some(value.to_str().ok()?)),
+                _ => None,
+            }
+        };
+        let (sentry_trace, baggage) = (one("sentry-trace")?, one("baggage")?);
+        let Some(sentry_trace) = sentry_trace else {
+            return Some(None);
+        };
+        // `sentry_trace.to_s.strip`, then the regexp.
+        let value = sentry_trace
+            .trim_matches(|c: char| c == '\0' || c.is_ascii_whitespace() || c == '\x0b');
+        let Some(parts) = SENTRY_TRACE.captures(value).filter(|_| !value.is_empty()) else {
+            return Some(None);
+        };
+        let part = |i: usize| parts.get(i).map(|m| m.as_str().to_string());
+        let baggage = baggage
+            .filter(|b| !b.is_empty())
+            .map(incoming_baggage)
+            .unwrap_or_default();
+        // `should_continue_trace?`: an `org_id` other than the DSN's starts a new trace
+        // (`strict_trace_continuation` is off).
+        let org_id = self.dsn.as_ref().and_then(|dsn| dsn.org_id.as_deref());
+        let incoming_org = baggage.iter().find(|(k, _)| k == b"org_id").map(|(_, v)| v);
+        if let (Some(ours), Some(theirs)) = (org_id, incoming_org)
+            && ours.as_bytes() != theirs.as_slice()
+        {
+            return Some(None);
+        }
+        Some(Some(Incoming {
+            trace_id: part(1),
+            parent_span_id: part(2),
+            parent_sampled: part(3).map(|flag| flag != "0"),
+            baggage,
+        }))
     }
 
     /// Whether Sentry sends events: a DSN and the environment `production` (`enabled_environments`).
@@ -241,28 +347,71 @@ impl Sentry {
 }
 
 impl RequestTrace<'_> {
+    /// `sentry-trace` and `baggage` for `span_id`: the head baggage of a new trace, or a continued
+    /// trace's incoming baggage as it came (left out when empty, as `get_trace_propagation_headers`
+    /// leaves it).
+    fn headers(&self, span_id: &str) -> Map<String, Value> {
+        let Some(continued) = &self.continued else {
+            return self
+                .sentry
+                .headers_for(&self.trace_id, span_id, self.sample_rate);
+        };
+        let sentry_trace = match continued.sampled {
+            None => format!("{}-{span_id}", self.trace_id),
+            Some(sampled) => format!("{}-{span_id}-{}", self.trace_id, u8::from(sampled)),
+        };
+        let mut headers = Map::new();
+        headers.insert("sentry-trace".into(), Value::String(sentry_trace));
+        let baggage = continued
+            .baggage
+            .iter()
+            .map(|(key, value)| {
+                format!(
+                    "sentry-{}={}",
+                    cgi_escape_bytes(key),
+                    cgi_escape_bytes(value)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        if !baggage.is_empty() {
+            headers.insert("baggage".into(), Value::String(baggage));
+        }
+        headers
+    }
+
     /// The job's `trace_propagation_headers`: `{"sentry-trace" => ..., "baggage" => ...}`: the
-    /// request's new trace, with the propagation context's span, or the controller's span when
+    /// request's trace, with the propagation context's span, or the controller's span when
     /// tracing.
     pub fn trace_propagation_headers(&self) -> Map<String, Value> {
-        self.sentry
-            .headers_for(&self.trace_id, &self.span_id, self.sample_rate)
+        self.headers(&self.span_id)
     }
 
     /// What sentry-ruby's Net::HTTP patch sends with an outgoing request: with tracing on, a new
     /// `http.client` span under the controller's span, in the transaction's trace and with its
-    /// head baggage; with tracing off, the propagation context's headers.
+    /// baggage; with tracing off, the propagation context's headers.
     pub fn http_client_headers(&self) -> Map<String, Value> {
         if self.sample_rate.is_none() {
             return self.trace_propagation_headers();
         }
-        self.sentry
-            .headers_for(&self.trace_id, &span_hex(), self.sample_rate)
+        self.headers(&span_hex())
     }
 
-    /// The envelope header's `trace` (the transaction's dynamic sampling context): the head
-    /// baggage's items as a JSON object.
+    /// The envelope header's `trace` (the transaction's dynamic sampling context): the baggage's
+    /// items as a JSON object.
     pub fn dynamic_sampling_context(&self) -> Map<String, Value> {
+        if let Some(continued) = &self.continued {
+            return continued
+                .baggage
+                .iter()
+                .map(|(key, value)| {
+                    (
+                        String::from_utf8_lossy(key).into_owned(),
+                        Value::String(String::from_utf8_lossy(value).into_owned()),
+                    )
+                })
+                .collect();
+        }
         let (items, _) = self.sentry.baggage_items(&self.trace_id, self.sample_rate);
         items
             .into_iter()
@@ -279,10 +428,104 @@ impl RequestTrace<'_> {
         &self.root_span_id
     }
 
+    /// The incoming span a continued trace's transaction names as its parent.
+    pub fn parent_span_id(&self) -> Option<&str> {
+        self.continued.as_ref()?.parent_span_id.as_deref()
+    }
+
     /// The scope's span while the action runs (the controller span), which logs name.
     pub fn span_id(&self) -> &str {
         &self.span_id
     }
+}
+
+impl Incoming {
+    /// The continued transaction's `sample_rand` with no sampled flag: the baggage's when it is a
+    /// valid one (`generate_from_value`), else the trace id's. `None` for a value Rust does not
+    /// read as Ruby's `Float()` does.
+    fn sample_rand(&self, trace_id: &str) -> Option<f64> {
+        let Some((_, text)) = self.baggage.iter().find(|(k, _)| k == b"sample_rand") else {
+            return Some(sample_rand(trace_id));
+        };
+        let text = std::str::from_utf8(text).ok()?;
+        let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
+        let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, "0"));
+        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !digits(whole) || !digits(fraction) {
+            return None;
+        }
+        let value: f64 = text.parse().ok()?;
+        if (0.0..1.0).contains(&value) {
+            return Some(value);
+        }
+        // `fallback_generation`: the incoming trace id's, or a random one without.
+        Some(match &self.trace_id {
+            Some(trace_id) => sample_rand(trace_id),
+            None => {
+                let bits = uuid::Uuid::new_v4().as_u64_pair().0 >> 11;
+                (bits as f64 / 9_007_199_254_740_992.0 * 1_000_000.0).floor() / 1_000_000.0
+            }
+        })
+    }
+}
+
+/// `Baggage.from_incoming_header`: each `,`-separated item stripped, split at `=` (the second part
+/// is the value), kept when its key starts with `sentry-`, under the key's second `-` part, both
+/// `CGI.unescape`d. Ruby's `split` drops trailing empty parts.
+fn incoming_baggage(header: &str) -> Vec<(Vec<u8>, Vec<u8>)> {
+    fn ruby_split(text: &str, separator: char) -> Vec<&str> {
+        let mut parts: Vec<&str> = text.split(separator).collect();
+        while parts.last().is_some_and(|p| p.is_empty()) {
+            parts.pop();
+        }
+        parts
+    }
+    let mut items: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    for item in ruby_split(header, ',') {
+        let item = item.trim_matches(|c: char| c == '\0' || c.is_ascii_whitespace() || c == '\x0b');
+        let parts = ruby_split(item, '=');
+        let (Some(key), Some(value)) = (parts.first(), parts.get(1)) else {
+            continue;
+        };
+        if !key.starts_with("sentry-") {
+            continue;
+        }
+        let Some(name) = ruby_split(key, '-').get(1).copied() else {
+            continue;
+        };
+        let (name, value) = (cgi_unescape(name), cgi_unescape(value));
+        match items.iter_mut().find(|(k, _)| *k == name) {
+            Some(slot) => slot.1 = value,
+            None => items.push((name, value)),
+        }
+    }
+    items
+}
+
+/// `CGI.unescape` (Ruby 3.3): `+` as a space, each `%` and two hex digits as that byte.
+fn cgi_unescape(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    let hex = |b: u8| char::from(b).to_digit(16);
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' => match (
+                bytes.get(i + 1).copied().and_then(hex),
+                bytes.get(i + 2).copied().and_then(hex),
+            ) {
+                (Some(high), Some(low)) => {
+                    out.push((high * 16 + low) as u8);
+                    i += 2;
+                }
+                _ => out.push(b'%'),
+            },
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    out
 }
 
 impl Dsn {
@@ -397,8 +640,13 @@ fn format_sample_rand(value: f64) -> String {
 
 /// `CGI.escape` (Ruby 3.3): `a-zA-Z0-9_.-~` kept, a space as `+`, every other byte `%XX`.
 pub fn cgi_escape(text: &str) -> String {
+    cgi_escape_bytes(text.as_bytes())
+}
+
+/// `CGI.escape` of any bytes (a string Ruby holds that is not valid UTF-8 escapes the same way).
+fn cgi_escape_bytes(text: &[u8]) -> String {
     let mut out = String::with_capacity(text.len());
-    for b in text.bytes() {
+    for &b in text {
         match b {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'-' | b'~' => {
                 out.push(char::from(b));
@@ -651,6 +899,160 @@ mod tests {
         let sentry_trace = live["sentry-trace"].as_str().expect("a string");
         assert_eq!(sentry_trace.len(), 32 + 1 + 16 + 2);
         assert!(sentry_trace.ends_with("-1"));
+    }
+
+    /// What sentry-ruby 7.1 gives for an incoming trace (`Sentry.continue_trace`, then the
+    /// transaction and a child span as sentry-rails starts them), checked in Ruby with the same
+    /// headers: tracing off (no DSN), then on (the DSN, rate 0.5 for no sampled flag).
+    #[test]
+    fn continues_an_incoming_trace_as_sentry_ruby_does() {
+        const IN: &str = "0123456789abcdef0123456789abcdef";
+        let request = |sentry: &Sentry, pairs: &[(&str, &str)]| {
+            let mut headers = HeaderMap::new();
+            for (name, value) in pairs {
+                headers.append(
+                    axum::http::HeaderName::from_bytes(name.as_bytes()).expect("a name"),
+                    value.parse().expect("a value"),
+                );
+            }
+            let trace = sentry.request(&headers)?;
+            let parent = trace.parent_span_id().map(str::to_string);
+            let headers = trace.trace_propagation_headers();
+            let text = |name: &str| {
+                headers
+                    .get(name)
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            };
+            Some((
+                trace.trace_id().to_string(),
+                text("sentry-trace"),
+                text("baggage"),
+                parent,
+            ))
+        };
+        let incoming = "sentry-trace_id=0123456789abcdef0123456789abcdef, sentry-sample_rand=0.9,other=1,sentry-public_key=k%2Bx+y,sentry-a-b=c=d,sentry-=z,sentry-sample_rand=0.1";
+        let kept = "sentry-trace_id=0123456789abcdef0123456789abcdef,sentry-sample_rand=0.1,sentry-public_key=k%2Bx+y,sentry-a=c";
+        let off = Sentry::from_env(env(&[
+            ("RAILS_ENV", "production"),
+            ("SENTRY_RELEASE", "r1"),
+        ]))
+        .expect("loads");
+        let on = Sentry::from_env(env(&[
+            ("SENTRY_DSN", DSN),
+            ("RAILS_ENV", "production"),
+            ("SENTRY_RELEASE", "r1"),
+            ("SENTRY_TRACES_SAMPLE_RATE", "0.5"),
+        ]))
+        .expect("loads");
+        let traced = format!("{IN}-0123456789abcdef");
+        for (sentry, flag) in [(&off, ""), (&on, "-1")] {
+            let (trace, sentry_trace, baggage, parent) =
+                request(sentry, &[("sentry-trace", &format!("{traced}-1"))]).expect("a trace");
+            assert_eq!(trace, IN);
+            let sentry_trace = sentry_trace.expect("sentry-trace");
+            assert!(sentry_trace.starts_with(&format!("{IN}-")) && sentry_trace.ends_with(flag));
+            assert_eq!(sentry_trace.len(), 49 + flag.len());
+            assert_eq!(baggage, None);
+            assert_eq!(parent.as_deref(), Some("0123456789abcdef"));
+            let (_, sentry_trace, baggage, _) =
+                request(sentry, &[("sentry-trace", &traced), ("baggage", incoming)])
+                    .expect("a trace");
+            assert!(sentry_trace.expect("sentry-trace").ends_with(flag));
+            assert_eq!(baggage.as_deref(), Some(kept));
+        }
+        // No sampled flag: the baggage's sample_rand against the rate.
+        let (_, sentry_trace, baggage, _) = request(
+            &on,
+            &[
+                ("sentry-trace", &traced),
+                ("baggage", "sentry-sample_rand=0.9"),
+            ],
+        )
+        .expect("a trace");
+        assert!(sentry_trace.expect("sentry-trace").ends_with("-0"));
+        assert_eq!(baggage.as_deref(), Some("sentry-sample_rand=0.9"));
+        // The parent's decision wins.
+        let (_, sentry_trace, _, _) =
+            request(&on, &[("sentry-trace", &format!("{traced}-0"))]).expect("a trace");
+        assert!(sentry_trace.expect("sentry-trace").ends_with("-0"));
+        // Another organisation's trace: a new one with the head baggage (no DSN: continued).
+        let other = [
+            ("sentry-trace", traced.as_str()),
+            ("baggage", "sentry-org_id=999"),
+        ];
+        let (trace, _, baggage, parent) = request(&on, &other).expect("a trace");
+        assert_ne!(trace, IN);
+        assert!(baggage.expect("baggage").contains("sentry-org_id=4507"));
+        assert_eq!(parent, None);
+        let (trace, _, baggage, _) = request(&off, &other).expect("a trace");
+        assert_eq!(
+            (trace.as_str(), baggage.as_deref()),
+            (IN, Some("sentry-org_id=999"))
+        );
+        // Not a sentry-trace: a new trace. No trace id: a new one, the parent span kept.
+        let (trace, _, baggage, _) = request(&off, &[("sentry-trace", "xyz")]).expect("a trace");
+        assert_ne!(trace, IN);
+        assert!(
+            baggage
+                .expect("baggage")
+                .starts_with(&format!("sentry-trace_id={trace},"))
+        );
+        let (trace, sentry_trace, baggage, parent) =
+            request(&on, &[("sentry-trace", " -0123456789abcdef-1 ")]).expect("a trace");
+        assert_eq!(trace.len(), 32);
+        assert!(sentry_trace.expect("sentry-trace").ends_with("-1"));
+        assert_eq!(
+            (baggage, parent.as_deref()),
+            (None, Some("0123456789abcdef"))
+        );
+        // What Rust would read otherwise than Rack: Rails answers.
+        assert!(
+            request(
+                &off,
+                &[("sentry-trace", &traced), ("sentry-trace", &traced)]
+            )
+            .is_none()
+        );
+        assert!(
+            request(
+                &off,
+                &[
+                    ("sentry-trace", &traced),
+                    ("baggage", "a"),
+                    ("baggage", "b")
+                ]
+            )
+            .is_none()
+        );
+        assert!(
+            request(
+                &on,
+                &[
+                    ("sentry-trace", &traced),
+                    ("baggage", "sentry-sample_rand=1e-3")
+                ]
+            )
+            .is_none()
+        );
+        // With a flag, the odd sample_rand does not matter.
+        assert!(
+            request(
+                &on,
+                &[
+                    ("sentry-trace", &format!("{traced}-1")),
+                    ("baggage", "sentry-sample_rand=1e-3")
+                ]
+            )
+            .is_some()
+        );
+    }
+
+    #[test]
+    fn unescapes_as_cgi_does() {
+        assert_eq!(cgi_unescape("a+b%2Bc%zz%4"), b"a b+c%zz%4".to_vec());
+        assert_eq!(cgi_unescape("%C3%A9"), "\u{e9}".as_bytes().to_vec());
+        assert_eq!(cgi_escape_bytes(b"\xff a"), "%FF+a");
     }
 
     #[test]
