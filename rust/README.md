@@ -135,6 +135,8 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | CV import | `RUST_ANYTHING_UNIT_CV_IMPORT` | `CvImportsController#create` (`POST /cv-import`, the builder's import dialog) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the PDF's text (`pdf_reader`), the encrypted `cv_imports` row, the free use (or the row destroyed at the limit) and `CvImportJob` in Sidekiq. See CV uploads |
 | CV analysis | `RUST_ANYTHING_UNIT_CV_ANALYSIS` | `CvAnalysesController#create` (`POST /cv-analysis` and `/cv-analysis.json`, JSON or the form's redirects) for the same users: the rate limit, the AI breaker and queue, the PDF's text, the free use, the encrypted `cv_analyses` row and `CvAnalysisJob`. See CV uploads |
 | Action Cable | `RUST_ANYTHING_UNIT_CABLE` (off unless `rust`) | `/cable`: the WebSocket, `ApplicationCable::Connection` (the session's Warden user), `Coach::ChatChannel` and `ApplicationCable::Channel`, Solid Cable's rows streamed. Off by default: on only with `RUST_ANYTHING_UNIT_CABLE=rust`. See Action Cable |
+| Mobile me | `RUST_ANYTHING_UNIT_API_ME` | `GET /api/me` for the iOS app: `{"id","email","credits","coach"}` (`credits` null while billing is off for the user). No Rails twin. See Mobile API |
+| Mobile analysis | `RUST_ANYTHING_UNIT_CV_ANALYSIS_JSON` | `GET /cv-analysis/:id.json` for the iOS app: `{"id","status","language","target_job","results"}` (`results` null until `completed`). The HTML page and other methods go to Rails. See Mobile API |
 
 `RUST_ANYTHING_UNIT_<NAME>=original` sends that unit's routes back to Rails,
 with no rebuild: set it in `config/deploy.yml` `env.clear` and Deploy. The
@@ -750,6 +752,16 @@ translations and generations in every status, with Arabic and HTML-special text,
 repeated key in a `json` column and a builder-export generation. `seed_ai.rb --inputs` writes the
 70 cases of `inputs/ai.jsonl` (signed in, each status, each format, another user's and missing
 rows, signed out, a flash, odd ids, HEAD).
+
+## Mobile API
+
+`/api/me` and `/cv-analysis/:id.json` are routes Rails does not answer (no route, and no JSON
+template for `show`), so the recording has no cases for them and replay never checks them:
+`cargo test api_me cv_analysis_json` covers them. Both read only. Signed out, or a session
+the reader refuses, gets 401 `{"error":"unauthorized"}` with `Cache-Control: no-store`; another
+user's analysis or none gets 404 `{"error":"not_found"}`; a database error gets 503
+`{"error":"unavailable"}`. With the switch set to `original` the route is not mounted and Rails
+answers (404 for `/api/me`), which the app reads as "update the server".
 
 ## Coach and Seera Apply
 

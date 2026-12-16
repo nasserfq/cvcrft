@@ -1,0 +1,8 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "types": ["expo/types"]
+  },
+  "exclude": ["node_modules", "dist", "src/parse.test.ts"]
+}
