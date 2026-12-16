@@ -10,7 +10,7 @@
 //! answers, as Rails would):
 //! - who: a write `units::writes` reads (session, CSRF, JSON or form body), no PostHog consent
 //!   (`track_event` would send the event), no incoming `sentry-trace` or `baggage` (Rails would
-//!   continue that trace into the job), billing off for the user (`Billing.enabled_for?`: credits,
+//!   continue that trace into the job; CV import continues it as Rails does), billing off for the user (`Billing.enabled_for?`: credits,
 //!   `credits_upsell` and the ledger stay in Rails), no redeemed coupon (`UserUsageLimits` adds the
 //!   coupons' bonuses; `ai_tools::Coupons`);
 //! - where a refusal goes: `render_rate_limited` and `render_ai_busy` answer 429 JSON for a JSON
@@ -22,7 +22,8 @@
 //!   `LLEN`, sends the request to Rails.
 //!
 //! The jobs carry sentry-sidekiq's `trace_propagation_headers` for the trace Rails would start for
-//! the request (`effects::sentry`), with or without `SENTRY_DSN`, as the email code's do.
+//! the request, or for CV import the incoming trace Rails would continue (`effects::sentry`), with
+//! or without `SENTRY_DSN`, as the email code's do.
 
 pub mod apply;
 pub mod coach;
@@ -137,9 +138,10 @@ impl AiWrites {
     }
 
     /// The job's sentry-sidekiq `trace_propagation_headers`, for the trace Rails would start for
-    /// this request (`effects::sentry`). `None` when Rust cannot tell the sampler's answer.
+    /// this request, or continue from its `sentry-trace` and `baggage` (`Sentry::continue_trace`).
+    /// `None` when Rust cannot tell the sampler's answer or read the incoming trace as Rails.
     fn trace(&self, headers: &HeaderMap) -> Option<Trace> {
-        Some(self.sentry.request(headers)?.trace_propagation_headers())
+        self.sentry.continue_trace(headers)
     }
 
     /// The signed-in user, if Rust serves them: the session's user as Devise finds it, billing

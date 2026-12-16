@@ -10,11 +10,16 @@
 //! locked, the counter up by one), or with no free use left (billing off) the row destroyed and the
 //! limit answered (429); `CvImportJob` pushed with the import's id; the JSON.
 //!
+//! The browser's Sentry SDK adds `sentry-trace` and `baggage` to every upload: the job's
+//! `trace_propagation_headers` continue that trace as sentry-ruby does (`Sentry::continue_trace`:
+//! the incoming trace id, a new span, the parent's sampling flag, the incoming `sentry-` baggage).
+//!
 //! Rails keeps: a PDF `pdf_reader` leaves to it (any construct it does not read as the gem does,
 //! a file the service calls corrupted), a file of another type, over 10 MB or not sent as
 //! `multipart::parse` reads it, a user with an `overage:document_ai:<id>:cv_import:` ledger entry
 //! (a past credit charge: the key of a new import can then only be new, so `allow!` never finds
-//! one and never refunds), and whatever `AiWrites` and `units::writes` leave to it.
+//! one and never refunds), an incoming trace Rust does not read as sentry-ruby
+//! (`Sentry::continue_trace`), and whatever else `AiWrites` and `units::writes` leave to it.
 //!
 //! A write that fails after the row is saved is answered as the action's `rescue` does
 //! (`CvImport.fail_active!` with Rust's error text, 500 JSON).
@@ -28,7 +33,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value as Json, json};
 
 use super::uploads::{MAX_PDF, Uploads, pdf_file};
-use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume, traced};
+use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
@@ -77,7 +82,6 @@ pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Requ
         Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
     };
     if let Some(write) = write
-        && !traced(&headers)
         && let Some(trace) = up.ai.trace(&headers)
         && let Some(response) = create(&up, write, &headers, &trace).await
     {

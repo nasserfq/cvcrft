@@ -999,7 +999,8 @@ does and both switches stay off when it finds keys there or cannot tell.
 Stays in Rails: a PDF `pdf_reader` will not read as the gem (rotated pages, see PDF text), a
 corrupted or blank PDF for the import, another content type, a missing file, a query key that
 names the file, a user with an overage `cv_import` charge in the ledger (credits), analytics
-consent, a traced request, a bad CSRF token, and an invalid language.
+consent, a traced analysis, an import whose `sentry-trace` or `baggage` Rust does not read as
+sentry-ruby (see Email code with Sentry), a bad CSRF token, and an invalid language.
 
 Checked: `fixtures/multipart-cross-check` (3000 bodies, 558 read as Rack, 2442 left to Rails,
 none different), and section G of `fixtures/ai-writes-cross-check`: an import and an analysis by
@@ -1009,7 +1010,7 @@ rate limits the same, and `CvImportJob` run on the row Rust wrote.
 Recording: `fixtures/upload_writes.rb` (`reset` in `db-reset.sh`, `dump` in `db-dump.sh`, which
 decrypts `extracted_text` in plain Ruby) seeds a user per case under `@up4b.rust.test`;
 `upload_writes.rb --inputs` writes the 27 cases of `inputs/upload_writes.jsonl` (fixture PDFs as
-multipart bodies): 27/27 pass, 11 answered by Rails on purpose.
+multipart bodies): 27/27 pass, 10 answered by Rails on purpose.
 
 ## Email code with Sentry
 
@@ -1039,6 +1040,17 @@ The units stay off (`off:` in the log) when Rust would read the setup otherwise 
 Sentry would detect a release from git or files. An incoming `sentry-trace` or `baggage` still
 stays with Rails (Rails would continue that trace); the login page's forms are plain form posts,
 which carry neither.
+
+CV import (`POST /cv-import`, whose `fetch` the browser's Sentry SDK traces) continues an incoming
+trace as `Sentry.continue_trace` does (`Sentry::continue_trace`): with a `sentry-trace`, the job's
+`sentry-trace` is the incoming trace id, a new span, and with tracing on the transaction's flag
+(the parent's decision; with none, the sampler's rate against the baggage's `sentry-sample_rand` or
+the trace id's); its `baggage` the incoming `sentry-` items, unescaped and `CGI.escape`d again,
+frozen (none: no `baggage`). A baggage `sentry-org_id` other than the DSN's, a blank
+`sentry-trace`, or a `baggage` alone start a new trace as above. Rails answers a second
+`sentry-trace` or `baggage`, a `sentry_trace`, a `sentry-trace` other than
+`<32 hex>-<16 hex>[-0|-1]`, a header that is not printable ASCII, and a `sentry-sample_rand` that is
+not a plain decimal.
 
 Not reproduced, and why it does not change what Rails or its worker read: a Rust answer sends no
 request transaction (and no session update) to Sentry, as no Rust unit does, so the worker's

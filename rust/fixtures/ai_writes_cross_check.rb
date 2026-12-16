@@ -22,13 +22,16 @@
 #      a CV is) and it is the text its own CvPdfImportService / LinkedinPdfParserService gives the file;
 #      the rows are valid, the counter and rate limit are Rails' to read, the jobs find their rows and
 #      CvImportJob completes Rust's import (the AI reply stubbed); the same upload through Rails
-#      (a `Sentry-Trace` keeps it there) writes the same row and job but for ids and ciphertext.
+#      (a `Sentry-Trace` sentry-ruby does not read keeps it there) writes the same row and job but
+#      for ids and ciphertext.
 #   E. Only with Sentry on (AI_WRITES_CROSS_CHECK_SENTRY_ENVELOPES, the sink's file): the jobs'
 #      `trace_propagation_headers` Rust and Rails write for the same requests both equal what
 #      sentry-ruby's own `Transaction` gives for their trace id (sampled, and sampled out for `oha/`);
 #      Rails' worker, through sentry-sidekiq's server middleware, continues Rust's trace; Rails' own
 #      job names its request's controller span; no request transaction carries Rust's trace (Rust
-#      answered). A `baggage` header with no Sentry item keeps a request in Rails.
+#      answered). A `baggage` header with no Sentry item keeps a translation in Rails. A CV upload
+#      with the browser's `sentry-trace` and `baggage` stays in Rust, and its job's headers are what
+#      sentry-ruby's `continue_trace` gives for them.
 #
 # Everything it writes is under @cross.ai4b.rust.test, removed first and last.
 require "net/http"
@@ -37,6 +40,8 @@ module AiWritesCrossCheck
   DOMAIN = "cross.ai4b.rust.test"
   RAILS_TRACE = { "Sentry-Trace" => "0123456789abcdef0123456789abcdef-0123456789abcdef" }.freeze
   RAILS_BAGGAGE = { "Baggage" => "other=1" }.freeze
+  # CV import continues an incoming trace; one Rust does not read as sentry-ruby goes to Rails.
+  RAILS_UPLOAD = { "Sentry-Trace" => "rails" }.freeze
   LOAD_TEST = "oha/1.4.5"
   TEXT = "مطور برمجيات بخبرة عشر سنوات"
   Reply = Struct.new(:content, :tokens)
@@ -290,7 +295,9 @@ module AiWritesCrossCheck
           "E: the worker's transaction continues Rust's trace: #{transaction&.to_h.inspect}"
     check AiTranslation.find(rust.dig("args", 3, "translation_id")).completed?, "E: the worker completed Rust's row"
 
-    rust_traces = [ rust, rust_out, generated ].map { |job| job["trace_propagation_headers"]["sentry-trace"].split("-").first }
+    imported = continued_upload
+
+    rust_traces = [ rust, rust_out, generated, imported ].map { |job| job["trace_propagation_headers"]["sentry-trace"].split("-").first }
     rails_trace, rails_span = rails["trace_propagation_headers"]["sentry-trace"].split("-")
     sent = wait_for_transactions { |events| events.any? { |e| e.dig("contexts", "trace", "trace_id") == trace && e.dig("contexts", "trace", "op") == "queue.process" } &&
                                             events.any? { |e| e.dig("contexts", "trace", "trace_id") == rails_trace } }
@@ -302,11 +309,37 @@ module AiWritesCrossCheck
           "E: Rust answered (no request transaction for its traces)"
   end
 
+  # E. A CV upload with the browser's trace: Rust answers, and the job continues the trace as
+  # sentry-ruby's CaptureExceptions would (the same trace id and baggage, a new span, the parent's
+  # decision).
+  def continued_upload
+    user, = user("e3")
+    incoming = { "Sentry-Trace" => "#{SecureRandom.hex(16)}-#{SecureRandom.hex(8)}-1",
+                 "Baggage" => "other=1,sentry-sample_rand=0.5,sentry-environment=browser,sentry-transaction=%2Fbuilder" }
+    res = upload(user, "/cv-import", Rails.root.join("rust/fixtures/pdf_text/files/prawn-helvetica.pdf"), headers: incoming)
+    check res.code == "200", "E: the traced upload: #{res.code} #{res.body}"
+    id = JSON.parse(res.body)["id"]
+    job = queued_jobs.find { |j| j["class"] == "CvImportJob" && j["args"] == [ id ] } or check(false, "E: no CvImportJob for the traced upload")
+    headers = job["trace_propagation_headers"]
+    env = { "PATH_INFO" => "/cv-import", "HTTP_SENTRY_TRACE" => incoming["Sentry-Trace"], "HTTP_BAGGAGE" => incoming["Baggage"] }
+    expected = Sentry.with_scope do
+      options = { name: "/cv-import", source: :url, op: "http.server" }
+      transaction = Sentry.continue_trace(env, **options)
+      transaction = Sentry.start_transaction(transaction: transaction, custom_sampling_context: { env: env }, **options)
+      span = headers["sentry-trace"].to_s.split("-")[1]
+      { "sentry-trace" => "#{transaction.trace_id}-#{span}-#{transaction.sampled ? 1 : 0}", "baggage" => transaction.get_baggage.serialize }
+    end
+    check headers.to_a == expected.to_a && expected["sentry-trace"].start_with?(incoming["Sentry-Trace"][0, 33]) &&
+          !headers["sentry-trace"].include?(incoming["Sentry-Trace"][33, 16]),
+          "E: the traced upload's job #{headers.inspect}, sentry-ruby gives #{expected.inspect}"
+    job
+  end
+
   # G. The uploads: Rails reads what Rust wrote, and writes the same itself.
   def uploads_by_rust
     files = Rails.root.join("rust/fixtures/pdf_text/files")
     user, = user("g", document_ai_count: 1)
-    [ [ "prawn-helvetica.pdf", nil ], [ "reportlab-forms.pdf", RAILS_TRACE ] ].each do |name, headers|
+    [ [ "prawn-helvetica.pdf", nil ], [ "reportlab-forms.pdf", RAILS_UPLOAD ] ].each do |name, headers|
       path = files.join(name)
       res = upload(user, "/cv-import", path, headers: headers || {})
       check res.code == "200", "G: import #{name}: #{res.code} #{res.body}"
