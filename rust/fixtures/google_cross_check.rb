@@ -205,7 +205,7 @@ module GoogleCrossCheck
     users.order(:email).map do |u|
       ids = u.identities.order(:id).map { |i| [ i.provider, i.uid.sub(/\Ag-(rust|rails)-/, "g-"), i.email.to_s.sub(/\A(rust|rails)-/, "") ] }
       [ u.email.sub(/\A(rust|rails)-/i, ""), u.name.sub(/(rust|rails)-/, ""), u.locale, u.privacy_accepted_at.present?,
-        u.privacy_policy_version, u.encrypted_password.start_with?("$2a$12$"), u.credit_balance, ids ]
+        u.privacy_policy_version, u.encrypted_password.start_with?("$2a$04$"), u.credit_balance, ids ]
     end
   end
 

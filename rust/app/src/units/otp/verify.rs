@@ -11,7 +11,7 @@
 //! `ActiveSupport::SecurityUtils.secure_compare`, and the code consumed with a conditional update,
 //! so it signs in once. A wrong, expired, used or burned code: "incorrect or expired" and the code
 //! step. A right one: `User.find_or_create_by!(email:)` (a new user gets a random BCrypt password
-//! at Devise's cost and the email's name), the PDPL consent when the form carries it
+//! at bcrypt's minimum cost, as `User#assign_unused_password`, and the email's name), the PDPL consent when the form carries it
 //! (`record_privacy_consent!`), Devise's `sign_in` (new session id, the CSRF token kept as Rails keeps it, the
 //! Warden user stored), the "signed in" flash and the return path or `/resumes/new`.
 //!
@@ -51,8 +51,9 @@ const WITHIN: Duration = Duration::from_secs(600);
 const IP_LIMIT: i64 = 20;
 /// `OtpVerification::MAX_FAILED_ATTEMPTS`.
 const MAX_FAILED_ATTEMPTS: i32 = 5;
-/// config/initializers/devise.rb `stretches` outside tests.
-const BCRYPT_COST: u32 = 12;
+/// `User#assign_unused_password`: `BCrypt::Engine::MIN_COST`, the bcrypt crate's minimum too.
+/// Nobody types this password, so Devise's cost 12 (~400 ms a sign-up) buys nothing.
+const BCRYPT_COST: u32 = 4;
 /// Where a signed-in user goes with no return path: `new_resume_path`.
 const NEW_RESUME_PATH: &str = "/resumes/new";
 
@@ -340,8 +341,8 @@ fn sign_up_name(email: &str) -> Option<&str> {
     (prefix.len() >= 2).then(|| &prefix[..prefix.len().min(100)])
 }
 
-/// Devise's `password = SecureRandom.hex(16)`: BCrypt at the app's cost, `$2a$` as the bcrypt gem
-/// writes it (no pepper).
+/// `User#assign_unused_password`: `SecureRandom.hex(16)` BCrypt-hashed at the minimum cost, `$2a$`
+/// as the bcrypt gem writes it (no pepper).
 pub(crate) fn devise_password() -> Result<String, String> {
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|e| e.to_string())?;
@@ -392,7 +393,7 @@ mod tests {
     #[test]
     fn passwords_are_devise_bcrypt() {
         let hash = devise_password().expect("a hash");
-        assert!(hash.starts_with("$2a$12$"), "{hash}");
+        assert!(hash.starts_with("$2a$04$"), "{hash}");
         assert_eq!(hash.len(), 60);
     }
 }

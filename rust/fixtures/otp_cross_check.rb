@@ -102,7 +102,7 @@ module OtpCrossCheck
     check res.code == "302" && res["Location"].end_with?("/resumes"), "B: Rust signs in with Rails' code: #{res.code} #{res["Location"]}"
     user = User.find_by!(email: email)
     check user.name == I18n.t("social_auth.default_name", locale: :ar), "B: the default name: #{user.name}"
-    check user.privacy_policy_version == PrivacyPolicy::VERSION && user.encrypted_password.start_with?("$2a$12$"), "B: Rust's user row"
+    check user.privacy_policy_version == PrivacyPolicy::VERSION && user.encrypted_password.start_with?("$2a$04$"), "B: Rust's user row"
     check user.valid_password?("x") == false, "B: BCrypt Rails reads"
     session = read_session(res)
     check session.keys == [ "_csrf_token", "session_id", "warden.user.user.key", "flash" ], "B: session keys #{session.keys}"

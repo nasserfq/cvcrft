@@ -33,7 +33,7 @@ class SocialSignIn
 
     created = user.nil?
     User.transaction do
-      user ||= User.create!(email:, name: display_name, locale: locale_string, password:, password_confirmation: password)
+      user ||= User.create!(email:, name: display_name, locale: locale_string, &:assign_unused_password)
       user.identities.create!(provider:, uid:, email:)
     end
     finish(user, created:)
@@ -95,9 +95,5 @@ class SocialSignIn
 
   def locale_string
     %w[ar en].include?(locale.to_s) ? locale.to_s : "ar"
-  end
-
-  def password
-    @password ||= SecureRandom.hex(16)
   end
 end
