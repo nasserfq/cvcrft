@@ -887,10 +887,13 @@ module WorkerCrossCheck
     failing = Array.new(4) { [ 500, { "message" => "Internal" }.to_json ] }
     drain_bedrock
     queue_parts(failing, failing)
+    # The two parts fail at once; Solid Cache's increment locks an existing row but two first
+    # increments both insert, so one is lost. Start from a stored 0, as a warm breaker would.
+    Rails.cache.write(AiCircuit::FAILURES_KEY, 0, expires_in: AiCircuit::WINDOW)
     rails_error = run_rails(CvAnalysisJob, a.id)
     rails_failures = Rails.cache.read(AiCircuit::FAILURES_KEY)
     rails_attempts = drain_bedrock.size
-    Rails.cache.delete(AiCircuit::FAILURES_KEY)
+    Rails.cache.write(AiCircuit::FAILURES_KEY, 0, expires_in: AiCircuit::WINDOW)
     queue_parts(failing, failing)
     jid = run_rust(CvAnalysisJob, b.id)
     found, = retry_job(jid)
