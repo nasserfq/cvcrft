@@ -31,11 +31,13 @@ mod analysis;
 mod bedrock;
 mod builder_pdf;
 mod coach;
+mod cron;
 mod email;
 mod generation;
 mod imports;
 mod jobs;
 mod ses;
+mod slo_check;
 mod sweeper;
 mod translation;
 
@@ -131,6 +133,7 @@ pub async fn run() -> std::process::ExitCode {
         databases.primary().clone(),
         databases.cache().clone(),
         databases.cable().clone(),
+        redis.clone(),
         &env,
     );
     for class in routing::CLASSES {
@@ -156,6 +159,15 @@ pub async fn run() -> std::process::ExitCode {
         tasks.push(tokio::spawn(fetcher(worker.clone(), stop_rx.clone())));
     }
     tasks.push(tokio::spawn(poller(worker.clone(), stop_rx.clone())));
+    if cron::enabled(&env) {
+        tasks.push(tokio::spawn(cron::scheduler(
+            worker.redis.clone(),
+            stop_rx.clone(),
+        )));
+        eprintln!("worker: SEERA_RUST_CRON on: this worker schedules config/schedule.yml's jobs");
+    } else {
+        eprintln!("worker: SEERA_RUST_CRON off: sidekiq-cron in Rails schedules");
+    }
     eprintln!(
         "worker: reading {} with {concurrency} fetchers",
         QUEUES

@@ -629,7 +629,7 @@ pub async fn serve(
             return response;
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("ai_tools", "declined", State(original), req).await
 }
 
 #[cfg(test)]

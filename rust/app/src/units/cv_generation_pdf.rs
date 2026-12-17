@@ -190,7 +190,7 @@ pub async fn serve(
             return response;
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("cv_generation_pdf", "declined", State(original), req).await
 }
 
 /// The id and action of `/cv_generations/<id>/<action>`, plain ids only (Rails reads `12abc` as

@@ -28,7 +28,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
 use super::uploads::{MAX_PDF, Uploads, pdf_file};
-use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume, traced};
+use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
@@ -68,10 +68,18 @@ pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Requ
     let json_path = match req.uri().path() {
         "/cv-analysis" => false,
         "/cv-analysis.json" => true,
-        _ => return original::proxy(State(original), req).await,
+        _ => {
+            return original::fallback(
+                "ai_writes/cv_analysis",
+                "other-route",
+                State(original),
+                req,
+            )
+            .await;
+        }
     };
     if req.method() != Method::POST {
-        return original::proxy(State(original), req).await;
+        return original::fallback("ai_writes/cv_analysis", "method", State(original), req).await;
     }
     let headers = req.headers().clone();
     let (write, sent) =
@@ -80,13 +88,18 @@ pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Requ
             Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
         };
     if let Some(write) = write
-        && !traced(&headers)
         && let Some(trace) = up.ai.trace(&headers)
         && let Some(response) = create(&up, write, &headers, &trace).await
     {
         return response;
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "ai_writes/cv_analysis",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
 /// The row's fields from the parameters: `params[name].presence`.
@@ -141,6 +154,9 @@ async fn create(
     let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;
     let busy = ai.busy("default", SystemTime::now(), SWITCH).await?;
     let base_url = write.base_url.clone();
+    let analytics = write.analytics.clone();
+    let has_target_job = fields.target_job.is_some();
+    let has_target_industry = fields.target_industry.is_some();
     let visit = match ai
         .gate(write.visit, &refusal, &THROTTLE, user.id, &busy, SWITCH)
         .await?
@@ -149,6 +165,7 @@ async fn create(
         Err(refused) => return Some(refused),
     };
     // From here Rust answers whatever happens: the counter is written.
+    analytics.track(user.id, "cv_analysis_upload_started", json!({}));
     let page = format!("{base_url}/cv-analysis");
     if writes::blank(Some(&text)) {
         return reject(
@@ -194,6 +211,16 @@ async fn create(
         }
         return processing_error(ai, visit, &page, &why);
     }
+    analytics.track(
+        user.id,
+        "cv_analysis_upload_success",
+        json!({
+            "analysis_id": id,
+            "language": fields.language,
+            "has_target_job": has_target_job,
+            "has_target_industry": has_target_industry,
+        }),
+    );
     match visit.format {
         Format::Json => ai.json(
             visit,

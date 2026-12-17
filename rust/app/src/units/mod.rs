@@ -319,7 +319,9 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 async move {
                     match (read, show) {
                         (true, Some(show)) => resume_show::serve(show, state, req).await,
-                        (true, None) => original::proxy(state, req).await,
+                        (true, None) => {
+                            original::fallback("resume_show", "unit-off", state, req).await
+                        }
                         (false, _) => resume_update::serve(update, writes, state, req).await,
                     }
                 }
@@ -387,7 +389,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                             resume_update::serve(update, None, state, req).await
                         }
                         (false, Some(index)) => resume_index::serve(index, state, req).await,
-                        _ => original::proxy(state, req).await,
+                        _ => original::fallback("resume_index", "unit-off", state, req).await,
                     }
                 }
             }),

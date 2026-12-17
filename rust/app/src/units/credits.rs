@@ -218,7 +218,7 @@ pub async fn serve(
     {
         return response;
     }
-    original::proxy(State(original), req).await
+    original::fallback("credits", "declined", State(original), req).await
 }
 
 /// `number_with_precision(price / credits, precision: 2)` with `price` the SAR float: rounded half

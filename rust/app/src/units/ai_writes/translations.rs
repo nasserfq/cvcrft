@@ -27,7 +27,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
-use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume, remaining, traced};
+use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume, remaining};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
@@ -245,7 +245,13 @@ fn resume_param(params: &Map<String, Json>) -> Option<Option<i64>> {
 
 pub async fn serve(ai: Arc<AiWrites>, State(original): State<Original>, req: Request) -> Response {
     let Some(kind) = Kind::from_path(req.uri().path()) else {
-        return original::proxy(State(original), req).await;
+        return original::fallback(
+            "ai_writes/translations",
+            "other-route",
+            State(original),
+            req,
+        )
+        .await;
     };
     let headers = req.headers().clone();
     let (write, sent) = match writes::read(req, ai.site.keys(), Csrf::Always).await {
@@ -253,13 +259,18 @@ pub async fn serve(ai: Arc<AiWrites>, State(original): State<Original>, req: Req
         Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
     };
     if let Some(write) = write
-        && !traced(&headers)
         && let Some(trace) = ai.trace(&headers)
         && let Some(response) = translate(&ai, write, kind, &headers, &trace).await
     {
         return response;
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "ai_writes/translations",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
 async fn translate(
@@ -294,6 +305,7 @@ async fn translate(
         owned?;
     }
     let busy = ai.busy("default", SystemTime::now(), SWITCH).await?;
+    let analytics = write.analytics.clone();
     let visit = match ai
         .gate(write.visit, &refusal, &THROTTLE, user.id, &busy, SWITCH)
         .await?
@@ -375,6 +387,19 @@ async fn translate(
     }
     // `projected_remaining`: the count read before the charge, less this one.
     let projected = (remaining - 1).max(0);
+    let resume = resume_id.map_or(Json::Null, Json::from);
+    let event = match job_count {
+        None => {
+            json!({"type": "professional_summary", "resume_id": resume, "remaining": projected})
+        }
+        Some(count) => json!({
+            "type": "job_descriptions",
+            "resume_id": resume,
+            "job_count": count,
+            "remaining": projected,
+        }),
+    };
+    analytics.track(user.id, "translation_requested", event);
     let body = match job_count {
         None => json!({
             "job_id": job_id,

@@ -78,6 +78,22 @@ unfinished; pollers use it.
   change to any model's `fail_stale!`/`fail_*!`, `refund_overage`, `refund!` or `MODEL_NAMES` must
   change it too, or set the switch to `original`.
 
+## Recurring jobs (who schedules)
+
+`config/schedule.yml` (all UTC): `DataRetentionJob` 03:15 daily, `StaleWorkSweeperJob` every 10
+minutes, `SloCheckJob` at :05 hourly, `JobApplications::FetchPostingsJob` 04:30 daily,
+`JobApplications::DispatchJob` every 15 minutes. One scheduler runs them, chosen by `SEERA_RUST_CRON`:
+
+- off (default): sidekiq-cron in Rails' Sidekiq (config/initializers/sidekiq.rb).
+- `on`: the Rust worker (`rust/app/src/worker/cron.rs`, its own copy of the table; a test compares
+  it with the YAML), only where `SEERA_RUST_WORKER=on` runs the worker. Rails then neither loads the
+  file nor starts sidekiq-cron's poller.
+
+Either way a run is claimed once in Redis before it is enqueued (`ZADD cron_job:default:<name>:enqueued`,
+the key both use), at most 60 s late, so two worker containers or a deploy's overlap never enqueue it
+twice. A change to an entry changes `cron.rs` and the YAML together. The enqueued job then goes to
+Rails or Rust by its class's switch (`lib/rust_job_routing.rb`).
+
 ## CV generation
 
 `ai_tools/app/models/cv_generation.rb` — `cv_generations.status` (no DB default), `is_draft`,
