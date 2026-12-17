@@ -28,6 +28,9 @@ module AiPagesState
   # BCrypt of "rust-record" at cost 4 (seed.rb's); its first 29 characters are the salt.
   PASSWORD = "$2a$04$Mmb4uL7.3i.F9llQbC4uaO09QoCE7wwwnq8JYfrqkSUCWYTUShBN."
   FIRST_ID = 3_000_001_301
+  # Sections get ids of their own, not the sequences': cross-check reseeds with seed.rb, which sets
+  # those sequences back below rows these resets leave, so a later insert would collide.
+  SECTION_IDS = { experience: 3_000_093_001, skill: 3_000_094_001, education: 3_000_095_001 }.freeze
   T0 = "2026-11-05 09:10:11.123456"
 
   def self.stamp(minutes) = (Time.utc(2026, 11, 5, 9, 10, 11.123456r) + (minutes * 60)).strftime("%Y-%m-%d %H:%M:%S.%6N")
@@ -185,17 +188,17 @@ module AiPagesState
       end
       if name == "pg-ar"
         rid = resume_id(name, "done")
-        sql << "INSERT INTO work_experiences (resume_id, job_title, company, created_at, updated_at) VALUES (#{rid}, 'Engineer', 'Acme', '#{T0}', '#{T0}');\n"
-        sql << "INSERT INTO skills (resume_id, category, skill_names, created_at, updated_at) VALUES (#{rid}, 'technical', '[\"Ruby\"]', '#{T0}', '#{T0}');\n"
-        sql << "INSERT INTO educations (resume_id, degree, institution, created_at, updated_at) VALUES (#{rid}, 'BSc', 'KSU', '#{T0}', '#{T0}');\n"
+        sql << "INSERT INTO work_experiences (id, resume_id, job_title, company, created_at, updated_at) VALUES (#{SECTION_IDS[:experience]}, #{rid}, 'Engineer', 'Acme', '#{T0}', '#{T0}');\n"
+        sql << "INSERT INTO skills (id, resume_id, category, skill_names, created_at, updated_at) VALUES (#{SECTION_IDS[:skill]}, #{rid}, 'technical', '[\"Ruby\"]', '#{T0}', '#{T0}');\n"
+        sql << "INSERT INTO educations (id, resume_id, degree, institution, created_at, updated_at) VALUES (#{SECTION_IDS[:education]}, #{rid}, 'BSc', 'KSU', '#{T0}', '#{T0}');\n"
       end
       if name == "w-optimize"
         rid = resume_id(name, "done")
-        sql << "INSERT INTO work_experiences (resume_id, job_title, company, english_description, created_at, updated_at) VALUES " \
-               "(#{rid}, 'Lead', 'Acme Corp', #{q('Developed the billing platform and managed a team of eight engineers across three countries, ' \
+        sql << "INSERT INTO work_experiences (id, resume_id, job_title, company, english_description, created_at, updated_at) VALUES " \
+               "(#{SECTION_IDS[:experience] + 1}, #{rid}, 'Lead', 'Acme Corp', #{q('Developed the billing platform and managed a team of eight engineers across three countries, ' \
                                                  'with a focus on leadership, communication and planning.')}, '#{T0}', '#{T0}');\n"
         %w[Ruby Rust Leadership].each_with_index do |skill, i|
-          sql << "INSERT INTO skills (resume_id, name, category, created_at, updated_at) VALUES (#{rid}, #{q(skill)}, " \
+          sql << "INSERT INTO skills (id, resume_id, name, category, created_at, updated_at) VALUES (#{SECTION_IDS[:skill] + 1 + i}, #{rid}, #{q(skill)}, " \
                  "#{q(i == 2 ? 'soft' : 'technical')}, '#{T0}', '#{T0}');\n"
         end
       end
