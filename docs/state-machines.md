@@ -147,8 +147,16 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   worker's port of `CvGeneratorJob#perform` on the completed row (no `mark_completed`), release.
   Without Bedrock, or a run the worker's port would send back before the model, Rails answers before
   the first write. A reply the port would not store after the model answered: the free use is given
-  back (`update_counters` -1), the claim dropped, and Rails runs the request again. resume_draft stays
-  in Rails. Change both together.
+  back (`update_counters` -1), the claim dropped, and Rails runs the request again. Change both together.
+- The Rust front door (`rust/app/src/units/ai_writes/generation_writes.rs`) also makes, for the same
+  users: failed/cancelled/draft/pending → draft (`save_draft`, switch
+  `RUST_ANYTHING_UNIT_CV_GENERATION_DRAFTS`: under the row lock, refusing processing and completed with
+  `Status is invalid`, the model's validations), draft → processing (`resume_draft`, same switch: the
+  conditional claim, `draft_options` as `metadata`, one free use or `reset_to_draft` and the 429, the
+  job; a failed push resets to the draft and is Rails' 500; nothing is refunded, as a free use is never
+  given back), and processing → cancelled then deleted (`destroy`, switch
+  `RUST_ANYTHING_UNIT_CV_GENERATION_DESTROY`, only when `metadata` has no `overage_key`: a charged run's
+  refund stays in Rails). Change both together.
 - The Rust worker can run `CvGeneratorJob` (`rust/app/src/worker/generation.rs`, switch
   `RUST_ANYTHING_JOB_CV_GENERATOR_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker): the
   same transitions in the same order. Only a `processing` row named by `cv_generation_id` (the
@@ -488,7 +496,7 @@ wallet change stays in Rails; change both together.
 `users.summary_translations_count`, `jobs_translations_count`, `job_based_generations_count`,
 `document_ai_count`, `job_applications_count` (Seera Apply sends, consumed only after a confirmed send). Only increase, only via `UserUsageLimits#consume!` (`accounts/app/services/user_usage_limits.rb`)
 under the user row lock. `UsageGate.allow!` uses them before credits. Never decremented on failure.
-The Rust front door's translation requests, job-based CV generation (create, retry), CV import and CV
+The Rust front door's translation requests, job-based CV generation (create, retry, resume_draft), CV import and CV
 analysis take a free use the same way (row `FOR UPDATE`, the count
 again, `+ 1` with no `updated_at`), only for users billing is off for and with no coupon; credit
 charges stay in Rails.

@@ -24,6 +24,11 @@
 #      the rows are valid, the counter and rate limit are Rails' to read, the jobs find their rows and
 #      CvImportJob completes Rust's import (the AI reply stubbed); the same upload through Rails
 #      (the override header keeps it there) writes the same row and job but for ids and ciphertext.
+#   H. CV generation drafts and deletes Rust answered: the same draft saved by Rust and by Rails
+#      (the override header) leaves the same `draft_data`; the same draft resumed by each gives the
+#      same row, metadata and CvGeneratorJob options, and one free use each; past the last free use
+#      Rust refuses and puts the row back to its draft with nothing charged; Rust's delete of a
+#      running generation leaves nothing for Rails to find or cancel.
 #   E. Only with Sentry on (AI_WRITES_CROSS_CHECK_SENTRY_ENVELOPES, the sink's file): the jobs'
 #      `trace_propagation_headers` Rust and Rails write for the same requests both equal what
 #      sentry-ruby's own `Transaction` gives for their trace id (sampled, and sampled out for `oha/`);
@@ -63,6 +68,8 @@ module AiWritesCrossCheck
       linkedin_by_rust
       clean!
       uploads_by_rust
+      clean!
+      drafts_by_rust
       clean!
       if sentry?
         traced
@@ -217,6 +224,65 @@ module AiWritesCrossCheck
     res = post(user, "/cv_generations/#{generation.id}/cancel", "")
     check res.code == "302", "D: Rust's cancel: #{res.code}"
     check generation.reload.status == "cancelled" && !generation.cancel!, "D: cancelled for Rails too"
+  end
+
+  # H. Drafts saved, resumed and refused, and a running generation deleted: Rust and Rails side by side.
+  def drafts_by_rust
+    user, resume = user("h", job_based_generations_count: 17)
+    resume.update_columns(is_draft: false)
+    twins = Array.new(3) do |n|
+      CvGeneration.create!(user: user, resume: resume, job_description: "Earlier <draft> & #{n}: senior backend engineer for a payments platform\nfive years of Ruby, Rails and Postgres",
+                           ai_model: AiModel.default, status: "failed")
+    end
+    fields = { job_description: "Senior <Rails> & Rust engineer\nfive years building platforms", resume_id: resume.id,
+               complete_name: "Cross <H>", email: "h@example.test", temperature: "0.35", max_tokens: "8000" }
+    saved = twins.first(2).each_with_index.map do |generation, n|
+      res = post(user, "/cv_generations/#{generation.id}/save_draft", URI.encode_www_form(fields),
+                 accept: "application/json", headers: n.zero? ? {} : RAILS)
+      check res.code == "200" && JSON.parse(res.body)["success"] == true, "H: #{n.zero? ? 'Rust' : 'Rails'}'s save_draft: #{res.code} #{res.body}"
+      generation.reload
+    end
+    rust, rails = saved
+    check rust.is_draft && rust.status == "draft" && rust.valid?, "H: Rails reads Rust's draft #{rust.attributes}"
+    strip = ->(g) { g.draft_data.except("saved_at") }
+    check strip.(rust) == strip.(rails) && rust.draft_data.keys == rails.draft_data.keys, "H: the same draft_data #{rust.draft_data} #{rails.draft_data}"
+    check rust.read_attribute_before_type_cast(:draft_data).sub(/"saved_at":"[^"]*"/, "") ==
+          rails.read_attribute_before_type_cast(:draft_data).sub(/"saved_at":"[^"]*"/, ""), "H: the json column's text"
+    check Time.iso8601(rust.draft_data["saved_at"]).utc? && rust.draft_data["saved_at"].end_with?("Z"), "H: saved_at as Time.current.iso8601"
+
+    jobs = saved.each_with_index.map do |generation, n|
+      res = post(user, "/cv_generations/#{generation.id}/resume_draft", "", accept: "application/json", headers: n.zero? ? {} : RAILS)
+      check res.code == "200" && JSON.parse(res.body)["redirect_url"] == "/cv_generations/#{generation.id}",
+            "H: #{n.zero? ? 'Rust' : 'Rails'}'s resume_draft: #{res.code} #{res.body}"
+      generation.reload
+      generator_job(generation) or check(false, "H: no job for #{n}")
+    end
+    check user.reload.job_based_generations_count == 19, "H: one free use each: #{user.job_based_generations_count}"
+    rust.reload
+    rails.reload
+    same = %w[status is_draft job_description resume_id ai_model metadata draft_data]
+    check same.all? { |a| rust.public_send(a) == rails.public_send(a) }, "H: the same resumed row #{rust.attributes} #{rails.attributes}"
+    check rust.read_attribute_before_type_cast(:metadata) == rails.read_attribute_before_type_cast(:metadata), "H: the metadata's text"
+    rust_job, rails_job = jobs
+    check rust_job["args"][0..2] == rails_job["args"][0..2] &&
+          rust_job["args"][3].except("cv_generation_id") == rails_job["args"][3].except("cv_generation_id") &&
+          rust_job["args"][3].keys == rails_job["args"][3].keys, "H: the same job #{rust_job['args']} #{rails_job['args']}"
+    check CvGeneratorJob.find_generation(*rust_job["args"].values_at(1, 0, 3)) == rust, "H: the worker finds Rust's row"
+
+    # No free use left: Rust refuses and puts the row back to its draft, nothing charged.
+    last = twins.last
+    last.update_columns(is_draft: true, status: "draft", draft_data: rails.draft_data)
+    user.update_columns(job_based_generations_count: 20)
+    res = post(user, "/cv_generations/#{last.id}/resume_draft", "", accept: "application/json")
+    check res.code == "429" && JSON.parse(res.body)["limit_reached"] == true, "H: Rust's refusal: #{res.code} #{res.body}"
+    last.reload
+    check last.status == "draft" && last.is_draft && user.reload.job_based_generations_count == 20 && generator_job(last).nil?,
+          "H: back to its draft, nothing charged #{last.attributes}"
+
+    # Rust deletes a running generation: Rails finds nothing to cancel.
+    res = post(user, "/cv_generations/#{rust.id}", "_method=delete")
+    check res.code == "302" && res["Location"].end_with?("/resumes"), "H: Rust's delete: #{res.code}"
+    check !CvGeneration.exists?(rust.id) && user.reload.job_based_generations_count == 20, "H: deleted, no use given back"
   end
 
   # F. The LinkedIn editor's writes by Rust, read by Rails.

@@ -18,7 +18,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use super::generation::{SOURCE_BUILDER, saved_resume, write_pdf};
+use super::generation::{SOURCE_BUILDER, SavedResume, saved_resume, write_pdf};
 use super::imports::{blank, record_id};
 use super::jobs::Jobs;
 use super::{Failure, Outcome};
@@ -84,6 +84,76 @@ fn joined(names: &Result<Value, String>) -> Result<Option<String>, String> {
     }
 }
 
+/// What `generate_pdf` makes of a saved résumé, decided before anything is written: shared by
+/// the job and the front door's `export_pdf` (`units::export_pdf`).
+pub(crate) enum Built {
+    /// Rust does not draw it as Rails would (or reads a value otherwise): Rails runs it.
+    Rails(String),
+    /// `summary_to_use` (written back when present) and the PDF; `None` when
+    /// `skill_names.join` raises, after that write, as in Rails.
+    Drawn {
+        summary: Option<String>,
+        pdf: Option<Vec<u8>>,
+    },
+}
+
+/// `generate_pdf(resume, template)` up to the drawing: the summary, the data and
+/// `AtsTemplatePdfService.generate_pdf`'s pages (`crate::cv_pdf`), with no write.
+pub(crate) fn build(fonts: &cv_pdf::Fonts, saved: &SavedResume, template: &str) -> Built {
+    let resume = &saved.resume;
+    let summary = presence(resume.professional_summary_english.as_deref())
+        .or(resume.professional_summary.as_deref());
+    let summary = match normalize_summary(summary) {
+        Ok(summary) => summary,
+        Err(why) => return Built::Rails(why.0),
+    };
+    let mut skills = Vec::new();
+    let mut join_error = false;
+    for skill in &saved.skills {
+        match joined(&skill.skill_names) {
+            Err(why) => return Built::Rails(why),
+            Ok(None) => {
+                join_error = true;
+                break;
+            }
+            Ok(Some(details)) => skills.push(Skill {
+                category: skill.category.clone(),
+                details: Some(details),
+            }),
+        }
+    }
+    let data = Data {
+        professional_summary: summary.clone(),
+        educations: saved
+            .educations
+            .iter()
+            .map(|e| Education {
+                degree: e.degree.clone(),
+                institution: e.institution.clone(),
+                start_date: e.start_date.clone(),
+                end_date: if e.is_current == Some(true) {
+                    Some("Present".into())
+                } else {
+                    e.end_date.clone()
+                },
+            })
+            .collect(),
+        skills,
+        certifications: saved.certifications.clone(),
+        languages: saved.languages.clone(),
+    };
+    let key = cv_pdf::template(template).key;
+    let pdf = if join_error {
+        None
+    } else {
+        match cv_pdf::render(fonts, key, resume, &data) {
+            Ok(pdf) => Some(pdf),
+            Err(why) => return Built::Rails(format!("a PDF Rust does not draw: {}", why.0)),
+        }
+    };
+    Built::Drawn { summary, pdf }
+}
+
 impl Jobs {
     /// `CvBuilderPdfJob#perform(options)`.
     pub(super) async fn builder_pdf(&self, arguments: &[Value]) -> Result<Outcome, Failure> {
@@ -114,61 +184,10 @@ impl Jobs {
         if saved.user_id.is_none() {
             return Ok(Outcome::Rails("a résumé without a user".into()));
         }
-        let resume = &saved.resume;
-        let summary = presence(resume.professional_summary_english.as_deref())
-            .or(resume.professional_summary.as_deref());
-        let summary = match normalize_summary(summary) {
-            Ok(summary) => summary,
-            Err(why) => return Ok(Outcome::Rails(why.0)),
-        };
-        let mut skills = Vec::new();
-        let mut join_error = false;
-        for skill in &saved.skills {
-            match joined(&skill.skill_names) {
-                Err(why) => return Ok(Outcome::Rails(why)),
-                Ok(None) => {
-                    join_error = true;
-                    break;
-                }
-                Ok(Some(details)) => skills.push(Skill {
-                    category: skill.category.clone(),
-                    details: Some(details),
-                }),
-            }
-        }
-        let data = Data {
-            professional_summary: summary.clone(),
-            educations: saved
-                .educations
-                .iter()
-                .map(|e| Education {
-                    degree: e.degree.clone(),
-                    institution: e.institution.clone(),
-                    start_date: e.start_date.clone(),
-                    end_date: if e.is_current == Some(true) {
-                        Some("Present".into())
-                    } else {
-                        e.end_date.clone()
-                    },
-                })
-                .collect(),
-            skills,
-            certifications: saved.certifications.clone(),
-            languages: saved.languages.clone(),
-        };
-        let key = cv_pdf::template(template.as_str().unwrap_or("")).key;
-        let pdf = if join_error {
-            None
-        } else {
-            match cv_pdf::render(fonts, key, resume, &data) {
-                Ok(pdf) => Some(pdf),
-                Err(why) => {
-                    return Ok(Outcome::Rails(format!(
-                        "a PDF Rust does not draw: {}",
-                        why.0
-                    )));
-                }
-            }
+        let key = template.as_str().unwrap_or("");
+        let (summary, pdf) = match build(fonts, &saved, key) {
+            Built::Rails(why) => return Ok(Outcome::Rails(why)),
+            Built::Drawn { summary, pdf } => (summary, pdf),
         };
         // `update_column(:professional_summary_english, summary_to_use)`: no validations, no
         // `updated_at`.

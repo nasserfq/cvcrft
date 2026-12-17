@@ -21,6 +21,7 @@ module BuyState
   LIMITED_USER_ID = 3_000_000_018
   LIMITS = { "profiles:coupon" => 600, "credits:purchase" => 60 }.freeze
   PRESEEDED = %w[profiles:coupon].freeze
+  PRESEEDED_FOR = 3 * 3600
 
   module_function
 
@@ -38,9 +39,10 @@ module BuyState
     sql = +"BEGIN;\n"
     sql << "DELETE FROM solid_cache_entries WHERE key IN (#{keys.map { |k| "'\\x#{k.unpack1('H*')}'::bytea" }.join(', ')});\n"
     PRESEEDED.each do |scope|
-      within = LIMITS.fetch(scope)
       key = "production:rate-limit:#{scope}:#{LIMITED_USER_ID}"
-      value = "\x00\x11".b + [ 1, now + within, -1 ].pack("CEl<") + Marshal.dump(5)
+      # Live for 3 hours, not the 10-minute window: the coupon cases can start more than 10
+      # minutes into a recording, and the limited user must still be at the limit then.
+      value = "\x00\x11".b + [ 1, now + PRESEEDED_FOR, -1 ].pack("CEl<") + Marshal.dump(5)
       sql << "INSERT INTO solid_cache_entries (key, value, key_hash, byte_size, created_at) VALUES " \
              "('\\x#{key.unpack1('H*')}', '\\x#{value.unpack1('H*')}', #{OtpState.key_hash(key)}, " \
              "#{key.bytesize + value.bytesize + 140}, CURRENT_TIMESTAMP);\n"

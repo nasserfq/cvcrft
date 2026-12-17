@@ -119,8 +119,9 @@ module OtpState
     SQL
     out << "codes:"
     fixtures = CODES.values.map(&:first)
+    # The code's lifetime, not `expires_at > now()`: a slow replay outlives a 10-minute code.
     psql(database, <<~SQL).each_line do |line|
-      SELECT email, otp_code, failed_attempts, verified, expires_at > now() AT TIME ZONE 'UTC',
+      SELECT email, otp_code, failed_attempts, verified,
              round(extract(epoch FROM expires_at - created_at)), created_at = updated_at
       FROM otp_verifications WHERE email LIKE '%@#{DOMAIN}' ORDER BY email, created_at
     SQL

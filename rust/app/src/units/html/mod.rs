@@ -893,29 +893,27 @@ impl Visit {
         Some(())
     }
 
-    /// `redirect_to location, status:` (`:see_other` after an admin update or destroy).
+    /// `redirect_to location` (302, `Cache-Control: no-cache`, an empty HTML body), with the
+    /// flash, the locale and session cookies and the controller's headers. `location` is
+    /// absolute, as `redirect_to` makes it from `request.base_url`.
+    pub fn redirect(self, site: &Site, location: &str) -> Option<Response> {
+        self.redirect_status(site, location, StatusCode::FOUND)
+    }
+
+    /// `redirect_to location, status:`, as `redirect` (`:see_other` after an admin update or destroy).
     pub fn redirect_status(
         self,
         site: &Site,
         location: &str,
         status: StatusCode,
     ) -> Option<Response> {
-        let mut response = self.redirect(site, location)?;
-        *response.status_mut() = status;
-        Some(response)
-    }
-
-    /// `redirect_to location` (302, `Cache-Control: no-cache`, an empty HTML body), with the
-    /// flash, the locale and session cookies and the controller's headers. `location` is
-    /// absolute, as `redirect_to` makes it from `request.base_url`.
-    pub fn redirect(self, site: &Site, location: &str) -> Option<Response> {
         let mut response = Response::new(Body::empty());
-        *response.status_mut() = StatusCode::FOUND;
+        *response.status_mut() = status;
         let out = response.headers_mut();
         out.insert(header::CONTENT_TYPE, HeaderValue::from_static(HTML));
         out.insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
         out.insert(header::LOCATION, HeaderValue::from_str(location).ok()?);
-        self.finish(site, StatusCode::FOUND, response)
+        self.finish(site, status, response)
     }
 
     /// The redirect a Rack middleware answers before any controller (OmniAuth's
@@ -971,6 +969,37 @@ impl Visit {
             out.insert(header::VARY, HeaderValue::from_static("Accept"));
         }
         self.finish(site, status, response)
+    }
+
+    /// `send_file path, type:, disposition:, filename:` (`disposition` is the whole
+    /// `Content-Disposition`), with the file's bytes: no charset (`sending_file`), `Content-Transfer-Encoding:
+    /// binary`, and no ETag (Rack::ETag digests no file body), so Rack::ETag's `no-cache`.
+    pub fn send_file(
+        self,
+        site: &Site,
+        body: Vec<u8>,
+        content_type: &'static str,
+        disposition: &str,
+    ) -> Option<Response> {
+        let disposition = HeaderValue::from_str(disposition).ok()?;
+        let mut response = Response::new(if self.head {
+            Body::empty()
+        } else {
+            Body::from(body)
+        });
+        *response.status_mut() = StatusCode::OK;
+        let out = response.headers_mut();
+        out.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+        out.insert(header::CONTENT_DISPOSITION, disposition);
+        out.insert(
+            "content-transfer-encoding",
+            HeaderValue::from_static("binary"),
+        );
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
+        if self.vary_accept {
+            out.insert(header::VARY, HeaderValue::from_static("Accept"));
+        }
+        self.finish(site, StatusCode::OK, response)
     }
 
     /// `head :no_content`: no body, no type.
@@ -1133,13 +1162,12 @@ fn signed_in(session: &Map<String, Json>) -> bool {
 
 /// A session a social sign-in may go on with: what `anonymous` allows, a `user_return_to` (kept as
 /// it is), and what the request phase stores: `omniauth.params` (a hash), `omniauth.origin` and
-/// `omniauth.state` (strings), `social_privacy_consent` (`true` or `false`) and `social_return_to`
+/// `omniauth.state` (strings; Apple's `omniauth.nonce` too), `social_privacy_consent` (`true` or `false`) and `social_return_to`
 /// (a string). No flash, no Warden user.
 fn social(session: &Map<String, Json>) -> bool {
     session.iter().all(|(key, value)| match key.as_str() {
-        "user_return_to" | "omniauth.origin" | "omniauth.state" | "social_return_to" => {
-            value.is_string()
-        }
+        "user_return_to" | "omniauth.origin" | "omniauth.state" | "omniauth.nonce"
+        | "social_return_to" => value.is_string(),
         "omniauth.params" => value.is_object(),
         "social_privacy_consent" => value.is_boolean(),
         _ => plain_session_entry(key, value),

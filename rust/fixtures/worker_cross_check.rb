@@ -56,6 +56,9 @@ require "tmpdir"
 require "active_support/encrypted_configuration"
 require "aws-eventstream"
 
+# Unbuffered, so a run that dies shows how far it got in the CI log.
+$stdout.sync = true
+
 module WorkerCrossCheck
   DOMAIN = "worker.rust.test"
   MASTER_KEY = "00112233445566778899aabbccddeeff" # dummy, as rust/fixtures/credentials

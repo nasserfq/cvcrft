@@ -136,6 +136,12 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Send code | `RUST_ANYTHING_UNIT_SEND_OTP` | `AuthController#send_otp` (`POST /auth/send_otp`) for a visitor who is not signed in: both rate limits in Solid Cache, the code's row, `SendOtpEmailJob` in Sidekiq, the flash and the redirect. See Email code |
 | Verify code | `RUST_ANYTHING_UNIT_VERIFY_OTP` | `AuthController#verify_otp` (`POST /auth/verify_otp`) for a visitor who is not signed in: the rate limit, `verify!`, the user and their consent, Devise's sign-in on the session, the flash and the redirect. See Email code |
 | Google sign-in | `RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN` | OmniAuth's `google_oauth2` request phase (`POST /users/auth/google_oauth2`) and callback with `Users::OmniauthCallbacksController#google_oauth2` (`GET /users/auth/google_oauth2/callback`) for a visitor who is not signed in: the state, Google's three calls, SocialSignIn, Devise's sign-in. On only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. See Google sign-in |
+| Apple sign-in | `RUST_ANYTHING_UNIT_APPLE_SIGN_IN` | OmniAuth's `apple` request phase (`POST /users/auth/apple`), `SocialAuthController#apple_form_post` (`POST /auth/apple/form_post`) and the callback with `Users::OmniauthCallbacksController#apple` (`GET /users/auth/apple/callback`). On only when `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` are set. See Apple and LinkedIn sign-in |
+| LinkedIn sign-in | `RUST_ANYTHING_UNIT_LINKEDIN_SIGN_IN` | OmniAuth's `linkedin` request phase (`POST /users/auth/linkedin`) and callback with `#linkedin` (`GET /users/auth/linkedin/callback`). On only when `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` are set. See Apple and LinkedIn sign-in |
+| CV generation drafts | `RUST_ANYTHING_UNIT_CV_GENERATION_DRAFTS` | `CvGenerationsController#save_draft` and `#resume_draft` (`POST /cv_generations/:id/save_draft`, `/resume_draft`) for a signed-in user billing is off for. See CV generation writes |
+| CV generation delete | `RUST_ANYTHING_UNIT_CV_GENERATION_DESTROY` | `CvGenerationsController#destroy` (`DELETE /cv_generations/:id`, or a form's `POST` with `_method=delete`) for the same users. See CV generation writes |
+| ATS optimization | `RUST_ANYTHING_UNIT_OPTIMIZE_ATS` | `ResumesController#optimize_ats` (`POST /resumes/:id/optimize_ats`) with `AtsOptimizationService`, which calls no AI. See CV generation writes |
+| PDF export | `RUST_ANYTHING_UNIT_EXPORT_PDF` | `Api::TranslationsController#export_pdf` (`GET /api/export_pdf`): the `pdf` rate limit and the whole action after it, the PDF drawn by `cv_pdf`. See CV generation writes |
 | AI translate | `RUST_ANYTHING_UNIT_AI_TRANSLATE` | `Api::TranslationsController#translate_professional_summary` and `#translate_job_descriptions` (`POST /api/translate_*`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the row and `AiTranslationJob` in Sidekiq. See AI requests |
 | AI generate | `RUST_ANYTHING_UNIT_AI_GENERATE` | `CvGenerationsController#create` (JSON, as the new page posts it), `#retry`, `#cancel` and `#regenerate` where no AI runs (`POST /cv_generations`, `/cv_generations/:id/retry`, `/cv_generations/:id/cancel`, `/cv_generations/:id/regenerate`) for a signed-in user billing is off for: the rate limit, the AI breaker and queue, the free use, the `cv_generations` row and `CvGeneratorJob` in Sidekiq; a `regenerate` with a free use left runs the job in the request as Rails does (`generations/inline.rs`, with Bedrock). See AI requests |
 | Coupons | `RUST_ANYTHING_UNIT_REDEEM_COUPON` | `ProfilesController#redeem_coupon` (`POST /profile/redeem_coupon`) for a signed-in user: the rate limit, `CouponService.redeem` (config/coupons.yml, the Redis redemption set, the bonus grant), the flash and the redirect. See Buying |
@@ -171,7 +177,7 @@ make what Rails makes, and gzip requests are answered by Rust too.
 Not ported yet, and why (the admin panel, the imports and AI tools polling
 endpoints, the Coach and Seera Apply pages, the email code and the résumé page, list JSON, new,
 drafts, delete, item forms, update and create are in Rust, see their sections):
-Apple and LinkedIn sign-in (see Sign-in), the uploads
+`PATCH /locale/:locale` (saves a signed-in user's locale), `regenerate` when a free use would run the AI inline (see CV generation writes), the uploads
 and AI requests (see Imports and AI tools), the HTML pages for signed-in visitors other than the
 résumé edit, résumé, Coach and Seera Apply pages (the app layout and its signed-in header are
 ported for them; each page's view is
@@ -1435,7 +1441,7 @@ Checked: `fixtures/pdf-render-cross-check` draws every résumé of `fixtures/see
 style with Rails and Rust and compares them with pdf-reader (pages, text runs in order, x/y within
 0.01 pt, sizes) and page 1's pixels (pdftoppm): 143 cases, 104 drawn by Rust, 39 left to Rails, 0
 different, worst dx/dy 0.0000, 0.00000 of pixels different. `fixtures/pdf-http-cross-check` sends
-the requests whose PDF Rust draws (`seed_pdf.rb --drawn`, 61) to a front door with both switches
+the requests whose PDF Rust draws (`seed_pdf.rb --drawn`, 65, four of them `GET /api/export_pdf`) to a front door with both switches
 `original` and to one with them on: the same status, headers (but `ETag`, `Content-Length`),
 cookies and decrypted session, and the same PDFs by the same measures. Both run in
 `fixtures/cross-check`.
@@ -1785,6 +1791,60 @@ answers' status, headers, `Location` and body, the sessions after each (keys and
 session id after a sign-in, the CSRF token kept), the users and identities written, and every
 request Google read (method, path, headers in order, body). The replay recording has no Google
 case: Google is off there (no credentials), so the unit is off too.
+
+## Apple and LinkedIn sign-in
+
+`app/src/units/apple.rs` and `app/src/units/linkedin.rs` answer as `google.rs` does (the request
+phase, the state, SocialSignIn, Devise's sign-in, `fail!` and the failure action), from the code
+the three share in `app/src/units/social.rs`. Each is on only when Rails has the provider on
+(`SocialAuth.configured`): with a variable blank Rails has no route and no button, and the front door
+registers nothing and logs `front door: <switch>: ... is not set up`, not an `off:` line, so a boot
+without the provider's secrets (CI's) passes as before.
+
+| Path | What Rust does, as Rails does it |
+| --- | --- |
+| `POST /users/auth/apple` | as Google's, plus `omniauth.nonce` (`SecureRandom.urlsafe_base64(16)`, after the state); the authorize URL with `client_id`, `nonce`, `redirect_uri` (`<base>/auth/apple/form_post`, `SocialAuth::APPLE_SETUP`), `response_mode=form_post`, `response_type=code`, `scope=email%20name`, `state` |
+| `POST /auth/apple/form_post` | no forgery check; the posted `code`, `state`, `id_token`, `user` and `error` as `to_query` writes them; the 303 to `/users/auth/apple/callback?...` |
+| `GET /users/auth/apple/callback` | the state; the code's grant with `client_id` and an ES256 `client_secret` (`iss` the team, `sub` the client, 60 s, `kid` the key) in the body; the grant's `id_token`: Apple's key by `kid` from `/auth/keys`, the signature (`none` refused), `iss`, `aud`, `iat`, `exp`, the nonce when `nonce_supported` (taking `omniauth.nonce` out of the session only then); `prune!`; the name from `user`; Apple's email trusted |
+| `POST /users/auth/linkedin` | as Google's; the authorize URL with `client_id`, `redirect_uri`, `response_type=code`, `scope=openid%20profile%20email`, `state` |
+| `GET /users/auth/linkedin/callback` | the state; the grant as `post_with_query_string` (a POST with Basic credentials whose query carries `client_secret`, `code`, `grant_type`, `redirect_uri`); `GET /v2/userinfo` with the Bearer token; `uid` `sub`, the email, the names, `InfoHash#name`'s fallback, `email_verified` from the profile |
+
+Rails answers, before the provider is called: anything Google's unit leaves to Rails; an Apple
+callback carrying `id_token` or `error` (with an `id_token` in the request the strategy's `client_id`
+turns nil before the grant); a `user` that is not `{"name": {"firstName": ..., "lastName": ...}}`
+with string or null names; a bounce body with other keys or not a plain form. What differs by design,
+beyond Google's table: a JWKS answer that redirects (followed by Faraday, `fail!` in Rust), RSA keys
+under 2048 bits, an `expires_in` below zero with a refresh token (refreshed by oauth2, `fail!` in
+Rust), the JWKS request's `User-Agent` (oauth2's Faraday one in Rust). An `APPLE_PRIVATE_KEY` that is
+not a PKCS#8 P-256 key keeps the unit off (`off:`); Rails would fail every callback.
+
+Checked: `cargo test` (the authorize URLs and grant bodies as Faraday writes them, the bounce's
+`to_query`, the `user` shapes, the client secret's header, claims and ES256 signature, a token signed
+and checked against a JWKS, `kid` lookup, `alg: none`, the claims in the strategy's order and the
+nonce rule, the LinkedIn profile). The recording has no case for either: social sign-in is off there
+(no credentials), so the units are off too, as Google's.
+
+## CV generation writes
+
+| Unit | What Rust does, as Rails does it |
+| --- | --- |
+| `RUST_ANYTHING_UNIT_CV_GENERATION_DRAFTS` (`app/src/units/ai_writes/generation_writes.rs`) | `save_draft`: the six fields and `saved_at` as `draft_data`, `CvGeneration#save_draft` under the row lock (a running or completed row's `Status is invalid`), the list's redirect or the JSON, the rescue's alert or 422. `resume_draft`: `require_saved_resume`, the AI breaker, the job description rule, `CvGenerationService#resume_draft` (the conditional `draft -> processing`, `draft_options` as `metadata`, one free use or `reset_to_draft` and the 429, `CvGeneratorJob` pushed), the four answers |
+| `RUST_ANYTHING_UNIT_CV_GENERATION_DESTROY` (same file) | `destroy`: `cancel!` of a running row, the row deleted, the redirect to the résumés or 204 |
+| `RUST_ANYTHING_UNIT_OPTIMIZE_ATS` (`app/src/units/resume_ats.rs`) | `set_resume` (the English summary), `AtsOptimizationService#optimize` (score and keywords as Ruby computes them), `update` with the model's validations, the redirect and flash |
+| `RUST_ANYTHING_UNIT_EXPORT_PDF` (`app/src/units/export_pdf.rs`) | every choice that could go to Rails first, then the `pdf` rate limit (10 a minute), `pdf_exported`, the 400 for a blank id, the 500 for a résumé not the user's, the summary written back, the PDF drawn and sent as an attachment |
+
+Rails keeps: another user's generation (404), a charged run on delete (`overage_key`), billing users,
+parameters that are not plain text, JSON `optimize_ats`, a PDF export whose résumé Rust does not draw
+(decided before the count, so Rails counts it once). `regenerate` with a free use left runs the AI
+inline in Rails and stays there.
+
+Recorded: `inputs/cvgen_writes.jsonl` (`fixtures/cvgen_writes.rb --inputs`, 19 cases, `write-90-` to
+`write-93-`, the deletes `write-99-`), its users, résumés, generations, rate limits and jobs reset by
+`db-reset.sh` and printed by `db-dump.sh`. A drawn PDF is not in the recording (its bytes differ by
+design): `fixtures/pdf-http-cross-check` sends four exports to Rails and to Rust, same status, headers,
+session and pages. `fixtures/ai-writes-cross-check` (section H) saves and resumes the same draft through Rust
+and through Rails and compares rows, metadata, job options and the free counter, then checks Rust's
+refusal past the last free use and its delete.
 
 ## Action Cable
 

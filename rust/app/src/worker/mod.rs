@@ -32,7 +32,7 @@ pub mod routing;
 mod analysis;
 mod apply;
 mod bedrock;
-mod builder_pdf;
+pub(crate) mod builder_pdf;
 mod coach;
 mod cron;
 mod email;
