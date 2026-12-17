@@ -12,7 +12,7 @@ answer itself (see Units). Plan:
 | `app/src/rails_session/` | The Rails session in Rust: the `_cvcraft_session` cookie, Devise's remember-me cookie, the Warden user and CSRF tokens, byte-compatible with Rails (see Session). The HTML page units read and write it. |
 | `app/src/units/html/`, `app/src/templates/` | What the HTML page units share (who Rust may serve, session and CSRF tokens, locale, headers, `t`, `seera_icon`, asset paths) and the app's ERB views as minijinja templates (see HTML pages). |
 | `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés); it seeds only `cvcraft_rust_record` or a `cvcraft_rust_record_<suffix>` copy (`DATABASE_NAME`), one per checkout. `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). `seed_ai.rb`: the imports and AI tools cases' users and rows (see Imports and AI tools). `seed_coach.rb`: the Coach and Seera Apply testers, chats and setup (see Coach and Seera Apply). `flash-check.rb`: the `write-*` cases' status and flash, Rails against the front door (see Résumé items). |
-| `app/src/units/admin/` | The admin panel's read pages: Administrate's views as strings (`page.rs`), the Basic auth and queries (`mod.rs`), the Health page and its Redis client (`health.rs`). See Admin. |
+| `app/src/units/admin/` | The admin panel: Administrate's views as strings (`page.rs`), the Basic auth, routes and read queries (`mod.rs`), every dashboard's fields, forms, validations and SQL (`crud.rs`), the writes (`write.rs`), the Health page and its Redis client (`health.rs`), the email load test (`email_load_test.rs`) and the Sidekiq page that replaces Sidekiq::Web (`sidekiq.rs`). See Admin. |
 | `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
 | `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `auth.jsonl` the login page, logout and the email code (`fixtures/seed.rb --auth-inputs`, see Sign-in and Email code), `admin.jsonl` the admin pages (`fixtures/seed.rb --admin-inputs`), `ai.jsonl` the imports and AI tools polling endpoints (written by `fixtures/seed_ai.rb --inputs`), `coach.jsonl` the Coach and Seera Apply pages (`fixtures/seed_coach.rb --inputs`), `ai_writes.jsonl` the AI requests (`fixtures/ai_writes.rb --inputs`). |
@@ -115,6 +115,10 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Admin users | `RUST_ANYTHING_UNIT_ADMIN_USERS` | `Admin::UsersController#index` (`/admin`, `/admin/users`) and `#show` (`/admin/users/:id`), and their 401. See Admin |
 | Admin résumés | `RUST_ANYTHING_UNIT_ADMIN_RESUMES` | `Admin::ResumesController#index` (`/admin/resumes`) and `#show` (`/admin/resumes/:id`), and their 401. See Admin |
 | Admin health | `RUST_ANYTHING_UNIT_ADMIN_HEALTH` | `Admin::HealthController#show` (`/admin/health`) and its 401. See Admin |
+| Admin CV generations, translations, skills, work experiences, certifications, educations, languages | `RUST_ANYTHING_UNIT_ADMIN_CV_GENERATIONS`, `_AI_TRANSLATIONS`, `_SKILLS`, `_WORK_EXPERIENCES`, `_CERTIFICATIONS`, `_EDUCATIONS`, `_LANGUAGES` | Each dashboard's `index`, `show`, `new` and `edit` (`/admin/<resource>[/:id[/edit]]`, `/admin/<resource>/new`), and their 401. The users and résumés switches take their `new` and `edit` too. See Admin |
+| Admin writes | `RUST_ANYTHING_UNIT_ADMIN_WRITES` | Every dashboard's `create`, `update` and `destroy` (`POST /admin/<resource>`, `PATCH`/`PUT`/`DELETE /admin/<resource>/:id`, or `_method`): the CSRF check, strong params, the model's validations, the SQL, the flash and the redirect, or the form again with its errors (422). See Admin |
+| Admin email load test | `RUST_ANYTHING_UNIT_ADMIN_EMAIL_LOAD_TEST` | `Admin::EmailLoadTestController` (`/admin/email_load_test`): the page, `monitor` and `results` in JSON, `start_test` (the job in Sidekiq), `stop_test`, `cleanup`. See Admin |
+| Sidekiq page | `RUST_ANYTHING_UNIT_ADMIN_SIDEKIQ` | `/sidekiq`: Rust's own page in place of Sidekiq::Web (`original` mounts Sidekiq::Web again), behind the same Basic auth. See Admin |
 | Login | `RUST_ANYTHING_UNIT_LOGIN` | `AuthController#login` (`GET /login`): the email step and the code step (`otp_sent=true`), with the flash and the social buttons, for a visitor who is not signed in. See Sign-in |
 | Logout | `RUST_ANYTHING_UNIT_LOGOUT` | `AuthController#logout` (`DELETE /auth/logout`, or the header's POST with `_method=delete`) for a signed-in user: Warden's `logout(:user)` on the session, then the redirect to `/?signed_out=true`. See Sign-in |
 | sitemap.xml | `RUST_ANYTHING_UNIT_SITEMAP` | `SitemapsController#index` from `config/seo_data.yml` (read at start): ETag and 304, locale cookie, security headers, CSP, request id. Rails keeps browsers `allow_browser` refuses (see Browsers), cookies other than `locale`/`analytics_consent`, nested or bad query params, a body |
@@ -147,7 +151,7 @@ Thruster sits in front of the front door, so it gzips, caches and adds
 `Vary` and `X-Cache` to a unit's answer as it does to Rails': the units only
 make what Rails makes, and gzip requests are answered by Rust too.
 
-Not ported yet, and why (the admin panel's read pages, the imports and AI tools polling
+Not ported yet, and why (the admin panel, the imports and AI tools polling
 endpoints, the Coach and Seera Apply pages, the email code and the résumé page, list JSON, new,
 drafts, delete, item forms, update and create are in Rust, see their sections):
 `PATCH /locale/:locale` (saves a signed-in user's locale), Apple and LinkedIn sign-in (see Sign-in), the uploads
@@ -485,7 +489,7 @@ logout leaves.
 
 ## Admin
 
-Phase 9: the admin panel's read pages (`app/src/units/admin/`), as Administrate 1.0 renders them
+Phase 9: the admin panel (`app/src/units/admin/`), every page as Administrate 1.0 renders it
 with this app's dashboards and view overrides (`packs/admin/app`), kaminari's default paginator
 and Erubi's whitespace, built as strings in Rust rather than minijinja templates: each page is a
 fixed layout around tables, and the trimming is easier to hold byte for byte in code.
@@ -499,7 +503,7 @@ set`). `rust/rails-server` sets dummy ones (`rust-admin` / `rust-record-admin`) 
 | Rust serves | Rails keeps |
 | --- | --- |
 | GET or HEAD with no `Authorization`, another scheme, or a wrong name or password: Rails' 401 (`WWW-Authenticate: Basic realm="Application"`, `HTTP Basic: Access denied.`, no session) | `Authorization` Rails might read otherwise: not strict Base64, no `:`, other whitespace, two headers |
-| the right credentials, an HTML `Accept`, no XHR, any browser (the panel has no `allow_browser`) | other methods, a body, JSON |
+| the right credentials, an HTML `Accept`, no XHR, any browser (the panel has no `allow_browser`) | a body on a read, JSON |
 | a session Rust can read holding only `session_id`, `_csrf_token`, a Warden user and `user_return_to` (the panel reads none of them; the cookie store writes them back, a new CSRF token added when there is none) | a flash (the page shows and clears it), any other key, `remember_user_token` |
 | index: `_page` (digits), `<resource>[order]` (a listed column) and `<resource>[direction]` (`asc`, `desc`), each once | `search`, `per_page`, other or repeated keys, `_page=0` or words |
 | show: a plain-digit id; a missing record gets Rails' 404 page | an id like `12abc` or `new`, any query (a table's `<field>[page]` or order) |
@@ -525,17 +529,81 @@ on one connection (`REDIS_URL`, `AUTH` and `SELECT` when it names them). Percent
 `Float#round(1)`. `fixtures/seed.rb` makes the page's analyses an hour before seeding, so its
 numbers hold for 23 hours after `bin/rust-record`.
 
+`new` and `edit` print each dashboard's form as Administrate's field partials do (string, text,
+number, boolean, date-time, select, belongs-to, has-many, the users' `UserDetailField`): the
+`required`/`optional` classes from the model's presence validations (Rails 5 `belongs_to` counts as
+optional; a conditional one too), a JSON column as `text_field` prints it (`safe_join`: an array
+flattened, a hash one level), `datetime-local` values, the choices of every select (all users by
+email, all ids of the association) in the database's order.
+
+Writes (`write.rs`, `crud.rs`): the visit as for a page, the per-form CSRF token (or
+`X-CSRF-Token`) checked as `verified_request?` does, then the credentials. `params.require(:x)
+.permit(form attributes)`, each value cast as Active Record casts it (integers as `to_i` would
+read them only when plain, booleans, a JSON column given text stores that text as a JSON string
+since `Type::Json` does not parse it, a serialized one stores `JSON.dump`). The model's validations
+in their order, errors deduplicated as `ActiveModel::Errors` does, Devise's for users (`email`
+downcased and stripped, format, uniqueness, password presence on create). Valid: one `UPDATE` of
+the changed columns and `updated_at` (none when nothing changed), or an `INSERT ... RETURNING id`;
+Devise's `clear_reset_password_token` on an email or password change; the notice ("X was
+successfully created/updated/destroyed.") and the redirect (302 after create, 303 after update and
+destroy, users' destroy to `/admin`). Invalid: the form again with Administrate's error list, 422,
+no ETag, `no-cache`. `destroy` runs the `dependent:` chain in one transaction: a résumé's sections,
+translations and generations deleted, imports nullified; a user's identities, résumés (and theirs),
+translations, generations, imports, analyses, ledger entries, purchases and redemptions.
+
+| Rust writes | Rails keeps |
+| --- | --- |
+| a form body (or none), `_method` `patch`, `put` or `delete`, a token Rails accepts | another body type, a query, a token Rails refuses (its 422), a 401 (Rails writes the session back after the token check) |
+| the form's attributes as text | nested or repeated keys Rails reads otherwise, a has-many id list that differs from the stored one (Administrate replaces the association), a date-time given (Rails parses many forms), non-ASCII in a user's email (Devise's downcase is Unicode-aware), an id or reference that is not a plain integer, a `CvGeneration` or `AiTranslation` naming a résumé that does not exist |
+| a session with a flash left from the last write (the new notice replaces it) | a flash on a form shown again (Rails prints it) |
+
+The email load test (`email_load_test.rs`) is an `ApplicationController`: `allow_browser` and
+`switch_locale` run first, then the Basic auth. The page is its layout and view as Rails renders
+them (`Rails.cache` holds nothing they read): the users' and test users' counts, Sidekiq's
+`processed`, `failed`, `enqueued` (the queues' sizes summed) and `retry`, `Sidekiq::Queue.all`
+sorted, the flash's `notice` and `alert`, the three forms' tokens. `monitor` in JSON is
+`Sidekiq::Stats` with `dead` and the queues; `results` in JSON is `null` (the cache key it reads is
+never written). `start_test` reads `total_users`, `batch_size`, `email_type`, `simultaneous` as the
+controller does, answers the 50 000 alert, or enqueues `EmailLoadTestJob` or
+`SimultaneousEmailLoadTestJob` as `perform_later` does (`effects/sidekiq.rs`, the request's locale,
+sentry-sidekiq's headers) with the job id in the notice; `stop_test` is `Sidekiq::Queue#clear` on
+`mailers` (`UNLINK` and `SREM` in one `MULTI`); `cleanup` destroys every user whose email holds
+`test` with the users' `dependent:` chain, in one transaction. Rails keeps a signed-in session, a
+query (`locale`), a 401 when a session cookie came (`switch_locale` loaded it, so Rails writes it
+back), the HTML of `monitor` (a 500: its view calls a route helper that does not exist) and of
+`results` (no view), and any Redis or database error (Rails' rescue paths).
+
+`/sidekiq` (`sidekiq.rs`) replaces Sidekiq::Web: Rack::Auth::Basic's 401 (`Basic realm="Sidekiq"`,
+empty `text/plain`) as Rails sends it, then a page in the panel's layout with `processed`,
+`failed`, every queue's size (each Rails queue and its `rust_` twin), and the first 50 of the retry,
+dead and scheduled sets (newest dead first). Retry and dead jobs have Retry and Delete buttons
+(`POST /sidekiq/<retry|dead>/<score>-<jid>/<retry|delete>`, the panel's CSRF token): Delete is
+`ZREM`; Retry is Sidekiq's `SortedEntry#retry` (`ZREM`, `retry_count` less one, the queue the
+Rust worker's routing picks, `enqueued_at` now, `SADD queues`, `LPUSH`), then a notice. Not there:
+Sidekiq::Web's busy, processes, metrics, morgue paging, bulk actions and scheduled-job actions.
+`RUST_ANYTHING_UNIT_ADMIN_SIDEKIQ=original` mounts Sidekiq::Web again.
+
 Cases (`admin-*` in `inputs/admin.jsonl`): the 401s (none, wrong password, wrong name, `Bearer`),
 the dashboard and users list with each page, an order on a column, a method (`resume_count`) and
 both directions, a page past the end, HEAD, sessions (anonymous, signed in); the résumés list and
 its orders (`user` orders by `user_id`); the show pages (with a second page of CV generations,
-HTML in names, Arabic, a JSON column with a float, nothing associated, missing); Health. And what
-Rails keeps: search, `per_page`, `_page=two`, `created_at` as order, a flash, JSON, `new`, `edit`,
-a show page's table page, `12abc`, credentials without `:`.
+HTML in names, Arabic, a JSON column with a float, nothing associated, missing); Health; each
+other dashboard's index, show, new, edit and missing record; the users' and résumés' new and edit;
+the email load test page (with a flash, HEAD, no credentials), `monitor` and `results` in JSON;
+`/sidekiq`'s 401s (Rails' Sidekiq::Web page itself is not Rust's, so only its 401 is compared).
+And what Rails keeps: search, `per_page`, `_page=two`, `created_at` as order, a flash, JSON, a show
+page's table page, `12abc`, credentials without `:`, the load test's HTML `monitor` and `results`,
+its `locale` query, a signed-in session, an old Safari. The writes (`write-90-admin-*`, then
+`write-99-admin-*`, the deletes of seeded rows and the load test's `cleanup`, which takes every
+seeded user, last): create, a blank create (422), update, an invalid update (422), a JSON column, a
+user's email Devise normalizes; a bad token and no credentials (Rails); the load test's alert,
+both jobs, its defaults, `stop_test`; destroy of a language, a generation, a résumé and a user;
+`cleanup` with users, then with none. `fixtures/admin_state.rb` resets Sidekiq's keys before every
+start (each recording checkout needs its own `REDIS_URL` database) and dumps the queues, the load
+test's jobs and the rows the writes touch after every request.
 
-Stays in Rails: every write (create, update, destroy, `regenerate_all_pdfs`), `new` and `edit`, the
-other resources (CV generations, translations, skills, work experiences, certifications,
-educations, languages), the email load test and the Sidekiq web UI (`/sidekiq`).
+Stays in Rails: `POST /admin/cv_generations/regenerate_all_pdfs` (it redraws every PDF with Rails'
+renderer, `CvGenerationPdfRegenerator`), and the declined requests above.
 
 ## Billing
 

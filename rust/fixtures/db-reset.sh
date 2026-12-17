@@ -14,6 +14,9 @@ cd "$(dirname "$0")/../.."
 for seed in seed seed_ai seed_coach seed_pdf; do
   RAILS_LOG_LEVEL=error rust/rails-server --runner "rust/fixtures/$seed.rb"
 done
+# Sidekiq's queues, sets and counters (fixtures/admin_state.rb), emptied first: the ones below only
+# take out their own jobs, and the admin email load test page prints the counts.
+ruby rust/fixtures/admin_state.rb reset
 # The email code cases' users, codes, rate limits and jobs (fixtures/otp_state.rb), after the seeds
 # (seed_coach.rb clears the cache it writes the rate limits into). Before the landing: it removes the
 # users the last run's verify cases created, which the landing's cached user count would keep.
