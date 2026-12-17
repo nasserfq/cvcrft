@@ -1,0 +1,214 @@
+{#
+  packs/ai_tools/app/views/cv_generations/show.html.erb (CvGenerationsController#show), without a
+  flash. generation: what units::ai_pages::generations reads of it, with its button_to tokens.
+#}
+{% set tk = "ux_i18n2.cv_generations.show" %}
+{% set icons = {
+     "back": '<path d="M5 12h14M13 6l6 6-6 6"></path>',
+     "eye": '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle>',
+     "download": '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path>',
+     "retry": '<path d="M4 12a8 8 0 0114-5.3L20 9"></path><path d="M20 4v5h-5"></path><path d="M20 12a8 8 0 01-14 5.3L4 15"></path><path d="M4 20v-5h5"></path>',
+     "stop": '<circle cx="12" cy="12" r="9"></circle><path d="M9 9l6 6M15 9l-6 6"></path>',
+     "doc": '<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path>',
+     "check": '<circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path>',
+     "alert": '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 16.5v.01"></path>',
+     "spark": '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"></path>'
+   } %}
+{% set muted = "color: rgb(var(--sr-ink-rgb) / 0.6)" %}
+{% set primary_class = "sr-btn sr-primary inline-flex items-center justify-center gap-2.5 min-h-[48px] px-5 rounded-full font-semibold text-[15px] border-0 cursor-pointer" %}
+{% set secondary_class = "sr-btn glass-soft inline-flex items-center justify-center gap-2.5 min-h-[48px] px-5 rounded-full text-[15px] cursor-pointer" %}
+{% set g = generation %}
+
+<div dir="{{ dir }}" data-controller="confirm-delete" class="sr-page relative overflow-clip leading-relaxed" style="color: var(--sr-ink); animation-name: sr-riseUp">
+  <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
+    {{ "" }}
+
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-6">
+      <div class="flex flex-col items-start gap-5 min-w-0">
+        <span class="glass-soft sr-up inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="animation-delay: 0s; color: rgb(var(--sr-ink-rgb) / 0.9)">
+          <span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>
+          {{ t("ux_i18n2.cv_generations.index.ai_generated") }}
+        </span>
+        <h1 class="m-0 font-semibold" style="font-size: clamp(30px, 4.2vw, 50px); line-height: 1.15; letter-spacing: -0.02em">
+          {% set words = t(tk ~ ".title", id=g.id) | words %}
+          {%+ for word in words %}<span class="sr-w" style="{{ 'color: var(--sr-main-text); ' if loop.last and words | length > 1 else '' }}animation-delay: {{ loop.index0 | delay }}s">{{ word }}</span> {% endfor +%}
+        </h1>
+      </div>
+      <div class="sr-up flex items-center gap-2.5 flex-wrap" style="animation-delay: .45s">
+        <a class="{{ secondary_class }}" href="/cv_generations">
+          <span class="sr-ico flex"><span class="flex" style="{{ 'transform: scaleX(-1)' if dir == 'ltr' else '' }}">{{ sr_svg(icons.back) }}</span></span>
+          {{ t(tk ~ ".back") }}
+</a>{% if g.status == "failed" %}
+          <form data-controller="submit-once" data-action="submit-&gt;submit-once#disable" class="button_to" method="post" action="/cv_generations/{{ g.id }}/retry"><button class="{{ primary_class }}" type="submit">
+            {{ sr_svg(icons.retry) }}{{ t(tk ~ ".retry") }}
+</button><input type="hidden" name="authenticity_token" value="{{ g.retry_token }}" autocomplete="off" /></form>{% endif %}
+{% if g.status == "processing" %}
+          <form class="button_to" method="post" action="/cv_generations/{{ g.id }}/cancel"><button class="{{ secondary_class }} hover:text-err" type="submit">
+            {{ sr_svg(icons.stop) }}{{ t(tk ~ ".cancel") }}
+</button><input type="hidden" name="authenticity_token" value="{{ g.cancel_token }}" autocomplete="off" /></form>{% endif %}
+      </div>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+      <!-- Status and details -->
+      <aside class="glass sr-up rounded-[28px] p-6 flex flex-col gap-5 lg:sticky lg:top-28" style="animation-delay: .55s">
+        <h2 class="m-0 text-[18px] font-semibold">{{ t(tk ~ ".info_title") }}</h2>
+        <dl class="m-0 flex flex-col gap-4 text-[14px]">
+          <div class="flex items-center justify-between gap-3">
+            <dt style="{{ muted }}">{{ t(tk ~ ".status") }}</dt>
+            <dd class="m-0">{% with chip_status = g.chip_status %}{% include "cv_generations/_status_chip.html" %}{% endwith %}</dd>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <dt style="{{ muted }}">{{ t(tk ~ ".created") }}</dt>
+            <dd class="m-0 sr-mono text-xs" dir="ltr">{{ g.created }}</dd>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <dt style="{{ muted }}">{{ t(tk ~ ".updated") }}</dt>
+            <dd class="m-0 sr-mono text-xs" dir="ltr">{{ g.updated }}</dd>
+          </div>
+{% if g.tokens_used is not none %}
+            <div class="flex items-center justify-between gap-3">
+              <dt style="{{ muted }}">{{ t(tk ~ ".tokens_used") }}</dt>
+              <dd class="m-0 sr-mono text-xs" dir="ltr" data-sr-count="{{ g.tokens_used }}">{{ g.tokens_used | number_with_delimiter }}</dd>
+            </div>
+{% endif %}
+{% if g.ai_model %}
+            <div class="flex items-center justify-between gap-3">
+              <dt style="{{ muted }}">{{ t(tk ~ ".ai_model") }}</dt>
+              <dd class="m-0 sr-mono text-xs truncate" dir="ltr">{{ g.ai_model }}</dd>
+            </div>
+{% endif %}
+{% if g.resume_id %}
+            <div class="flex items-center justify-between gap-3">
+              <dt style="{{ muted }}">{{ t(tk ~ ".resume") }}</dt>
+              <dd class="m-0"><a class="underline underline-offset-4" style="color: var(--sr-main-text)" href="/resumes/{{ g.resume_id }}">{{ t(tk ~ ".view_resume") }}</a></dd>
+            </div>
+{% endif %}
+        </dl>
+      </aside>
+
+      <!-- Main content -->
+      <div class="lg:col-span-2 flex flex-col gap-6">
+{% if g.status == "processing" %}
+          <section id="cvgen-show-processing" class="glass sr-up rounded-[28px] p-6 flex items-center gap-4" style="animation-delay: .6s; border-color: color-mix(in srgb, var(--sr-main-2) 35%, transparent)" role="status">
+            <span class="glass-soft flex-none w-12 h-12 rounded-2xl flex items-center justify-center" style="color: var(--sr-main-text)">
+              <span class="sr-spin inline-flex">{{ sr_svg(icons.spark, 22) }}</span>
+            </span>
+            <div class="flex flex-col gap-1">
+              <h2 class="m-0 text-[17px] font-semibold" style="color: var(--sr-main-text)">{{ t(tk ~ ".processing_title") }}</h2>
+              <p class="m-0 text-[14px]" style="color: rgb(var(--sr-ink-rgb) / 0.7)">{{ t(tk ~ ".processing_text") }}</p>
+            </div>
+          </section>
+          <script>
+            (function () {
+              var url = "/cv_generations/{{ g.id }}.json";
+              var attempts = 0;
+              // Every 4 s for as long as the server can keep it processing.
+              var maxAttempts = {{ max_attempts }};
+              var timer = setInterval(function () {
+                if (!document.getElementById('cvgen-show-processing') || ++attempts > maxAttempts) { clearInterval(timer); return; }
+                fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+                  .then(function (r) { return r.ok ? r.json() : null; })
+                  .then(function (data) {
+                    if (!data || data.status === 'processing') return;
+                    clearInterval(timer);
+                    if (window.Turbo && window.Turbo.visit) { window.Turbo.visit(window.location.href, { action: 'replace' }); }
+                    else { window.location.reload(); }
+                  })
+                  .catch(function () {});
+              }, 4000);
+            })();
+          </script>
+{% endif %}
+
+{% if g.status == "failed" %}
+          <section class="glass sr-up rounded-[28px] p-6 flex items-start gap-4" style="animation-delay: .6s; border-color: color-mix(in srgb, var(--sr-err) 35%, transparent)" role="alert">
+            <span class="glass-soft flex-none w-12 h-12 rounded-2xl flex items-center justify-center" style="color: var(--sr-err)">{{ sr_svg(icons.alert, 22) }}</span>
+            <div class="flex flex-col gap-1">
+              <h2 class="m-0 text-[17px] font-semibold" style="color: var(--sr-err)">{{ t(tk ~ ".failed_title") }}</h2>
+              <p class="m-0 text-[14px]" style="color: rgb(var(--sr-ink-rgb) / 0.7)">{{ t(tk ~ ".failed_text") }}</p>
+            </div>
+          </section>
+{% endif %}
+
+        <!-- Job description -->
+{% if g.job_description %}
+          <section class="glass sr-up rounded-[28px] p-6 flex flex-col gap-3" style="animation-delay: .65s">
+            <h2 class="m-0 text-[18px] font-semibold">{{ t(tk ~ ".job_description") }}</h2>
+            <div class="glass-soft rounded-[18px] p-4 max-h-[320px] overflow-y-auto">
+              <p class="m-0 text-[14px] whitespace-pre-wrap leading-relaxed" style="color: rgb(var(--sr-ink-rgb) / 0.8)">{{ g.job_description }}</p>
+            </div>
+          </section>
+{% endif %}
+
+{% if g.saved_draft %}
+          <!-- Saved draft -->
+          <section class="glass sr-reveal rounded-[28px] p-6 flex flex-col gap-4" style="border-color: color-mix(in srgb, var(--sr-main-2) 30%, transparent)">
+            <h2 class="m-0 text-[18px] font-semibold" style="color: var(--sr-main-text)">{{ t(tk ~ ".saved_draft") }}</h2>
+            <p class="m-0 text-[14px]" style="color: rgb(var(--sr-ink-rgb) / 0.75)">{{ t(tk ~ ".saved_at") }}:
+              <span class="sr-mono text-xs" dir="ltr">{{ g.saved_draft.saved_at or t(tk ~ ".not_specified") }}</span>
+            </p>
+{% if g.saved_draft.job_description %}
+              <div class="glass-soft rounded-[18px] p-4">
+                <p class="m-0 text-[14px] whitespace-pre-wrap leading-relaxed" style="color: rgb(var(--sr-ink-rgb) / 0.8)">{{ g.saved_draft.job_description }}</p>
+              </div>
+{% endif %}
+{% if g.saved_draft.resume_id %}
+              <p class="m-0 text-[14px]" style="color: rgb(var(--sr-ink-rgb) / 0.75)">{{ t(tk ~ ".selected_resume") }}:
+                <a class="underline underline-offset-4" style="color: var(--sr-main-text)" href="/resumes/{{ g.saved_draft.resume_id }}">{{ t(tk ~ ".view_resume") }}</a>
+              </p>
+{% endif %}
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <form data-action="submit-&gt;confirm-delete#intercept" data-confirm-delete-title-param="{{ t(tk ~ ".resume_draft") }}" data-confirm-delete-body-param="{{ t(tk ~ ".resume_draft_confirm") }}" data-confirm-delete-confirm-label-param="{{ t(tk ~ ".resume_draft") }}" class="button_to" method="post" action="/cv_generations/{{ g.id }}/resume_draft"><button class="{{ primary_class }}" type="submit">
+                {{ sr_svg(icons.retry) }}{{ t(tk ~ ".resume_draft") }}
+</button><input type="hidden" name="authenticity_token" value="{{ g.resume_draft_token }}" autocomplete="off" /></form>              <a class="{{ secondary_class }}" href="/cv_generations">{{ t(tk ~ ".back") }}</a>
+            </div>
+          </section>
+{% elif g.generated_content %}
+          <!-- Generated summary -->
+          <section class="glass sr-reveal rounded-[28px] p-6 flex flex-col gap-4">
+            <h2 class="m-0 text-[18px] font-semibold">{{ t(tk ~ ".generated_summary") }}</h2>
+            <div class="glass-soft rounded-[18px] p-4">
+              <p class="m-0 text-[15px] whitespace-pre-wrap leading-relaxed" style="color: rgb(var(--sr-ink-rgb) / 0.85)">{{ g.generated_content }}</p>
+            </div>
+{% if g.pdf %}
+              <div class="glass-soft rounded-[18px] px-4 py-3 flex items-center gap-2 flex-wrap text-[13px]" style="background: color-mix(in srgb, var(--sr-ok) 8%, transparent); border-color: color-mix(in srgb, var(--sr-ok) 30%, transparent)">
+                <span style="color: var(--sr-ok)">{{ sr_svg(icons.check) }}</span>
+                <span class="font-medium" style="color: var(--sr-ok)">{{ t(tk ~ ".pdf_ready") }}</span>
+                <span class="sr-mono text-xs truncate" style="{{ muted }}" dir="ltr">{{ g.pdf.size }} · {{ g.pdf.filename }}</span>
+              </div>
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <a class="{{ primary_class }}" data-turbo="false" href="/cv_generations/{{ g.id }}/download_pdf">
+                  {{ sr_svg(icons.download) }}{{ t(tk ~ ".download_pdf") }}
+</a>                <a target="_blank" rel="noopener" class="{{ secondary_class }}" href="/cv_generations/{{ g.id }}/view_pdf">
+                  {{ sr_svg(icons.eye) }}{{ t(tk ~ ".view_pdf") }}
+</a>                <form data-controller="submit-once" data-action="submit-&gt;submit-once#disable" class="button_to" method="post" action="/cv_generations/{{ g.id }}/regenerate"><button class="{{ secondary_class }}" title="{{ t(tk ~ ".regenerate_note", count=regenerate_cost) }}" type="submit">
+                  {{ sr_svg(icons.retry) }}{{ t(tk ~ ".regenerate_pdf") }}
+</button><input type="hidden" name="authenticity_token" value="{{ g.regenerate_token }}" autocomplete="off" /></form>              </div>
+              <p class="m-0 text-xs" style="{{ muted }}">{{ t(tk ~ ".regenerate_note", count=regenerate_cost) }}</p>
+{% elif g.pdf_error %}
+              <p class="glass-soft m-0 rounded-[18px] px-4 py-3 text-[13px]" style="color: var(--sr-err); border-color: color-mix(in srgb, var(--sr-err) 35%, transparent)">{{ t(tk ~ ".pdf_error", error=g.pdf_error) }}</p>
+{% endif %}
+          </section>
+{% endif %}
+
+{% if g.pdf and g.pdf_data %}
+          <!-- PDF preview -->
+          <section class="glass sr-reveal rounded-[28px] p-4 sm:p-5 flex flex-col gap-4">
+            <div class="flex items-center justify-between gap-3 px-1">
+              <h2 class="m-0 text-[18px] font-semibold inline-flex items-center gap-2"><span style="color: var(--sr-main-text)">{{ sr_svg(icons.doc, 18) }}</span>{{ t(tk ~ ".pdf_title") }}</h2>
+              <span class="sr-mono text-xs truncate" style="{{ muted }}" dir="ltr">{{ g.pdf.filename }}</span>
+            </div>
+            <div class="rounded-[20px] overflow-hidden border border-line bg-white keep-light">
+              <seera-pdf-preview src="/cv_generations/{{ g.id }}/view_pdf" label="{{ t(tk ~ ".pdf_title") }}" class="block w-full" style="height: min(80dvh, 900px)">
+                <p data-pdf-fallback hidden class="m-2">{{ t(tk ~ ".pdf_fallback") }} <a href="/cv_generations/{{ g.id }}/download_pdf">{{ t(tk ~ ".pdf_fallback_link") }}</a></p>
+              </seera-pdf-preview>
+            </div>
+          </section>
+{% endif %}
+      </div>
+    </div>
+  </div>
+  {%+ include "shared/_confirm_dialog.html" +%}
+</div>

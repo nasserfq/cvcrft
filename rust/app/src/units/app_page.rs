@@ -123,7 +123,7 @@ impl AppPage {
     /// The view in the app layout with the signed-in header, and the `Link` header the view's then
     /// the layout's tags send. `visit.print_tokens()` must have run (the view's forms used them).
     pub fn respond(&self, visit: Visit, viewer: Viewer, page: Page<'_>) -> Option<Response> {
-        self.respond_with_head(visit, viewer, page, None)
+        self.respond_with(visit, viewer, page, minijinja::context! {})
     }
 
     /// As `respond`, with the view's `content_for :head` (rendered) in the layout's head.
@@ -133,6 +133,19 @@ impl AppPage {
         viewer: Viewer,
         page: Page<'_>,
         head: Option<String>,
+    ) -> Option<Response> {
+        let head = head.map(Value::from_safe_string);
+        self.respond_with(visit, viewer, page, minijinja::context! { head })
+    }
+
+    /// As `respond`, with what else the view set for the layout (`content_for :head`,
+    /// `:body_class`, `:ambient_scrolls`, `:description`) in `extra`.
+    pub fn respond_with(
+        &self,
+        visit: Visit,
+        viewer: Viewer,
+        page: Page<'_>,
+        extra: Value,
     ) -> Option<Response> {
         let sentry = self.sentry.as_ref().map(|sentry| {
             minijinja::context! {
@@ -147,9 +160,8 @@ impl AppPage {
             .views
             .render(
                 "layouts/application.html",
-                visit.context(minijinja::context! {
+                visit.context(minijinja::value::merge_maps([extra, minijinja::context! {
                     content => Value::from_safe_string(page.content),
-                    head => head.map(Value::from_safe_string),
                     title => page.title,
                     original_url => format!("{}{}", page.base_url, page.fullpath),
                     base_url => page.base_url,
@@ -161,7 +173,7 @@ impl AppPage {
                     jobs_enabled => viewer.jobs,
                     logout_nav_token => visit.form_token("/auth/logout", "delete"),
                     logout_menu_token => visit.form_token("/auth/logout", "delete"),
-                }),
+                }])),
             )
             .map_err(|why| eprintln!("front door: {}: {why}", page.route))
             .ok()?;

@@ -36,6 +36,8 @@ ruby rust/fixtures/coach_writes.rb reset
 # The account routes' users, rows, OTP codes and coupon API rate limits (fixtures/account.rb), before
 # the landing: its cached user count would keep the users the last run's deletion case removed.
 ruby rust/fixtures/account.rb reset
+# The AI pages' users, résumés, generations, analyses, rate limits and jobs (fixtures/ai_pages.rb).
+ruby rust/fixtures/ai_pages.rb reset
 # seed_coach.rb clears Rails.cache, which takes the landing's fragments seed.rb rendered with it.
 RAILS_LOG_LEVEL=error rust/rails-server --runner rust/fixtures/seed.rb --warm-home
 url="${DATABASE_URL%/}"
