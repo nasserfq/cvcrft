@@ -56,6 +56,8 @@ pub struct Jobs {
     /// Where `SloCheckJob` warns: `Ok(None)` when Sentry sends nothing (as Rails' would not),
     /// `Err` when Rust cannot tell (the job stays in Rails).
     pub(super) sentry: Result<Option<Reporter>, String>,
+    /// Seera Apply's settings (`apply`), `Err` when Rust cannot run its jobs as Rails does.
+    pub(super) apply: Result<super::apply::Apply, String>,
 }
 
 /// A class's `sidekiq_retry_in` answer.
@@ -99,6 +101,7 @@ impl Jobs {
             cache_namespace: rails_env.clone(),
             redis,
             sentry: Sentry::from_env(env).and_then(|sentry| Reporter::from_sentry(&sentry)),
+            apply: super::apply::Apply::load(root, env),
         }
     }
 
@@ -149,12 +152,21 @@ impl Jobs {
                     .map(|_| ())
                     .map_err(Clone::clone)
             }
+            _ if super::apply::CLASSES.contains(&class) => self.apply_ready(class),
             _ => Err("not ported".into()),
         }
     }
 
     /// `perform(*arguments)` of an ActiveJob class.
-    pub async fn perform(&self, class: &str, arguments: &[Value]) -> Result<Outcome, Failure> {
+    pub async fn perform(
+        &self,
+        class: &str,
+        arguments: &[Value],
+        running: &super::apply::Running,
+    ) -> Result<Outcome, Failure> {
+        if super::apply::CLASSES.contains(&class) {
+            return self.apply_perform(class, arguments, running).await;
+        }
         match (class, arguments) {
             ("SendOtpEmailJob", [Value::Number(id)]) => match id.as_i64() {
                 Some(id) => self.send_otp_email(id).await,
@@ -222,6 +234,40 @@ impl Jobs {
                 e.class, e.message
             );
         }
+    }
+
+    /// `DeadJobReporter.call(job, exception)` (Sidekiq's death handler): one Sentry error naming
+    /// the class, the queue (as Rails names it, without `rust_`) and the error class; never the
+    /// arguments or the message.
+    pub fn dead_job(&self, job: &serde_json::Map<String, Value>, failure: &Failure) {
+        let Ok(Some(reporter)) = &self.sentry else {
+            return;
+        };
+        let class = job
+            .get("wrapped")
+            .and_then(Value::as_str)
+            .filter(|c| !c.trim().is_empty())
+            .or_else(|| job.get("class").and_then(Value::as_str))
+            .unwrap_or("")
+            .to_string();
+        let queue = job.get("queue").and_then(Value::as_str).unwrap_or("");
+        let queue = queue.strip_prefix(super::routing::PREFIX).unwrap_or(queue);
+        let mut tags = serde_json::Map::new();
+        tags.insert("job_class".into(), Value::from(class.as_str()));
+        tags.insert("queue".into(), Value::from(queue));
+        tags.insert("error_class".into(), Value::from(failure.class.as_str()));
+        reporter.message(
+            "error",
+            &format!("Sidekiq job died: {class}"),
+            &tags,
+            &serde_json::Map::new(),
+            &[
+                "sidekiq-dead-job".to_string(),
+                class.clone(),
+                failure.class.clone(),
+            ],
+            "",
+        );
     }
 
     /// `SendOtpEmailJob#perform(otp_verification_id)`: the code only while it is still `valid`

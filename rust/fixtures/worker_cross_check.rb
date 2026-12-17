@@ -18,8 +18,8 @@
 #   D. StaleWorkSweeperJob: stale and fresh generations, analyses, translations, imports and Seera
 #      Apply applications, some charged credits; Rails' perform_now (rolled back) and Rust's run
 #      leave the same statuses, messages, metadata and touched rows, and the same refunds (ledger
-#      entries and balances). A sent application waiting for its charge sends the job back to
-#      Rails' default queue untouched.
+#      entries and balances). A sent application waiting for its charge is charged the same in
+#      both (Sender#charge!: the free use or the credits, the `charge` column).
 #   E. CvImportJob and LinkedinImportJob against a local fake Bedrock and Jev (never AWS): for the
 #      same rows and the same model replies, Rails' perform and Rust's run send the same Converse
 #      bodies (and Jev judgments, emails and phones redacted) to the same model paths, Rust's
@@ -153,6 +153,8 @@ module WorkerCrossCheck
     File.symlink(Rails.root.join("packs").to_s, File.join(root, "packs"))
     # The PDF font (PdfFonts) the PDF jobs embed.
     File.symlink(Rails.root.join("vendor").to_s, File.join(root, "vendor"))
+    # DeadJobReporter, which Seera Apply's pinned sources include (the sweeper's charge).
+    File.symlink(Rails.root.join("app").to_s, File.join(root, "app"))
   end
 
   def start_worker(root)
@@ -231,7 +233,8 @@ module WorkerCrossCheck
     stopped = { "SEERA_RUST_WORKER" => "on" }
     expect("A: SendOtpEmailJob routes to rust_default", RustJobRouting.queue_for("SendOtpEmailJob", "default", stopped) == "rust_default")
     expect("A: Coach::TurnJob routes to rust_coach", RustJobRouting.queue_for("Coach::TurnJob", "coach", stopped) == "rust_coach")
-    expect("A: MatchJob stays in its queue", RustJobRouting.queue_for("JobApplications::MatchJob", "default", stopped) == "default")
+    expect("A: MatchJob routes to rust_default", RustJobRouting.queue_for("JobApplications::MatchJob", "default", stopped) == "rust_default")
+    expect("A: an unported class stays in its queue", RustJobRouting.queue_for("EmailLoadTestJob", "default", stopped) == "default")
     expect("A: CvGeneratorJob routes to rust_default", RustJobRouting.queue_for("CvGeneratorJob", "default", stopped) == "rust_default")
     expect("A: off by default", RustJobRouting.queue_for("SendOtpEmailJob", "default", {}) == "default")
     expect("A: the switch's original", RustJobRouting.queue_for("SendOtpEmailJob", "rust_default",
@@ -239,8 +242,8 @@ module WorkerCrossCheck
 
     # A Rails job pushed by hand into rust_default (as if its switch went back to original):
     # the worker hands it back to default unchanged but for queue.
-    payload = { "retry" => true, "queue" => "rust_default", "wrapped" => "JobApplications::DispatchJob",
-                "args" => [ { "job_class" => "JobApplications::DispatchJob", "arguments" => [] } ],
+    payload = { "retry" => true, "queue" => "rust_default", "wrapped" => "EmailLoadTestJob",
+                "args" => [ { "job_class" => "EmailLoadTestJob", "arguments" => [] } ],
                 "class" => "Sidekiq::ActiveJob::Wrapper", "jid" => SecureRandom.hex(12),
                 "created_at" => 1, "enqueued_at" => 1 }
     Sidekiq.redis { |r| r.lpush("queue:rust_default", Sidekiq.dump_json(payload)) }
@@ -376,16 +379,23 @@ module WorkerCrossCheck
     after = sweeper_state
     expect("D: Rust leaves the rows and refunds Rails leaves", after == expected, diff(expected, after))
 
-    # A sent application waiting for its charge: UsageGate.allow! stays in Rails.
+    # A sent application waiting for its charge: Sender#charge! (UsageGate.allow!) in both.
     user = User.find_by!(email: "sweeper@#{DOMAIN}")
     sent = JobApplications::Application.create!(user: user, posting: stale_posting, status: "sent", channel: "browser")
     sent.update_columns(sent_at: 2.hours.ago)
-    unchanged = sweeper_state
+    unchanged = charge_state
+    charged = nil
+    ActiveRecord::Base.transaction do
+      StaleWorkSweeperJob.perform_now
+      charged = charge_state
+      raise ActiveRecord::Rollback
+    end
+    expect("D: Rails charges the sent application", charged != unchanged && charged["applications"].last[5].present?, charged.inspect)
     with_worker_on { StaleWorkSweeperJob.perform_later }
-    back = wait_until { queue("default").find { |j| j["wrapped"] == "StaleWorkSweeperJob" } }
-    expect("D: a charge to make sends the job back to Rails", back && back["queue"] == "default", back.inspect)
-    expect("D: and Rust wrote nothing", sweeper_state == unchanged)
-    Sidekiq.redis { |r| r.del("queue:default") }
+    wait_until { charge_state != unchanged }
+    sleep 0.5
+    after = charge_state
+    expect("D: Rust charges it as Rails does", after == charged, diff(charged, after))
   end
 
   # A fake Bedrock Converse and Jev: records every request; answers each from the queued replies
@@ -1240,6 +1250,12 @@ module WorkerCrossCheck
       "ledger" => CreditLedgerEntry.where(user_id: users).order(:id).pluck(:amount, :balance_after, :reason, :idempotency_key, :metadata),
       "balances" => User.where(id: users).order(:id).pluck(:credit_balance)
     }
+  end
+
+  # The sweeper's state with the users' free uses (`job_applications_count`, which `UsageGate.allow!` consumes).
+  def charge_state
+    users = User.where("email LIKE ?", "%@#{DOMAIN}").ids
+    sweeper_state.merge("free uses" => User.where(id: users).order(:id).pluck(:job_applications_count))
   end
 
   def cleanup!

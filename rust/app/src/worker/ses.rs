@@ -113,10 +113,32 @@ impl Ses {
 
     /// `send_email(to:, subject:, body: html, text:)`; the SES MessageId.
     pub async fn send_email(&self, to: &str, email: &Email) -> Result<String, Failure> {
-        let body = self.body(to, email);
+        self.call(&self.body(to, email)).await
+    }
+
+    /// `AmazonSesService#send_raw(mail)`: `SendRawEmail` with the whole message
+    /// (`RawMessage.Data`, base64 as the Query protocol sends a blob); the SES MessageId.
+    pub async fn send_raw_email(&self, raw: &[u8]) -> Result<String, Failure> {
+        use base64::Engine as _;
+        let data = base64::engine::general_purpose::STANDARD.encode(raw);
+        let body = query_string(vec![
+            ("Action", "SendRawEmail"),
+            ("Version", "2010-12-01"),
+            ("RawMessage.Data", &data),
+        ]);
+        self.call(&body).await
+    }
+
+    /// `credentials.aws.from_email`.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// One action, with aws-sdk's retries.
+    async fn call(&self, body: &str) -> Result<String, Failure> {
         let mut attempt = 0;
         loop {
-            let error = match self.post(&body, SystemTime::now()).await {
+            let error = match self.post(body, SystemTime::now()).await {
                 Ok(message_id) => return Ok(message_id),
                 Err(error) => error,
             };
@@ -145,12 +167,7 @@ impl Ses {
             params.push(("Message.Body.Text.Data", &email.text));
             params.push(("Message.Body.Text.Charset", "UTF-8"));
         }
-        params.sort_by(|a, b| a.0.cmp(b.0));
-        params
-            .iter()
-            .map(|(k, v)| format!("{}={}", aws_escape(k), aws_escape(v)))
-            .collect::<Vec<_>>()
-            .join("&")
+        query_string(params)
     }
 
     async fn post(&self, body: &str, now: SystemTime) -> Result<String, Attempt> {
@@ -294,6 +311,16 @@ pub(super) fn tls_config() -> rustls::ClientConfig {
         .expect("ring supports TLS 1.2 and 1.3")
         .with_root_certificates(roots)
         .with_no_client_auth()
+}
+
+/// `Aws::Query::ParamList#to_s`: the params sorted by name, form-encoded.
+fn query_string(mut params: Vec<(&str, &str)>) -> String {
+    params.sort_by(|a, b| a.0.cmp(b.0));
+    params
+        .iter()
+        .map(|(k, v)| format!("{}={}", aws_escape(k), aws_escape(v)))
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 #[cfg(test)]
