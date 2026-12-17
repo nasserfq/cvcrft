@@ -1,0 +1,5 @@
+{# packs/ai_tools/app/views/cv_generations/_status_chip.html.erb. chip_status: "draft" for a draft, else the status. #}
+{% set tones = {"completed": "ok", "draft": "neu", "processing": "warn", "pending": "warn", "failed": "err"} %}
+<span class="sr-st {{ tones[chip_status] if chip_status in tones else 'neu' }}" data-status="{{ chip_status }}">
+  {{ t("ux_i18n2.cv_generations.statuses." ~ chip_status) }}
+</span>

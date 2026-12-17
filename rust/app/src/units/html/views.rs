@@ -259,7 +259,7 @@ impl Views {
             }
             .map_err(|_| Error::new(ErrorKind::WriteFailure, "writing the page"))
         });
-        for (name, source) in TEMPLATES {
+        for (name, source) in TEMPLATES.iter().chain(crate::units::ai_pages::TEMPLATES) {
             env.add_template(name, source)
                 .map_err(|e| format!("template {name}: {e}"))?;
         }
@@ -372,6 +372,7 @@ impl Views {
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(format!("[{}]", items.join(",")))
         });
+        crate::units::ai_pages::register(&mut env);
 
         Ok(Self {
             env,

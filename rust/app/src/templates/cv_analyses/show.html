@@ -1,0 +1,83 @@
+{#
+  packs/ai_tools/app/views/cv_analyses/show.html.erb for a completed analysis. analysis: en,
+  filename (presence), results_json, language_json, target_job_json, target_industry_json (each
+  `json_escape(...to_json)`); coach_enabled; results_tag is vite_javascript_tag's.
+#}
+  {% set en = analysis.en %}
+  {% set dir = "ltr" if en else "rtl" %}
+  {% set arrow = '<svg class="sr-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>' %}
+
+  <div dir="{{ dir }}" lang="{{ 'en' if en else 'ar' }}" class="sr-page relative overflow-clip leading-relaxed" style="color: var(--sr-ink)">
+    <div aria-hidden="true" class="absolute inset-0 pointer-events-none overflow-hidden">
+      <div class="sr-orb3" style="position: absolute; top: 900px; right: 4%; width: 620px; height: 620px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow), transparent 65%); filter: blur(50px)"></div>
+      <div class="sr-orb2" style="position: absolute; top: 1600px; left: -160px; width: 680px; height: 680px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow-2), transparent 65%); filter: blur(60px)"></div>
+      <div class="sr-orb1" style="position: absolute; top: 2400px; right: 12%; width: 720px; height: 720px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow), transparent 65%); filter: blur(60px)"></div>
+      <div class="sr-orb2" style="position: absolute; top: 3200px; left: 6%; width: 640px; height: 640px; border-radius: 50%; background: radial-gradient(circle, var(--sr-glow-2), transparent 65%); filter: blur(60px)"></div>
+    </div>
+    <div class="relative mx-auto max-w-[1100px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
+
+      <!-- Header -->
+      <header class="flex flex-col items-start gap-5">
+        <span class="glass-soft sr-up inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="animation-delay: 0s; color: rgb(var(--sr-ink-rgb) / 0.9)">
+          <span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>
+          {{ "Analysis complete" if en else "اكتمل التحليل" }}
+        </span>
+        <h1 class="m-0 font-semibold" style="font-size: clamp(34px, 4.6vw, 56px); line-height: 1.15; letter-spacing: -0.02em">
+          {% set first = ("Your CV" if en else "تحليل سيرتك") | words %}
+          {% set second = ("analysis" if en else "الذاتية") | words %}
+          {%+ for word in first %}<span class="sr-w" style="animation-delay: {{ loop.index0 | delay }}s">{{ word }}</span> {% endfor +%}
+          {%+ for word in second %}<span class="sr-w" style="color: var(--sr-main-text); animation-delay: {{ (first | length + loop.index0) | delay }}s">{{ word }}</span> {% endfor +%}
+        </h1>
+        {% if analysis.filename %}
+          <span class="glass-soft sr-up sr-mono inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs max-w-full" style="animation-delay: .45s; color: rgb(var(--sr-ink-rgb) / 0.75)" dir="ltr">
+            <svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>
+            <span class="truncate">{{ analysis.filename }}</span>
+          </span>
+        {% endif %}
+      </header>
+
+      <!-- React component for the results -->
+      <div id="cv-analysis-results"></div>
+      <script>
+        window.cvAnalysisData = {{ analysis.results_json | safe }};
+        window.cvAnalysisLanguage = {{ analysis.language_json | safe }};
+        window.cvAnalysisTargetJob = {{ analysis.target_job_json | safe }};
+        window.cvAnalysisTargetIndustry = {{ analysis.target_industry_json | safe }};
+      </script>
+
+      <!-- Actions -->
+      <section class="glass sr-box sr-reveal relative overflow-hidden rounded-[32px] flex flex-wrap items-center justify-center md:justify-between gap-6 text-center md:text-start" style="padding: clamp(28px, 5vw, 48px)">
+        <div aria-hidden="true" class="absolute rounded-full pointer-events-none" style="top: -140px; {{ 'right' if en else 'left' }}: -80px; width: 380px; height: 380px; background: radial-gradient(circle, var(--sr-glow), transparent 65%); filter: blur(30px)"></div>
+        <div class="relative flex flex-col gap-2 max-w-[52ch]">
+          <h2 class="m-0 font-semibold" style="font-size: clamp(24px, 3vw, 32px); letter-spacing: -0.02em; line-height: 1.2">{{ "Ready for the next step?" if en else "جاهز للخطوة التالية؟" }}</h2>
+          <p class="m-0 text-[16px] font-light" style="color: rgb(var(--sr-ink-rgb) / 0.7)">{{ "Apply the suggestions, then analyze your updated CV to see your new score." if en else "طبّق الاقتراحات ثم حلّل سيرتك المحدّثة لترى تقييمك الجديد." }}</p>
+        </div>
+        {% set loc = "en" if en else "ar" %}
+        {% set primary_class = "sr-btn sr-primary inline-flex flex-none w-auto items-center gap-3 min-h-[52px] px-5 whitespace-nowrap rounded-full font-semibold text-[15px]" %}
+        {% set secondary_class = "sr-btn glass-soft inline-flex flex-none w-auto items-center gap-2.5 min-h-[52px] px-5 rounded-full text-[15px] whitespace-nowrap" %}
+        {% set edit_icon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg>' %}
+        <div class="relative flex flex-wrap items-center justify-center md:justify-end gap-2.5">
+          {% if coach_enabled %}
+            <a href="/coach" class="{{ primary_class }}" data-cta="improve-with-coach">
+              {{ t("ux_next.cv_analysis.improve_with_coach", locale=loc) }}
+              <span class="sr-ico flex">{{ arrow | safe }}</span>
+            </a>
+            <a href="/resumes" class="{{ secondary_class }}" data-cta="edit-in-builder">
+              {{ edit_icon | safe }}
+              {{ t("ux_next.cv_analysis.edit_in_builder", locale=loc) }}
+            </a>
+          {% else %}
+            <a href="/resumes" class="{{ primary_class }}" data-cta="edit-in-builder">
+              {{ t("ux_next.cv_analysis.edit_in_builder", locale=loc) }}
+              <span class="sr-ico flex">{{ arrow | safe }}</span>
+            </a>
+          {% endif %}
+          <a href="/cv-analysis" class="sr-btn inline-flex flex-none w-auto items-center min-h-[52px] px-3 rounded-full text-[15px] whitespace-nowrap underline underline-offset-4" style="color: rgb(var(--sr-ink-rgb) / 0.7)" data-cta="analyze-another">
+            {{ t("ux_next.cv_analysis.analyze_another", locale=loc) }}
+          </a>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  {{ results_tag | safe }}

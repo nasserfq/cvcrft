@@ -28,3 +28,5 @@ ruby rust/fixtures/account.rb dump
 ruby rust/fixtures/admin_state.rb dump
 # The CV generation draft and delete writes, ATS optimization and PDF export cases (fixtures/cvgen_writes.rb).
 ruby rust/fixtures/cvgen_writes.rb dump
+# The AI pages' generations, résumés, usage counters, rate limits and jobs (fixtures/ai_pages.rb).
+ruby rust/fixtures/ai_pages.rb dump

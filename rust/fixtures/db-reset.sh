@@ -38,6 +38,8 @@ ruby rust/fixtures/coach_writes.rb reset
 ruby rust/fixtures/account.rb reset
 # The CV generation draft and delete writes, ATS optimization and PDF export cases (fixtures/cvgen_writes.rb).
 ruby rust/fixtures/cvgen_writes.rb reset
+# The AI pages' users, résumés, generations, analyses, rate limits and jobs (fixtures/ai_pages.rb).
+ruby rust/fixtures/ai_pages.rb reset
 # seed_coach.rb clears Rails.cache, which takes the landing's fragments seed.rb rendered with it.
 RAILS_LOG_LEVEL=error rust/rails-server --runner rust/fixtures/seed.rb --warm-home
 url="${DATABASE_URL%/}"
