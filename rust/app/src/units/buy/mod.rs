@@ -21,6 +21,7 @@
 pub mod callback;
 pub mod complete;
 pub mod coupon;
+pub mod coupon_api;
 pub mod moyasar;
 pub mod purchase;
 
@@ -197,7 +198,7 @@ fn rate_limit_key(scope: &str, name: &str, user_id: i64) -> Option<String> {
 /// any write: the `Referer` when it is on the request's host (`_url_host_allowed?`), else `/`.
 /// `None` (Rails answers) for a `Referer` Rust does not read as Ruby's `URI` does: repeated, not
 /// a plain `http(s)://host[:port]` URL of the plainest characters, a `#`, a stray `%`.
-fn back_location(headers: &HeaderMap, base_url: &str) -> Option<String> {
+pub(crate) fn back_location(headers: &HeaderMap, base_url: &str) -> Option<String> {
     let mut referers = headers.get_all(header::REFERER).iter();
     let referer = match (referers.next(), referers.next()) {
         (None, _) => return Some(format!("{base_url}/")),

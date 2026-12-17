@@ -1,0 +1,175 @@
+//! The front door without Rails (`SEERA_ORIGINAL=none`): the routes no unit claims get Rails' 404
+//! instead of the proxy.
+//!
+//! Only in that mode, which starts no Rails at all (`main.rs`); every other start keeps today's
+//! fallback, `original::proxy`. The page is the one Rails sends for an unknown route
+//! (`ActionController::RoutingError` through lib/localized_public_exceptions.rb): public/404.html,
+//! or public/404.en.html for `?locale=en` (else the `en` locale cookie), with its type and length,
+//! HSTS, the request id and runtime, no cookie. A request whose format is JSON (`Accept:
+//! application/json`, or a path ending in `.json`) gets PublicExceptions' JSON instead.
+//!
+//! In that mode a unit that would hand a request to Rails (`original::proxy`) gets 503: there is
+//! no Rails to answer it.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::body::Body;
+use axum::extract::Request;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::Response;
+
+use super::html::{self, NotFoundPages};
+use crate::headers;
+use crate::rails_session::request_cookie;
+
+/// `SEERA_ORIGINAL=none`: the front door starts no Rails, and answers unknown routes itself.
+pub const MODE_ENV: &str = "SEERA_ORIGINAL";
+
+/// Whether the front door runs without Rails (`SEERA_ORIGINAL=none`).
+pub fn no_original() -> bool {
+    std::env::var(MODE_ENV).is_ok_and(|mode| mode == "none")
+}
+
+/// PublicExceptions' JSON for a 404 (`{ status:, error: }.to_json`).
+const JSON_BODY: &str = r#"{"status":404,"error":"Not Found"}"#;
+
+/// The fallback in `SEERA_ORIGINAL=none` mode. Without the pages (public/ unreadable) it still
+/// answers 404, with an empty body.
+pub async fn serve(pages: Option<Arc<NotFoundPages>>, req: Request) -> Response {
+    let started = Instant::now();
+    let headers = req.headers();
+    let request_id = headers::request_id(headers)
+        .or_else(|| HeaderValue::from_str(&uuid::Uuid::new_v4().to_string()).ok());
+    let head = req.method() == axum::http::Method::HEAD;
+    if json_format(req.uri().path(), headers) {
+        let mut response = Response::new(if head {
+            Body::empty()
+        } else {
+            Body::from(JSON_BODY)
+        });
+        *response.status_mut() = StatusCode::NOT_FOUND;
+        let out = response.headers_mut();
+        out.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json; charset=utf-8"),
+        );
+        out.insert(header::CONTENT_LENGTH, HeaderValue::from(JSON_BODY.len()));
+        out.insert(header::STRICT_TRANSPORT_SECURITY, headers::HSTS);
+        if let Some(id) = request_id {
+            out.insert("x-request-id", id);
+        }
+        out.insert("x-runtime", headers::runtime(started));
+        return response;
+    }
+    let locale = locale(req.uri().query(), headers);
+    match pages {
+        Some(pages) => html::not_found(pages.for_locale(locale), head, request_id, started),
+        None => {
+            let mut response = Response::new(Body::empty());
+            *response.status_mut() = StatusCode::NOT_FOUND;
+            response
+        }
+    }
+}
+
+/// `request.formats.first` is JSON: the path's `.json`, or exactly `application/json` asked for.
+fn json_format(path: &str, headers: &HeaderMap) -> bool {
+    path.ends_with(".json")
+        || headers
+            .get_all(header::ACCEPT)
+            .iter()
+            .any(|accept| accept.as_bytes() == b"application/json")
+}
+
+/// LocalizedPublicExceptions#locale_for: `?locale=` (the last one, as Rack keeps it), else the
+/// `locale` cookie, whichever is `ar` or `en` first; else Arabic.
+fn locale(query: Option<&str>, headers: &HeaderMap) -> &'static str {
+    let param = query.and_then(|query| {
+        query
+            .split('&')
+            .filter_map(|pair| pair.split_once('=').or(Some((pair, ""))))
+            .rfind(|(key, _)| *key == "locale")
+            .and_then(|(_, value)| headers::form_decode(value))
+            .and_then(|value| String::from_utf8(value).ok())
+    });
+    let cookie = request_cookie(headers, "locale");
+    for candidate in [param, cookie].into_iter().flatten() {
+        match candidate.as_str() {
+            "en" => return "en",
+            "ar" => return "ar",
+            _ => {}
+        }
+    }
+    "ar"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
+        let mut out = HeaderMap::new();
+        for (name, value) in pairs {
+            out.append(
+                header::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                HeaderValue::from_str(value).unwrap(),
+            );
+        }
+        out
+    }
+
+    #[test]
+    fn picks_the_language_as_localized_public_exceptions() {
+        assert_eq!(locale(None, &headers(&[])), "ar");
+        assert_eq!(locale(Some("locale=en"), &headers(&[])), "en");
+        assert_eq!(locale(Some("locale=ar&locale=en"), &headers(&[])), "en");
+        assert_eq!(
+            locale(Some("locale=fr"), &headers(&[("cookie", "locale=en")])),
+            "en"
+        );
+        assert_eq!(
+            locale(Some("locale=ar"), &headers(&[("cookie", "locale=en")])),
+            "ar"
+        );
+        assert_eq!(locale(None, &headers(&[("cookie", "locale=xx")])), "ar");
+    }
+
+    #[test]
+    fn json_for_json_requests() {
+        assert!(json_format("/nope.json", &headers(&[])));
+        assert!(json_format(
+            "/nope",
+            &headers(&[("accept", "application/json")])
+        ));
+        assert!(!json_format("/nope", &headers(&[("accept", "text/html")])));
+    }
+
+    #[tokio::test]
+    async fn answers_rails_404_page() {
+        let root = std::path::Path::new(crate::original::ROOT);
+        let pages = Arc::new(NotFoundPages::load(root).expect("public/404 pages"));
+        let req = axum::http::Request::builder()
+            .uri("/no-such-page?locale=en")
+            .body(Body::empty())
+            .unwrap();
+        let response = serve(Some(pages.clone()), req).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&body, pages.for_locale("en"));
+    }
+
+    /// The Rails lines this mode copies: change them together.
+    #[test]
+    fn copies_what_rails_declares() {
+        let root = std::path::Path::new(crate::original::ROOT);
+        let source = std::fs::read_to_string(root.join("lib/localized_public_exceptions.rb"))
+            .expect("the Rails source");
+        assert!(source.contains(
+            "[ request.query_parameters[\"locale\"], request.cookies[\"locale\"] ].map(&:to_s).find { |locale| locales.include?(locale) } || \"ar\""
+        ));
+    }
+}

@@ -437,6 +437,31 @@ impl Visit {
         Some((visit, user?))
     }
 
+    /// A JSON endpoint anyone may call, which renders JSON whatever the format (no `respond_to`):
+    /// a session `read` would serve (`None` user), or one `read_signed_in_json` would (its Warden
+    /// user, still unchecked). The CSRF token is left as it is.
+    pub fn read_any_json(req: &Request, keys: &Keys) -> Option<(Self, Option<WardenUser>)> {
+        let (mut visit, user) =
+            Self::read_as(req, keys, Sessions::Anonymous, &[], Accepts::Json(false)).or_else(
+                || Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Json(false)),
+            )?;
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, user))
+    }
+
+    /// LocalesController#update for a valid `locale`: `switch_locale` reads the route's
+    /// `params[:locale]` first, and the action sets the cookie whether or not it changed.
+    pub fn choose_locale(&mut self, locale: &'static str) {
+        self.locale = locale;
+        let expires = headers::http_date(headers::a_year_after(self.now));
+        self.set_locale = Some(format!(
+            "locale={locale}; path=/; expires={expires}; httponly; samesite=lax; secure"
+        ));
+    }
+
     /// A signed-in write (POST, PATCH, PUT or DELETE, with a body or none), read as
     /// `read_signed_in_json(.., false)` reads a GET, `*/*` as HTML (every write's `respond_to`
     /// lists `format.html` first). The unit still checks its CSRF token (`verified`) before

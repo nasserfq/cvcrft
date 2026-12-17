@@ -236,6 +236,15 @@ struct Sidekiq {
     queues: Vec<(String, i64)>,
 }
 
+/// `HealthProbe.redis_ok?`: a connection and `PING` answered `PONG`, each step within
+/// `HealthProbe::TIMEOUT`, no retry (`GET /up`, `units::up`).
+pub async fn redis_ok(config: &RedisConfig) -> bool {
+    let Some(mut redis) = Redis::connect(config).await else {
+        return false;
+    };
+    redis.call(&["PING"]).await == Some(Reply::Simple("PONG".into()))
+}
+
 /// `HealthProbe.redis_ok?` then `Sidekiq::Stats`, on one connection. `None` when Redis does not
 /// answer in time (Rails then shows it down) or the queue order is not certain.
 async fn redis_parts(config: &RedisConfig) -> Option<Sidekiq> {

@@ -8,6 +8,7 @@
 //! Re-add them if `wire` rewrites this file. CI replays with every `RUST_ANYTHING_UNIT_*` name
 //! found in `src/` set to `original`.
 
+pub mod account;
 pub mod admin;
 pub mod ai_tools;
 pub mod ai_writes;
@@ -30,8 +31,10 @@ pub mod logout;
 pub mod moyasar_callback;
 pub mod multipart;
 pub mod my_jobs;
+pub mod not_found;
 pub mod otp;
 pub mod pages;
+pub mod posthog_proxy;
 pub mod resume_drafts;
 pub mod resume_edit;
 pub mod resume_index;
@@ -45,6 +48,7 @@ pub mod robots;
 pub mod seo;
 pub mod sitemap;
 pub mod trailing_slash;
+pub mod up;
 pub mod writes;
 
 use std::path::Path;
@@ -861,7 +865,17 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", cv_generation_pdf::SWITCH),
         }
     }
-    let mut router = router.fallback(original::proxy);
+    // The small routes: the health check, PostHog's proxy, the account and the coupon API.
+    router = up::wire(router, &on, &db);
+    router = posthog_proxy::wire(router, &on);
+    router = account::wire(router, &on, root, &mut site, &db, &writer, &ledger);
+    // With no Rails behind it (`SEERA_ORIGINAL=none`), unknown routes get Rails' 404 page.
+    let mut router = if not_found::no_original() {
+        let pages = html::NotFoundPages::load(root).ok().map(Arc::new);
+        router.fallback(move |req| not_found::serve(pages.clone(), req))
+    } else {
+        router.fallback(original::proxy)
+    };
     if on(trailing_slash::SWITCH) {
         router = router.layer(axum::middleware::from_fn(trailing_slash::redirect));
     }

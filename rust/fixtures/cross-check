@@ -92,3 +92,7 @@ rust/fixtures/moyasar-callback-cross-check
 # Google sign-in, Rails and Rust in turn through a running front door (release build), Google a
 # local fake reached through GOOGLE_OAUTH_URL.
 rust/fixtures/google-cross-check
+
+# The PDPL export and erasure (GET /profile/export, DELETE /profile), Rails and Rust in turn through
+# a running front door (release build), on twin users with a row in every table they touch.
+rust/fixtures/profile-cross-check

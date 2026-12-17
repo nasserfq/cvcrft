@@ -398,6 +398,16 @@ impl Original {
         self.child.stop();
     }
 
+    /// No original at all (`SEERA_ORIGINAL=none`, `units::not_found`): nothing to start or stop,
+    /// and `proxy` answers 503.
+    pub fn none() -> Self {
+        Original {
+            base: String::new(),
+            proxy_client: proxy_client(),
+            child: Arc::new(Running(Mutex::new(None))),
+        }
+    }
+
     /// An original already listening at `base` (tests): nothing to start or stop.
     #[cfg(test)]
     pub fn at(base: String) -> Self {
@@ -468,6 +478,13 @@ async fn journal_http(
 
 /// Sends the request to the original and passes its answer through. Each call is one fallback.
 pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
+    if original.base.is_empty() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "front door: no original to answer this (SEERA_ORIGINAL=none)",
+        )
+            .into_response();
+    }
     let peer = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()

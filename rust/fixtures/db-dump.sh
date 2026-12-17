@@ -22,4 +22,7 @@ ruby rust/fixtures/linkedin_import.rb dump
 ruby rust/fixtures/upload_writes.rb dump
 # The Coach and Seera Apply writes' rows with their decrypted text, rate limits and jobs (fixtures/coach_writes.rb).
 ruby rust/fixtures/coach_writes.rb dump
+# The account routes' users, the rows their deletion leaves, OTP codes and coupon API rate limits
+# (fixtures/account.rb).
+ruby rust/fixtures/account.rb dump
 ruby rust/fixtures/admin_state.rb dump
