@@ -32,6 +32,10 @@ module CvgenWritesState
   PASSWORD = AiWritesState::PASSWORD
   FIRST_ID = 3_000_001_101
   FIRST_GENERATION_ID = 3_000_090_001
+  # Sections get ids of their own, not the sequences': cross-check reseeds with seed.rb, which sets
+  # those sequences back below rows these resets leave, so a later insert would collide.
+  FIRST_EXPERIENCE_ID = 3_000_091_001
+  FIRST_SKILL_ID = 3_000_092_001
   CREATED = "2026-11-03 10:20:30.123456"
   JOB_DESCRIPTION = "مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة"
   DRAFT = {
@@ -106,15 +110,19 @@ module CvgenWritesState
                "#{quote(JSON.generate(data))}, '#{CREATED}', '#{CREATED}');\n"
       end
     end
+    experience_id = FIRST_EXPERIENCE_ID
+    skill_id = FIRST_SKILL_ID
     { "ats-ok" => [ "Ruby", "Rails" ], "ats-nil-skill" => [ "Leadership", nil ] }.each do |name, skills|
       rid = resume_id(name)
-      sql << "INSERT INTO work_experiences (resume_id, company, job_title, english_description, created_at, updated_at) " \
-             "VALUES (#{rid}, 'Acme', 'Engineer', 'Developed scalable APIs with Python, Docker and AWS; managed " \
+      sql << "INSERT INTO work_experiences (id, resume_id, company, job_title, english_description, created_at, updated_at) " \
+             "VALUES (#{experience_id}, #{rid}, 'Acme', 'Engineer', 'Developed scalable APIs with Python, Docker and AWS; managed " \
              "agile delivery and improved performance', '#{CREATED}', '#{CREATED}');\n"
       skills.each do |skill|
-        sql << "INSERT INTO skills (resume_id, name, category, created_at, updated_at) VALUES " \
-               "(#{rid}, #{skill ? quote(skill) : 'NULL'}, 'Technical', '#{CREATED}', '#{CREATED}');\n"
+        sql << "INSERT INTO skills (id, resume_id, name, category, created_at, updated_at) VALUES " \
+               "(#{skill_id}, #{rid}, #{skill ? quote(skill) : 'NULL'}, 'Technical', '#{CREATED}', '#{CREATED}');\n"
+        skill_id += 1
       end
+      experience_id += 1
     end
     sql << "COMMIT;\n"
     AiWritesState.psql(AiWritesState.database, sql)
