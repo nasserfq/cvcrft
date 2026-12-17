@@ -45,7 +45,6 @@ use super::bedrock::{AiModel, Reply, ruby_to_f, ruby_to_i};
 use super::imports::{blank, heredoc, index, record_id, ruby_strip, truthy};
 use super::jobs::Jobs;
 use super::sweeper::{json_object, present, truncate};
-use super::translation::active_support_json;
 use super::{Failure, Outcome};
 use crate::cv_pdf::templates::{Certification, Education, Experience, Language, Skill};
 use crate::cv_pdf::{self, Data, Fonts, Resume};
@@ -98,7 +97,7 @@ pub(super) const SOURCE_BUILDER: (&str, &str) = (
 /// The `check:` question `call_azure_openai_api` asks Jev.
 const CHECK: &str = "Is the professional summary in the output strong, in English, tailored to the job in the input, and free of facts the input does not support?";
 /// `CvGenerator::PdfRenderer::VERSION`.
-const PDF_VERSION: &str = "2.2";
+pub(crate) const PDF_VERSION: &str = "2.2";
 /// `CvGenerator::ResultPersister::STALE_KEYS`.
 const STALE_KEYS: &[&str] = &["error", "error_backtrace", "pdf_error", "regenerating_at"];
 /// `CvGeneration::STATUSES`.
@@ -298,7 +297,7 @@ pub(super) fn pdf_safe(text: &str) -> bool {
 
 /// `name.to_s.parameterize.presence&.then { "#{slug}_resume.pdf" } || "resume.pdf"`; `None`
 /// when `I18n.transliterate` would spell a character in Latin letters (Rails decides then).
-pub(super) fn pdf_filename(name: Option<&str>) -> Option<String> {
+pub(crate) fn pdf_filename(name: Option<&str>) -> Option<String> {
     let name = name.unwrap_or("");
     let latin = |c: char| {
         ('\u{c0}'..='\u{17f}').contains(&c)
@@ -330,7 +329,7 @@ pub(super) fn pdf_filename(name: Option<&str>) -> Option<String> {
 }
 
 /// `Base64.encode64`: lines of 60 characters, each ending in a newline.
-pub(super) fn encode64(bytes: &[u8]) -> String {
+pub(crate) fn encode64(bytes: &[u8]) -> String {
     use base64::Engine as _;
     let plain = base64::engine::general_purpose::STANDARD.encode(bytes);
     let mut out = String::with_capacity(plain.len() + plain.len() / 60 + 1);
@@ -343,7 +342,7 @@ pub(super) fn encode64(bytes: &[u8]) -> String {
 
 /// `AtsPdfGenerator.unique_pdf_path` and Prawn's write: `tmp/pdfs/generated` under the Rails
 /// root, PDFs older than a day there deleted, the PDF under a new UUID.
-pub(super) fn write_pdf(root: &Path, pdf: &[u8]) -> Result<PathBuf, Failure> {
+pub(crate) fn write_pdf(root: &Path, pdf: &[u8]) -> Result<PathBuf, Failure> {
     let dir = root.join("tmp/pdfs/generated");
     let io = |e: std::io::Error| Failure::new("SystemCallError", e.to_string());
     std::fs::create_dir_all(&dir).map_err(io)?;
@@ -378,14 +377,14 @@ fn decode_skill_names(raw: Option<String>) -> Result<Value, String> {
 }
 
 /// A skill row.
-pub(super) struct SkillRow {
+pub(crate) struct SkillRow {
     pub name: Option<String>,
     pub category: Option<String>,
     pub skill_names: Result<Value, String>,
 }
 
 /// An education row.
-pub(super) struct EducationRow {
+pub(crate) struct EducationRow {
     pub degree: Option<String>,
     pub institution: Option<String>,
     pub start_date: Option<String>,
@@ -396,7 +395,7 @@ pub(super) struct EducationRow {
 
 /// A saved résumé and its associations, each in the order Active Record loads them (the same
 /// `WHERE resume_id = $1`, no `ORDER BY`).
-pub(super) struct SavedResume {
+pub(crate) struct SavedResume {
     pub user_id: Option<i64>,
     pub resume: Resume,
     pub skills: Vec<SkillRow>,
@@ -406,7 +405,7 @@ pub(super) struct SavedResume {
 }
 
 /// `Resume.find_by(id:)` (and `user_id:` when given) with what the PDF jobs read.
-pub(super) async fn saved_resume(
+pub(crate) async fn saved_resume(
     db: &PgPool,
     id: i64,
     user_id: Option<i64>,
@@ -798,6 +797,13 @@ impl Generation {
     }
 }
 
+/// What the `json` column stores: `ActiveRecord::Type::Json#serialize` is
+/// `ActiveSupport::JSON::Encoding.encode_without_escape`, no HTML or U+2028/U+2029 escapes (floats
+/// as serde_json spells them, rust/README.md Worker).
+fn json_column(value: &Value) -> String {
+    value.to_string()
+}
+
 /// The generation row by id, then `$tail`.
 macro_rules! select_generation {
     ($tail:literal) => {
@@ -836,85 +842,46 @@ impl From<Failure> for Stop {
     }
 }
 
-impl Jobs {
-    /// `CvGeneratorJob#perform(job_description, user_id, resume_id, options)`.
-    pub(super) async fn generation(&self, arguments: &[Value]) -> Result<Outcome, Failure> {
-        let Some(args) = Args::read(arguments) else {
-            return Ok(Outcome::Rails("arguments Rust does not read".into()));
-        };
-        let (Ok(ai), Ok(prompts), Ok(fonts)) = (&self.ai, &self.generation_prompts, &self.fonts)
-        else {
-            return Ok(Outcome::Rails(
-                "no Bedrock settings, prompts or fonts".into(),
-            ));
-        };
-        eprintln!(
-            "worker: === CV GENERATOR JOB STARTED === Job Description: {}",
-            truncate(&args.job_description, 200)
-        );
-        let id = args.generation_id;
-        let row = sqlx::query(select_generation!(" AND g.user_id = $2 LIMIT 1"))
-            .bind(id)
-            .bind(args.user_id)
-            .fetch_optional(&self.db)
-            .await
-            .map_err(Failure::pg)?;
-        let Some(row) = row else {
-            eprintln!("worker: CvGeneration {id} not found; nothing to do");
-            return Ok(Outcome::Done);
-        };
-        let found = generation(&row)?;
-        // `runnable?`: a processing row, or a completed one to regenerate (Rails runs those).
-        match found.status.as_deref() {
-            Some("processing") => {}
-            Some("completed") if !blank(args.options.get("regenerate")) => {
-                return Ok(Outcome::Rails("a regenerate run".into()));
-            }
-            status => {
-                eprintln!(
-                    "worker: CvGeneration {id} is {}; skipping",
-                    status.unwrap_or("")
-                );
-                return Ok(Outcome::Done);
-            }
-        }
-        match self.generate(&args, ai, prompts, fonts, &found).await {
-            Ok(outcome) => Ok(outcome),
-            Err(Stop::Rails(why)) => Ok(Outcome::Rails(why)),
-            Err(Stop::Raise(failure)) => {
-                eprintln!(
-                    "worker: === CV GENERATION FAILED === Error: {}",
-                    failure.message
-                );
-                self.generation_error(id, &failure).await?;
-                Err(failure)
-            }
-        }
-    }
+/// What a run reads besides its row: the worker's `Jobs`, or the front door's `regenerate`
+/// (`Inline`), which runs the job in the request as the controller does.
+struct Generator<'a> {
+    db: &'a PgPool,
+    root: &'a Path,
+    ai: &'a AiModel,
+    prompts: &'a GenerationPrompts,
+    fonts: &'a Fonts,
+}
 
-    async fn generate(
-        &self,
-        args: &Args,
-        ai: &AiModel,
-        prompts: &GenerationPrompts,
-        fonts: &Fonts,
-        found: &Generation,
-    ) -> Result<Outcome, Stop> {
-        let id = args.generation_id;
+/// A run up to the model call: the saved résumé, its snapshot and the PDF's data, the options,
+/// the filename and the template, all checked before anything is written.
+struct Prepared {
+    saved: SavedResume,
+    snapshot: Value,
+    data: Data,
+    temperature: f64,
+    max_tokens: i64,
+    filename: String,
+    template: &'static str,
+}
+
+impl Generator<'_> {
+    /// `perform` up to `call_azure_openai_api`: the résumé (blank id: `ArgumentError`; not the
+    /// user's: `RecordNotFound`), `ResumeSnapshot` and what Rust must reproduce before the model
+    /// is asked (anything else stays in Rails).
+    async fn prepare(&self, args: &Args, found: &Generation) -> Result<Prepared, Stop> {
         if blank(Some(&args.resume_id)) {
             return Err(Failure::new("ArgumentError", "resume_id is required").into());
         }
         let Some(resume_id) = record_id(&args.resume_id) else {
             return Err(Stop::Rails("a resume_id Rust does not read".into()));
         };
-        let Some(saved) = saved_resume(&self.db, resume_id, Some(args.user_id)).await? else {
+        let Some(saved) = saved_resume(self.db, resume_id, Some(args.user_id)).await? else {
             return Err(Failure::new(
                 "ActiveRecord::RecordNotFound",
                 "Couldn't find Resume with [WHERE \"resumes\".\"id\" = $1 AND \"resumes\".\"user_id\" = $2]",
             )
             .into());
         };
-        // What Rust must reproduce before the model is asked; anything else stays in Rails.
         let (snapshot, mut data) = snapshot(&saved).map_err(Stop::Rails)?;
         let (Some(temperature), Some(max_tokens)) = (args.temperature(), args.max_tokens()) else {
             return Err(Stop::Rails(
@@ -941,13 +908,48 @@ impl Jobs {
             )));
         }
         data.professional_summary = Some("Summary.".into());
-        cv_pdf::render(fonts, template, &saved.resume, &data)
+        cv_pdf::render(self.fonts, template, &saved.resume, &data)
             .map_err(|why| Stop::Rails(format!("a PDF Rust does not draw: {}", why.0)))?;
+        Ok(Prepared {
+            saved,
+            snapshot,
+            data,
+            temperature,
+            max_tokens,
+            filename,
+            template,
+        })
+    }
 
+    /// `perform` from `call_azure_openai_api` on: the model, the cancelled check, the PDF,
+    /// `ResultPersister#record!` and `mark_completed` (`regenerate`: the row is completed already).
+    async fn finish(
+        &self,
+        id: i64,
+        job_description: &str,
+        prepared: Prepared,
+        regenerate: bool,
+    ) -> Result<Outcome, Stop> {
+        let Prepared {
+            saved,
+            snapshot,
+            mut data,
+            temperature,
+            max_tokens,
+            filename,
+            template,
+        } = prepared;
         // `call_azure_openai_api`.
-        let user = user_prompt(&args.job_description, &snapshot);
-        let reply = ai
-            .complete(&prompts.system, &user, temperature, max_tokens, Some(CHECK))
+        let user = user_prompt(job_description, &snapshot);
+        let reply = self
+            .ai
+            .complete(
+                &self.prompts.system,
+                &user,
+                temperature,
+                max_tokens,
+                Some(CHECK),
+            )
             .await?;
         let Some(parsed) = parse(&reply)? else {
             return Err(Stop::Rails(
@@ -963,12 +965,12 @@ impl Jobs {
                 ));
             }
         };
-        let summary = self.english_summary(ai, prompts, summary).await?;
+        let summary = self.english_summary(summary).await?;
         let cancelled: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM cv_generations WHERE id = $1 AND status = 'cancelled')",
         )
         .bind(id)
-        .fetch_one(&self.db)
+        .fetch_one(self.db)
         .await
         .map_err(Failure::pg)?;
         if cancelled {
@@ -978,9 +980,9 @@ impl Jobs {
 
         // `PdfRenderer#call`.
         data.professional_summary = summary.clone();
-        let pdf = cv_pdf::render(fonts, template, &saved.resume, &data)
+        let pdf = cv_pdf::render(self.fonts, template, &saved.resume, &data)
             .map_err(|why| Stop::Rails(format!("a summary Rust does not draw: {}", why.0)))?;
-        write_pdf(&self.root, &pdf)?;
+        write_pdf(self.root, &pdf)?;
         let mut pdf_metadata = Map::new();
         pdf_metadata.insert("ats_template".into(), Value::from(template));
         pdf_metadata.insert("pdf_generated".into(), Value::Bool(true));
@@ -1050,21 +1052,25 @@ impl Jobs {
         .bind(id)
         .bind(summary_value.as_str())
         .bind(i32::try_from(parsed.tokens_used).unwrap_or(i32::MAX))
-        .bind(active_support_json(&Value::Object(metadata)))
+        .bind(json_column(&Value::Object(metadata)))
         .bind(timestamp(SystemTime::now()))
         .execute(&mut *tx)
         .await
         .map_err(Failure::pg)?;
         tx.commit().await.map_err(Failure::pg)?;
 
-        // `mark_completed`.
+        // `mark_completed`: a regenerated row is completed already.
+        if regenerate {
+            eprintln!("worker: === CV GENERATION COMPLETED SUCCESSFULLY ===");
+            return Ok(Outcome::Done);
+        }
         let done = sqlx::query(
             "UPDATE cv_generations SET status = 'completed', updated_at = $2::timestamp \
              WHERE id = $1 AND status = 'processing'",
         )
         .bind(id)
         .bind(timestamp(SystemTime::now()))
-        .execute(&self.db)
+        .execute(self.db)
         .await
         .map_err(Failure::pg)?
         .rows_affected();
@@ -1077,20 +1083,16 @@ impl Jobs {
     }
 
     /// `EnglishSummary#call`: a summary Windows-1252 cannot hold, translated once.
-    async fn english_summary(
-        &self,
-        ai: &AiModel,
-        prompts: &GenerationPrompts,
-        summary: Option<String>,
-    ) -> Result<Option<String>, Failure> {
+    async fn english_summary(&self, summary: Option<String>) -> Result<Option<String>, Failure> {
         let Some(summary) = summary else {
             return Ok(None);
         };
         if cv_pdf::text::blank(&summary) || pdf_safe(&summary) {
             return Ok(Some(summary));
         }
-        let reply = ai
-            .complete(&prompts.english_summary, &summary, 0.2, 1000, None)
+        let reply = self
+            .ai
+            .complete(&self.prompts.english_summary, &summary, 0.2, 1000, None)
             .await?;
         let translated = ruby_strip(reply.content.as_deref().unwrap_or("")).to_string();
         if cv_pdf::text::blank(&translated) || !pdf_safe(&translated) {
@@ -1100,6 +1102,227 @@ impl Jobs {
             ));
         }
         Ok(Some(translated))
+    }
+}
+
+/// `CvGenerationsController#regenerate` with a free use left runs `CvGeneratorJob#perform` in the
+/// request (`regenerate_pdf`): the front door does the same with what the worker runs it with.
+pub(crate) struct Inline {
+    ai: AiModel,
+    prompts: GenerationPrompts,
+    fonts: Fonts,
+    root: PathBuf,
+}
+
+/// A regenerate run checked up to the model call, before the controller claims the row.
+pub(crate) enum InlineStart {
+    Ready(Box<InlineRun>),
+    /// `perform` raises before the model (a résumé that is not the user's): the controller
+    /// rescues it after the claim and the charge, and shows the message.
+    Raise(Failure),
+    /// Rust does not reproduce this run: Rails answers, nothing written.
+    Rails(String),
+}
+
+pub(crate) struct InlineRun {
+    args: Args,
+    prepared: Prepared,
+}
+
+/// How a regenerate run ended.
+pub(crate) enum InlineEnd {
+    Done,
+    /// What `perform` raised (`handle_cv_generation_error` leaves a completed row alone): the
+    /// controller's `rescue` shows `Failure.message` (`AiCircuit::OpenError`: the busy text).
+    Raised(Failure),
+    /// After the model answered, a reply Rust does not store as Ruby would: nothing written,
+    /// Rails runs it again.
+    Rails(String),
+}
+
+impl Inline {
+    /// `Err` (the free-use regenerate stays in Rails) when Rust cannot run the job as Rails
+    /// does: no Bedrock settings, a Ruby file changed since it was ported, no font.
+    pub(crate) fn load(
+        root: &Path,
+        env: &impl Fn(&str) -> Option<String>,
+        cache: PgPool,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            ai: AiModel::from_env(env, cache)?,
+            prompts: GenerationPrompts::load(root)?,
+            fonts: Fonts::load(root)?,
+            root: root.to_path_buf(),
+        })
+    }
+
+    fn generator<'a>(&'a self, db: &'a PgPool) -> Generator<'a> {
+        Generator {
+            db,
+            root: &self.root,
+            ai: &self.ai,
+            prompts: &self.prompts,
+            fonts: &self.fonts,
+        }
+    }
+
+    /// `perform(@cv_generation.job_description, current_user.id, @cv_generation.resume_id,
+    /// options)` up to the model call, for the user's completed generation `id`: `options` are
+    /// the metadata's `OPTION_KEYS` but `overage_key` and `source`, with `cv_generation_id` and
+    /// `regenerate`.
+    pub(crate) async fn start(
+        &self,
+        db: &PgPool,
+        id: i64,
+        user_id: i64,
+        resume_id: i64,
+        metadata: &Map<String, Value>,
+    ) -> Result<InlineStart, Failure> {
+        let row = sqlx::query(select_generation!(" AND g.user_id = $2 LIMIT 1"))
+            .bind(id)
+            .bind(user_id)
+            .fetch_optional(db)
+            .await
+            .map_err(Failure::pg)?;
+        let Some(row) = row else {
+            return Ok(InlineStart::Rails("the generation is gone".into()));
+        };
+        let found = generation(&row)?;
+        if found.status.as_deref() != Some("completed") {
+            return Ok(InlineStart::Rails("not a completed generation".into()));
+        }
+        let Some(job_description) = found.job_description.clone() else {
+            return Ok(InlineStart::Rails("no job description".into()));
+        };
+        let mut options = Map::new();
+        for key in OPTION_KEYS {
+            if let Some(value) = metadata.get(*key)
+                && *key != "overage_key"
+                && *key != "source"
+            {
+                options.insert((*key).to_string(), value.clone());
+            }
+        }
+        options.insert("cv_generation_id".into(), Value::from(id));
+        options.insert("regenerate".into(), Value::Bool(true));
+        let args = Args {
+            job_description,
+            user_id,
+            resume_id: Value::from(resume_id),
+            options,
+            generation_id: id,
+        };
+        Ok(match self.generator(db).prepare(&args, &found).await {
+            Ok(prepared) => InlineStart::Ready(Box::new(InlineRun { args, prepared })),
+            Err(Stop::Rails(why)) => InlineStart::Rails(why),
+            Err(Stop::Raise(failure)) => InlineStart::Raise(failure),
+        })
+    }
+
+    /// The rest of `perform`, after the controller's claim and charge.
+    pub(crate) async fn finish(&self, db: &PgPool, run: InlineRun) -> InlineEnd {
+        let InlineRun { args, prepared } = run;
+        eprintln!(
+            "front door: === CV GENERATOR JOB STARTED === Job Description: {}",
+            truncate(&args.job_description, 200)
+        );
+        let generator = self.generator(db);
+        match generator
+            .finish(args.generation_id, &args.job_description, prepared, true)
+            .await
+        {
+            Ok(_) => InlineEnd::Done,
+            Err(Stop::Rails(why)) => InlineEnd::Rails(why),
+            Err(Stop::Raise(failure)) => {
+                eprintln!(
+                    "front door: === CV GENERATION FAILED === Error: {}",
+                    failure.message
+                );
+                InlineEnd::Raised(failure)
+            }
+        }
+    }
+}
+
+/// `CvGeneratorJob::OPTION_KEYS`.
+const OPTION_KEYS: &[&str] = &[
+    "complete_name",
+    "email",
+    "temperature",
+    "max_tokens",
+    "ats_template",
+    "source",
+    "overage_key",
+];
+
+impl Jobs {
+    /// `CvGeneratorJob#perform(job_description, user_id, resume_id, options)`.
+    pub(super) async fn generation(&self, arguments: &[Value]) -> Result<Outcome, Failure> {
+        let Some(args) = Args::read(arguments) else {
+            return Ok(Outcome::Rails("arguments Rust does not read".into()));
+        };
+        let (Ok(ai), Ok(prompts), Ok(fonts)) = (&self.ai, &self.generation_prompts, &self.fonts)
+        else {
+            return Ok(Outcome::Rails(
+                "no Bedrock settings, prompts or fonts".into(),
+            ));
+        };
+        eprintln!(
+            "worker: === CV GENERATOR JOB STARTED === Job Description: {}",
+            truncate(&args.job_description, 200)
+        );
+        let id = args.generation_id;
+        let row = sqlx::query(select_generation!(" AND g.user_id = $2 LIMIT 1"))
+            .bind(id)
+            .bind(args.user_id)
+            .fetch_optional(&self.db)
+            .await
+            .map_err(Failure::pg)?;
+        let Some(row) = row else {
+            eprintln!("worker: CvGeneration {id} not found; nothing to do");
+            return Ok(Outcome::Done);
+        };
+        let found = generation(&row)?;
+        // `runnable?`: a processing row, or a completed one to regenerate (the controller runs
+        // those inline; a pushed one goes to Rails).
+        match found.status.as_deref() {
+            Some("processing") => {}
+            Some("completed") if !blank(args.options.get("regenerate")) => {
+                return Ok(Outcome::Rails("a regenerate run".into()));
+            }
+            status => {
+                eprintln!(
+                    "worker: CvGeneration {id} is {}; skipping",
+                    status.unwrap_or("")
+                );
+                return Ok(Outcome::Done);
+            }
+        }
+        let generator = Generator {
+            db: &self.db,
+            root: &self.root,
+            ai,
+            prompts,
+            fonts,
+        };
+        let run = async {
+            let prepared = generator.prepare(&args, &found).await?;
+            generator
+                .finish(id, &args.job_description, prepared, false)
+                .await
+        };
+        match run.await {
+            Ok(outcome) => Ok(outcome),
+            Err(Stop::Rails(why)) => Ok(Outcome::Rails(why)),
+            Err(Stop::Raise(failure)) => {
+                eprintln!(
+                    "worker: === CV GENERATION FAILED === Error: {}",
+                    failure.message
+                );
+                self.generation_error(id, &failure).await?;
+                Err(failure)
+            }
+        }
     }
 
     /// `handle_cv_generation_error`: a processing row is failed now for an error a retry can't
@@ -1128,7 +1351,7 @@ impl Jobs {
             "UPDATE cv_generations SET metadata = $2::json, updated_at = $3::timestamp WHERE id = $1",
         )
         .bind(id)
-        .bind(active_support_json(&Value::Object(metadata)))
+        .bind(json_column(&Value::Object(metadata)))
         .bind(timestamp(SystemTime::now()))
         .execute(&self.db)
         .await
@@ -1161,7 +1384,7 @@ impl Jobs {
              updated_at = $3::timestamp WHERE id = $1",
         )
         .bind(id)
-        .bind(active_support_json(&Value::Object(metadata.clone())))
+        .bind(json_column(&Value::Object(metadata.clone())))
         .bind(timestamp(SystemTime::now()))
         .execute(&mut *tx)
         .await

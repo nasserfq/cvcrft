@@ -43,6 +43,7 @@ pub mod resumes;
 pub mod robots;
 pub mod seo;
 pub mod sitemap;
+pub mod test_login;
 pub mod trailing_slash;
 pub mod writes;
 
@@ -212,6 +213,24 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                     }
                 }
             }
+        }
+    }
+    // The test login (on only while TEST_LOGIN_TOKEN and TEST_USER_EMAIL turn it on in Rails):
+    // its own pools.
+    if on(test_login::SWITCH) {
+        let databases = crate::effects::pg::Databases::from_env();
+        let loaded = site().and_then(|site| {
+            test_login::TestLogin::load(root, site, databases, |name| std::env::var(name).ok())
+        });
+        match loaded {
+            Ok(unit) => {
+                let unit = Arc::new(unit);
+                router = router.route(
+                    test_login::PATH,
+                    any(move |state, req| test_login::serve(unit.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", test_login::SWITCH),
         }
     }
     // Google sign-in (both OmniAuth phases and the callback action): its own pools.
