@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Moyasar's callback with SENTRY_DSN set, Rails and Rust in turn (moyasar_callback_cross_check.rb):
+# a CA and a `localhost` certificate (openssl, in a temporary directory), a TLS Moyasar
+# (moyasar_tls_sink.rb) whose answer a mode file picks, a local Sentry (sentry_sink.rb) behind a
+# dummy DSN, then the front door as replay runs it (rust/front-door, the release build,
+# `RAILS_ENV=production` so Sentry is on) with RUST_ANYTHING_UNIT_MOYASAR_CALLBACK on, then
+# `original` (Rails); each side posts the same callbacks for purchases of its own, then the two
+# sides' answers, Moyasar requests, Sentry items, purchases, ledger and balance are compared.
+#
+#   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/moyasar-callback-cross-check
+#
+# rust/fixtures/cross-check runs it, with its dummy SECRET_KEY_BASE. About five minutes: each step
+# waits for sentry-ruby's log batch.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+export SECRET_KEY_BASE="${SECRET_KEY_BASE:-rust-fixtures-not-a-secret-$(printf '0123456789abcdef%.0s' 1 2 3 4 5 6)}"
+dir=$(mktemp -d)
+pids=()
+trap 'for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done; rm -rf "$dir"' EXIT
+
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Seera cross-check CA" \
+  -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign \
+  -keyout "$dir/ca.key" -out "$dir/ca.pem" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout "$dir/sink.key" -out "$dir/sink.csr" 2>/dev/null
+printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n' >"$dir/sink.ext"
+openssl x509 -req -in "$dir/sink.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" -CAcreateserial -days 2 \
+  -extfile "$dir/sink.ext" -out "$dir/sink.pem" 2>/dev/null
+
+ruby rust/fixtures/moyasar_tls_sink.rb "$dir/sink-port" "$dir/requests" "$dir/sink.pem" "$dir/sink.key" "$dir/mode" &
+pids+=("$!")
+ruby rust/fixtures/sentry_sink.rb "$dir/sentry-port" "$dir/envelopes" &
+pids+=("$!")
+for _ in $(seq 50); do [ -s "$dir/sink-port" ] && [ -s "$dir/sentry-port" ] && break; sleep 0.1; done
+export MOYASAR_API_URL="https://localhost:$(cat "$dir/sink-port")/v1" SSL_CERT_FILE="$dir/ca.pem"
+# As production sets them: a DSN (a dummy key, the local sink), a release, every request traced.
+export RUST_RECORD_SENTRY_DSN="http://cafe1234@127.0.0.1:$(cat "$dir/sentry-port")/42"
+export SENTRY_RELEASE=rust-cross-check SENTRY_TRACES_SAMPLE_RATE=1.0
+
+# One side through a fresh front door: `rust` with the callback on, `rails` with it `original`.
+side() {
+  local name="$1" port log server
+  port=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
+  log="$dir/front-door-$name.log"
+  SENTRY_DSN="$RUST_RECORD_SENTRY_DSN" RUST_ANYTHING_FALLBACK_JOURNAL="$dir/journal-$name" \
+    rust/front-door "$port" >"$log" 2>&1 &
+  server=$!
+  pids+=("$server")
+  for _ in $(seq 120); do
+    if curl -fsS -o /dev/null "http://127.0.0.1:$port/up" 2>/dev/null; then break; fi
+    if ! kill -0 "$server" 2>/dev/null; then cat "$log"; exit 1; fi
+    sleep 1
+  done
+  if [ "$name" = rust ] && grep -E "UNIT_MOYASAR_CALLBACK off" "$log"; then exit 1; fi
+  FRONT_DOOR_URL="http://127.0.0.1:$port" FRONT_DOOR_JOURNAL="$dir/journal-$name" MOYASAR_TLS_SINK_OUT="$dir/requests" \
+    MOYASAR_MODE_FILE="$dir/mode" SENTRY_SINK_OUT="$dir/envelopes" \
+    rust/rails-server --runner rust/fixtures/moyasar_callback_cross_check.rb "$name" "$dir/$name.out" || { tail -40 "$log"; exit 1; }
+  kill "$server" 2>/dev/null
+  wait "$server" 2>/dev/null || true
+  if [ -n "${MOYASAR_CALLBACK_KEEP:-}" ]; then cp "$log" "$dir/envelopes" "$dir/requests" "$MOYASAR_CALLBACK_KEEP/"; fi
+}
+
+side rust
+RUST_ANYTHING_UNIT_MOYASAR_CALLBACK=original side rails
+rust/rails-server --runner rust/fixtures/moyasar_callback_cross_check.rb compare "$dir/rust.out" "$dir/rails.out"

@@ -186,7 +186,11 @@ pub async fn serve(
 
 /// `callback_invoice_ids` as Rails computes it from `params`, or `None` when the request has a
 /// shape this reading does not cover (Rails then answers alone, unchecked).
-fn invoice_ids(query: Option<&str>, headers: &HeaderMap, body: &[u8]) -> Option<Vec<String>> {
+pub(crate) fn invoice_ids(
+    query: Option<&str>,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Option<Vec<String>> {
     let mut params = Params::default();
     let content_type = headers
         .get(header::CONTENT_TYPE)

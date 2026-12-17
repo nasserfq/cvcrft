@@ -31,7 +31,7 @@ use crate::headers;
 use crate::rails_session::{self, Keys, WardenUser};
 
 /// The largest body a unit reads, as the proxy does.
-const MAX_BODY: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_BODY: usize = 64 * 1024 * 1024;
 
 /// A signed-in write Rust may answer, read as Rails reads it.
 pub struct Write {
@@ -219,7 +219,10 @@ fn write(
 }
 
 /// A header sent at most once: `Some(None)` when absent, `None` when repeated.
-fn one(headers: &HeaderMap, name: header::HeaderName) -> Option<Option<&header::HeaderValue>> {
+pub(crate) fn one(
+    headers: &HeaderMap,
+    name: header::HeaderName,
+) -> Option<Option<&header::HeaderValue>> {
     let mut values = headers.get_all(name).iter();
     match (values.next(), values.next()) {
         (Some(_), Some(_)) => None,
@@ -229,7 +232,7 @@ fn one(headers: &HeaderMap, name: header::HeaderName) -> Option<Option<&header::
 
 /// The body's media type, lower case without parameters (`charset`); `Some(None)` when there is
 /// no `Content-Type`, `None` when it is repeated or not text.
-fn content_type(headers: &HeaderMap) -> Option<Option<String>> {
+pub(crate) fn content_type(headers: &HeaderMap) -> Option<Option<String>> {
     Some(match one(headers, header::CONTENT_TYPE)? {
         None => None,
         Some(value) => {

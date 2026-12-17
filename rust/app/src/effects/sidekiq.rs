@@ -313,6 +313,27 @@ impl Job<'_> {
         trace_propagation_headers: Map<String, Value>,
         now: SystemTime,
     ) -> String {
+        let job_id = uuid::Uuid::new_v4().hyphenated().to_string();
+        self.payload_for(&job_id, retry, trace_propagation_headers, now)
+    }
+
+    /// `payload` for a job whose ActiveJob `job_id` the caller made (and shows, as `job.job_id`).
+    pub fn payload_with_job_id(
+        &self,
+        job_id: &str,
+        trace_propagation_headers: Map<String, Value>,
+        now: SystemTime,
+    ) -> String {
+        self.payload_for(job_id, Value::Bool(true), trace_propagation_headers, now)
+    }
+
+    fn payload_for(
+        &self,
+        job_id: &str,
+        retry: Value,
+        trace_propagation_headers: Map<String, Value>,
+        now: SystemTime,
+    ) -> String {
         let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
         let millis = u64::try_from(since.as_millis()).unwrap_or(u64::MAX);
         let mut jid = [0u8; 12];
@@ -320,7 +341,7 @@ impl Job<'_> {
         let jid: String = jid.iter().map(|b| format!("{b:02x}")).collect();
         let active_job = json!({
             "job_class": self.class,
-            "job_id": uuid::Uuid::new_v4().hyphenated().to_string(),
+            "job_id": job_id,
             "provider_job_id": null,
             "queue_name": self.queue,
             "priority": null,
@@ -464,7 +485,7 @@ mod tests {
             routed,
             payload.replace(r#""queue":"default""#, r#""queue":"rust_default""#)
         );
-        let other = payload.replace("SendOtpEmailJob", "JobApplications::MatchJob");
+        let other = payload.replace("SendOtpEmailJob", "EmailLoadTestJob");
         assert_eq!(
             route("default", &other, &on),
             ("default".into(), other.clone())
