@@ -856,6 +856,37 @@ is byte-equal and the Propshaft manifest equal as a map (Ruby lists its keys in 
 When Ruby leaves the image, copy the gem folders named in bin/build-assets' `LOAD_PATH` into the
 repository and point it at them.
 
+### Image without Ruby
+
+`docker build --build-arg SEERA_RUBY=none --build-arg SEERA_ASSETS=node .` builds the Dockerfile's
+`final-none` stage instead of `final-ruby` (the default, what production runs). Ruby is still used
+in the build stage (Bundler installs the gems whose asset folders bin/build-assets reads); the image
+has no ruby, bundle, gem or node. It holds, under /rails:
+
+- `bin/seera-front-door` (the release binary), `bin/thrust` (Thruster's static Go binary, taken
+  from its platform gem) and `bin/chromium-clean` with Debian's chromium and fonts;
+- `app/ config/ db/ lib/ packs/ public/ vendor/` (fonts and vendored JS) and `Gemfile.lock`: the
+  views, locales, YAML, icons, migrations and baselines the units read, the Ruby files they pin by
+  SHA-256 (read as text, never run) and the built assets.
+
+`bin/docker-entrypoint-no-ruby` takes config/deploy.yml's role commands unchanged and always runs
+with `SEERA_ORIGINAL=none`, `SEERA_RUST_WORKER=on` and `SEERA_RUST_CRON=on` (another value is
+logged and ignored):
+
+| Command | Runs |
+| --- | --- |
+| `./bin/thrust ./bin/rails server` (the image's default, the web role) | `seera migrate` (`SEERA_MIGRATE` rust by default, `off` skips it, `rails` exits 1), then Thruster on port 80 with the front door on `TARGET_PORT` |
+| `./bin/rails server` | the same, the front door alone on `PORT` (3000) |
+| `... sidekiq ...` (the worker role) | `seera worker`, with the cron |
+| anything else | as given |
+
+What still needs Rails, so answers 503 or waits in a Rails queue here: a request a unit hands to
+Rails (signed-out visits to signed-in pages, the HTML `/resumes` page, `/test-login` without its
+settings, ...; the 503 is not logged as a fallback), a job the worker sends back to Rails (its
+switch `original`, a class not ported such as the email load tests, arguments it does not read), a
+Rails migration in db/migrate that has not run (`seera migrate` stops), and rewriting the baselines
+(`bin/seera-baseline`). CI job `docker_boot_no_ruby` builds this image and boots both roles.
+
 ## Fallbacks, traces and analytics
 
 `SEERA_LOG_FALLBACKS=on` prints one stdout line for each request the front door hands to Rails:
