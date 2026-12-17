@@ -27,6 +27,8 @@ ruby rust/fixtures/ai_writes.rb reset
 ruby rust/fixtures/buy_state.rb reset
 # The LinkedIn import writes' users, imports and résumés (fixtures/linkedin_writes.rb), before the landing.
 ruby rust/fixtures/linkedin_writes.rb reset
+# The LinkedIn import pages' and upload's users, imports, rate limits and jobs (fixtures/linkedin_import.rb).
+ruby rust/fixtures/linkedin_import.rb reset
 # The CV uploads' users, rate limits, rows and jobs (fixtures/upload_writes.rb).
 ruby rust/fixtures/upload_writes.rb reset
 # The Coach and Seera Apply writes' users, chats, messages, rate limits and jobs (fixtures/coach_writes.rb).
