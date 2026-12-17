@@ -403,7 +403,7 @@ pub async fn serve(
             }
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("resume_show", "declined", State(original), req).await
 }
 
 /// The résumé id in `/resumes/:id` or `/resumes/:id.json`, plain digits only, as the other

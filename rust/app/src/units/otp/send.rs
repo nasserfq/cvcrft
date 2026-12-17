@@ -66,7 +66,7 @@ pub async fn serve(otp: Arc<Otp>, State(original): State<Original>, req: Request
     {
         return response;
     }
-    original::proxy(State(original), req).await
+    original::fallback("otp/send", "declined", State(original), req).await
 }
 
 fn plan(otp: &Otp, req: &Request, body: &[u8]) -> Option<Plan> {

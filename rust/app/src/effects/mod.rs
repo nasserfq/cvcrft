@@ -15,6 +15,8 @@
 //! - `sentry_report`: the error events and error logs sentry-rails sends for an action, through
 //!   the DSN's envelope endpoint.
 //! - `https`: the TLS setup outgoing HTTPS calls share.
+//! - `posthog`: `track_event` and `identify_user` (posthog-ruby's batches), for visitors who
+//!   consented to analytics, sent in the background.
 //! - `remote_ip`: `request.remote_ip` (ActionDispatch::RemoteIp), which rate limits key on.
 //!
 //! A unit decides everything that could send the request to Rails before its first write: once
@@ -23,6 +25,7 @@
 pub mod as_json;
 pub mod https;
 pub mod pg;
+pub mod posthog;
 pub mod remote_ip;
 pub mod sentry;
 pub mod sentry_report;

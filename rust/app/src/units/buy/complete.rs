@@ -18,6 +18,7 @@ use axum::response::Response;
 use super::moyasar::{Answer, Rb};
 use super::purchase::{Payments, db_error, receiver};
 use crate::effects::pg::timestamp;
+use crate::effects::posthog::{Analytics, RequestFacts};
 use crate::effects::sentry::RequestTrace;
 use crate::effects::sentry_report::{RubyError, Scope};
 use crate::original::{self, Original};
@@ -83,16 +84,23 @@ pub async fn serve_complete(
     {
         return response;
     }
-    original::proxy(State(original), req).await
+    original::fallback("buy/complete", "declined", State(original), req).await
 }
 
-/// The visit, its user, `request.base_url` and the purchase id, as `complete` reads them.
-type CompleteVisit = (Visit, crate::rails_session::WardenUser, String, i64);
+/// The visit, its user, `request.base_url`, the purchase id and what `track_event` sends, as
+/// `complete` reads them.
+type CompleteVisit = (
+    Visit,
+    crate::rails_session::WardenUser,
+    String,
+    i64,
+    Analytics,
+);
 
 fn read_complete(payments: &Payments, req: &Request) -> Option<CompleteVisit> {
     let keys = payments.buy.site.keys();
     let (visit, warden) = Visit::read_signed_in_with(req, keys, &["purchase_id"])?;
-    if visit.path != COMPLETE_PATH || super::incoming_trace(req.headers()) {
+    if visit.path != COMPLETE_PATH {
         return None;
     }
     let base_url = crate::units::html::base_url(req.headers())?;
@@ -105,7 +113,21 @@ fn read_complete(payments: &Payments, req: &Request) -> Option<CompleteVisit> {
         }
         _ => return None,
     };
-    Some((visit, warden, base_url, id))
+    let analytics = Analytics::read(&RequestFacts {
+        headers: req.headers(),
+        method: req.method().as_str(),
+        path: req.uri().path(),
+        query: req.uri().query(),
+        base_url: &base_url,
+        peer: req
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|info| info.0.ip()),
+    });
+    if analytics.unknown() {
+        return None;
+    }
+    Some((visit, warden, base_url, id, analytics))
 }
 
 async fn complete(
@@ -115,7 +137,7 @@ async fn complete(
     headers: &axum::http::HeaderMap,
 ) -> Option<Response> {
     let buy = &payments.buy;
-    let (mut visit, warden, base_url, id) = read;
+    let (mut visit, warden, base_url, id, analytics) = read;
     let request_id = visit.request_id();
     let scope = Scope {
         trace,
@@ -160,10 +182,16 @@ async fn complete(
         Some(invoice_id) if !purchase.paid() && !invoice_id.chars().all(char::is_whitespace) => {
             invoice_id.clone()
         }
-        _ => return Some(finish(payments, &scope, visit, &base_url, id).await),
+        _ => {
+            let paid = Paid(&analytics, user.id);
+            return Some(finish(payments, &scope, visit, &base_url, id, paid).await);
+        }
     };
     match settle(payments, &scope, &purchase, &invoice_id, trace).await {
-        Settled::Done => Some(finish(payments, &scope, visit, &base_url, id).await),
+        Settled::Done => {
+            let paid = Paid(&analytics, user.id);
+            Some(finish(payments, &scope, visit, &base_url, id, paid).await)
+        }
         Settled::MoyasarError(why) => {
             let line = format!("[billing] settle failed: {why}");
             payments.log_error(&scope, COMPLETE_SWITCH, &line);
@@ -173,6 +201,9 @@ async fn complete(
     }
 }
 
+/// Who `track_event("credits_purchased")` names, for a paid purchase.
+struct Paid<'a>(&'a Analytics, i64);
+
 /// `purchase.reload.paid?` and the redirect with its flash.
 async fn finish(
     payments: &Payments,
@@ -180,17 +211,23 @@ async fn finish(
     visit: Visit,
     base_url: &str,
     id: i64,
+    Paid(analytics, user_id): Paid<'_>,
 ) -> Response {
     let buy = &payments.buy;
-    let reloaded = sqlx::query_as::<_, (String, i32)>(
-        "SELECT \"status\", \"credits\" FROM \"credit_purchases\" \
+    let reloaded = sqlx::query_as::<_, (String, i32, String)>(
+        "SELECT \"status\", \"credits\", \"pack\" FROM \"credit_purchases\" \
          WHERE \"credit_purchases\".\"id\" = $1 LIMIT 1",
     )
     .bind(id)
     .fetch_optional(buy.ledger.pool())
     .await;
     match reloaded {
-        Ok(Some((status, credits))) if status == "paid" => {
+        Ok(Some((status, credits, pack))) if status == "paid" => {
+            analytics.track(
+                user_id,
+                "credits_purchased",
+                serde_json::json!({"pack": pack, "credits": credits}),
+            );
             let text = buy
                 .site
                 .views

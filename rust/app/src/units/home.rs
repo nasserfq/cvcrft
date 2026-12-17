@@ -197,7 +197,7 @@ pub async fn serve(home: Arc<Home>, State(original): State<Original>, req: Reque
     {
         return response;
     }
-    original::proxy(State(original), req).await
+    original::fallback("home", "declined", State(original), req).await
 }
 
 /// `number_with_delimiter`: groups of three digits joined with `,` (`number.format.delimiter`,

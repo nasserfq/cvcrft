@@ -293,7 +293,7 @@ impl Reporter {
             "contexts": {"trace": {
                 "trace_id": scope.trace.trace_id(),
                 "span_id": scope.trace.root_span_id(),
-                "parent_span_id": null,
+                "parent_span_id": scope.trace.parent_span_id(),
                 "description": null,
                 "op": "http.server",
                 "status": null,

@@ -278,7 +278,7 @@ pub async fn serve(admin: Arc<Admin>, State(original): State<Original>, req: Req
         }
         None => {}
     }
-    original::proxy(State(original), req).await
+    original::fallback("admin", "declined", State(original), req).await
 }
 
 /// A request Rust answers: Rails' 401, or a page to render.

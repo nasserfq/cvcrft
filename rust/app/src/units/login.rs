@@ -180,7 +180,7 @@ pub fn render_for_fixtures(
 pub async fn serve(login: Arc<Login>, State(original): State<Original>, req: Request) -> Response {
     match login.answer(&req) {
         Some(response) => response,
-        None => original::proxy(State(original), req).await,
+        None => original::fallback("login", "declined", State(original), req).await,
     }
 }
 

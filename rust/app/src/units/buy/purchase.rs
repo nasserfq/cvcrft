@@ -157,7 +157,13 @@ pub async fn serve_purchase(
     {
         return response;
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "buy/purchase",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
 async fn purchase(
@@ -170,8 +176,7 @@ async fn purchase(
         || write.method != Method::POST
         || write.json_body
         || write.visit.format != Format::Html
-        || write.analytics_consent
-        || super::incoming_trace(headers)
+        || write.analytics.unknown()
     {
         return None;
     }
@@ -224,7 +229,10 @@ async fn purchase(
         .map_err(|why| eprintln!("front door: {PURCHASE_SWITCH}: rate limit: {why}"))
         .ok()??;
     let Write {
-        visit, base_url, ..
+        visit,
+        base_url,
+        analytics,
+        ..
     } = write;
     let locale = visit.locale;
     if count > LIMIT {
@@ -323,6 +331,11 @@ async fn purchase(
             return Some(payments.raised(&scope, PURCHASE_SWITCH, &visit, &error));
         }
     };
+    analytics.track(
+        user.id,
+        "credits_checkout_started",
+        serde_json::json!({"pack": pack, "credits": credits}),
+    );
     // `redirect_to purchase.checkout_url, allow_other_host: true`.
     match url
         .as_deref()
