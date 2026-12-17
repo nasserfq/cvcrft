@@ -260,6 +260,14 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   destroyed, 429), `CvImportJob` pushed with the id alone; a failed push is `fail_active!` (nothing to
   refund). The PDF is read by `rust/app/src/pdf_reader/` or the request goes to Rails. A change to
   `create`, `charge_key`, `fail_active!`, the job's arguments or `sidekiq_options` must change it too.
+- The same for the pending LinkedIn import (`rust/app/src/units/ai_writes/linkedin_import.rs`, switch
+  `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT`): billing off and no `linkedin_import` credit charge in the
+  ledger, `UsageGate.available?` (a free use left) before the row, then the row, `allow!` as a free use
+  or blocked (the row destroyed, 429), `LinkedinImportJob` with the id alone, `fail_active!` on a
+  failure after the row. Users billing is on for stay with Rails, which charges past the free
+  allowance (`overage:document_ai:<uid>:linkedin_import:<id>`), so LinkedIn import stays paid. The
+  pages (`new`, `show`: a redirect to the status page until completed) are
+  `rust/app/src/units/linkedin_pages.rs` (`RUST_ANYTHING_UNIT_LINKEDIN_PAGES`).
 - Pollers: `CvImportModal.jsx` 2 s, after 3 min "taking longer" + "Check again" and 10 s polls (never a
   false failure); LinkedIn `status.html.erb` via `SeeraProgress.poll` (180 s, then "Check again").
 - The Rust worker can run both jobs (`rust/app/src/worker/imports.rs`, switches
@@ -446,10 +454,13 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   id/amount/currency, then under `with_lock` grants credits (key `purchase:<id>`) and sets paid.
 - failed: `fail!` when Moyasar says expired/failed/canceled; only from pending.
 - Terminal: paid, failed. No sweeper: a pending row changes only when settle! sees a final invoice.
-- The Rust front door checks every Moyasar callback against these rules in shadow
-  (`rust/app/src/units/moyasar_callback.rs`): Rails settles, Rust re-reads the purchase and its
-  `purchase:<id>` entry and logs `moyasar shadow: DIFF` on a transition not listed here. Change both
-  together. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
+- The Rust front door settles Moyasar's callback itself (`POST /credits/moyasar/callback`,
+  `rust/app/src/units/buy/callback.rs`, switch `RUST_ANYTHING_UNIT_MOYASAR_CALLBACK`) with the same
+  `settle!` as the redirect: paid stays paid (no fetch), else the invoice fetched with the secret key,
+  `failed` from pending, or the `purchase:<id>` grant and `paid` under `FOR UPDATE`; `head :ok`, 503
+  on Moyasar's error. With that switch `original`, Rails settles and the shadow
+  (`rust/app/src/units/moyasar_callback.rs`) re-reads the purchase and its `purchase:<id>` entry and
+  logs `moyasar shadow: DIFF` on a transition not listed here. Change both together. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
 - The Rust front door can do `start!` (`POST /credits/purchase`, switch `RUST_ANYTHING_UNIT_CREDITS_PURCHASE`)
   and the redirect's `settle!` (`GET /credits/complete`, `RUST_ANYTHING_UNIT_CREDITS_COMPLETE`) in
   `rust/app/src/units/buy/purchase.rs`: the same pending insert, `failed` on any invoice error, and
@@ -458,7 +469,7 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   for each 500; `rust/app/src/effects/sentry_report.rs`, rust/README.md, Buying with Sentry), and the
   invoice calls carry an `http.client` span's trace headers. A request with an incoming Sentry trace
   stays with Rails. A paid invoice that does not match logs `[billing] invoice ... does not match` from
-  both. The callback is always Rails'. Change both together.
+  both. Change both together.
 
 ## Credit wallet and ledger
 
