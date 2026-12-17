@@ -234,7 +234,7 @@ module WorkerCrossCheck
     expect("A: SendOtpEmailJob routes to rust_default", RustJobRouting.queue_for("SendOtpEmailJob", "default", stopped) == "rust_default")
     expect("A: Coach::TurnJob routes to rust_coach", RustJobRouting.queue_for("Coach::TurnJob", "coach", stopped) == "rust_coach")
     expect("A: MatchJob routes to rust_default", RustJobRouting.queue_for("JobApplications::MatchJob", "default", stopped) == "rust_default")
-    expect("A: an unported class stays in its queue", RustJobRouting.queue_for("EmailLoadTestJob", "default", stopped) == "default")
+    expect("A: an unported class stays in its queue", RustJobRouting.queue_for("RailsOnlyJob", "default", stopped) == "default")
     expect("A: CvGeneratorJob routes to rust_default", RustJobRouting.queue_for("CvGeneratorJob", "default", stopped) == "rust_default")
     expect("A: off by default", RustJobRouting.queue_for("SendOtpEmailJob", "default", {}) == "default")
     expect("A: the switch's original", RustJobRouting.queue_for("SendOtpEmailJob", "rust_default",
@@ -242,8 +242,8 @@ module WorkerCrossCheck
 
     # A Rails job pushed by hand into rust_default (as if its switch went back to original):
     # the worker hands it back to default unchanged but for queue.
-    payload = { "retry" => true, "queue" => "rust_default", "wrapped" => "EmailLoadTestJob",
-                "args" => [ { "job_class" => "EmailLoadTestJob", "arguments" => [] } ],
+    payload = { "retry" => true, "queue" => "rust_default", "wrapped" => "RailsOnlyJob",
+                "args" => [ { "job_class" => "RailsOnlyJob", "arguments" => [] } ],
                 "class" => "Sidekiq::ActiveJob::Wrapper", "jid" => SecureRandom.hex(12),
                 "created_at" => 1, "enqueued_at" => 1 }
     Sidekiq.redis { |r| r.lpush("queue:rust_default", Sidekiq.dump_json(payload)) }
