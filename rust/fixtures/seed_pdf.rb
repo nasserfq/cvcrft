@@ -414,6 +414,12 @@ module RustSeedPdf
         add.("drawn-#{key}-#{template}", resume.(key, "template=#{template}"), en)
       end
     end
+    # The builder's download (Api::TranslationsController#export_pdf, the job run inline).
+    export = ->(key, query = nil) { "/api/export_pdf?resume_id=#{RESUMES.fetch(key)}#{"&#{query}" if query}" }
+    add.("drawn-export-default", export.(:sample), en)
+    add.("drawn-export-sidebar", export.(:sidebar, "template=infographic_light"), en)
+    add.("drawn-export-unknown-template", export.(:minimal, "template=no_such_style"), en)
+    add.("drawn-export-view", export.(:long, "view_in_browser=true"), en)
     cases
   end
 

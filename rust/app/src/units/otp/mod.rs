@@ -255,7 +255,7 @@ fn field<'a>(form: &'a [(&'static str, String)], name: &str) -> Option<&'a str> 
 /// `application/x-www-form-urlencoded` (charset UTF-8 at most), `key=value` pairs joined with `&`,
 /// each key one of `fields` written plainly and at most once, each value valid UTF-8 once
 /// decoded. `None` for anything else (Rails reads more shapes, or answers 400).
-fn read_form(
+pub(crate) fn read_form(
     headers: &HeaderMap,
     body: &[u8],
     fields: &[&'static str],

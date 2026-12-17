@@ -58,7 +58,8 @@ def request(base, kase)
 end
 
 def clear_rate_limits(cache_url)
-  sql = "DELETE FROM solid_cache_entries WHERE convert_from(key, 'UTF8') LIKE '%rate-limit:resumes:pdf:%'"
+  sql = "DELETE FROM solid_cache_entries WHERE convert_from(key, 'UTF8') LIKE '%rate-limit:resumes:pdf:%' " \
+        "OR convert_from(key, 'UTF8') LIKE '%rate-limit:api/translations:pdf:%'"
   system("psql", cache_url, "-X", "-q", "-c", sql, exception: true)
 end
 

@@ -306,7 +306,7 @@ fn params(write: &Write) -> Option<Params> {
 
 /// A `to_f` Rust and Ruby print the same after the clamp: digits, an optional point and up to
 /// four decimals (so none below 0.0001 but 0).
-fn plain_decimal(text: &str) -> Option<f64> {
+pub(super) fn plain_decimal(text: &str) -> Option<f64> {
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
     let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
     (!whole.is_empty()
@@ -320,7 +320,7 @@ fn plain_decimal(text: &str) -> Option<f64> {
 
 /// `job_description_error`: the model's first error on `job_description`, in English (no
 /// `activerecord` texts in config/locales; `i18n.fallbacks` is `[:en]`).
-fn job_description_error(text: &str) -> Option<&'static str> {
+pub(super) fn job_description_error(text: &str) -> Option<&'static str> {
     if writes::blank(Some(text)) {
         return Some("Job description can't be blank");
     }
@@ -532,12 +532,12 @@ async fn create(
 /// `ActiveSupport::JSON::Encoding.encode_without_escape`, the JSON gem's compact output with no
 /// HTML or U+2028/U+2029 escapes, which serde_json prints alike (`\b \t \n \f \r`, other
 /// control characters as lowercase `\u00xx`, floats as `0.7` and `1.0`).
-fn json_column(value: &Json) -> String {
+pub(super) fn json_column(value: &Json) -> String {
     serde_json::to_string(value).expect("a serde_json::Value always serializes")
 }
 
 /// An exception the action does not rescue, for a JSON request: PublicExceptions' JSON 500.
-fn server_error(ai: &AiWrites, visit: Visit, why: &str) -> Option<Response> {
+pub(super) fn server_error(ai: &AiWrites, visit: Visit, why: &str) -> Option<Response> {
     eprintln!("front door: {SWITCH}: {why}");
     ai.json(
         visit,
@@ -547,7 +547,7 @@ fn server_error(ai: &AiWrites, visit: Visit, why: &str) -> Option<Response> {
 }
 
 /// `CvGeneratorJob.perform_async(*args)`.
-async fn push(ai: &AiWrites, args: Vec<Json>, trace: &Trace) -> Result<(), String> {
+pub(super) async fn push(ai: &AiWrites, args: Vec<Json>, trace: &Trace) -> Result<(), String> {
     let options = sidekiq_options();
     let job = NativeJob {
         class: "CvGeneratorJob",
@@ -573,18 +573,22 @@ async fn reset_to_failed(pool: &sqlx::PgPool, id: i64) -> Result<(), sqlx::Error
 }
 
 /// A generation of the user's, as `set_cv_generation` finds it.
-struct Generation {
-    status: String,
-    job_description: Option<String>,
-    resume_id: Option<i64>,
+pub(super) struct Generation {
+    pub(super) status: String,
+    pub(super) job_description: Option<String>,
+    pub(super) resume_id: Option<i64>,
     /// `metadata` parsed in its stored order (`None` for SQL NULL).
-    metadata: Option<Map<String, Json>>,
+    pub(super) metadata: Option<Map<String, Json>>,
 }
 
 /// `status`, `job_description`, `resume_id`, `metadata::text`.
 type GenerationRow = (String, Option<String>, Option<i64>, Option<String>);
 
-async fn find(pool: &sqlx::PgPool, user_id: i64, id: i64) -> Result<Option<Generation>, String> {
+pub(super) async fn find(
+    pool: &sqlx::PgPool,
+    user_id: i64,
+    id: i64,
+) -> Result<Option<Generation>, String> {
     let row: Option<GenerationRow> = sqlx::query_as(
         "SELECT \"status\", \"job_description\", \"resume_id\", \"metadata\"::text \
          FROM \"cv_generations\" WHERE \"cv_generations\".\"user_id\" = $1 AND \"cv_generations\".\"id\" = $2 LIMIT 1",
@@ -608,7 +612,10 @@ async fn find(pool: &sqlx::PgPool, user_id: i64, id: i64) -> Result<Option<Gener
 
 /// The `metadata` column's text, parsed in its stored order: `None` for SQL NULL or JSON `null`,
 /// `Err` for anything but an object Rust prints back as Rails does.
-fn read_metadata(id: i64, text: Option<String>) -> Result<Option<Map<String, Json>>, String> {
+pub(super) fn read_metadata(
+    id: i64,
+    text: Option<String>,
+) -> Result<Option<Map<String, Json>>, String> {
     let Some(text) = text else {
         return Ok(None);
     };
@@ -943,7 +950,7 @@ async fn write_metadata(
 }
 
 /// An exception after the first write in an HTML action: Rails' 500 page.
-fn html_error(ai: &AiWrites, visit: &Visit) -> Response {
+pub(super) fn html_error(ai: &AiWrites, visit: &Visit) -> Response {
     crate::units::html::public_exception(
         StatusCode::INTERNAL_SERVER_ERROR,
         &ai.error_page,
@@ -996,7 +1003,7 @@ async fn cancel(ai: &AiWrites, write: Write, user_id: i64, id: i64) -> Option<Re
 }
 
 /// `value.presence` is nil: null, false, or blank text.
-fn is_blank_json(value: &Json) -> bool {
+pub(super) fn is_blank_json(value: &Json) -> bool {
     match value {
         Json::Null | Json::Bool(false) => true,
         Json::String(text) => writes::blank(Some(text)),

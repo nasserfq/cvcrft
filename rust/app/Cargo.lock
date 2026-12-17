@@ -1732,6 +1732,7 @@ dependencies = [
  "redis",
  "regex",
  "reqwest",
+ "ring",
  "rustls",
  "rustls-native-certs",
  "serde_json",

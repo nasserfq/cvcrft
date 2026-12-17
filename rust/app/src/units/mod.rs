@@ -12,17 +12,20 @@ pub mod admin;
 pub mod ai_tools;
 pub mod ai_writes;
 pub mod app_page;
+pub mod apple;
 pub mod billing;
 pub mod buy;
 pub mod cable;
 pub mod coach;
 pub mod credits;
 pub mod cv_generation_pdf;
+pub mod export_pdf;
 pub mod google;
 pub mod home;
 pub mod html;
 pub mod imports;
 pub mod json_api;
+pub mod linkedin;
 pub mod linkedin_writes;
 pub mod login;
 pub mod logout;
@@ -31,6 +34,7 @@ pub mod multipart;
 pub mod my_jobs;
 pub mod otp;
 pub mod pages;
+pub mod resume_ats;
 pub mod resume_drafts;
 pub mod resume_edit;
 pub mod resume_index;
@@ -43,6 +47,7 @@ pub mod resumes;
 pub mod robots;
 pub mod seo;
 pub mod sitemap;
+pub mod social;
 pub mod trailing_slash;
 pub mod writes;
 
@@ -237,6 +242,68 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", google::SWITCH),
         }
     }
+    // Apple sign-in (both OmniAuth phases, the form_post bounce, the callback action) and LinkedIn
+    // sign-in: on only where Rails has the provider on, otherwise Rails has no route for them.
+    if on(apple::SWITCH) {
+        let databases = crate::effects::pg::Databases::from_env();
+        let loaded = site().and_then(|site| {
+            apple::Apple::load(root, site, databases, |name| std::env::var(name).ok())
+        });
+        match loaded {
+            Ok(Some(apple)) => {
+                let apple = Arc::new(apple);
+                let (request, form_post) = (apple.clone(), apple.clone());
+                router = router
+                    .route(
+                        apple::REQUEST_PATH,
+                        any(move |state, req| apple::serve_request(request.clone(), state, req)),
+                    )
+                    .route(
+                        apple::FORM_POST_PATH,
+                        any(move |state, req| {
+                            apple::serve_form_post(form_post.clone(), state, req)
+                        }),
+                    )
+                    .route(
+                        apple::CALLBACK_PATH,
+                        any(move |state, req| apple::serve_callback(apple.clone(), state, req)),
+                    );
+            }
+            Ok(None) => eprintln!(
+                "front door: {}: Apple sign-in is not set up (APPLE_* blank), Rails has no route",
+                apple::SWITCH
+            ),
+            Err(why) => eprintln!("front door: {} off: {why}", apple::SWITCH),
+        }
+    }
+    if on(linkedin::SWITCH) {
+        let databases = crate::effects::pg::Databases::from_env();
+        let loaded = site().and_then(|site| {
+            linkedin::Linkedin::load(root, site, databases, |name| std::env::var(name).ok())
+        });
+        match loaded {
+            Ok(Some(linkedin)) => {
+                let linkedin = Arc::new(linkedin);
+                let request = linkedin.clone();
+                router = router
+                    .route(
+                        linkedin::REQUEST_PATH,
+                        any(move |state, req| linkedin::serve_request(request.clone(), state, req)),
+                    )
+                    .route(
+                        linkedin::CALLBACK_PATH,
+                        any(move |state, req| {
+                            linkedin::serve_callback(linkedin.clone(), state, req)
+                        }),
+                    );
+            }
+            Ok(None) => eprintln!(
+                "front door: {}: LinkedIn sign-in is not set up (LINKEDIN_* blank), Rails has no route",
+                linkedin::SWITCH
+            ),
+            Err(why) => eprintln!("front door: {} off: {why}", linkedin::SWITCH),
+        }
+    }
     if on(resumes::SWITCH) {
         match site().and_then(|site| resumes::Resumes::load(root, site, db.clone())) {
             Ok(resumes) => {
@@ -342,6 +409,19 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 }
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_drafts::SWITCH),
+        }
+    }
+    if on(resume_ats::SWITCH) {
+        match site().and_then(|site| resume_ats::ResumeAts::load(site, db.clone(), writer.clone()))
+        {
+            Ok(ats) => {
+                let ats = Arc::new(ats);
+                router = router.route(
+                    resume_ats::PATH,
+                    any(move |state, req| resume_ats::serve(ats.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", resume_ats::SWITCH),
         }
     }
     if on(resume_items::SWITCH) {
@@ -507,9 +587,18 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     let analysis_on = on(ai_writes::cv_analysis::SWITCH);
     let coach_writes_on = on(ai_writes::coach::SWITCH);
     let apply_writes_on = on(ai_writes::apply::SWITCH);
+    let drafts_on = on(ai_writes::generation_writes::DRAFTS_SWITCH);
+    let destroy_on = on(ai_writes::generation_writes::DESTROY_SWITCH);
     let mut ai_writes: Option<Arc<ai_writes::AiWrites>> = None;
     let mut templates: Option<Arc<ai_writes::generations::Templates>> = None;
-    if translate_on || generate_on || import_on || analysis_on || coach_writes_on || apply_writes_on
+    if translate_on
+        || generate_on
+        || import_on
+        || analysis_on
+        || coach_writes_on
+        || apply_writes_on
+        || drafts_on
+        || destroy_on
     {
         let loaded = site().and_then(|site| {
             ai_writes::AiWrites::load(
@@ -544,6 +633,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             }
         }
     }
+    let generation_writes = ai_writes.clone();
     let generate = ai_writes.clone().zip(templates);
     if let Some(tools) = &tools {
         for path in ai_tools::PATHS {
@@ -835,6 +925,22 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", resume_pdf::SWITCH),
         }
     }
+    if on(export_pdf::SWITCH) {
+        let env = |name: &str| std::env::var(name).ok();
+        let databases = crate::effects::pg::Databases::from_env();
+        match site().and_then(|site| {
+            export_pdf::ExportPdf::load(root, site, db.clone(), writer.clone(), &databases, &env)
+        }) {
+            Ok(export) => {
+                let export = Arc::new(export);
+                router = router.route(
+                    export_pdf::PATH,
+                    any(move |state, req| export_pdf::serve(export.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", export_pdf::SWITCH),
+        }
+    }
     if on(cv_generation_pdf::SWITCH) {
         match site()
             .and_then(|site| cv_generation_pdf::CvGenerationPdf::load(root, site, db.clone()))
@@ -856,5 +962,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     if on(trailing_slash::SWITCH) {
         router = router.layer(axum::middleware::from_fn(trailing_slash::redirect));
     }
+    // A layer, so the routes behind it keep `/cv_generations/{id}` and its actions.
+    router = ai_writes::generation_writes::wire(router, generation_writes, drafts_on, destroy_on);
     router
 }

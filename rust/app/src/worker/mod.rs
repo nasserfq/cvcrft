@@ -29,11 +29,11 @@ pub mod routing;
 
 mod analysis;
 mod bedrock;
-mod builder_pdf;
+pub(crate) mod builder_pdf;
 mod coach;
 mod cron;
 mod email;
-mod generation;
+pub(crate) mod generation;
 mod imports;
 mod jobs;
 mod ses;

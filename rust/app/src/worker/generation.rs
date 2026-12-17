@@ -298,7 +298,7 @@ pub(super) fn pdf_safe(text: &str) -> bool {
 
 /// `name.to_s.parameterize.presence&.then { "#{slug}_resume.pdf" } || "resume.pdf"`; `None`
 /// when `I18n.transliterate` would spell a character in Latin letters (Rails decides then).
-pub(super) fn pdf_filename(name: Option<&str>) -> Option<String> {
+pub(crate) fn pdf_filename(name: Option<&str>) -> Option<String> {
     let name = name.unwrap_or("");
     let latin = |c: char| {
         ('\u{c0}'..='\u{17f}').contains(&c)
@@ -343,7 +343,7 @@ pub(super) fn encode64(bytes: &[u8]) -> String {
 
 /// `AtsPdfGenerator.unique_pdf_path` and Prawn's write: `tmp/pdfs/generated` under the Rails
 /// root, PDFs older than a day there deleted, the PDF under a new UUID.
-pub(super) fn write_pdf(root: &Path, pdf: &[u8]) -> Result<PathBuf, Failure> {
+pub(crate) fn write_pdf(root: &Path, pdf: &[u8]) -> Result<PathBuf, Failure> {
     let dir = root.join("tmp/pdfs/generated");
     let io = |e: std::io::Error| Failure::new("SystemCallError", e.to_string());
     std::fs::create_dir_all(&dir).map_err(io)?;
@@ -378,14 +378,14 @@ fn decode_skill_names(raw: Option<String>) -> Result<Value, String> {
 }
 
 /// A skill row.
-pub(super) struct SkillRow {
+pub(crate) struct SkillRow {
     pub name: Option<String>,
     pub category: Option<String>,
     pub skill_names: Result<Value, String>,
 }
 
 /// An education row.
-pub(super) struct EducationRow {
+pub(crate) struct EducationRow {
     pub degree: Option<String>,
     pub institution: Option<String>,
     pub start_date: Option<String>,
@@ -396,7 +396,7 @@ pub(super) struct EducationRow {
 
 /// A saved résumé and its associations, each in the order Active Record loads them (the same
 /// `WHERE resume_id = $1`, no `ORDER BY`).
-pub(super) struct SavedResume {
+pub(crate) struct SavedResume {
     pub user_id: Option<i64>,
     pub resume: Resume,
     pub skills: Vec<SkillRow>,
@@ -406,7 +406,7 @@ pub(super) struct SavedResume {
 }
 
 /// `Resume.find_by(id:)` (and `user_id:` when given) with what the PDF jobs read.
-pub(super) async fn saved_resume(
+pub(crate) async fn saved_resume(
     db: &PgPool,
     id: i64,
     user_id: Option<i64>,

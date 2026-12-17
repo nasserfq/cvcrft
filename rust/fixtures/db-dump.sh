@@ -20,3 +20,5 @@ ruby rust/fixtures/linkedin_writes.rb dump
 ruby rust/fixtures/upload_writes.rb dump
 # The Coach and Seera Apply writes' rows with their decrypted text, rate limits and jobs (fixtures/coach_writes.rb).
 ruby rust/fixtures/coach_writes.rb dump
+# The CV generation draft and delete writes, ATS optimization and PDF export cases (fixtures/cvgen_writes.rb).
+ruby rust/fixtures/cvgen_writes.rb dump

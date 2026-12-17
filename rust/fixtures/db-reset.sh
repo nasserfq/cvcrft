@@ -28,6 +28,8 @@ ruby rust/fixtures/linkedin_writes.rb reset
 ruby rust/fixtures/upload_writes.rb reset
 # The Coach and Seera Apply writes' users, chats, messages, rate limits and jobs (fixtures/coach_writes.rb).
 ruby rust/fixtures/coach_writes.rb reset
+# The CV generation draft and delete writes, ATS optimization and PDF export cases (fixtures/cvgen_writes.rb).
+ruby rust/fixtures/cvgen_writes.rb reset
 # seed_coach.rb clears Rails.cache, which takes the landing's fragments seed.rb rendered with it.
 RAILS_LOG_LEVEL=error rust/rails-server --runner rust/fixtures/seed.rb --warm-home
 url="${DATABASE_URL%/}"
