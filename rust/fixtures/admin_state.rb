@@ -12,7 +12,8 @@
 # test page and its monitor print them): every `queue:*` list, `queues`, `retry`, `dead`,
 # `schedule`, `stat:processed` and `stat:failed` go, then `queues` lists `default` and `mailers`
 # (one job in it), with fixed counters. Dump: those, the jobs the load test enqueued, and the rows the admin
-# write cases touch (seed.rb's :empty user and résumé, the rows created past its NEXT_IDS).
+# write cases touch (seed.rb's :empty user and résumé, the rows created past its NEXT_IDS, seed_pdf.rb's AI
+# generations, which the PDF redraw rewrites).
 require_relative "otp_state"
 
 module AdminState
@@ -23,6 +24,10 @@ module AdminState
   CREATED = { "resumes" => 3_000_000_500, "work_experiences" => 3_000_001_500, "skills" => 3_000_002_500,
               "educations" => 3_000_003_500, "certifications" => 3_000_004_500, "languages" => 3_000_005_500,
               "ai_translations" => 3_000_007_500 }.freeze
+  # seed_pdf.rb's AI generations, which POST /admin/cv_generations/regenerate_all_pdfs redraws (those
+  # with generated data): their metadata in stored order, the bytes of a redrawn PDF (Rust's differ
+  # from Prawn's, rust/README.md CV PDFs), its size and time left out.
+  PDF_GENERATIONS = (3_000_008_201..3_000_008_299)
   # A mail job left in the `mailers` queue (stop_test clears it).
   MAILER_JOB = JSON.generate(
     "retry" => true, "queue" => "mailers", "wrapped" => "ActionMailer::MailDeliveryJob",
@@ -69,6 +74,9 @@ module AdminState
                     WHEN t < timestamp '2026-11-02' THEN to_char(t, 'YYYY-MM-DD"T"HH24:MI:SS.US')
                     ELSE 'written' END
       $$;
+      CREATE FUNCTION pg_temp.pdf_ts(t timestamp) RETURNS text LANGUAGE sql AS $$
+        SELECT CASE WHEN t < timestamp '2026-12-02' THEN to_char(t, 'YYYY-MM-DD"T"HH24:MI:SS') ELSE 'written' END
+      $$;
       SELECT 'users ' || count(*) || ' test=' || count(*) FILTER (WHERE email LIKE '%test%') FROM users;
       SELECT 'user ' || (to_jsonb(u) - 'encrypted_password' - 'created_at' - 'updated_at'
                || jsonb_build_object('updated_at', pg_temp.ts(updated_at)))::text
@@ -80,6 +88,14 @@ module AdminState
         end.join("\n")}
       SELECT 'cv_generations ' || (to_jsonb(x) - 'created_at' - 'updated_at' || jsonb_build_object('updated_at', pg_temp.ts(updated_at)))::text
         FROM cv_generations x WHERE id BETWEEN 3000006001 AND 3000006006 ORDER BY id;
+      SELECT 'pdf generation ' || g.id || ' ' || coalesce(pg_temp.pdf_ts(g.updated_at), '') || ' ' || coalesce((
+               SELECT string_agg(e.key || '=' || CASE
+                        WHEN e.key IN ('pdf_data', 'pdf_size', 'pdf_generated_at') AND g.updated_at > timestamp '2026-12-02'
+                          THEN 'redrawn'
+                        WHEN e.key = 'pdf_data' THEN md5(e.value::text)
+                        ELSE e.value::text END, ' ' ORDER BY e.n)
+               FROM json_each(g.metadata) WITH ORDINALITY AS e(key, value, n)), 'NULL')
+        FROM cv_generations g WHERE g.id BETWEEN #{PDF_GENERATIONS.begin} AND #{PDF_GENERATIONS.end} ORDER BY g.id;
     SQL
     puts out
   end

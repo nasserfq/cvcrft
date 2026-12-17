@@ -93,6 +93,9 @@ module RustSeed
   AI_TRANSLATIONS = [ 3_000_007_001, 3_000_007_002 ].freeze
   # The recording's dummy admin credentials (rust/rails-server).
   ADMIN_AUTH = "Basic #{Base64.strict_encode64('rust-admin:rust-record-admin')}"
+  # The recording's dummy test login (rust/rails-server); otp_state.rb fills the limited visitor's counter.
+  TEST_LOGIN_TOKEN = "rust-record-test-login-not-a-secret"
+  TEST_LOGIN_LIMITED_IP = "198.51.100.70"
 
   module_function
 
@@ -981,6 +984,12 @@ module RustSeed
     write.("email-start-defaults", "#{load_test}/start_test")
     write.("email-stop", "#{load_test}/stop_test")
     write.("email-stop-no-auth", "#{load_test}/stop_test", headers: headers.except("Authorization"))
+    # Every AI generation's PDF redrawn (seed_pdf.rb's :redraw; the rest have no generated data). Last
+    # of the group: the cases after it never read seed_pdf.rb's generations. Rails keeps the first two.
+    regenerate = "/admin/cv_generations/regenerate_all_pdfs"
+    write.("regenerate-pdfs-no-auth", regenerate, headers: headers.except("Authorization"))
+    write.("regenerate-pdfs-bad-token", regenerate, body: "authenticity_token=nope")
+    write.("regenerate-pdfs", regenerate)
 
     write.("language-destroy", "/admin/languages/#{NEXT_IDS['languages']}", method: "delete", fields: { "_method" => "delete" }, group: 99)
     write.("cv-generation-destroy", "/admin/cv_generations/#{CV_GENERATIONS.last}", method: "delete", fields: { "_method" => "delete" },
@@ -1080,6 +1089,7 @@ module RustSeed
     add.("login-post", "/login", method: "POST")
     logout_cases(add)
     otp_cases(add, anonymous, csrf)
+    test_login_cases(add, anonymous, csrf)
     cases
   end
 
@@ -1205,6 +1215,54 @@ module RustSeed
             ip: "198.51.100.63")
     verify.("verify-otp-bad-token", { "authenticity_token" => "x", "email" => "wrong@#{d}", "otp_code" => "1" }, ip: "198.51.100.64")
     verify.("verify-otp-signed-in", { "email" => "wrong@#{d}", "otp_code" => "1" }, ip: "198.51.100.64", cookie: signed_in(:ar))
+  end
+
+  # /test-login (rust/app/src/units/test_login.rs), on in the recording with rust/rails-server's dummy
+  # TEST_LOGIN_TOKEN and TEST_USER_EMAIL (test-login@otp.rust.test, which rust/fixtures/otp_state.rb
+  # removes before every start and prints after every request). The page is a read; the POSTs write
+  # (the rate limit, the user and their consent), so they run with the writes (`write-90-`), in order,
+  # each from its own visitor (X-Forwarded-For, TEST-NET-2) but the limited one, whose counter
+  # otp_state.rb fills.
+  def test_login_cases(add, anonymous, csrf)
+    real = Base64.urlsafe_decode64(csrf)
+    pad = Digest::SHA256.digest("rust-record-pad")
+    global = OpenSSL::HMAC.digest("SHA256", real, "!real_csrf_token")
+    token = Base64.urlsafe_encode64(pad + pad.bytes.zip(global.bytes).map { |a, b| (a ^ b).chr }.join, padding: false)
+    page = { "Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }
+    form = page.merge("Content-Type" => "application/x-www-form-urlencoded")
+    session = anonymous.()
+    secret = TEST_LOGIN_TOKEN
+    number = 0
+    post = lambda do |name, fields, ip:, cookie: session, headers: {}|
+      body = URI.encode_www_form({ "authenticity_token" => token }.merge(fields).compact)
+      add.(format("write-90-test-login-%02d-%s", number += 1, name), "/test-login", method: "POST", cookie: cookie, body: body,
+           headers: form.merge("X-Forwarded-For" => ip).merge(headers))
+    end
+
+    add.("test-login-page", "/test-login", cookie: session, headers: page)
+    add.("test-login-page-new-session", "/test-login", headers: page)
+    add.("test-login-page-en", "/test-login?locale=en", cookie: session, headers: page)
+    add.("test-login-page-accept-html", "/test-login", cookie: session, headers: { "Accept" => "text/html" })
+    add.("test-login-page-head", "/test-login", cookie: session, method: "HEAD")
+    # Rails keeps these.
+    add.("test-login-page-signed-in", "/test-login", cookie: signed_in(:ar), headers: page)
+    add.("test-login-page-flash", "/test-login", cookie: anonymous.("flash" => { "discard" => [], "flashes" => { "notice" => "Hi" } }),
+         headers: page)
+    add.("test-login-page-query", "/test-login?token=#{secret}", cookie: session, headers: page)
+
+    post.("wrong", { "token" => "not-the-token" }, ip: "198.51.100.71")
+    post.("wrong-en", { "token" => secret[0..-2] }, ip: "198.51.100.72", cookie: "#{session}; locale=en")
+    post.("no-token", {}, ip: "198.51.100.73")
+    post.("ok", { "token" => secret }, ip: "198.51.100.74")
+    post.("ok-again", { "token" => secret }, ip: "198.51.100.75", cookie: anonymous.("user_return_to" => "/resumes"))
+    post.("limited", { "token" => secret }, ip: TEST_LOGIN_LIMITED_IP)
+    post.("header-token", { "authenticity_token" => nil, "token" => "nope" }, ip: "198.51.100.76", headers: { "X-CSRF-Token" => token })
+    post.("accept-html", { "token" => "nope" }, ip: "198.51.100.77", headers: { "Accept" => "text/html" })
+    # Rails keeps these.
+    post.("bad-csrf", { "authenticity_token" => "x", "token" => secret }, ip: "198.51.100.78")
+    post.("signed-in", { "token" => secret }, ip: "198.51.100.78", cookie: signed_in(:ar))
+    post.("json", { "token" => "nope" }, ip: "198.51.100.79", headers: { "Accept" => "application/json" })
+    post.("other-field", { "token" => "nope", "commit" => "Go" }, ip: "198.51.100.79")
   end
 end
 

@@ -32,6 +32,8 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
 use super::{AiWrites, Busy, Refusal, Throttle, Trace, Usage, consume, remaining};
+
+pub(super) mod inline;
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
@@ -832,7 +834,8 @@ async fn regenerate(
         .ok()?
         > 0
     {
-        return None;
+        // A free use left: the job runs in the request (`inline`), or Rails runs it.
+        return inline::regenerate(ai, write, user_id, id, refusal, generation).await;
     } else {
         Regeneration::Blocked
     };

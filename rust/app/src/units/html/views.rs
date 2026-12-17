@@ -185,6 +185,10 @@ const TEMPLATES: &[(&str, &str)] = &[
         "shared/_theme_boot.html",
         include_str!("../../templates/shared/_theme_boot.html"),
     ),
+    (
+        "test_logins/show.html",
+        include_str!("../../templates/test_logins/show.html"),
+    ),
 ];
 
 /// `ApplicationHelper::SITE_URL`.

@@ -1,0 +1,452 @@
+//! `/test-login`: TestLoginsController (packs/accounts/app/controllers/test_logins_controller.rb,
+//! `TestLogin` in packs/accounts/app/services/test_login.rb): the one test account signs in with
+//! the `TEST_LOGIN_TOKEN` secret instead of an emailed code.
+//!
+//! On only while `TestLogin.enabled?` (a `TEST_LOGIN_TOKEN` of 32+ characters and a
+//! `TEST_USER_EMAIL`, read at start as the deploy sets them); otherwise no route is taken and Rails
+//! answers its `head :not_found`. Then, for a visitor who is not signed in:
+//!
+//! - `GET /test-login` (`show`): the token form (`show.html.erb`, `layout false`), `no-store`.
+//! - `POST /test-login` (`create`), after the forgery check (a failure is Rails'): `rate_limit`
+//!   `test-login-ip` (5 per 10 minutes per `request.remote_ip`, in Solid Cache; past it the form
+//!   again with "too many attempts", 429), then `TestLogin.valid_token?` (a constant-time compare
+//!   of the SHA-256 digests, as `ActiveSupport::SecurityUtils.secure_compare` of the hex digests):
+//!   a wrong token is the form with "that token didn't work", 401, and a warning in the log; the
+//!   right one is `find_or_create_otp_user(TestLogin.email)`, `record_privacy_consent!` when the
+//!   user has none, Devise's `sign_in` on the session and the redirect to `/resumes/new`. No
+//!   analytics event: the page and the action track nothing, as in Rails.
+//!
+//! Rails keeps signed-in visitors, sessions with a flash or a return path on the page, other query
+//! keys, an `Accept` the page would not answer as HTML, a body Rust does not read as Rack does, and
+//! an email `TestLogin.email` would read otherwise (not ASCII, not an address `find_or_create_by!`
+//! would save): the unit stays off then. Everything that could send a request to Rails is decided
+//! before the rate limit's write. The token is never logged.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use axum::body::Bytes;
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::Response;
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
+
+use super::html::{self, Site, Visit};
+use super::otp::verify::{devise_password, sign_up_name};
+use super::otp::{Posted, privacy_policy_version, read_body, valid_email};
+use crate::effects::pg::{Databases, timestamp};
+use crate::effects::solid_cache::{self, namespaced};
+use crate::original::{self, Original};
+
+/// Kill switch: `RUST_ANYTHING_UNIT_TEST_LOGIN=original` leaves `/test-login` to Rails.
+pub const SWITCH: &str = "RUST_ANYTHING_UNIT_TEST_LOGIN";
+
+pub const PATH: &str = "/test-login";
+
+/// `TestLogin::MIN_TOKEN_LENGTH`.
+const MIN_TOKEN_LENGTH: usize = 32;
+/// `rate_limit to: 5, within: 10.minutes, name: "test-login-ip"`.
+const LIMIT: i64 = 5;
+const WITHIN: Duration = Duration::from_secs(600);
+/// `Rails.env`, the cache's namespace (config/cache.yml).
+const RAILS_ENV: &str = "production";
+/// `no_store`.
+const NO_STORE: &str = "no-store";
+/// `new_resume_path`.
+const NEW_RESUME_PATH: &str = "/resumes/new";
+/// The form's fields.
+const FIELDS: [&str; 2] = ["authenticity_token", "token"];
+/// The texts the page prints, checked at start for both locales.
+const TEXTS: [&str; 7] = [
+    "ux_i18n.test_login.title",
+    "ux_i18n.test_login.token",
+    "ux_i18n.test_login.invalid",
+    "ux_i18n.auth.too_many_attempts",
+    "auth.login_title",
+    "site.name",
+    "social_auth.default_name",
+];
+
+/// A `create` Rust answers, as read before the first write.
+struct Plan {
+    visit: Visit,
+    base: String,
+    remote_ip: String,
+    /// `params[:token].to_s`.
+    given: String,
+    /// The `test-login-ip` counter's key.
+    key: String,
+}
+
+pub struct TestLogin {
+    site: Arc<Site>,
+    db: Databases,
+    /// `Digest::SHA256.digest(TestLogin.token)`: only the digest is kept.
+    token_digest: [u8; 32],
+    /// `TestLogin.email`.
+    email: String,
+    /// `PrivacyPolicy::VERSION`.
+    privacy_policy_version: String,
+    /// public/500.html, what Rails sends when the action raises.
+    error_page: Bytes,
+}
+
+/// Why `load` refuses when the test login is not set up: not a port problem, so not logged as `off:`.
+pub const NOT_SET_UP: &str = "the test login is not set up (TEST_LOGIN_TOKEN, TEST_USER_EMAIL)";
+
+impl TestLogin {
+    /// `Err` (the unit stays off, Rails answers) when the test login is off
+    /// (`TestLogin.enabled?` false) or set up in a way this port does not read as Rails does.
+    pub fn load(
+        root: &Path,
+        site: Arc<Site>,
+        db: Databases,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, String> {
+        let token = env("TEST_LOGIN_TOKEN").unwrap_or_default();
+        // `ENV.fetch("TEST_USER_EMAIL", "").strip.downcase`, for ASCII only.
+        let raw_email = env("TEST_USER_EMAIL").unwrap_or_default();
+        if !raw_email.is_ascii() || raw_email.contains('\0') {
+            return Err("TEST_USER_EMAIL is not plain ASCII".into());
+        }
+        let email = raw_email
+            .trim_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r'])
+            .to_ascii_lowercase();
+        if token.chars().count() < MIN_TOKEN_LENGTH || email.is_empty() {
+            return Err(NOT_SET_UP.into());
+        }
+        if !valid_email(&email) {
+            return Err("TEST_USER_EMAIL is not an address User would save".into());
+        }
+        if env("RAILS_ENV").as_deref() != Some(RAILS_ENV) {
+            return Err("RAILS_ENV is not production: the rate limit counts elsewhere".into());
+        }
+        for locale in ["ar", "en"] {
+            for key in TEXTS {
+                site.views.text(locale, key)?;
+            }
+        }
+        let path = root.join("public/500.html");
+        let error_page = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Self {
+            site,
+            db,
+            token_digest: Sha256::digest(token.as_bytes()).into(),
+            email,
+            privacy_policy_version: privacy_policy_version(root)?,
+            error_page: Bytes::from(error_page),
+        })
+    }
+
+    /// `TestLogin.valid_token?(given)`: the digests compared in constant time.
+    fn valid_token(&self, given: &str) -> bool {
+        let given: [u8; 32] = Sha256::digest(given.as_bytes()).into();
+        bool::from(given.ct_eq(&self.token_digest))
+    }
+
+    /// `render :show, locals: { error: }, status:`.
+    fn form(&self, visit: Visit, error: Option<String>, status: StatusCode) -> Option<Response> {
+        let form_token = visit.form_token(PATH, "post")?;
+        let context = visit.context(minijinja::context! {
+            error => error,
+            form_token => form_token,
+        });
+        let body = self
+            .site
+            .views
+            .render("test_logins/show.html", context)
+            .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
+            .ok()?;
+        visit.respond_page_status(&self.site, body, NO_STORE, status)
+    }
+
+    fn server_error(&self, visit: &Visit) -> Response {
+        html::public_exception(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &self.error_page,
+            false,
+            Some(visit.request_id()),
+            visit.started(),
+        )
+    }
+
+    /// `show`: the form, for a visitor `Visit::read` serves.
+    fn show(&self, req: &Request) -> Option<Response> {
+        let visit = Visit::read(req, self.site.keys())?;
+        self.form(visit, None, StatusCode::OK)
+    }
+
+    /// What `create` needs, read before anything is written. `None`: Rails answers.
+    fn plan(&self, req: &Request, body: &[u8]) -> Option<Plan> {
+        let posted = Posted::read_with(
+            req,
+            body,
+            PATH,
+            &FIELDS,
+            &self.site,
+            Visit::read_anonymous_form,
+        )?;
+        let given = posted.param("token").unwrap_or("").to_string();
+        let key = namespaced(
+            RAILS_ENV,
+            &format!("rate-limit:test_logins:test-login-ip:{}", posted.remote_ip),
+        )?;
+        let Posted {
+            mut visit,
+            base,
+            remote_ip,
+            ..
+        } = posted;
+        // The form a failure renders prints the request's `Vary`: decided before any write.
+        visit.render_html_from_form(req.headers())?;
+        Some(Plan {
+            visit,
+            base,
+            remote_ip,
+            given,
+            key,
+        })
+    }
+
+    /// `create`, from the rate limit on. `None` (Rails answers) only while nothing is written.
+    async fn create(&self, plan: Plan) -> Option<Response> {
+        let Plan {
+            mut visit,
+            base,
+            remote_ip,
+            given,
+            key,
+        } = plan;
+        let count = self
+            .count(&key)
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: rate limit: {why}"))
+            .ok()??;
+        if count > LIMIT {
+            let text = self.text(visit.locale, "ux_i18n.auth.too_many_attempts");
+            return self.form(visit, Some(text), StatusCode::TOO_MANY_REQUESTS);
+        }
+        if !self.valid_token(&given) {
+            eprintln!("front door: {SWITCH}: [test-login] rejected token from ip={remote_ip}");
+            let text = self.text(visit.locale, "ux_i18n.test_login.invalid");
+            return self.form(visit, Some(text), StatusCode::UNAUTHORIZED);
+        }
+        match self.sign_up(visit.locale).await {
+            Ok((id, encrypted_password)) => {
+                visit.sign_in_user(id, &encrypted_password);
+                eprintln!("front door: {SWITCH}: [test-login] signed in test user id={id}");
+                let mut response =
+                    visit.redirect(&self.site, &format!("{base}{NEW_RESUME_PATH}"))?;
+                response
+                    .headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_STORE));
+                Some(response)
+            }
+            Err(why) => {
+                // Not rescued in the action: Rails' 500 page.
+                eprintln!("front door: {SWITCH}: signing in the test user: {why}");
+                Some(self.server_error(&visit))
+            }
+        }
+    }
+
+    fn text(&self, locale: &str, key: &str) -> String {
+        self.site.views.text(locale, key).unwrap_or_default()
+    }
+
+    /// The `test-login-ip` increment. `Ok(None)` when its entry holds what Rust cannot read.
+    async fn count(&self, key: &str) -> Result<Option<i64>, sqlx::Error> {
+        let mut tx = self.db.cache().begin().await?;
+        match solid_cache::increment(&mut tx, key, WITHIN, SystemTime::now()).await? {
+            Some(count) => {
+                tx.commit().await?;
+                solid_cache::track_writes(self.db.cache(), 1);
+                Ok(Some(count))
+            }
+            None => {
+                tx.rollback().await?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// `find_or_create_otp_user(TestLogin.email)`, then `record_privacy_consent!` unless the user
+    /// accepted the policy already: the user's id and `encrypted_password` (Warden's salt).
+    async fn sign_up(&self, locale: &str) -> Result<(i64, String), String> {
+        let db = self.db.primary();
+        let (id, encrypted_password, accepted) = match self.find_user().await? {
+            Some(user) => user,
+            None => {
+                let name = sign_up_name(&self.email)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| self.text(locale, "social_auth.default_name"));
+                let encrypted_password = tokio::task::spawn_blocking(devise_password)
+                    .await
+                    .map_err(|e| e.to_string())??;
+                let now = timestamp(SystemTime::now());
+                let created: Option<i64> = sqlx::query_scalar(
+                    "INSERT INTO \"users\" (\"email\", \"name\", \"created_at\", \"updated_at\", \
+                     \"encrypted_password\") VALUES ($1, $2, $3::timestamp, $3::timestamp, $4) \
+                     ON CONFLICT (\"email\") DO NOTHING RETURNING \"id\"",
+                )
+                .bind(&self.email)
+                .bind(&name)
+                .bind(&now)
+                .bind(&encrypted_password)
+                .fetch_optional(db)
+                .await
+                .map_err(|e| e.to_string())?;
+                match created {
+                    Some(id) => (id, encrypted_password, false),
+                    // Another sign-in created the account at the same moment.
+                    None => self
+                        .find_user()
+                        .await?
+                        .ok_or_else(|| "the new user is gone".to_string())?,
+                }
+            }
+        };
+        if !accepted {
+            sqlx::query(
+                "UPDATE \"users\" SET \"privacy_accepted_at\" = $1::timestamp, \
+                 \"privacy_policy_version\" = $2 WHERE \"users\".\"id\" = $3",
+            )
+            .bind(timestamp(SystemTime::now()))
+            .bind(&self.privacy_policy_version)
+            .bind(id)
+            .execute(db)
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+        Ok((id, encrypted_password))
+    }
+
+    /// The user, its `encrypted_password` and whether `privacy_accepted_at` is set.
+    async fn find_user(&self) -> Result<Option<(i64, String, bool)>, String> {
+        sqlx::query_as(
+            "SELECT \"users\".\"id\", \"users\".\"encrypted_password\", \
+             \"users\".\"privacy_accepted_at\" IS NOT NULL FROM \"users\" \
+             WHERE \"users\".\"email\" = $1 LIMIT 1",
+        )
+        .bind(&self.email)
+        .fetch_optional(self.db.primary())
+        .await
+        .map_err(|e| e.to_string())
+    }
+}
+
+pub async fn serve(
+    unit: Arc<TestLogin>,
+    State(original): State<Original>,
+    req: Request,
+) -> Response {
+    if req.uri().path() != PATH {
+        return original::fallback("test_login", "declined", State(original), req).await;
+    }
+    if req.method() == axum::http::Method::POST {
+        let (req, body) = match read_body(req).await {
+            Ok(read) => read,
+            Err(response) => return response,
+        };
+        let plan = body.and_then(|body| unit.plan(&req, &body));
+        if let Some(plan) = plan
+            && let Some(response) = unit.create(plan).await
+        {
+            return response;
+        }
+        return original::fallback("test_login", "declined", State(original), req).await;
+    }
+    match unit.show(&req) {
+        Some(response) => response,
+        None => original::fallback("test_login", "declined", State(original), req).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unit(token: &str, email: &str) -> Result<TestLogin, String> {
+        let env = [
+            ("TEST_LOGIN_TOKEN", token.to_string()),
+            ("TEST_USER_EMAIL", email.to_string()),
+            ("RAILS_ENV", "production".to_string()),
+        ];
+        TestLogin::load(
+            Path::new(original::ROOT),
+            Arc::new(Site::for_tests("test-login-not-a-secret")),
+            Databases::from_env(),
+            |name| env.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()),
+        )
+    }
+
+    #[tokio::test]
+    async fn off_unless_rails_would_turn_it_on() {
+        let long = "x".repeat(32);
+        assert!(unit(&"x".repeat(31), "tester@example.com").is_err());
+        assert!(unit(&long, "").is_err());
+        assert!(unit(&long, "   ").is_err());
+        assert!(unit(&long, "not an email").is_err());
+        assert!(unit(&long, "té@example.com").is_err());
+        let on = unit(&long, "  Tester@Example.COM ").expect("on");
+        assert_eq!(on.email, "tester@example.com");
+        // Characters, not bytes: 32 Arabic letters are enough.
+        assert!(unit(&"س".repeat(32), "tester@example.com").is_ok());
+    }
+
+    #[tokio::test]
+    async fn compares_tokens_as_test_login_does() {
+        let token = "0123456789abcdef0123456789abcdef";
+        let on = unit(token, "tester@example.com").expect("on");
+        assert!(on.valid_token(token));
+        assert!(!on.valid_token(""));
+        assert!(!on.valid_token(&token[..31]));
+        assert!(!on.valid_token(&format!("{token} ")));
+        assert!(!on.valid_token("0123456789ABCDEF0123456789abcdef"));
+    }
+
+    /// The Rails lines the unit copies: change them together.
+    #[test]
+    fn copies_what_rails_declares() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let read = |path: &str| {
+            std::fs::read_to_string(format!("{root}/{path}")).expect("the Rails source")
+        };
+        let controller = read("packs/accounts/app/controllers/test_logins_controller.rb");
+        for line in [
+            "before_action :require_enabled",
+            "before_action :no_store",
+            "rate_limit to: 5, within: 10.minutes, only: :create, name: \"test-login-ip\",",
+            "with: -> { render_form t(\"ux_i18n.auth.too_many_attempts\"), :too_many_requests }",
+            "unless TestLogin.valid_token?(params[:token])",
+            "render_form t(\"ux_i18n.test_login.invalid\"), :unauthorized",
+            "user = find_or_create_otp_user(TestLogin.email)",
+            "user.record_privacy_consent! if user.privacy_accepted_at.blank?",
+            "sign_in(:user, user)",
+            "redirect_to new_resume_path",
+            "response.headers[\"Cache-Control\"] = \"no-store\"",
+        ] {
+            assert!(
+                controller.contains(line),
+                "test_logins_controller.rb: {line}"
+            );
+        }
+        let service = read("packs/accounts/app/services/test_login.rb");
+        for line in [
+            "MIN_TOKEN_LENGTH = 32",
+            "token.length >= MIN_TOKEN_LENGTH && email.present?",
+            "Digest::SHA256.hexdigest(given.to_s),",
+            "ENV.fetch(\"TEST_USER_EMAIL\", \"\").strip.downcase",
+            "def self.token = ENV.fetch(\"TEST_LOGIN_TOKEN\", \"\")",
+        ] {
+            assert!(service.contains(line), "test_login.rb: {line}");
+        }
+        let concern = read("packs/accounts/app/controllers/otp_user.rb");
+        assert!(concern.contains("User.find_or_create_by!(email: email) do |u|"));
+        assert!(
+            read("config/routes.rb").contains("post \"/test-login\", to: \"test_logins#create\"")
+        );
+    }
+}

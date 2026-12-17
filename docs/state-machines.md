@@ -122,6 +122,13 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Stale PDFs: `download_pdf`/`view_pdf` call `CvGenerationPdfRegenerator.refresh_if_stale`, which redraws a
   completed generation whose `metadata["pdf_version"]` isn't `CvGenerator::PdfRenderer::VERSION` (no AI, no
   charge, status unchanged); a failed redraw keeps serving the old PDF.
+- The admin redraw (`POST /admin/cv_generations/regenerate_all_pdfs`, `CvGenerationPdfRegenerator.call`)
+  rewrites the PDF keys of every completed AI generation with generated data and its own user's
+  résumé: under the row lock, only while still `completed`, `metadata.except("pdf_error")` merged with
+  the new PDF's keys, `updated_at`. No status changes, nothing is charged. The Rust front door does the
+  same (`rust/app/src/units/admin/regenerate_pdfs.rs`, switch `RUST_ANYTHING_UNIT_ADMIN_REGENERATE_PDFS`)
+  only when it can redraw every row, decided before the first write; otherwise Rails runs it. Change
+  both together.
 - The Rust front door (`rust/app/src/units/cv_generation_pdf.rs`, switch
   `RUST_ANYTHING_UNIT_CV_GENERATION_PDF`) sends a stored PDF only when `refresh_if_stale` would not redraw
   it; a stale one (and so every redraw, the only write on these routes) goes to Rails. It writes nothing,
@@ -136,7 +143,11 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   answers `regenerate` where no AI runs: not completed (redirect), no résumé, a live claim, and no free
   use left, where it claims and releases as Rails does (`regenerating_at` merged in under the row lock,
   then `metadata.except("regenerating_at")`, both `update_columns`). A free use left runs the job
-  inline: Rails, decided before the first write. Change both together.
+  inline as Rails does (`generations/inline.rs`, with Bedrock): gate, claim, the free use, the
+  worker's port of `CvGeneratorJob#perform` on the completed row (no `mark_completed`), release.
+  Without Bedrock, or a run the worker's port would send back before the model, Rails answers before
+  the first write. A reply the port would not store after the model answered: the free use is given
+  back (`update_counters` -1), the claim dropped, and Rails runs the request again. Change both together.
 - The Rust front door (`rust/app/src/units/ai_writes/generation_writes.rs`) also makes, for the same
   users: failed/cancelled/draft/pending → draft (`save_draft`, switch
   `RUST_ANYTHING_UNIT_CV_GENERATION_DRAFTS`: under the row lock, refusing processing and completed with
