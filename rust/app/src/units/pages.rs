@@ -75,7 +75,7 @@ impl Pages {
 pub async fn serve(pages: Arc<Pages>, State(original): State<Original>, req: Request) -> Response {
     match pages.answer(&req) {
         Some(response) => response,
-        None => original::proxy(State(original), req).await,
+        None => original::fallback("pages", "declined", State(original), req).await,
     }
 }
 

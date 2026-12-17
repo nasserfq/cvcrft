@@ -11,7 +11,7 @@
 //!   credits granted once under the purchase's lock) and the redirect with its flash.
 //!
 //! What they share: who Rust serves (a signed-in session without a flash, the user's saved locale,
-//! HTML, no `analytics_consent` cookie: `track_event` would send the event to PostHog), the
+//! HTML; `track_event` through `effects::posthog`), the
 //! `rate_limit_per_user` counters as Solid Cache rows (`effects::solid_cache`) and Rails' answer to
 //! one past its limit (`render_rate_limited`: `redirect_back` with the alert), and the texts.
 //!
@@ -176,6 +176,7 @@ impl Buy {
         match solid_cache::increment(&mut tx, key, within, now).await? {
             Some(count) => {
                 tx.commit().await?;
+                solid_cache::track_writes(&self.cache, 1);
                 Ok(Some(count))
             }
             None => {
@@ -190,13 +191,6 @@ impl Buy {
 /// cache's namespace.
 fn rate_limit_key(scope: &str, name: &str, user_id: i64) -> Option<String> {
     namespaced(RAILS_ENV, &format!("rate-limit:{scope}:{name}:{user_id}"))
-}
-
-/// An incoming `sentry-trace` or `baggage`: even with no DSN, Rails' Sentry middleware continues
-/// that trace (`continue_trace` sets the propagation context from them), and Net::HTTP sends it on
-/// to Moyasar. Purchase and complete leave such a request to Rails.
-pub(super) fn incoming_trace(headers: &HeaderMap) -> bool {
-    headers.contains_key("sentry-trace") || headers.contains_key("baggage")
 }
 
 /// Where `render_rate_limited`'s `redirect_back fallback_location: root_path` goes, decided before

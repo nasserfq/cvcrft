@@ -26,6 +26,7 @@ use serde_json::{Map, Value as Json};
 
 use super::html::{self, Visit};
 use super::multipart;
+use crate::effects::posthog::{Analytics, RequestFacts};
 use crate::headers;
 use crate::rails_session::{self, Keys, WardenUser};
 
@@ -42,8 +43,8 @@ pub struct Write {
     pub method: Method,
     /// `request.base_url`, for `redirect_to`'s absolute `Location`.
     pub base_url: String,
-    /// `cookies[:analytics_consent] == "granted"`: `track_event` would send the event to PostHog.
-    pub analytics_consent: bool,
+    /// `analytics_consent?`, and what `track_event` sends to PostHog (`effects::posthog`).
+    pub analytics: Analytics,
     /// The body was JSON: Rails' ParamsWrapper also wraps its keys under the controller's name.
     pub json_body: bool,
     /// The file a `multipart/form-data` body sent (`read_upload` only): `params[upload.name]`.
@@ -193,15 +194,25 @@ fn write(
     if !skipped && verified != Ok(true) {
         return None;
     }
-    let analytics_consent =
-        rails_session::request_cookie(headers, "analytics_consent").as_deref() == Some("granted");
+    let peer = parts
+        .extensions
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|info| info.0.ip());
+    let analytics = Analytics::read(&RequestFacts {
+        headers,
+        method: method.as_str(),
+        path: parts.uri.path(),
+        query: parts.uri.query(),
+        base_url: &base_url,
+        peer,
+    });
     Some(Write {
         visit,
         user,
         params,
         method,
         base_url,
-        analytics_consent,
+        analytics,
         json_body: !form && !body.is_empty(),
         upload,
     })

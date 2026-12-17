@@ -271,7 +271,7 @@ pub async fn serve(jobs: Arc<MyJobs>, State(original): State<Original>, req: Req
             return response;
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("my_jobs", "declined", State(original), req).await
 }
 
 /// `new_profile`'s phone from the résumé's `phone_number`: `.to_s.strip`, kept when it matches

@@ -186,6 +186,73 @@ impl Reporter {
         self.send(format!("{header}\n{item}\n{payload}\n"));
     }
 
+    /// `Sentry.capture_message(message, level:, tags:, extra:, fingerprint:)` outside a request
+    /// (a job: `transaction` is sentry-sidekiq's `Sidekiq/<Class>`).
+    pub fn message(
+        &self,
+        level: &str,
+        message: &str,
+        tags: &Map<String, Value>,
+        extra: &Map<String, Value>,
+        fingerprint: &[String],
+        transaction: &str,
+    ) {
+        let event_id = uuid_hex();
+        let event = self.message_event(
+            &event_id,
+            level,
+            message,
+            tags,
+            extra,
+            fingerprint,
+            transaction,
+            SystemTime::now(),
+        );
+        let header = json!({
+            "event_id": event_id,
+            "dsn": self.dsn,
+            "sdk": {"name": SDK_NAME, "version": SDK_VERSION},
+            "sent_at": iso8601(SystemTime::now()),
+        });
+        let item = json!({"type": "event", "content_type": "application/json"});
+        self.send(format!("{header}\n{item}\n{event}\n"));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn message_event(
+        &self,
+        event_id: &str,
+        level: &str,
+        message: &str,
+        tags: &Map<String, Value>,
+        extra: &Map<String, Value>,
+        fingerprint: &[String],
+        transaction: &str,
+        now: SystemTime,
+    ) -> Value {
+        let mut event = json!({
+            "event_id": event_id,
+            "level": level,
+            "timestamp": iso8601(now),
+            "environment": self.environment,
+            "server_name": self.server_name,
+            "message": message,
+            "user": {},
+            "tags": tags,
+            "contexts": {},
+            "extra": extra,
+            "fingerprint": fingerprint,
+            "transaction": transaction,
+            "platform": "other",
+            "sdk": {"name": SDK_NAME, "version": SDK_VERSION},
+            "type": "event",
+        });
+        if let Some(release) = &self.release {
+            event["release"] = Value::String(release.clone());
+        }
+        event
+    }
+
     fn event(
         &self,
         scope: &Scope<'_>,
@@ -226,7 +293,7 @@ impl Reporter {
             "contexts": {"trace": {
                 "trace_id": scope.trace.trace_id(),
                 "span_id": scope.trace.root_span_id(),
-                "parent_span_id": null,
+                "parent_span_id": scope.trace.parent_span_id(),
                 "description": null,
                 "op": "http.server",
                 "status": null,
@@ -509,6 +576,27 @@ mod tests {
         let log = reporter.log(&scope, "[billing] x", UNIX_EPOCH);
         assert_eq!(log["span_id"], trace.span_id());
         assert_eq!(log["attributes"]["sentry.release"]["value"], "abc");
+        let mut tags = Map::new();
+        tags.insert("slo".into(), json!("dead_jobs"));
+        let warning = reporter.message_event(
+            "e",
+            "warning",
+            "Sidekiq dead jobs grew from 2 to 5",
+            &tags,
+            &Map::new(),
+            &["slo-dead-jobs".to_string(), "2026-12-16".to_string()],
+            "Sidekiq/SloCheckJob",
+            UNIX_EPOCH,
+        );
+        assert_eq!(warning["level"], "warning");
+        assert_eq!(warning["message"], "Sidekiq dead jobs grew from 2 to 5");
+        assert_eq!(warning["tags"], json!({"slo": "dead_jobs"}));
+        assert_eq!(
+            warning["fingerprint"],
+            json!(["slo-dead-jobs", "2026-12-16"])
+        );
+        assert_eq!(warning["release"], "abc");
+        assert_eq!(warning["environment"], "production");
         // Another environment: Sentry is off.
         let staging = Sentry::from_env(|name| {
             (name == "SENTRY_DSN").then(|| "http://k@127.0.0.1:9/1".to_string())

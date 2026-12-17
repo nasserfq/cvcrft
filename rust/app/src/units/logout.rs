@@ -4,14 +4,14 @@
 //!
 //! What Rails does, and Rust with it: `authenticate_user!` finds the session's user (salt checked
 //! against `users`, `PgUsers` read-only), `switch_locale` sets the locale cookie, `track_event` sends
-//! nothing without analytics consent, `sign_out(current_user)` runs Warden's `logout(:user)` (the
+//! `user_logged_out` with analytics consent (`effects::posthog`), `sign_out(current_user)` runs Warden's `logout(:user)` (the
 //! session loses `warden.user.user.key` and keeps its id, CSRF token and the rest; Devise's
 //! `forget_me!` writes nothing while `remember_created_at` is nil), then `redirect_to
 //! root_path(signed_out: "true")`.
 //!
 //! Rails keeps: signed-out, stale, flashed or remember-me sessions (`authenticate_user!`'s
 //! redirect, Devise's cookie), a user with `remember_created_at` set (`forget_me!` saves the
-//! user), analytics consent (PostHog), a locale Rails would save on the user, any body key but
+//! user), a locale Rails would save on the user, any body key but
 //! `_method` and `authenticity_token`, other content types, bodies over 4 KB or of unknown
 //! length, `X-HTTP-Method-Override`, XHR and browsers `allow_browser` refuses.
 
@@ -23,9 +23,10 @@ use axum::http::{HeaderMap, Method, header};
 use axum::response::Response;
 
 use super::html::{self, Site, Visit};
+use crate::effects::posthog::{Analytics, RequestFacts};
 use crate::headers;
 use crate::original::{self, Original};
-use crate::rails_session::{PgUsers, WardenUser, authenticatable_salt, request_cookie};
+use crate::rails_session::{PgUsers, WardenUser, authenticatable_salt};
 
 /// Kill switch: `RUST_ANYTHING_UNIT_LOGOUT=original` leaves `/auth/logout` to Rails.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_LOGOUT";
@@ -55,16 +56,29 @@ impl Logout {
     /// What `answer` needs from the request, read without borrowing it across an `await` (its
     /// body is not `Sync`): the visit, the session's user and where to redirect. `None` when Rails
     /// should answer. `body` is the request's whole body.
-    fn read(&self, req: &Request, body: &[u8]) -> Option<(Visit, WardenUser, String)> {
+    fn read(&self, req: &Request, body: &[u8]) -> Option<(Visit, WardenUser, String, Analytics)> {
         if req.uri().path() != PATH || !form_ok(req.method(), req.headers(), body) {
             return None;
         }
-        if request_cookie(req.headers(), "analytics_consent").is_some_and(|v| v == "granted") {
+        let (visit, warden) = Visit::read_signed_in_form(req, self.site.keys())?;
+        let base_url = html::base_url(req.headers())?;
+        // `track_event("user_logged_out")` for a visitor who consented to analytics.
+        let analytics = Analytics::read(&RequestFacts {
+            headers: req.headers(),
+            method: req.method().as_str(),
+            path: req.uri().path(),
+            query: req.uri().query(),
+            base_url: &base_url,
+            peer: req
+                .extensions()
+                .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+                .map(|info| info.0.ip()),
+        });
+        if analytics.unknown() {
             return None;
         }
-        let (visit, warden) = Visit::read_signed_in_form(req, self.site.keys())?;
-        let location = format!("{}/?signed_out=true", html::base_url(req.headers())?);
-        Some((visit, warden, location))
+        let location = format!("{base_url}/?signed_out=true");
+        Some((visit, warden, location, analytics))
     }
 
     /// The redirect once the user is checked, or `None` when Rails should answer.
@@ -73,6 +87,7 @@ impl Logout {
         mut visit: Visit,
         warden: WardenUser,
         location: &str,
+        analytics: &Analytics,
     ) -> Option<Response> {
         let user = self
             .user(warden.id, &warden.salt)
@@ -83,6 +98,7 @@ impl Logout {
             return None;
         }
         visit.sign_in(&user.locale)?;
+        analytics.track(warden.id, "user_logged_out", serde_json::json!({}));
         visit.sign_out();
         visit.redirect(&self.site, location)
     }
@@ -115,7 +131,7 @@ pub async fn serve(
         && req.headers().get_all(header::CONTENT_LENGTH).iter().count() <= 1
         && length.is_none_or(|n| n <= MAX_BODY);
     if !readable {
-        return original::proxy(State(original), req).await;
+        return original::fallback("logout", "body", State(original), req).await;
     }
     let (parts, body) = req.into_parts();
     let body = match axum::body::to_bytes(body, MAX_BODY).await {
@@ -123,12 +139,12 @@ pub async fn serve(
         Err(_) => return cut_off(),
     };
     let req = Request::from_parts(parts, Body::from(body.clone()));
-    if let Some((visit, warden, location)) = logout.read(&req, &body)
-        && let Some(response) = logout.answer(visit, warden, &location).await
+    if let Some((visit, warden, location, analytics)) = logout.read(&req, &body)
+        && let Some(response) = logout.answer(visit, warden, &location, &analytics).await
     {
         return response;
     }
-    original::proxy(State(original), req).await
+    original::fallback("logout", "declined", State(original), req).await
 }
 
 /// The body was cut off while Rust read it (the client went away): nothing is left to forward.

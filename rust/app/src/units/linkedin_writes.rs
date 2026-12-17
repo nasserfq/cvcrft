@@ -264,10 +264,10 @@ pub async fn serve(
     req: Request,
 ) -> Response {
     let Some(action) = route(req.uri().path()) else {
-        return original::proxy(State(original), req).await;
+        return original::fallback("linkedin_writes", "other-route", State(original), req).await;
     };
     if req.method() == Method::GET || req.method() == Method::HEAD {
-        return original::proxy(State(original), req).await;
+        return original::fallback("linkedin_writes", "method", State(original), req).await;
     }
     let (write, sent) = match writes::read(req, writes_unit.site.keys(), Csrf::Always).await {
         Ok(read) => read,
@@ -278,7 +278,13 @@ pub async fn serve(
     {
         return response;
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "linkedin_writes",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
 /// A declared key's filter in `parsed_data_params`.

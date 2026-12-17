@@ -584,6 +584,9 @@ impl AiModel {
             .await
             .map_err(Failure::pg)?;
         tx.commit().await.map_err(Failure::pg)?;
+        if count.is_some() {
+            solid_cache::track_writes(&self.cache, 1);
+        }
         // `cache.increment(...).to_i`: an entry Rust cannot read counts as Rails would not
         // either; leave it.
         let Some(count) = count else {
@@ -609,6 +612,7 @@ impl AiModel {
         .map_err(Failure::pg)?;
         tx.commit().await.map_err(Failure::pg)?;
         if opened {
+            solid_cache::track_writes(&self.cache, 1);
             eprintln!("worker: [AiCircuit] open for {OPEN_FOR}s after {count} provider failures");
         }
         Ok(())

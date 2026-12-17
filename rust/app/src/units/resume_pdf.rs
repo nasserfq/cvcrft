@@ -181,6 +181,7 @@ impl ResumePdf {
         match solid_cache::increment(&mut tx, key, WITHIN, now).await? {
             Some(count) => {
                 tx.commit().await?;
+                solid_cache::track_writes(&self.cache, 1);
                 Ok(Some(count))
             }
             None => {
@@ -203,7 +204,7 @@ pub async fn serve(
             return response;
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("resume_pdf", "declined", State(original), req).await
 }
 
 /// The résumé id of `/resumes/<id>/generate_pdf`. `None` for an id that is not plain digits,

@@ -3,7 +3,8 @@
 # The AI requests, Rails and Rust in turn (rust/README.md, AI requests): a front door is running at
 # FRONT_DOOR_URL (rust/fixtures/ai-writes-cross-check starts one), and this script, run by
 # `rust/rails-server --runner`, posts the builder's translation requests through it, sending each
-# to Rust or to Rails on purpose (a `Sentry-Trace` header keeps a request in Rails). Then it checks,
+# to Rust or to Rails on purpose (an `X-HTTP-Method-Override: POST` header keeps a request in
+# Rails). Then it checks,
 # with Rails' own code:
 #
 #   A. A translation Rust queued: Rails reads its row, counter and rate-limit entry, and the job Rust
@@ -22,21 +23,22 @@
 #      a CV is) and it is the text its own CvPdfImportService / LinkedinPdfParserService gives the file;
 #      the rows are valid, the counter and rate limit are Rails' to read, the jobs find their rows and
 #      CvImportJob completes Rust's import (the AI reply stubbed); the same upload through Rails
-#      (a `Sentry-Trace` keeps it there) writes the same row and job but for ids and ciphertext.
+#      (the override header keeps it there) writes the same row and job but for ids and ciphertext.
 #   E. Only with Sentry on (AI_WRITES_CROSS_CHECK_SENTRY_ENVELOPES, the sink's file): the jobs'
 #      `trace_propagation_headers` Rust and Rails write for the same requests both equal what
 #      sentry-ruby's own `Transaction` gives for their trace id (sampled, and sampled out for `oha/`);
 #      Rails' worker, through sentry-sidekiq's server middleware, continues Rust's trace; Rails' own
 #      job names its request's controller span; no request transaction carries Rust's trace (Rust
-#      answered). A `baggage` header with no Sentry item keeps a request in Rails.
+#      answered).
 #
 # Everything it writes is under @cross.ai4b.rust.test, removed first and last.
 require "net/http"
 
 module AiWritesCrossCheck
   DOMAIN = "cross.ai4b.rust.test"
-  RAILS_TRACE = { "Sentry-Trace" => "0123456789abcdef0123456789abcdef-0123456789abcdef" }.freeze
-  RAILS_BAGGAGE = { "Baggage" => "other=1" }.freeze
+  # `X-HTTP-Method-Override: POST` keeps a request in Rails (the front door's writes leave every
+  # override to Rails; Rack::MethodOverride reads it as the POST it is) without touching the trace.
+  RAILS = { "X-HTTP-Method-Override" => "POST" }.freeze
   LOAD_TEST = "oha/1.4.5"
   TEXT = "مطور برمجيات بخبرة عشر سنوات"
   Reply = Struct.new(:content, :tokens)
@@ -141,13 +143,13 @@ module AiWritesCrossCheck
   # B. One free counter and one rate limit between them.
   def shared_counters
     user, = user("b", summary_translations_count: 3)
-    res = translate(user, { arabic_text: TEXT }, headers: RAILS_TRACE)
+    res = translate(user, { arabic_text: TEXT }, headers: RAILS)
     check res.code == "200" && JSON.parse(res.body)["remaining_summary"] == 1, "B: Rails' 4th: #{res.code} #{res.body}"
     res = translate(user, { arabic_text: TEXT })
     check res.code == "200" && JSON.parse(res.body)["remaining_summary"] == 0, "B: Rust's 5th: #{res.code} #{res.body}"
     res = translate(user, { arabic_text: TEXT })
     check res.code == "429" && JSON.parse(res.body)["limit_reached"] == true, "B: Rust's 6th is refused: #{res.code} #{res.body}"
-    res = translate(user, { arabic_text: TEXT }, headers: RAILS_TRACE)
+    res = translate(user, { arabic_text: TEXT }, headers: RAILS)
     check res.code == "429", "B: Rails' 7th is refused: #{res.code}"
     check user.reload.summary_translations_count == 5 && AiTranslation.where(user_id: user.id).count == 2, "B: two uses, two rows"
     check Rails.cache.read("rate-limit:api/translations:translate:#{user.id}") == 4, "B: one rate-limit count"
@@ -265,9 +267,9 @@ module AiWritesCrossCheck
       queued_jobs.find { |j| j["class"] == "AiTranslationJob" && j.dig("args", 3, "translation_id") == id } or check(false, "E: no job for #{name}")
     end
     rust = send.("Rust", {})
-    rails = send.("Rails", RAILS_BAGGAGE)
+    rails = send.("Rails", RAILS)
     rust_out = send.("Rust, oha", { "User-Agent" => LOAD_TEST })
-    rails_out = send.("Rails, oha", RAILS_BAGGAGE.merge("User-Agent" => LOAD_TEST))
+    rails_out = send.("Rails, oha", RAILS.merge("User-Agent" => LOAD_TEST))
     check_trace_headers(rust, path, nil, "E: Rust, sampled")
     check_trace_headers(rails, path, nil, "E: Rails, sampled")
     check_trace_headers(rust_out, path, LOAD_TEST, "E: Rust, sampled out")
@@ -306,7 +308,7 @@ module AiWritesCrossCheck
   def uploads_by_rust
     files = Rails.root.join("rust/fixtures/pdf_text/files")
     user, = user("g", document_ai_count: 1)
-    [ [ "prawn-helvetica.pdf", nil ], [ "reportlab-forms.pdf", RAILS_TRACE ] ].each do |name, headers|
+    [ [ "prawn-helvetica.pdf", nil ], [ "reportlab-forms.pdf", RAILS ] ].each do |name, headers|
       path = files.join(name)
       res = upload(user, "/cv-import", path, headers: headers || {})
       check res.code == "200", "G: import #{name}: #{res.code} #{res.body}"
@@ -332,7 +334,7 @@ module AiWritesCrossCheck
     check rust.reload.completed?, "G: CvImportJob on Rust's import: #{rust.status} #{rust.error_message}"
     AiModel.singleton_class.alias_method(:complete, :cross_check_import_complete)
 
-    [ [ "chrome-cv_en.pdf", nil ], [ "reportlab-helvetica.pdf", RAILS_TRACE ] ].each do |name, headers|
+    [ [ "chrome-cv_en.pdf", nil ], [ "reportlab-helvetica.pdf", RAILS ] ].each do |name, headers|
       path = files.join(name)
       res = upload(user, "/cv-analysis.json", path, fields: { "target_job" => "Data <Eng>", "target_industry" => "", "language" => "en" },
                                                      headers: headers || {})

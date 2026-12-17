@@ -16,6 +16,8 @@ use super::translation::TranslationPrompts;
 use super::{Failure, Outcome, email};
 use crate::cv_pdf::Fonts;
 use crate::effects::pg::timestamp;
+use crate::effects::sentry::Sentry;
+use crate::effects::sentry_report::Reporter;
 use crate::rails_session::{ArEncryption, derived_column_keys};
 
 /// What the jobs need.
@@ -46,6 +48,14 @@ pub struct Jobs {
     pub(super) cable: PgPool,
     /// What `Coach::TurnJob` copies from its Ruby files (which must be as ported).
     pub(super) coach_prompts: Result<CoachPrompts, String>,
+    /// Solid Cache's database and `Rails.cache`'s namespace (`RAILS_ENV`), for `SloCheckJob`.
+    pub(super) cache: PgPool,
+    pub(super) cache_namespace: String,
+    /// Sidekiq's Redis, for `SloCheckJob`'s dead set.
+    pub(super) redis: redis::Client,
+    /// Where `SloCheckJob` warns: `Ok(None)` when Sentry sends nothing (as Rails' would not),
+    /// `Err` when Rust cannot tell (the job stays in Rails).
+    pub(super) sentry: Result<Option<Reporter>, String>,
 }
 
 /// A class's `sidekiq_retry_in` answer.
@@ -64,6 +74,7 @@ impl Jobs {
         db: PgPool,
         cache: PgPool,
         cable: PgPool,
+        redis: redis::Client,
         env: &impl Fn(&str) -> Option<String>,
     ) -> Self {
         let rails_env = env("RAILS_ENV").unwrap_or_else(|| "development".into());
@@ -72,7 +83,7 @@ impl Jobs {
         Self {
             db,
             ses: Ses::from_credentials(root, &rails_env, env),
-            ai: AiModel::from_env(env, cache),
+            ai: AiModel::from_env(env, cache.clone()),
             encryption,
             cv_import: Import::Cv.load(root),
             linkedin_import: Import::Linkedin.load(root),
@@ -84,6 +95,10 @@ impl Jobs {
             builder: super::builder_pdf::load(root),
             cable,
             coach_prompts: CoachPrompts::load(root, env),
+            cache,
+            cache_namespace: rails_env.clone(),
+            redis,
+            sentry: Sentry::from_env(env).and_then(|sentry| Reporter::from_sentry(&sentry)),
         }
     }
 
@@ -92,6 +107,7 @@ impl Jobs {
         match class {
             "SendOtpEmailJob" => self.ses.as_ref().map(|_| ()).map_err(Clone::clone),
             "DataRetentionJob" | "StaleWorkSweeperJob" => Ok(()),
+            "SloCheckJob" => self.sentry.as_ref().map(|_| ()).map_err(Clone::clone),
             "CvImportJob" | "LinkedinImportJob" => {
                 self.ai.as_ref().map_err(Clone::clone)?;
                 self.encryption.as_ref().map_err(Clone::clone)?;
@@ -146,6 +162,7 @@ impl Jobs {
             },
             ("DataRetentionJob", []) => self.data_retention().await,
             ("StaleWorkSweeperJob", []) => self.stale_work_sweeper().await,
+            ("SloCheckJob", []) => self.slo_check().await,
             ("CvImportJob" | "LinkedinImportJob", _) => {
                 let kind = Import::from_class(class).expect("an import class");
                 self.import(kind, arguments).await

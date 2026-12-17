@@ -90,6 +90,10 @@ env:
     SEERA_RUST_WORKER: "on"
     # /cable (coach live replies) in Rust; "original" returns it to Rails.
     RUST_ANYTHING_UNIT_CABLE: rust
+    # Scheduled jobs (config/schedule.yml) enqueued by the Rust worker; "off" returns them to sidekiq-cron.
+    SEERA_RUST_CRON: "on"
+    # One stdout line per request the front door still hands to Rails (route, unit, reason).
+    SEERA_LOG_FALLBACKS: "on"
     # Sentry DSNs are meant to be public (they only allow sending events).
     SENTRY_DSN: https://058e816b8430efc0f1c2913d87129bc8@o4512250318618624.ingest.us.sentry.io/4512250323140608
 

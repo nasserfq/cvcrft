@@ -36,9 +36,15 @@ end
 # schedule; web/console boots never talk to Redis for it. load_from_hash!
 # there also removes jobs that were dropped from the file. Disabled in tests
 # so nothing is ever scheduled from the test suite.
+#
+# SEERA_RUST_CRON=on hands the schedule to the Rust worker (rust/app/src/worker/cron.rs, its own
+# copy of config/schedule.yml): the file is not loaded and the poller does not start, so the
+# entries already in Redis do not run here either. Off again, the next start loads the file.
 Sidekiq::Cron.configure do |config|
+  rust_cron = ENV["SEERA_RUST_CRON"] == "on"
   config.cron_schedule_file = Rails.root.join("config/schedule.yml").to_s
-  config.enabled = !Rails.env.test?
+  config.enabled = !Rails.env.test? && !rust_cron
+  config.cron_poll_interval = 0 if rust_cron
 end
 
 Sidekiq.configure_client do |config|

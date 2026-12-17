@@ -31,7 +31,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
-use super::{AiWrites, Busy, Refusal, Throttle, Trace, Usage, consume, remaining, traced};
+use super::{AiWrites, Busy, Refusal, Throttle, Trace, Usage, consume, remaining};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
@@ -185,7 +185,8 @@ pub async fn serve(
     req: Request,
 ) -> Response {
     let Some(action) = route(req.uri().path()) else {
-        return original::proxy(State(original), req).await;
+        return original::fallback("ai_writes/generations", "other-route", State(original), req)
+            .await;
     };
     let headers = req.headers().clone();
     let csrf = match action {
@@ -198,7 +199,6 @@ pub async fn serve(
     };
     if let Some(mut write) = write
         && write.method == Method::POST
-        && !traced(&headers)
         && let Some(trace) = ai.trace(&headers)
         && let Some(user) = ai.user(&mut write, SWITCH).await
     {
@@ -230,7 +230,13 @@ pub async fn serve(
             return response;
         }
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "ai_writes/generations",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
 /// `cv_generation_params`, as far as `create` reads them.

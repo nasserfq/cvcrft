@@ -338,7 +338,7 @@ impl Seo {
 pub async fn serve(seo: Arc<Seo>, State(original): State<Original>, req: Request) -> Response {
     match seo.answer(&req) {
         Some(response) => response,
-        None => original::proxy(State(original), req).await,
+        None => original::fallback("seo", "declined", State(original), req).await,
     }
 }
 

@@ -8,9 +8,8 @@
 //!
 //! What every one of them shares, decided before the first write (from the first write on Rust
 //! answers, as Rails would):
-//! - who: a write `units::writes` reads (session, CSRF, JSON or form body), no PostHog consent
-//!   (`track_event` would send the event), no incoming `sentry-trace` or `baggage` (Rails would
-//!   continue that trace into the job), billing off for the user (`Billing.enabled_for?`: credits,
+//! - who: a write `units::writes` reads (session, CSRF, JSON or form body), `track_event`
+//!   through `effects::posthog`, an incoming trace continued into the job, billing off for the user (`Billing.enabled_for?`: credits,
 //!   `credits_upsell` and the ledger stay in Rails), no redeemed coupon (`UserUsageLimits` adds the
 //!   coupons' bonuses; `ai_tools::Coupons`);
 //! - where a refusal goes: `render_rate_limited` and `render_ai_busy` answer 429 JSON for a JSON
@@ -146,7 +145,7 @@ impl AiWrites {
     /// The signed-in user, if Rust serves them: the session's user as Devise finds it, billing
     /// off, no coupon. `None` sends the request to Rails.
     async fn user(&self, write: &mut Write, switch: &str) -> Option<SessionUser> {
-        if write.analytics_consent {
+        if write.analytics.unknown() {
             return None;
         }
         let user = self
@@ -223,7 +222,10 @@ impl AiWrites {
             let mut tx = self.db.cache().begin().await?;
             let count = solid_cache::increment(&mut tx, &key, throttle.within, now).await?;
             match count {
-                Some(_) => tx.commit().await?,
+                Some(_) => {
+                    tx.commit().await?;
+                    solid_cache::track_writes(self.db.cache(), 1);
+                }
                 None => tx.rollback().await?,
             }
             Ok::<_, sqlx::Error>(count)
@@ -454,11 +456,6 @@ async fn consume(pool: &sqlx::PgPool, user_id: i64, usage: Usage) -> Result<bool
     }
     .await;
     result.map_err(|e| e.to_string())
-}
-
-/// Whether Rails would continue an incoming trace into the jobs it enqueues.
-fn traced(headers: &HeaderMap) -> bool {
-    headers.contains_key("sentry-trace") || headers.contains_key("baggage")
 }
 
 /// Ruby's `String#to_i` for what Rust reads the same: optional leading white space, a sign and

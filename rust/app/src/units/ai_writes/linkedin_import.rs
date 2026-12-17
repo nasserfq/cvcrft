@@ -38,7 +38,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
 use super::uploads::{MAX_PDF, Uploads, pdf_file};
-use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume, remaining, traced};
+use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume, remaining};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::headers;
@@ -85,7 +85,6 @@ pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Requ
         Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
     };
     if let Some(write) = write
-        && !traced(&headers)
         && let Some(trace) = up.ai.trace(&headers)
         && let Some(response) = create(&up, write, &headers, &trace).await
     {

@@ -239,8 +239,8 @@ module WorkerCrossCheck
 
     # A Rails job pushed by hand into rust_default (as if its switch went back to original):
     # the worker hands it back to default unchanged but for queue.
-    payload = { "retry" => true, "queue" => "rust_default", "wrapped" => "SloCheckJob",
-                "args" => [ { "job_class" => "SloCheckJob", "arguments" => [] } ],
+    payload = { "retry" => true, "queue" => "rust_default", "wrapped" => "JobApplications::DispatchJob",
+                "args" => [ { "job_class" => "JobApplications::DispatchJob", "arguments" => [] } ],
                 "class" => "Sidekiq::ActiveJob::Wrapper", "jid" => SecureRandom.hex(12),
                 "created_at" => 1, "enqueued_at" => 1 }
     Sidekiq.redis { |r| r.lpush("queue:rust_default", Sidekiq.dump_json(payload)) }
@@ -884,10 +884,13 @@ module WorkerCrossCheck
     failing = Array.new(4) { [ 500, { "message" => "Internal" }.to_json ] }
     drain_bedrock
     queue_parts(failing, failing)
+    # The two parts fail at once; Solid Cache's increment locks an existing row but two first
+    # increments both insert, so one is lost. Start from a stored 0, as a warm breaker would.
+    Rails.cache.write(AiCircuit::FAILURES_KEY, 0, expires_in: AiCircuit::WINDOW)
     rails_error = run_rails(CvAnalysisJob, a.id)
     rails_failures = Rails.cache.read(AiCircuit::FAILURES_KEY)
     rails_attempts = drain_bedrock.size
-    Rails.cache.delete(AiCircuit::FAILURES_KEY)
+    Rails.cache.write(AiCircuit::FAILURES_KEY, 0, expires_in: AiCircuit::WINDOW)
     queue_parts(failing, failing)
     jid = run_rust(CvAnalysisJob, b.id)
     found, = retry_job(jid)

@@ -230,7 +230,7 @@ pub async fn serve(
             return response;
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("imports", "declined", State(original), req).await
 }
 
 #[cfg(test)]

@@ -412,7 +412,7 @@ pub async fn serve(
         }
         "/resumes" => Visit::read_signed_in_json(&req, keys, false).map(|read| (false, read)),
         "/resumes.json" => Visit::read_signed_in_json(&req, keys, true).map(|read| (false, read)),
-        _ => return original::proxy(State(original), req).await,
+        _ => return original::fallback("resume_index", "other-route", State(original), req).await,
     };
     // `respond_to` lists `format.html` first: `*/*` is the HTML list, which Rails answers.
     let read = read.map(|(new, (mut visit, user))| {
@@ -428,7 +428,7 @@ pub async fn serve(
             return response;
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("resume_index", "declined", State(original), req).await
 }
 
 #[cfg(test)]
