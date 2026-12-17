@@ -451,8 +451,8 @@ module RustSeed
 
   # The session token of signed_in(user), masked as a page prints it: the global one
   # (csrf_meta_tags, X-CSRF-Token) or a form's for its action and method (button_to).
-  def token(user, action: nil, method: nil)
-    real = Digest::SHA256.digest("rust-record-#{user}")
+  def token(user, action: nil, method: nil, seed: "rust-record-#{user}")
+    real = Digest::SHA256.digest(seed)
     identifier = action ? "#{action}##{method.downcase}" : "!real_csrf_token"
     raw = OpenSSL::HMAC.digest("SHA256", real, identifier)
     pad = SecureRandom.random_bytes(32)
@@ -805,14 +805,16 @@ module RustSeed
     abort "run with rust/rails-server's SECRET_KEY_BASE" unless Rails.application.secret_key_base == RECORD_SECRET_KEY_BASE
 
     cases = []
-    admin_cases(lambda do |name, path, cookie: nil, method: "GET", headers: {}|
+    admin_cases(lambda do |name, path, cookie: nil, method: "GET", headers: {}, body: nil|
       headers = headers.merge("Cookie" => cookie) if cookie
-      cases << { "name" => name, "method" => method, "path" => path }.merge(headers.empty? ? {} : { "headers" => headers })
+      cases << { "name" => name, "method" => method, "path" => path }
+               .merge(headers.empty? ? {} : { "headers" => headers }, body ? { "body" => body } : {})
     end)
     cases
   end
 
-  # The admin panel's read pages (rust/app/src/units/admin/), behind HTTP Basic auth.
+  # The admin panel (rust/app/src/units/admin/), behind HTTP Basic auth: its pages, then its
+  # writes (admin_write_cases).
   def admin_cases(add)
     auth = { "Authorization" => ADMIN_AUTH }
     page = auth.merge("Accept" => "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
@@ -846,6 +848,8 @@ module RustSeed
          cookie: session_cookie("session_id" => Digest::MD5.hexdigest("rust-admin"),
                                 "_csrf_token" => Base64.urlsafe_encode64(Digest::SHA256.digest("rust-admin"), padding: false)),
          headers: auth)
+    add.("admin-users-new", "/admin/users/new", headers: auth)
+    add.("admin-users-edit", "/admin/users/#{USERS[:ar][:id]}/edit", headers: auth)
     # Rails keeps these.
     add.("admin-users-search", "/admin/users?search=rust", headers: auth)
     add.("admin-users-per-page", "/admin/users?per_page=5", headers: auth)
@@ -854,8 +858,6 @@ module RustSeed
          cookie: signed_in(:en, "flash" => { "discard" => [], "flashes" => { "notice" => "User was successfully destroyed." } }),
          headers: auth)
     add.("admin-users-json", "/admin/users", headers: auth.merge("Accept" => "application/json"))
-    add.("admin-users-new", "/admin/users/new", headers: auth)
-    add.("admin-users-edit", "/admin/users/#{USERS[:ar][:id]}/edit", headers: auth)
     add.("admin-users-lowercase-scheme", "/admin/users", headers: { "Authorization" => ADMIN_AUTH.sub("Basic", "basic") })
     # Résumés.
     add.("admin-resumes", "/admin/resumes", headers: page)
@@ -872,6 +874,121 @@ module RustSeed
     add.("admin-resume-show-admin", "/admin/resumes/#{ADMIN_RESUME}", headers: auth)
     add.("admin-resume-show-missing", "/admin/resumes/3000000999", headers: auth)
     add.("admin-health", "/admin/health", headers: page)
+    admin_dashboard_cases(add, auth, page)
+    admin_email_load_test_cases(add, auth, page)
+    # /sidekiq: Rust's own page replaces Sidekiq::Web, so only the 401 (Rack::Auth::Basic) is Rails'.
+    add.("admin-sidekiq-no-auth", "/sidekiq")
+    add.("admin-sidekiq-wrong-password", "/sidekiq", headers: bad.("rust-admin:wrong"))
+    add.("admin-sidekiq-queues-no-auth", "/sidekiq/queues")
+    add.("admin-sidekiq-retry-no-auth", "/sidekiq/retry/1.5-abc/retry", method: "POST")
+    admin_write_cases(add, auth, page)
+  end
+
+  # The other dashboards' pages: index (pages, orders), show, new and edit.
+  def admin_dashboard_cases(add, auth, page)
+    full = RESUMES[:full]
+    rows = { "work_experiences" => 3_000_001_001, "skills" => 3_000_002_001, "educations" => 3_000_003_001,
+             "certifications" => 3_000_004_001, "languages" => 3_000_005_001, "cv_generations" => CV_GENERATIONS.first,
+             "ai_translations" => AI_TRANSLATIONS.first }
+    rows.each do |table, id|
+      add.("admin-#{table}", "/admin/#{table}", headers: page)
+      add.("admin-#{table}-show", "/admin/#{table}/#{id}", headers: auth)
+      add.("admin-#{table}-new", "/admin/#{table}/new", headers: auth)
+      add.("admin-#{table}-edit", "/admin/#{table}/#{id}/edit", headers: auth)
+      add.("admin-#{table}-missing", "/admin/#{table}/3000000999", headers: auth)
+    end
+    add.("admin-skills-page-2", "/admin/skills?_page=2", headers: auth)
+    add.("admin-cv_generations-order-status", "/admin/cv_generations?cv_generation%5Border%5D=status&cv_generation%5Bdirection%5D=desc", headers: auth)
+    add.("admin-cv_generations-show-plain", "/admin/cv_generations/#{CV_GENERATIONS.last}", headers: auth)
+    add.("admin-ai_translations-show-nil", "/admin/ai_translations/#{AI_TRANSLATIONS.last}", headers: auth)
+    add.("admin-resumes-new", "/admin/resumes/new", headers: auth)
+    add.("admin-resumes-edit", "/admin/resumes/#{full}/edit", headers: auth)
+    add.("admin-languages-no-auth", "/admin/languages")
+  end
+
+  # /admin/email_load_test (Admin::EmailLoadTestController): Sidekiq's counts are fixtures/admin_state.rb's.
+  def admin_email_load_test_cases(add, auth, page)
+    path = "/admin/email_load_test"
+    json = auth.merge("Accept" => "application/json")
+    flashed = session_cookie("session_id" => Digest::MD5.hexdigest("rust-admin"),
+                             "_csrf_token" => Base64.urlsafe_encode64(Digest::SHA256.digest("rust-admin"), padding: false),
+                             "flash" => { "discard" => [], "flashes" => { "alert" => "No test users found to clean up" } })
+    add.("admin-email-load-test", path, headers: page)
+    add.("admin-email-load-test-flash", path, cookie: flashed, headers: page)
+    add.("admin-email-load-test-head", path, method: "HEAD", headers: auth)
+    add.("admin-email-load-test-no-auth", path)
+    add.("admin-email-load-test-monitor-json", "#{path}/monitor.json", headers: auth)
+    add.("admin-email-load-test-monitor-accept-json", "#{path}/monitor", headers: json)
+    add.("admin-email-load-test-monitor-no-auth", "#{path}/monitor.json")
+    add.("admin-email-load-test-results-json", "#{path}/results.json?job_id=abc", headers: auth)
+    add.("admin-email-load-test-results-accept-json", "#{path}/results", headers: json)
+    # Rails keeps these: a 500 (the view calls a missing route helper), no view (406), the locale
+    # cookie Rails sets, a signed-in session, an old browser.
+    add.("admin-email-load-test-monitor-html", "#{path}/monitor", headers: page)
+    add.("admin-email-load-test-results-html", "#{path}/results", headers: page)
+    add.("admin-email-load-test-locale", "#{path}?locale=en", headers: page)
+    add.("admin-email-load-test-signed-in", path, cookie: signed_in(:en), headers: page)
+    add.("admin-email-load-test-old-safari", path, headers: page.merge("User-Agent" => BROWSERS["old-safari"]))
+  end
+
+  # The admin writes: after every other case (`write-90-`), each on what the ones before it left;
+  # the deletes of seeded rows last (`write-99-`), the email load test's cleanup (every user whose
+  # email holds "test": all the seeded ones) at the very end. fixtures/admin_state.rb dumps the rows.
+  def admin_write_cases(add, auth, page)
+    cookie = session_cookie("session_id" => Digest::MD5.hexdigest("rust-admin"),
+                            "_csrf_token" => Base64.urlsafe_encode64(Digest::SHA256.digest("rust-admin"), padding: false))
+    headers = page.merge("Content-Type" => "application/x-www-form-urlencoded")
+    form = lambda do |action, method, fields = {}|
+      URI.encode_www_form({ authenticity_token: token(nil, action: action, method: method, seed: "rust-admin") }.merge(fields))
+    end
+    number = 0
+    write = lambda do |name, path, method: "post", fields: {}, group: 90, **options|
+      add.(format("write-%02d-admin-%02d-%s", group, number += 1, name), path,
+           method: "POST", **{ cookie: cookie, headers: headers, body: form.(path, method, fields) }.merge(options))
+    end
+    resume = RESUMES[:empty]
+    load_test = "/admin/email_load_test"
+
+    write.("language-create", "/admin/languages",
+           fields: { "language[resume_id]" => resume, "language[language]" => "Rust & <Ruby>", "language[proficiency]" => "Native" })
+    write.("language-create-blank", "/admin/languages", fields: { "language[resume_id]" => resume, "language[language]" => "" })
+    write.("certification-create", "/admin/certifications",
+           fields: { "certification[resume_id]" => resume, "certification[name]" => "Rust Cert", "certification[organization]" => "RF",
+                     "certification[date]" => "2026" })
+    write.("language-update", "/admin/languages/#{NEXT_IDS['languages']}", method: "patch",
+           fields: { "_method" => "patch", "language[proficiency]" => "Fluent" })
+    write.("user-update", "/admin/users/#{USERS[:empty][:id]}", method: "patch",
+           fields: { "_method" => "patch", "user[name]" => "Rust CV Renamed", "user[email]" => " Rust-CV-Empty@Example.TEST " })
+    write.("user-update-bad-email", "/admin/users/#{USERS[:empty][:id]}", method: "patch",
+           fields: { "_method" => "patch", "user[email]" => "not an email" })
+    write.("skill-create-blank", "/admin/skills", fields: { "skill[resume_id]" => resume, "skill[name]" => "" })
+    write.("work-experience-create", "/admin/work_experiences",
+           fields: { "work_experience[resume_id]" => resume, "work_experience[company]" => "Seera", "work_experience[position]" => "Engineer",
+                     "work_experience[start_date]" => "2024-01", "work_experience[is_current]" => "1" })
+    write.("resume-update", "/admin/resumes/#{resume}", method: "patch",
+           fields: { "_method" => "patch", "resume[title]" => "Admin <edited> title", "resume[ats_score]" => "77" })
+    write.("ai-translation-create", "/admin/ai_translations",
+           fields: { "ai_translation[user_id]" => USERS[:empty][:id], "ai_translation[english_text]" => "Hello",
+                     "ai_translation[metadata]" => '{"a":1}' })
+    # Rails keeps these: a wrong token (422), no credentials (its 401 writes the session back).
+    write.("language-create-bad-token", "/admin/languages", fields: { "language[language]" => "X" }, body: "authenticity_token=nope")
+    write.("language-create-no-auth", "/admin/languages", fields: { "language[resume_id]" => resume, "language[language]" => "X" },
+           headers: headers.except("Authorization"))
+    write.("email-start-too-many", "#{load_test}/start_test", fields: { total_users: "60000", batch_size: "100", email_type: "otp" })
+    write.("email-start-batch", "#{load_test}/start_test",
+           fields: { total_users: "5", batch_size: "2", email_type: "welcome", simultaneous: "false" })
+    write.("email-start-simultaneous", "#{load_test}/start_test", fields: { total_users: "3", email_type: "otp", simultaneous: "true" })
+    write.("email-start-defaults", "#{load_test}/start_test")
+    write.("email-stop", "#{load_test}/stop_test")
+    write.("email-stop-no-auth", "#{load_test}/stop_test", headers: headers.except("Authorization"))
+
+    write.("language-destroy", "/admin/languages/#{NEXT_IDS['languages']}", method: "delete", fields: { "_method" => "delete" }, group: 99)
+    write.("cv-generation-destroy", "/admin/cv_generations/#{CV_GENERATIONS.last}", method: "delete", fields: { "_method" => "delete" },
+           group: 99)
+    write.("resume-destroy", "/admin/resumes/#{resume}", method: "delete", fields: { "_method" => "delete" }, group: 99)
+    write.("user-destroy", "/admin/users/#{USERS[:empty][:id]}", method: "delete", fields: { "_method" => "delete" }, group: 99)
+    write.("email-cleanup", "#{load_test}/cleanup", group: 99)
+    write.("email-cleanup-none", "#{load_test}/cleanup", group: 99)
   end
 
   # GET /resumes/:id/edit (rust/app/src/units/resume_edit.rs): the builder's page in the app layout.

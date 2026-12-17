@@ -126,6 +126,18 @@ impl AppPage {
         self.respond_with(visit, viewer, page, minijinja::context! {})
     }
 
+    /// As `respond`, with the view's `content_for :head` (rendered) in the layout's head.
+    pub fn respond_with_head(
+        &self,
+        visit: Visit,
+        viewer: Viewer,
+        page: Page<'_>,
+        head: Option<String>,
+    ) -> Option<Response> {
+        let head = head.map(Value::from_safe_string);
+        self.respond_with(visit, viewer, page, minijinja::context! { head })
+    }
+
     /// As `respond`, with what else the view set for the layout (`content_for :head`,
     /// `:body_class`, `:ambient_scrolls`, `:description`) in `extra`.
     pub fn respond_with(

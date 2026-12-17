@@ -21,8 +21,12 @@
 //! and CV generations for the whole page in one grouped query each (Rails runs two counts per
 //! user), and the résumés list reads its users in one query.
 
+pub mod crud;
+pub mod email_load_test;
 pub mod health;
 pub mod page;
+pub mod sidekiq;
+pub mod write;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -51,10 +55,43 @@ pub const USERS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_USERS";
 pub const RESUMES_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_RESUMES";
 /// Kill switch: `RUST_ANYTHING_UNIT_ADMIN_HEALTH=original` leaves the Health page to Rails.
 pub const HEALTH_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_HEALTH";
+/// Kill switches of the other resources' read pages and forms (index, show, new, edit).
+pub const CV_GENERATIONS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_CV_GENERATIONS";
+pub const AI_TRANSLATIONS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_AI_TRANSLATIONS";
+pub const SKILLS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_SKILLS";
+pub const WORK_EXPERIENCES_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_WORK_EXPERIENCES";
+pub const CERTIFICATIONS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_CERTIFICATIONS";
+pub const EDUCATIONS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_EDUCATIONS";
+pub const LANGUAGES_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_LANGUAGES";
+/// Kill switch: `RUST_ANYTHING_UNIT_ADMIN_WRITES=original` leaves every resource's `create`,
+/// `update` and `destroy` to Rails.
+pub const WRITES_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_WRITES";
+/// Kill switch: `RUST_ANYTHING_UNIT_ADMIN_EMAIL_LOAD_TEST=original` leaves `/admin/email_load_test`
+/// to Rails.
+pub const EMAIL_LOAD_TEST_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_EMAIL_LOAD_TEST";
+/// Kill switch: `RUST_ANYTHING_UNIT_ADMIN_SIDEKIQ=original` sends `/sidekiq` back to Rails' Sidekiq
+/// Web UI.
+pub const SIDEKIQ_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_SIDEKIQ";
 
-pub const USERS_PATHS: [&str; 3] = ["/admin", "/admin/users", "/admin/users/{id}"];
-pub const RESUMES_PATHS: [&str; 2] = ["/admin/resumes", "/admin/resumes/{id}"];
-pub const HEALTH_PATH: &str = "/admin/health";
+/// Every admin switch, each its own.
+pub const SWITCHES: [&str; 13] = [
+    USERS_SWITCH,
+    RESUMES_SWITCH,
+    HEALTH_SWITCH,
+    CV_GENERATIONS_SWITCH,
+    AI_TRANSLATIONS_SWITCH,
+    SKILLS_SWITCH,
+    WORK_EXPERIENCES_SWITCH,
+    CERTIFICATIONS_SWITCH,
+    EDUCATIONS_SWITCH,
+    LANGUAGES_SWITCH,
+    WRITES_SWITCH,
+    EMAIL_LOAD_TEST_SWITCH,
+    SIDEKIQ_SWITCH,
+];
+
+/// The paths the admin units take; `serve` sorts them out and sends the rest to Rails.
+pub const PATHS: [&str; 4] = ["/admin", "/admin/{*rest}", "/sidekiq", "/sidekiq/{*rest}"];
 
 /// `records_per_page` without `per_page`.
 const PER_PAGE: u64 = 20;
@@ -143,6 +180,7 @@ fn authorize(credentials: &Credentials, headers: &HeaderMap) -> Auth {
 pub struct Admin {
     site: Arc<Site>,
     db: PgUsers,
+    writer: sqlx::PgPool,
     credentials: Credentials,
     rails: Rails,
     stylesheet: String,
@@ -150,6 +188,9 @@ pub struct Admin {
     stylesheet_link: String,
     not_found: html::NotFoundPages,
     pub(crate) redis: Option<health::RedisConfig>,
+    /// The switches on (Rust answers their routes).
+    on: Vec<&'static str>,
+    pub(crate) email_load_test: Option<email_load_test::Page>,
 }
 
 impl Admin {
@@ -157,6 +198,8 @@ impl Admin {
         root: &Path,
         site: Arc<Site>,
         db: PgUsers,
+        writer: sqlx::PgPool,
+        on: Vec<&'static str>,
         var: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
         let manifest = html::views::load_manifest(root)?;
@@ -169,17 +212,39 @@ impl Admin {
         let stylesheet = asset("administrate/application.css")?;
         let javascript = asset("administrate/application.js")?;
         let not_found = html::NotFoundPages::load(root)?;
+        let email_load_test = if on.contains(&EMAIL_LOAD_TEST_SWITCH) {
+            match email_load_test::Page::load(root, &manifest, &var) {
+                Ok(page) => Some(page),
+                Err(why) => {
+                    eprintln!("front door: {EMAIL_LOAD_TEST_SWITCH} off: {why}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         Ok(Self {
             stylesheet_link: format!("<{stylesheet}>; rel=preload; as=style; nopush"),
             site,
             db,
+            writer,
             credentials: Credentials::from_env(&var)?,
             rails: Rails::with_env(&var)?,
             stylesheet,
             javascript,
             not_found,
             redis: health::RedisConfig::from_env(&var),
+            on,
+            email_load_test,
         })
+    }
+
+    fn is_on(&self, switch: &str) -> bool {
+        self.on.contains(&switch)
+            && match switch {
+                EMAIL_LOAD_TEST_SWITCH => self.email_load_test.is_some(),
+                _ => true,
+            }
     }
 
     /// `request_http_basic_authentication`: 401, `WWW-Authenticate`, the fixed body, no session.
@@ -213,6 +278,7 @@ impl Admin {
         root_url: &str,
         active: &str,
         title: &str,
+        flash: &[(String, String)],
         main: &str,
     ) -> Option<String> {
         let token = visit.masked_token()?;
@@ -224,6 +290,7 @@ impl Admin {
                 csrf_token: &token,
                 active,
                 title,
+                flash,
             },
             main,
         ))
@@ -234,42 +301,137 @@ impl Admin {
     }
 }
 
-/// The routes each switch covers.
+/// An admin route.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Pages {
-    Users,
-    Resumes,
+pub enum Route {
     Health,
+    Index(&'static crud::Resource),
+    New(&'static crud::Resource),
+    Show(&'static crud::Resource, i64),
+    Edit(&'static crud::Resource, i64),
+    /// `/admin/email_load_test` and its actions (`""` for the index).
+    EmailLoadTest(&'static str),
+    Sidekiq,
 }
 
-/// Which page a path is: an index (`None`) or a record (`Some(id)`), `None` for an id Rails
-/// reads otherwise (`12abc` is record 12 to `find`).
-fn route(path: &str) -> Option<(Pages, Option<i64>)> {
-    let (pages, rest) = if path == "/admin" || path == "/admin/users" {
-        return Some((Pages::Users, None));
-    } else if path == "/admin/resumes" {
-        return Some((Pages::Resumes, None));
-    } else if path == HEALTH_PATH {
-        return Some((Pages::Health, None));
-    } else if let Some(rest) = path.strip_prefix("/admin/users/") {
-        (Pages::Users, rest)
-    } else {
-        (Pages::Resumes, path.strip_prefix("/admin/resumes/")?)
+impl PartialEq for crud::Resource {
+    fn eq(&self, other: &Self) -> bool {
+        self.route == other.route
+    }
+}
+impl Eq for crud::Resource {}
+impl std::fmt::Debug for crud::Resource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.route)
+    }
+}
+
+/// A plain id: digits, no leading zero (`12abc` is record 12 to `find`: Rails answers it).
+fn plain_id(text: &str) -> Option<i64> {
+    let plain = !text.is_empty()
+        && text.len() <= 18
+        && text.bytes().all(|b| b.is_ascii_digit())
+        && !text.starts_with('0');
+    if plain { text.parse().ok() } else { None }
+}
+
+/// Which route a path is; `None` for one Rails reads otherwise (an id like `12abc`, a format).
+pub fn route(path: &str) -> Option<Route> {
+    if path == "/admin" {
+        return Some(Route::Index(&crud::USERS));
+    }
+    if path == "/sidekiq" || path.starts_with("/sidekiq/") {
+        return Some(Route::Sidekiq);
+    }
+    let rest = path.strip_prefix("/admin/")?;
+    if rest == "health" {
+        return Some(Route::Health);
+    }
+    // `regenerate_all_pdfs` redraws every PDF with Rails' renderer: Rails keeps it.
+    if rest == "cv_generations/regenerate_all_pdfs" {
+        return None;
+    }
+    if let Some(action) = rest.strip_prefix("email_load_test") {
+        return match action {
+            "" => Some(Route::EmailLoadTest("")),
+            "/start_test" => Some(Route::EmailLoadTest("start_test")),
+            "/stop_test" => Some(Route::EmailLoadTest("stop_test")),
+            "/cleanup" => Some(Route::EmailLoadTest("cleanup")),
+            "/monitor" => Some(Route::EmailLoadTest("monitor")),
+            "/monitor.json" => Some(Route::EmailLoadTest("monitor.json")),
+            "/results" => Some(Route::EmailLoadTest("results")),
+            "/results.json" => Some(Route::EmailLoadTest("results.json")),
+            _ => None,
+        };
+    }
+    let mut parts = rest.split('/');
+    let resource = crud::by_route(parts.next()?)?;
+    let route = match (parts.next(), parts.next()) {
+        (None, _) => Route::Index(resource),
+        (Some("new"), None) => Route::New(resource),
+        (Some(id), None) => Route::Show(resource, plain_id(id)?),
+        (Some(id), Some("edit")) => Route::Edit(resource, plain_id(id)?),
+        _ => return None,
     };
-    let plain = !rest.is_empty()
-        && rest.len() <= 18
-        && rest.bytes().all(|b| b.is_ascii_digit())
-        && !rest.starts_with('0');
-    if plain {
-        Some((pages, Some(rest.parse().ok()?)))
-    } else {
-        None
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(route)
+}
+
+/// The switch a request to `route` falls under.
+fn switch_for(route: Route, read: bool) -> &'static str {
+    let resource = match route {
+        Route::Health => return HEALTH_SWITCH,
+        Route::EmailLoadTest(_) => return EMAIL_LOAD_TEST_SWITCH,
+        Route::Sidekiq => return SIDEKIQ_SWITCH,
+        Route::Index(r) | Route::Show(r, _) if !read => {
+            let _ = r;
+            return WRITES_SWITCH;
+        }
+        Route::Index(r) | Route::New(r) | Route::Show(r, _) | Route::Edit(r, _) => r,
+    };
+    match resource.route {
+        "users" => USERS_SWITCH,
+        "resumes" => RESUMES_SWITCH,
+        "cv_generations" => CV_GENERATIONS_SWITCH,
+        "ai_translations" => AI_TRANSLATIONS_SWITCH,
+        "skills" => SKILLS_SWITCH,
+        "work_experiences" => WORK_EXPERIENCES_SWITCH,
+        "certifications" => CERTIFICATIONS_SWITCH,
+        "educations" => EDUCATIONS_SWITCH,
+        _ => LANGUAGES_SWITCH,
     }
 }
 
 pub async fn serve(admin: Arc<Admin>, State(original): State<Original>, req: Request) -> Response {
+    let Some(route) = route(req.uri().path()) else {
+        return original::fallback("admin", "declined", State(original), req).await;
+    };
+    let read = req.method() == Method::GET || req.method() == Method::HEAD;
+    if !admin.is_on(switch_for(route, read)) {
+        return original::fallback("admin", "unit-off", State(original), req).await;
+    }
+    match route {
+        Route::Sidekiq => return sidekiq::serve(admin, State(original), req).await,
+        Route::EmailLoadTest(action) => {
+            return email_load_test::serve(admin, action, State(original), req).await;
+        }
+        Route::Index(resource) | Route::Show(resource, _) if !read => {
+            let id = match route {
+                Route::Show(_, id) => Some(id),
+                _ => None,
+            };
+            // `POST /admin` is no route (the root takes GET only).
+            if req.uri().path() == "/admin" {
+                return original::fallback("admin", "declined", State(original), req).await;
+            }
+            return write::serve(admin, resource, id, State(original), req).await;
+        }
+        _ => {}
+    }
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    match admin.read(&req) {
+    match admin.read(&req, route) {
         Some(Read::Denied(response)) => return response,
         Some(Read::Page(page)) => {
             if let Some(response) = admin.answer(*page).await {
@@ -289,14 +451,24 @@ enum Read {
 
 struct PageRequest {
     visit: Visit,
+    flash: Vec<(String, String)>,
     root_url: String,
-    pages: Pages,
-    id: Option<i64>,
+    route: Route,
     query: Vec<(String, String)>,
 }
 
 impl Admin {
-    fn read(&self, req: &Request) -> Option<Read> {
+    /// The Basic auth check every admin request starts with: `Some(Err(401))`, `Some(Ok(()))`
+    /// granted, `None` when Rails might read the header otherwise.
+    fn check_auth(&self, req: &Request, started: Instant) -> Option<Result<(), Response>> {
+        match authorize(&self.credentials, req.headers()) {
+            Auth::Unsure => None,
+            Auth::Denied => Some(Err(self.denied(req, started)?)),
+            Auth::Granted => Some(Ok(())),
+        }
+    }
+
+    fn read(&self, req: &Request, route: Route) -> Option<Read> {
         let started = Instant::now();
         if !(req.method() == Method::GET || req.method() == Method::HEAD)
             || headers::has_body(req.headers())
@@ -304,17 +476,15 @@ impl Admin {
         {
             return None;
         }
-        let (pages, id) = route(req.uri().path())?;
-        match authorize(&self.credentials, req.headers()) {
-            Auth::Unsure => return None,
-            Auth::Denied => return self.denied(req, started).map(Read::Denied),
-            Auth::Granted => {}
+        if let Err(denied) = self.check_auth(req, started)? {
+            return Some(Read::Denied(denied));
         }
+        let (visit, flash) = Visit::read_admin_flashed(req, self.site.keys())?;
         Some(Read::Page(Box::new(PageRequest {
-            visit: Visit::read_admin(req, self.site.keys())?,
+            visit,
+            flash,
             root_url: format!("{}/", html::base_url(req.headers())?),
-            pages,
-            id,
+            route,
             query: parse_query(req.uri().query())?,
         })))
     }
@@ -322,56 +492,96 @@ impl Admin {
     async fn answer(&self, request: PageRequest) -> Option<Response> {
         let PageRequest {
             visit,
+            flash,
             root_url,
-            pages,
-            id,
+            route,
             query,
         } = request;
-        let body = match (pages, id) {
-            (Pages::Health, _) => {
+        let body = match route {
+            Route::Health => {
                 if !query.is_empty() {
                     return None;
                 }
                 let main = health::page(self, visit.now()).await?;
-                self.layout(&visit, &root_url, "health", "Health", &main)?
+                self.layout(&visit, &root_url, "health", "Health", &flash, &main)?
             }
-            (_, Some(id)) => {
+            Route::Show(resource, id) => {
                 if !query.is_empty() {
                     return None;
                 }
-                let main = match pages {
-                    Pages::Users => self.user_show(&visit, id).await,
-                    _ => self.resume_show(&visit, id).await,
+                let main = match resource.route {
+                    "users" => self.user_show(&visit, id).await,
+                    "resumes" => self.resume_show(&visit, id).await,
+                    _ => match self.record(resource, id).await {
+                        Err(()) => Ok(None),
+                        Ok(None) => Err(NotFound),
+                        Ok(Some(record)) => {
+                            Ok(self.generic_show(&visit, resource, id, &record).await)
+                        }
+                    },
                 };
                 let main = match main {
                     Ok(main) => main?,
-                    Err(NotFound) => {
-                        return Some(html::not_found(
-                            self.not_found.page(&visit),
-                            visit.head(),
-                            Some(visit.request_id()),
-                            visit.started(),
-                        ));
-                    }
+                    Err(NotFound) => return Some(self.not_found(&visit)),
                 };
-                let (active, title) = match pages {
-                    Pages::Users => ("users", format!("Show User #{id}")),
-                    _ => ("resumes", format!("Show Resume #{id}")),
-                };
-                self.layout(&visit, &root_url, active, &title, &main)?
+                let title = format!("Show {} #{id}", resource.class);
+                self.layout(&visit, &root_url, resource.route, &title, &flash, &main)?
             }
-            (_, None) => {
-                let dashboard = match pages {
-                    Pages::Users => &USERS,
-                    _ => &RESUMES,
+            Route::New(resource) | Route::Edit(resource, _) => {
+                if !query.is_empty() {
+                    return None;
+                }
+                let id = match route {
+                    Route::Edit(_, id) => Some(id),
+                    _ => None,
                 };
+                let record = match id {
+                    Some(id) => match self.record(resource, id).await {
+                        Err(()) => return None,
+                        Ok(None) => return Some(self.not_found(&visit)),
+                        Ok(Some(record)) => Some(record),
+                    },
+                    None => None,
+                };
+                let state = self.stored_state(resource, id, record.as_ref()).await?;
+                let choices = self.choices(resource).await?;
+                let action = match id {
+                    Some(id) => format!("{}/{id}", resource.path()),
+                    None => resource.path(),
+                };
+                let method = if id.is_some() { "patch" } else { "post" };
+                let token = visit.form_token(&action, method)?;
+                let form = crud::form(resource, id, &state, &choices, &token)?;
+                let (title, main) = crud::form_page(resource, id, &form);
+                self.layout(&visit, &root_url, resource.route, &title, &flash, &main)?
+            }
+            Route::Index(resource) => {
+                let dashboard = resource.index;
                 let index = IndexParams::read(&query, dashboard)?;
                 let main = self.index(&visit, dashboard, &index).await?;
                 let title = format!("  {}\n", dashboard.plural);
-                self.layout(&visit, &root_url, dashboard.index_path_name, &title, &main)?
+                self.layout(
+                    &visit,
+                    &root_url,
+                    dashboard.index_path_name,
+                    &title,
+                    &flash,
+                    &main,
+                )?
             }
+            _ => return None,
         };
         self.respond(visit, body)
+    }
+
+    /// Rails' 404 page for a record `find` did not find.
+    fn not_found(&self, visit: &Visit) -> Response {
+        html::not_found(
+            self.not_found.page(visit),
+            visit.head(),
+            Some(visit.request_id()),
+            visit.started(),
+        )
     }
 }
 
@@ -474,7 +684,7 @@ enum Source {
 }
 
 /// A dashboard's index columns and how to read them.
-struct Dashboard {
+pub struct Dashboard {
     table: &'static str,
     /// `resource_name` (`user`).
     resource: &'static str,
@@ -486,8 +696,6 @@ struct Dashboard {
     index_path: &'static str,
     /// The records' path prefix (`/admin/users`).
     path: &'static str,
-    /// `display_resource` before the id (`User`).
-    class: &'static str,
     columns: &'static [Column],
     sources: &'static [Source],
 }
@@ -552,7 +760,6 @@ static USERS: Dashboard = Dashboard {
     index_path_name: "users",
     index_path: "/admin",
     path: "/admin/users",
-    class: "User",
     columns: &[
         ID,
         column("name", Kind::String, "Name", "Name"),
@@ -583,7 +790,6 @@ static RESUMES: Dashboard = Dashboard {
     index_path_name: "resumes",
     index_path: "/admin/resumes",
     path: "/admin/resumes",
-    class: "Resume",
     columns: &[
         ID,
         USER,
@@ -616,7 +822,6 @@ static CV_GENERATIONS: Dashboard = Dashboard {
     index_path_name: "cv_generations",
     index_path: "/admin/cv_generations",
     path: "/admin/cv_generations",
-    class: "CvGeneration",
     columns: &[
         ID,
         USER,
@@ -642,7 +847,6 @@ static AI_TRANSLATIONS: Dashboard = Dashboard {
     index_path_name: "ai_translations",
     index_path: "/admin/ai_translations",
     path: "/admin/ai_translations",
-    class: "AiTranslation",
     columns: &[
         ID,
         column("ai_model", Kind::String, "Ai Model", "Ai model"),
@@ -659,7 +863,6 @@ static SKILLS: Dashboard = Dashboard {
     index_path_name: "skills",
     index_path: "/admin/skills",
     path: "/admin/skills",
-    class: "Skill",
     columns: &[
         ID,
         column("category", Kind::String, "Category", "Category"),
@@ -676,7 +879,6 @@ static WORK_EXPERIENCES: Dashboard = Dashboard {
     index_path_name: "work_experiences",
     index_path: "/admin/work_experiences",
     path: "/admin/work_experiences",
-    class: "WorkExperience",
     columns: &[
         ID,
         column(
@@ -697,7 +899,6 @@ static CERTIFICATIONS: Dashboard = Dashboard {
     index_path_name: "certifications",
     index_path: "/admin/certifications",
     path: "/admin/certifications",
-    class: "Certification",
     columns: &[
         ID,
         column("date", Kind::Text, "Date", "Date"),
@@ -714,7 +915,6 @@ static EDUCATIONS: Dashboard = Dashboard {
     index_path_name: "educations",
     index_path: "/admin/educations",
     path: "/admin/educations",
-    class: "Education",
     columns: &[
         ID,
         column("degree", Kind::String, "Degree", "Degree"),
@@ -731,7 +931,6 @@ static LANGUAGES: Dashboard = Dashboard {
     index_path_name: "languages",
     index_path: "/admin/languages",
     path: "/admin/languages",
-    class: "Language",
     columns: &[
         ID,
         column("language", Kind::String, "Language", "Language"),
@@ -956,7 +1155,7 @@ impl Admin {
         };
         let header = page::index_header(
             dashboard.plural,
-            &dashboard.class.to_ascii_lowercase(),
+            &dashboard.resource.replace('_', " "),
             &format!("{}/new", dashboard.path),
             &page::url(dashboard.index_path, &order_pairs),
         );
@@ -1397,13 +1596,21 @@ mod tests {
 
     #[test]
     fn routes_plain_ids_only() {
-        assert_eq!(route("/admin"), Some((Pages::Users, None)));
-        assert_eq!(route("/admin/users/12"), Some((Pages::Users, Some(12))));
-        assert_eq!(route("/admin/resumes/7"), Some((Pages::Resumes, Some(7))));
+        let (users, resumes) = (&crud::USERS, &crud::RESUMES);
+        assert_eq!(route("/admin"), Some(Route::Index(users)));
+        assert_eq!(route("/admin/users/12"), Some(Route::Show(users, 12)));
+        assert_eq!(route("/admin/resumes/7"), Some(Route::Show(resumes, 7)));
+        assert_eq!(route("/admin/users/12/edit"), Some(Route::Edit(users, 12)));
+        assert_eq!(route("/admin/users/new"), Some(Route::New(users)));
         assert_eq!(route("/admin/users/12abc"), None);
-        assert_eq!(route("/admin/users/new"), None);
         assert_eq!(route("/admin/users/012"), None);
-        assert_eq!(route("/admin/health"), Some((Pages::Health, None)));
+        assert_eq!(route("/admin/health"), Some(Route::Health));
+        assert_eq!(route("/admin/cv_generations/regenerate_all_pdfs"), None);
+        assert_eq!(
+            route("/admin/email_load_test/monitor.json"),
+            Some(Route::EmailLoadTest("monitor.json"))
+        );
+        assert_eq!(route("/sidekiq/retry/1.5-abc/retry"), Some(Route::Sidekiq));
     }
 
     #[test]

@@ -1,27 +1,28 @@
 {#
-  app/views/shared/_ai_progress.html.erb, with its locals in `progress` (`units::ai_pages::Progress`):
-  id, title, subtitle, badge, filename, steps (label, at), dir, error_title, error_text, retry_label,
-  retry_href, hidden. The bilingual defaults for the timeout state follow the page's locale.
+  app/views/shared/_ai_progress.html.erb: the live AI progress card. The includer sets id, title,
+  error_title, error_text, retry_label and, when it has them, dir, badge, subtitle, filename, steps
+  ([{label, at}], `at` an integer), retry_href, hidden, timeout_title, timeout_text, recheck_label.
 #}
-{% set p = progress %}
-{% set rtl = p.dir == "rtl" %}
-{% set timeout_title = "يستغرق الأمر وقتاً أطول من المعتاد" if ar else "This is taking longer than usual" %}
-{% set timeout_text = "لم نتمكن من الحصول على تحديث. تحقق من اتصالك ثم أعد المحاولة، قد تكون النتيجة جاهزة." if ar else "We couldn't get an update. Check your connection and try again — your result may already be ready." %}
-{% set recheck_label = "التحقق مرة أخرى" if ar else "Check again" %}
-<section id="{{ p.id }}" data-ai-progress dir="{{ p.dir }}"
+{% set dir = dir or ('rtl' if locale == 'ar' else 'ltr') %}
+{% set rtl = dir == 'rtl' %}
+{% set steps = steps if steps is defined and steps else [] %}
+{% set timeout_title = timeout_title if timeout_title is defined and timeout_title else ("يستغرق الأمر وقتاً أطول من المعتاد" if ar else "This is taking longer than usual") %}
+{% set timeout_text = timeout_text if timeout_text is defined and timeout_text else ("لم نتمكن من الحصول على تحديث. تحقق من اتصالك ثم أعد المحاولة، قد تكون النتيجة جاهزة." if ar else "We couldn't get an update. Check your connection and try again — your result may already be ready.") %}
+{% set recheck_label = recheck_label if recheck_label is defined and recheck_label else ("التحقق مرة أخرى" if ar else "Check again") %}
+<section id="{{ id }}" data-ai-progress dir="{{ dir }}"
          class="glass sr-up relative overflow-hidden rounded-[32px] text-center"
          style="padding: clamp(28px, 5vw, 56px); color: var(--sr-ink)"
-         {{ "hidden" if p.hidden else "" }}>
+         {{ "hidden" if hidden is defined and hidden else "" }}>
   <div aria-hidden="true" class="absolute rounded-full pointer-events-none" style="top: -160px; {{ 'left' if rtl else 'right' }}: -120px; width: 420px; height: 420px; background: radial-gradient(circle, var(--sr-glow), transparent 65%); filter: blur(30px)"></div>
   <div aria-hidden="true" class="absolute top-0 inset-x-0 pointer-events-none" style="height: 10px; opacity: 0.8">
-    <svg width="100%" height="10"><defs><pattern id="{{ p.id }}-sadu" width="20" height="10" patternUnits="userSpaceOnUse"><path d="M0 0L5 10L10 0Z" fill="rgba(0,140,78,0.8)"></path><path d="M10 10L15 0L20 10Z" style="fill: var(--sr-main-2)"></path></pattern></defs><rect width="100%" height="10" fill="url(#{{ p.id }}-sadu)"></rect></svg>
+    <svg width="100%" height="10"><defs><pattern id="{{ id }}-sadu" width="20" height="10" patternUnits="userSpaceOnUse"><path d="M0 0L5 10L10 0Z" fill="rgba(0,140,78,0.8)"></path><path d="M10 10L15 0L20 10Z" style="fill: var(--sr-main-2)"></path></pattern></defs><rect width="100%" height="10" fill="url(#{{ id }}-sadu)"></rect></svg>
   </div>
 
   <div data-ai-progress-run class="relative flex flex-col items-center gap-6">
-    {% if p.badge %}
+    {% if badge is defined and badge and badge|trim %}
       <span class="glass-soft inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-sm" style="color: rgb(var(--sr-ink-rgb) / 0.9)">
         <span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>
-        {{ p.badge }}
+        {{ badge }}
       </span>
     {% endif %}
 
@@ -30,27 +31,27 @@
     </div>
 
     <div class="flex flex-col gap-2 max-w-[48ch]">
-      <h2 class="m-0 font-semibold" style="font-size: clamp(22px, 3vw, 30px); line-height: 1.25; letter-spacing: -0.02em">{{ p.title }}</h2>
-      {% if p.subtitle %}
-        <p class="m-0 text-[16px] font-light" style="color: rgb(var(--sr-ink-rgb) / 0.7)">{{ p.subtitle }}</p>
+      <h2 class="m-0 font-semibold" style="font-size: clamp(22px, 3vw, 30px); line-height: 1.25; letter-spacing: -0.02em">{{ title }}</h2>
+      {% if subtitle is defined and subtitle and subtitle|trim %}
+        <p class="m-0 text-[16px] font-light" style="color: rgb(var(--sr-ink-rgb) / 0.7)">{{ subtitle }}</p>
       {% endif %}
     </div>
 
-    <div data-ai-progress-track role="progressbar" aria-label="{{ p.title }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+    <div data-ai-progress-track role="progressbar" aria-label="{{ title }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
          class="glass-soft w-full max-w-[560px] rounded-full overflow-hidden" style="height: 16px; padding: 3px">
       <div data-ai-progress-bar class="sr-shim h-full rounded-full" style="width: 0%; background: linear-gradient({{ 'to left' if rtl else 'to right' }}, var(--sr-main), var(--sr-main-2)); box-shadow: 0 0 18px rgb(47 179 116 / 0.55), inset 0 1px 0 rgba(255,255,255,0.35)"></div>
     </div>
 
-    {% if p.filename %}
+    {% if filename is defined and filename and filename|trim %}
       <span class="glass-soft sr-mono inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs max-w-full" style="color: rgb(var(--sr-ink-rgb) / 0.75)" dir="ltr">
         <svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>
-        <span class="truncate">{{ p.filename }}</span>
+        <span class="truncate">{{ filename }}</span>
       </span>
     {% endif %}
 
-    {% if p.steps %}
+    {% if steps %}
       <ol class="list-none m-0 p-0 grid gap-2 w-full max-w-[560px] text-start">
-        {% for step in p.steps %}
+        {% for step in steps %}
           <li data-ai-step data-at="{{ step.at }}" data-state="pending" class="sr-step glass-soft rounded-2xl px-4 py-3 flex items-center gap-3 text-[15px]">
             <span class="glass flex-none w-8 h-8 rounded-full flex items-center justify-center" style="color: var(--sr-main-text)">
               <span class="sr-step-dot w-2.5 h-2.5 rounded-full"></span>
@@ -67,22 +68,22 @@
     <span class="glass-soft w-16 h-16 rounded-[20px] flex items-center justify-center" style="color: var(--sr-err)">
       <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v4M12 16h.01"></path></svg>
     </span>
-    <h2 data-ai-progress-error-title data-default="{{ p.error_title }}" data-timeout="{{ timeout_title }}" class="m-0 font-semibold" style="font-size: clamp(22px, 3vw, 30px); line-height: 1.25">{{ p.error_title }}</h2>
-    <p data-ai-progress-error data-timeout="{{ timeout_text }}" class="m-0 text-[16px] font-light max-w-[48ch]" style="color: rgb(var(--sr-ink-rgb) / 0.72)">{{ p.error_text }}</p>
+    <h2 data-ai-progress-error-title data-default="{{ error_title }}" data-timeout="{{ timeout_title }}" class="m-0 font-semibold" style="font-size: clamp(22px, 3vw, 30px); line-height: 1.25">{{ error_title }}</h2>
+    <p data-ai-progress-error data-timeout="{{ timeout_text }}" class="m-0 text-[16px] font-light max-w-[48ch]" style="color: rgb(var(--sr-ink-rgb) / 0.72)">{{ error_text }}</p>
+    {% set retry_inner %}
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v5h5M20 20v-5h-5"></path><path d="M5.5 15a7.5 7.5 0 0 0 13 2M18.5 9a7.5 7.5 0 0 0-13-2"></path></svg>
+      <span>{{ retry_label }}</span>
+    {% endset %}
     {% set retry_class = "sr-btn sr-primary gap-2.5 min-h-[52px] px-6 text-[15px] cursor-pointer" %}
     <div class="flex flex-wrap items-center justify-center gap-3">
       <button type="button" data-ai-progress-recheck hidden class="{{ retry_class }}">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v5h5M20 20v-5h-5"></path><path d="M5.5 15a7.5 7.5 0 0 0 13 2M18.5 9a7.5 7.5 0 0 0-13-2"></path></svg>
         <span>{{ recheck_label }}</span>
       </button>
-      {% if p.retry_href %}
-        <a href="{{ p.retry_href }}" class="{{ retry_class }}">      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v5h5M20 20v-5h-5"></path><path d="M5.5 15a7.5 7.5 0 0 0 13 2M18.5 9a7.5 7.5 0 0 0-13-2"></path></svg>
-      <span>{{ p.retry_label }}</span>
-</a>
+      {% if retry_href is defined and retry_href and retry_href|trim %}
+        <a href="{{ retry_href }}" class="{{ retry_class }}">{{ retry_inner }}</a>
       {% else %}
-        <button type="button" data-ai-progress-retry class="{{ retry_class }}">      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v5h5M20 20v-5h-5"></path><path d="M5.5 15a7.5 7.5 0 0 0 13 2M18.5 9a7.5 7.5 0 0 0-13-2"></path></svg>
-      <span>{{ p.retry_label }}</span>
-</button>
+        <button type="button" data-ai-progress-retry class="{{ retry_class }}">{{ retry_inner }}</button>
       {% endif %}
     </div>
   </div>

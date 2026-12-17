@@ -69,6 +69,10 @@ env -u SECRET_KEY_BASE rust/fixtures/pdf-http-cross-check
 # (a local sink) and DataRetentionJob's rows.
 rust/fixtures/worker-cross-check
 
+# Seera Apply's jobs in the Rust worker against Rails' on fake job boards and a fake Bedrock: fetch,
+# match, queue, prepare, dispatch, and a send in headless Chromium.
+rust/fixtures/apply-cross-check
+
 # Coach::TurnJob in the Rust worker against Rails' on twin chats: the same model requests, rows
 # and Solid Cable broadcasts (a local fake Bedrock and Jev).
 rust/fixtures/coach-turn-cross-check
@@ -81,6 +85,14 @@ rust/fixtures/moyasar-tls-cross-check
 # equivalent error events and logs, and Moyasar gets an `http.client` span's trace headers.
 rust/fixtures/moyasar-sentry-cross-check
 
+# Moyasar's callback, Rails and Rust in turn with SENTRY_DSN set: the same answers, invoice reads,
+# Sentry items, purchases and ledger for paid, forged, tampered, replayed and failing callbacks.
+rust/fixtures/moyasar-callback-cross-check
+
 # Google sign-in, Rails and Rust in turn through a running front door (release build), Google a
 # local fake reached through GOOGLE_OAUTH_URL.
 rust/fixtures/google-cross-check
+
+# The PDPL export and erasure (GET /profile/export, DELETE /profile), Rails and Rust in turn through
+# a running front door (release build), on twin users with a row in every table they touch.
+rust/fixtures/profile-cross-check

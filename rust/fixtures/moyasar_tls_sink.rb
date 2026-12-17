@@ -8,10 +8,13 @@
 #                             any other amount: 503 {"message":"Service unavailable"}
 #   GET  /v1/invoices/<id>    200, the invoice paid (1900 SAR)
 #
-# With MODE_FILE (rust/fixtures/moyasar-sentry-cross-check), what it holds when a request arrives
-# overrides that: `drop` closes the connection without an answer (Net::HTTP raises EOFError),
-# `garbage` answers 200 with a body that is not JSON (MoyasarClient::Error, rescued), `list` answers
-# 500 with a JSON list (`data['message']` raises TypeError); anything else, as above.
+# With MODE_FILE (rust/fixtures/moyasar-sentry-cross-check, moyasar-callback-cross-check), what it
+# holds when a request arrives overrides that: `drop` closes the connection without an answer
+# (Net::HTTP raises EOFError), `garbage` answers 200 with a body that is not JSON
+# (MoyasarClient::Error, rescued), `list` answers 500 with a JSON list (`data['message']` raises
+# TypeError), `down` answers 503 {"message":"Service unavailable"}, `invoice {...}` answers a fetch
+# with the paid invoice merged with that JSON (another status, amount, currency or id); anything
+# else, as above.
 #
 # Plain Ruby and its openssl, no gems.
 #
@@ -63,6 +66,8 @@ loop do
         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 9\r\n\r\n<html>oh!"
       elsif mode == "list"
         answer("500 Internal Server Error", [ "down" ])
+      elsif mode == "down"
+        answer("503 Service Unavailable", { type: "api_error", message: "Service unavailable" })
       elsif method == "POST" && path == "/v1/invoices"
         if JSON.parse(body)["amount"] == 1900
           id = lock.synchronize { "inv_tls_#{invoices += 1}" }
@@ -72,7 +77,9 @@ loop do
           answer("503 Service Unavailable", { type: "api_error", message: "Service unavailable" })
         end
       elsif method == "GET" && (id = path[%r{\A/v1/invoices/([^/?]+)\z}, 1])
-        answer("200 OK", { id: id, status: "paid", amount: 1900, currency: "SAR" })
+        invoice = { "id" => id, "status" => "paid", "amount" => 1900, "currency" => "SAR" }
+        invoice.merge!(JSON.parse(mode.delete_prefix("invoice "))) if mode.start_with?("invoice ")
+        answer("200 OK", invoice)
       else
         answer("404 Not Found", { message: "Not found" })
       end

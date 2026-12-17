@@ -74,6 +74,14 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/layouts/application.html"),
     ),
     (
+        "linkedin_imports/new.html",
+        include_str!("../../templates/linkedin_imports/new.html"),
+    ),
+    (
+        "linkedin_imports/show.html",
+        include_str!("../../templates/linkedin_imports/show.html"),
+    ),
+    (
         "pages/privacy.html",
         include_str!("../../templates/pages/privacy.html"),
     ),
@@ -96,6 +104,14 @@ const TEMPLATES: &[(&str, &str)] = &[
     (
         "pages/terms/_body_en.html",
         include_str!("../../templates/pages/terms/_body_en.html"),
+    ),
+    (
+        "profiles/show.html",
+        include_str!("../../templates/profiles/show.html"),
+    ),
+    (
+        "shared/_confirm_dialog.html",
+        include_str!("../../templates/shared/_confirm_dialog.html"),
     ),
     (
         "resumes/new.html",
@@ -124,6 +140,10 @@ const TEMPLATES: &[(&str, &str)] = &[
     (
         "seo/cv_templates_index.html",
         include_str!("../../templates/seo/cv_templates_index.html"),
+    ),
+    (
+        "shared/_ai_progress.html",
+        include_str!("../../templates/shared/_ai_progress.html"),
     ),
     (
         "shared/_ambient.html",

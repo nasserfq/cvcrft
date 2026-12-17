@@ -1,0 +1,357 @@
+#!/usr/bin/env node
+// `bin/rails assets:precompile` without Ruby: the same files in public/assets and public/vite,
+// and the manifests the Rust front door reads (public/assets/.manifest.json, Propshaft's, and
+// public/vite/.vite/manifest*.json, Vite's). config/importmap.rb is read by Rust as is.
+//
+// What assets:precompile runs, in its order:
+//   1. cssbundling-rails' css:build: `npm run build:css` (Tailwind -> app/assets/builds);
+//   2. Propshaft 1.3.2: every file under the load path below, copied to public/assets as
+//      name-<digest>.ext, CSS and JS with their url(...), RAILS_ASSET_URL(...) and
+//      sourceMappingURL references pointed at the digested files, and .manifest.json;
+//   3. vite_ruby's vite:build_all: `vite build --mode production` with the VITE_RUBY_* settings
+//      vite_ruby passes.
+// The Docker build has run `npm ci` already; assets:precompile's own `npm install`/`npm ci` steps
+// are left out.
+//
+//   node bin/build-assets              all three steps
+//   node bin/build-assets propshaft    only step 2 (after step 1 has run)
+//
+// bin/compare-assets builds with both and checks the outputs are byte-equal.
+"use strict";
+
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+const { spawnSync } = require("child_process");
+
+const ROOT = path.resolve(__dirname, "..");
+
+// config.assets.version (config/initializers/assets.rb) and config.assets.prefix.
+const VERSION = "1.0";
+const PREFIX = "/assets";
+
+// Rails.application.config.assets.paths in production, in order: the app's folders, then the
+// engines' (`gem:<name>/<folder>` is that gem's folder, at the version Gemfile.lock locks).
+// A folder that does not exist is skipped, as Propshaft skips it. When Ruby leaves the image,
+// copy the gem folders into the repository and name them here instead.
+const LOAD_PATH = [
+  "app/assets/builds",
+  "app/assets/config",
+  "app/assets/images",
+  "app/assets/stylesheets",
+  "app/javascript",
+  "vendor/javascript",
+  "gem:administrate/app/assets/builds",
+  "gem:administrate/app/assets/config",
+  "gem:administrate/app/assets/javascripts",
+  "gem:administrate/app/assets/stylesheets",
+  "gem:stimulus-rails/app/assets/javascripts",
+  "gem:actioncable/app/assets/javascripts",
+  "gem:actionview/app/assets/javascripts",
+];
+
+function main(argv) {
+  const steps = argv.length ? argv : ["css", "propshaft", "vite"];
+  for (const step of steps) {
+    if (step === "css") run("npm", ["run", "build:css"], {});
+    else if (step === "propshaft") propshaft();
+    else if (step === "vite") vite();
+    else throw new Error(`unknown step ${step}: css, propshaft or vite`);
+  }
+}
+
+function run(command, args, env) {
+  const result = spawnSync(command, args, {
+    cwd: ROOT,
+    stdio: "inherit",
+    env: { ...process.env, ...env },
+  });
+  if (result.status !== 0) {
+    throw new Error(`${command} ${args.join(" ")} failed (${result.status ?? result.signal})`);
+  }
+}
+
+// vite_ruby 3.9.2's `ViteRuby.config.to_env` for config/vite.json in production, and its
+// command: `npx vite build --mode production` from the repository.
+function vite() {
+  const env = {
+    RAILS_ENV: "production",
+    VITE_RUBY_ASSETS_DIR: "assets",
+    VITE_RUBY_AUTO_BUILD: "false",
+    VITE_RUBY_BUILD_CACHE_DIR: path.join(ROOT, "tmp/cache/vite"),
+    VITE_RUBY_PUBLIC_OUTPUT_DIR: process.env.VITE_RUBY_PUBLIC_OUTPUT_DIR || "vite",
+    VITE_RUBY_CONFIG_PATH: "config/vite.json",
+    VITE_RUBY_DEV_SERVER_CONNECT_TIMEOUT: "0.01",
+    VITE_RUBY_PACKAGE_MANAGER: "npm",
+    VITE_RUBY_PUBLIC_DIR: "public",
+    VITE_RUBY_ENTRYPOINTS_DIR: "entrypoints",
+    VITE_RUBY_SOURCE_CODE_DIR: "app/frontend",
+    VITE_RUBY_SKIP_COMPATIBILITY_CHECK: "false",
+    VITE_RUBY_SKIP_PROXY: "false",
+    VITE_RUBY_HOST: "localhost",
+    VITE_RUBY_HTTPS: "false",
+    VITE_RUBY_PORT: "3036",
+    VITE_RUBY_HIDE_BUILD_CONSOLE_OUTPUT: "false",
+    VITE_RUBY_BASE: "",
+    VITE_RUBY_SSR_BUILD_ENABLED: "false",
+    VITE_RUBY_SSR_ENTRYPOINT: "~/ssr/ssr.{js,ts,jsx,tsx}",
+    VITE_RUBY_SSR_OUTPUT_DIR: path.join(ROOT, "public/vite-ssr"),
+    VITE_RUBY_MODE: "production",
+    VITE_RUBY_ROOT: ROOT,
+  };
+  const settings = JSON.parse(fs.readFileSync(path.join(ROOT, "config/vite.json"), "utf8"));
+  const known = new Set(["sourceCodeDir", "watchAdditionalPaths"]);
+  for (const section of ["all", "production"]) {
+    for (const key of Object.keys(settings[section] || {})) {
+      if (!known.has(key)) {
+        throw new Error(`config/vite.json: ${section}.${key} is not read here (bin/build-assets)`);
+      }
+    }
+  }
+  run("npx", ["vite", "build", "--mode", "production"], env);
+}
+
+// ---------------------------------------------------------------- Propshaft
+
+// Ruby's \s on a binary string.
+const S = "[ \\t\\r\\n\\f\\v]";
+const CSS_URL = new RegExp(
+  `url\\(${S}*["']?(?!(?:#|%23|data:|http:|https:|//))([^"' \\t\\r\\n\\f\\v?#)]+)([#?][^"')]+)?${S}*["']?\\)`,
+  "g",
+);
+const JS_URL = new RegExp(
+  `RAILS_ASSET_URL\\(${S}*["']?(?!(?:#|%23|data|http|//))([^"' \\t\\r\\n\\f\\v?#)]+)([#?][^"')]+)?${S}*["']?\\)`,
+  "g",
+);
+// `(.+\.map)` and `\Z` (the end, or before a last newline) as Ruby reads them.
+const SOURCE_MAPPING = new RegExp(
+  `(//|/\\*)# sourceMappingURL=([^\\n]+\\.map)(${S}*?\\*/)?${S}*?(?=\\n?$)`,
+  "g",
+);
+
+function propshaft() {
+  const output = path.join(ROOT, "public", PREFIX);
+  const assets = loadPath();
+
+  // Propshaft::Processor#process: the manifest first, then every asset not written yet.
+  fs.mkdirSync(output, { recursive: true });
+  const manifest = {};
+  for (const asset of assets.values()) {
+    manifest[asset.logical] = { digested_path: digestedPath(asset, assets), integrity: null };
+  }
+  fs.writeFileSync(path.join(output, ".manifest.json"), JSON.stringify(manifest));
+  for (const asset of assets.values()) {
+    const target = path.join(output, digestedPath(asset, assets));
+    if (fs.existsSync(target)) continue;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    if (compilers(asset).length) {
+      fs.writeFileSync(target, Buffer.from(compile(asset, assets), "latin1"));
+    } else {
+      fs.copyFileSync(asset.file, target);
+    }
+  }
+  console.log(`Propshaft: ${assets.size} assets in public${PREFIX}`);
+}
+
+// Propshaft::LoadPath#assets_by_path: the first folder holding a logical path wins; dotfiles are
+// left out. Folders are read in name order (Ruby reads them in the file system's order, which
+// changes only the manifest's key order).
+function loadPath() {
+  const assets = new Map();
+  for (const dir of dedup(LOAD_PATH.map(resolveDir))) {
+    if (!fs.existsSync(dir)) continue;
+    for (const file of filesUnder(dir)) {
+      if (path.basename(file).startsWith(".")) continue;
+      const logical = path.relative(dir, file).split(path.sep).join("/");
+      if (!assets.has(logical)) assets.set(logical, { file, logical });
+    }
+  }
+  return assets;
+}
+
+// Propshaft's dedup: a folder inside another listed folder (by name prefix) is dropped.
+function dedup(dirs) {
+  const kept = [];
+  for (const dir of [...dirs].sort()) {
+    if (!kept.length || !dir.startsWith(kept[kept.length - 1])) kept.push(dir);
+  }
+  return dirs.filter((dir) => kept.includes(dir));
+}
+
+function filesUnder(dir) {
+  return fs
+    .readdirSync(dir)
+    .sort()
+    .flatMap((name) => {
+      const full = path.join(dir, name);
+      return fs.statSync(full).isDirectory() ? filesUnder(full) : [full];
+    });
+}
+
+function resolveDir(entry) {
+  if (!entry.startsWith("gem:")) return path.join(ROOT, entry);
+  const [name, ...rest] = entry.slice(4).split("/");
+  return path.join(gemDir(name), ...rest);
+}
+
+let lockedVersions;
+// The installed gem's folder: SEERA_GEM_DIRS (colon-separated `gems` folders), else Bundler's
+// BUNDLE_PATH (the image's /usr/local/bundle), GEM_HOME and GEM_PATH.
+function gemDir(name) {
+  if (!lockedVersions) {
+    lockedVersions = new Map();
+    const lock = fs.readFileSync(path.join(ROOT, "Gemfile.lock"), "utf8");
+    for (const match of lock.matchAll(/^ {4}([A-Za-z0-9_.-]+) \(([^)\s]+)\)$/gm)) {
+      if (!lockedVersions.has(match[1])) lockedVersions.set(match[1], match[2]);
+    }
+  }
+  const version = lockedVersions.get(name);
+  if (!version) throw new Error(`Gemfile.lock locks no ${name}`);
+  const roots = [];
+  for (const dir of (process.env.SEERA_GEM_DIRS || "").split(":")) if (dir) roots.push(dir);
+  if (process.env.BUNDLE_PATH) {
+    const ruby = path.join(process.env.BUNDLE_PATH, "ruby");
+    if (fs.existsSync(ruby)) {
+      for (const abi of fs.readdirSync(ruby).sort()) roots.push(path.join(ruby, abi, "gems"));
+    }
+  }
+  for (const dir of [process.env.GEM_HOME, ...(process.env.GEM_PATH || "").split(":")]) {
+    if (dir) roots.push(path.join(dir, "gems"));
+  }
+  for (const root of roots) {
+    const dir = path.join(root, `${name}-${version}`);
+    if (fs.existsSync(dir)) return dir;
+  }
+  throw new Error(
+    `${name} ${version} is not installed in ${roots.join(", ") || "any gem folder"}: ` +
+      "run bundle install, or set SEERA_GEM_DIRS",
+  );
+}
+
+// Mime::Type.lookup_by_extension, for the two types Propshaft compiles.
+function contentType(logical) {
+  const ext = path.posix.extname(logical);
+  if (ext === ".css") return "text/css";
+  if (ext === ".js") return "text/javascript";
+  return null;
+}
+
+function compilers(asset) {
+  const type = contentType(asset.logical);
+  if (type === "text/css") return ["css_asset_urls", "source_mapping_urls"];
+  if (type === "text/javascript") return ["js_asset_urls", "source_mapping_urls"];
+  return [];
+}
+
+function content(asset) {
+  if (asset.content === undefined) asset.content = fs.readFileSync(asset.file);
+  return asset.content;
+}
+
+function text(asset) {
+  return content(asset).toString("latin1");
+}
+
+// Propshaft::Asset#digest: SHA1 of the content, the contents of what it references (each once,
+// in the order found) and the version; its first 8 hex digits.
+function digest(asset, assets) {
+  if (asset.digest === undefined) {
+    const references = new Set();
+    for (const compiler of compilers(asset)) {
+      if (compiler === "css_asset_urls") referencedBy(asset, CSS_URL, assets, references);
+      if (compiler === "js_asset_urls") referencedBy(asset, JS_URL, assets, references);
+    }
+    const hash = crypto.createHash("sha1");
+    hash.update(content(asset));
+    for (const referenced of references) hash.update(content(referenced));
+    hash.update(VERSION);
+    asset.digest = hash.digest("hex").slice(0, 8);
+  }
+  return asset.digest;
+}
+
+// CssAssetUrls / JsAssetUrls#referenced_by: every asset a pattern names, and what those name
+// in turn (read with the same pattern, whatever their type).
+function referencedBy(asset, pattern, assets, references) {
+  for (const match of text(asset).matchAll(pattern)) {
+    const referenced = assets.get(resolvePath(dirname(asset.logical), match[1]));
+    if (referenced && !references.has(referenced)) {
+      references.add(referenced);
+      referencedBy(referenced, pattern, assets, references);
+    }
+  }
+  return references;
+}
+
+function digestedPath(asset, assets) {
+  if (/-([0-9a-zA-Z_-]{7,128})\.digested/.test(asset.logical)) return asset.logical;
+  return asset.logical.replace(/\.(\w+(\.map)?)$/, (ext) => `-${digest(asset, assets)}${ext}`);
+}
+
+function compile(asset, assets) {
+  let input = text(asset);
+  for (const compiler of compilers(asset)) {
+    const dir = dirname(asset.logical);
+    if (compiler === "css_asset_urls") {
+      input = input.replace(CSS_URL, (_, url, fingerprint) => {
+        const found = assets.get(resolvePath(dir, url));
+        return found
+          ? `url("${PREFIX}/${digestedPath(found, assets)}${fingerprint || ""}")`
+          : `url("${url}")`;
+      });
+    } else if (compiler === "js_asset_urls") {
+      input = input.replace(JS_URL, (_, url, fingerprint) => {
+        const found = assets.get(resolvePath(dir, url));
+        return found ? `"${PREFIX}/${digestedPath(found, assets)}${fingerprint || ""}"` : `"${url}"`;
+      });
+    } else if (compiler === "source_mapping_urls") {
+      input = input.replace(SOURCE_MAPPING, (_, start, url, end) => {
+        const relative = url.replace(new RegExp(`^(.+/)?${PREFIX}/`), "");
+        const resolved = dir === "." ? relative : plus(dir, relative);
+        const found = assets.get(resolved);
+        return found
+          ? `${start}# sourceMappingURL=${PREFIX}/${digestedPath(found, assets)}${end || ""}`
+          : `${start}${end || ""}`;
+      });
+    }
+  }
+  return input;
+}
+
+// Pathname#dirname of a logical path.
+function dirname(logical) {
+  return path.posix.dirname(logical);
+}
+
+// The compilers' resolve_path.
+function resolvePath(dir, file) {
+  if (file.startsWith("../")) return path.posix.normalize(plus(dir, file));
+  if (file.startsWith("/")) return file.slice(1);
+  return plus(dir, file.startsWith("./") ? file.slice(2) : file);
+}
+
+// Pathname#+ for relative paths: leading `.` and `..` of `other` are taken off `base`.
+function plus(base, other) {
+  if (other.startsWith("/")) return other;
+  const parts = base.split("/").filter((p) => p && p !== ".");
+  let rest = other;
+  for (;;) {
+    if (rest === "." || rest.startsWith("./")) {
+      rest = rest.slice(2);
+    } else if ((rest === ".." || rest.startsWith("../")) && parts.length && parts[parts.length - 1] !== "..") {
+      parts.pop();
+      rest = rest.slice(3);
+    } else {
+      break;
+    }
+  }
+  if (!rest) return parts.length ? parts.join("/") : ".";
+  return parts.length ? `${parts.join("/")}/${rest}` : rest;
+}
+
+try {
+  main(process.argv.slice(2));
+} catch (error) {
+  console.error(`bin/build-assets: ${error.message}`);
+  process.exit(1);
+}

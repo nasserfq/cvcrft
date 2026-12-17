@@ -77,8 +77,9 @@ pub const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/resumes/_section_title.html"),
     ),
     (
-        "shared/_ai_progress.html",
-        include_str!("../../templates/shared/_ai_progress.html"),
+        // shared/_ai_progress.html.erb with its locals in `progress` (views.rs has the locals form).
+        "shared/_ai_progress_struct.html",
+        include_str!("../../templates/cv_analyses/_ai_progress_struct.html"),
     ),
     (
         "shared/_confirm_dialog.html",

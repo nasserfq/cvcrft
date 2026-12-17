@@ -176,7 +176,7 @@ pub async fn record(
 }
 
 /// `ENV.fetch("SIGNUP_BONUS_CREDITS", 10).to_i`, for the plain forms only.
-fn signup_bonus(value: Option<&str>) -> Result<i32, String> {
+pub fn signup_bonus(value: Option<&str>) -> Result<i32, String> {
     let Some(value) = value else {
         return Ok(10);
     };

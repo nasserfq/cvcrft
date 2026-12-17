@@ -16,9 +16,15 @@ ruby rust/fixtures/ai_writes.rb dump
 ruby rust/fixtures/buy_state.rb dump
 # The LinkedIn import writes' imports and résumés (fixtures/linkedin_writes.rb).
 ruby rust/fixtures/linkedin_writes.rb dump
+# The LinkedIn import pages' and upload's users, rows with their decrypted text, rate limits and jobs (fixtures/linkedin_import.rb).
+ruby rust/fixtures/linkedin_import.rb dump
 # The CV uploads' users, rows with their decrypted text, rate limits and jobs (fixtures/upload_writes.rb).
 ruby rust/fixtures/upload_writes.rb dump
 # The Coach and Seera Apply writes' rows with their decrypted text, rate limits and jobs (fixtures/coach_writes.rb).
 ruby rust/fixtures/coach_writes.rb dump
+# The account routes' users, the rows their deletion leaves, OTP codes and coupon API rate limits
+# (fixtures/account.rb).
+ruby rust/fixtures/account.rb dump
+ruby rust/fixtures/admin_state.rb dump
 # The AI pages' generations, résumés, usage counters, rate limits and jobs (fixtures/ai_pages.rb).
 ruby rust/fixtures/ai_pages.rb dump
