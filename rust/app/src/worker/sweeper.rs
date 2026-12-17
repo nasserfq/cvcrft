@@ -12,13 +12,14 @@
 //! - `CvImport`, `LinkedinImport`: `fail_active!(id, "timed out")`, the conditional update, then the
 //!   `document_ai` refund under `"<kind>:<id>"`.
 //! - `JobApplications::Application`: stale `preparing` rows to `failed_fallback`
-//!   (`prepare_failed`), stale `sending` rows as `fail_stale_send` moves them.
+//!   (`prepare_failed`), stale `sending` rows as `fail_stale_send` moves them, then stale `sent`
+//!   rows still without a charge through `Sender#charge!` (`apply::send`, `UsageGate.allow!`).
 //!
 //! Refunds are `Billing::UsageGate.refund!`: the charge found by its ledger key, `Credits.grant!`
 //! of its amount back under `refund:<ledger key>` (`units::billing::record`, the user row lock).
 //!
 //! Rails runs the job instead (it goes back before anything is written) while a `sent` application
-//! waits for its charge: `Sender#charge!` is `UsageGate.allow!`, which Rust does not make.
+//! waits for its charge and Rust cannot read Seera Apply's settings (`apply::Apply`).
 
 use std::time::{Duration, SystemTime};
 
@@ -50,9 +51,9 @@ impl Jobs {
         .fetch_optional(&self.db)
         .await
         .map_err(Failure::pg)?;
-        if let Some(id) = charge_waiting {
+        if let (Some(id), Err(why)) = (charge_waiting, self.apply()) {
             return Ok(Outcome::Rails(format!(
-                "application {id} waits for Sender#charge! (UsageGate.allow!)"
+                "application {id} waits for Sender#charge! and Seera Apply's settings are not read: {why}"
             )));
         }
         let counts = [
@@ -240,7 +241,7 @@ impl Jobs {
         Ok(true)
     }
 
-    /// `JobApplications::Application.fail_stale!` without its charging part (see the module).
+    /// `JobApplications::Application.fail_stale!`.
     async fn sweep_applications(&self, cutoff: &str) -> Result<u64, Failure> {
         let mut count = 0;
         let preparing = self
@@ -287,6 +288,18 @@ impl Jobs {
                     == 1
             };
             if moved {
+                count += 1;
+            }
+        }
+        let unpaid = self
+            .ids(
+                "SELECT id FROM apply_applications WHERE status = 'sent' AND charge IS NULL \
+                 AND sent_at < $1::timestamp ORDER BY id",
+                cutoff,
+            )
+            .await?;
+        for id in unpaid {
+            if self.charge(id).await?.is_some() {
                 count += 1;
             }
         }

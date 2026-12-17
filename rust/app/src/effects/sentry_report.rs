@@ -218,6 +218,44 @@ impl Reporter {
         self.send(format!("{header}\n{item}\n{event}\n"));
     }
 
+    /// `Sentry.capture_exception(error, tags:)` from a job (sentry-sidekiq's transaction
+    /// `Sidekiq/<Class>`): the exception as `exception` describes it, handled, with the tags.
+    pub fn job_exception(&self, error: &RubyError, tags: &Map<String, Value>, transaction: &str) {
+        let event_id = uuid_hex();
+        let mut event = self.message_event(
+            &event_id,
+            "error",
+            "",
+            tags,
+            &Map::new(),
+            &[],
+            transaction,
+            SystemTime::now(),
+        );
+        let values: Vec<Value> = error
+            .chain
+            .iter()
+            .map(|(class, message)| {
+                let module = class.rsplit_once("::").map_or("", |(module, _)| module);
+                json!({
+                    "type": class,
+                    "value": format!("{message} ({class})"),
+                    "module": module,
+                    "mechanism": {"type": "generic", "handled": true},
+                })
+            })
+            .collect();
+        event["exception"] = json!({"values": values});
+        let header = json!({
+            "event_id": event_id,
+            "dsn": self.dsn,
+            "sdk": {"name": SDK_NAME, "version": SDK_VERSION},
+            "sent_at": iso8601(SystemTime::now()),
+        });
+        let item = json!({"type": "event", "content_type": "application/json"});
+        self.send(format!("{header}\n{item}\n{event}\n"));
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn message_event(
         &self,
@@ -249,6 +287,11 @@ impl Reporter {
         });
         if let Some(release) = &self.release {
             event["release"] = Value::String(release.clone());
+        }
+        if transaction.is_empty()
+            && let Some(map) = event.as_object_mut()
+        {
+            map.remove("transaction");
         }
         event
     }

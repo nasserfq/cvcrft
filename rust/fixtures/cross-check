@@ -69,6 +69,10 @@ env -u SECRET_KEY_BASE rust/fixtures/pdf-http-cross-check
 # (a local sink) and DataRetentionJob's rows.
 rust/fixtures/worker-cross-check
 
+# Seera Apply's jobs in the Rust worker against Rails' on fake job boards and a fake Bedrock: fetch,
+# match, queue, prepare, dispatch, and a send in headless Chromium.
+rust/fixtures/apply-cross-check
+
 # Coach::TurnJob in the Rust worker against Rails' on twin chats: the same model requests, rows
 # and Solid Cable broadcasts (a local fake Bedrock and Jev).
 rust/fixtures/coach-turn-cross-check
