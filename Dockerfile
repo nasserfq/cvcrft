@@ -9,6 +9,9 @@
 
 # Make sure RUBY_VERSION matches the Ruby version in .ruby-version
 ARG RUBY_VERSION=3.3.14
+# --build-arg SEERA_RUBY=none: the image without Ruby (stage final-none below, rust/README.md
+# "Image without Ruby"). The default, ruby, is the image production runs.
+ARG SEERA_RUBY=ruby
 FROM docker.io/library/ruby:$RUBY_VERSION-slim AS base
 
 # Rails app lives here
@@ -96,7 +99,7 @@ RUN touch src/main.rs && \
 
 
 # Final stage for app image
-FROM base
+FROM base AS final-ruby
 
 # Seera Apply browser submitters (packs/job_applications): headless Chromium driven by Ferrum.
 RUN apt-get update -qq && \
@@ -121,3 +124,54 @@ ENTRYPOINT ["/rails/bin/docker-entrypoint"]
 # The entrypoint puts the Rust front door in front of it unless SEERA_FRONT_DOOR=off.
 EXPOSE 80
 CMD ["./bin/thrust", "./bin/rails", "server"]
+
+
+# What the image without Ruby holds, gathered from the build stage: the files the front door and
+# the worker read at runtime under /rails (views, locales, config, the Ruby files the ported units
+# pin by SHA-256, db/rust_migrate, public/ with the built assets, vendor/fonts, Gemfile.lock), the
+# Chromium wrapper, and Thruster's Go binary from its platform gem (it needs no Ruby).
+FROM build AS no-ruby-files
+RUN mkdir -p /out/bin /out/log /out/storage /out/tmp/pids && \
+    cp -a app config db lib packs public vendor Gemfile.lock /out/ && \
+    rm -rf /out/vendor/bundle && \
+    cp -a bin/chromium-clean /out/bin/ && \
+    thrust=$(find "${BUNDLE_PATH}" -type f -name thrust -path '*/thruster-*/exe/*-linux*/thrust' | head -n 1) && \
+    [ -n "$thrust" ] && cp "$thrust" /out/bin/thrust && \
+    cp bin/docker-entrypoint-no-ruby /out/bin/
+
+
+# Image without Ruby (--build-arg SEERA_RUBY=none): no ruby, bundle or node. The front door serves
+# every route with no Rails behind it (SEERA_ORIGINAL=none), `seera migrate` prepares the databases
+# and `seera worker` runs the jobs and cron. Same Debian release as the front door's build image.
+FROM docker.io/library/debian:trixie-slim AS final-none
+
+WORKDIR /rails
+
+# CA roots for rustls-native-certs; Chromium and fonts for Seera Apply's browser channel and the PDFs.
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y ca-certificates curl chromium fonts-liberation fonts-dejavu-core && \
+    rm -rf /var/lib/apt/lists /var/cache/apt/archives
+
+ENV RAILS_ENV="production" \
+    SEERA_ORIGINAL="none" \
+    SEERA_MIGRATE="rust" \
+    SEERA_RUST_WORKER="on" \
+    SEERA_RUST_CRON="on"
+
+COPY --from=no-ruby-files /out /rails
+COPY --from=front-door /rails/rust/app/target/release/seera /rails/bin/seera-front-door
+
+RUN groupadd --system --gid 1000 rails && \
+    useradd rails --uid 1000 --gid 1000 --create-home --shell /bin/bash && \
+    chown -R rails:rails db log storage tmp
+USER 1000:1000
+
+# The same role commands as the Ruby image (config/deploy.yml): the default web command and the
+# worker role's `bundle exec sidekiq ...` are mapped to the front door and `seera worker`.
+ENTRYPOINT ["/rails/bin/docker-entrypoint-no-ruby"]
+EXPOSE 80
+CMD ["./bin/thrust", "./bin/rails", "server"]
+
+
+# The image built: final-ruby unless --build-arg SEERA_RUBY=none.
+FROM final-${SEERA_RUBY}

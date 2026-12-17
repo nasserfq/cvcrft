@@ -1,0 +1,45 @@
+#!/bin/bash -e
+
+# Entrypoint of the image without Ruby (Dockerfile stage final-none, --build-arg SEERA_RUBY=none;
+# rust/README.md "Image without Ruby"). It takes the same role commands as bin/docker-entrypoint
+# (config/deploy.yml) and runs the Rust binary for each:
+#
+#   ./bin/thrust ./bin/rails server   seera migrate, then Thruster (port 80) with the front door
+#                                     behind it on TARGET_PORT, no Rails (SEERA_ORIGINAL=none)
+#   ./bin/rails server                seera migrate, then the front door alone on PORT (3000)
+#   ... sidekiq ...                   seera worker (the ported jobs and config/schedule.yml's cron)
+#
+# Anything else runs as given (`./bin/seera-front-door migrate lint`, `bash`).
+
+# There is no Rails to hand anything to: the front door answers every route, the Rust worker takes
+# every job class it owns and schedules the cron.
+for setting in SEERA_ORIGINAL=none SEERA_RUST_WORKER=on SEERA_RUST_CRON=on; do
+  name=${setting%%=*}
+  if [ -n "${!name}" ] && [ "${!name}" != "${setting#*=}" ]; then
+    echo "docker-entrypoint: ${name}=${!name} ignored: this image has no Ruby (${setting})" >&2
+  fi
+  export "${setting?}"
+done
+
+if [ "${@: -2:1}" == "./bin/rails" ] && [ "${@: -1:1}" == "server" ]; then
+  case "${SEERA_MIGRATE:-rust}" in
+    rust) ./bin/seera-front-door migrate ;;
+    off) echo "docker-entrypoint: SEERA_MIGRATE=off: the databases are not prepared" >&2 ;;
+    *)
+      echo "docker-entrypoint: SEERA_MIGRATE=${SEERA_MIGRATE}: this image has no Ruby for db:prepare; use rust" >&2
+      exit 1
+      ;;
+  esac
+
+  if [ "$1" == "./bin/thrust" ]; then
+    exec ./bin/thrust ./bin/seera-front-door
+  fi
+  export PORT="${PORT:-3000}"
+  exec ./bin/seera-front-door
+fi
+
+if [[ " $* " == *" sidekiq "* ]]; then
+  exec ./bin/seera-front-door worker
+fi
+
+exec "${@}"
