@@ -10,6 +10,7 @@
 
 pub mod account;
 pub mod admin;
+pub mod ai_pages;
 pub mod ai_tools;
 pub mod ai_writes;
 pub mod app_page;
@@ -892,12 +893,13 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     router = posthog_proxy::wire(router, &on);
     router = account::wire(router, &on, root, &mut site, &db, &writer, &ledger);
     // With no Rails behind it (`SEERA_ORIGINAL=none`), unknown routes get Rails' 404 page.
-    let mut router = if not_found::no_original() {
+    let router = if not_found::no_original() {
         let pages = html::NotFoundPages::load(root).ok().map(Arc::new);
         router.fallback(move |req| not_found::serve(pages.clone(), req))
     } else {
         router.fallback(original::proxy)
     };
+    let mut router = ai_pages::wire(router, root, site(), db.clone(), &on);
     if on(trailing_slash::SWITCH) {
         router = router.layer(axum::middleware::from_fn(trailing_slash::redirect));
     }

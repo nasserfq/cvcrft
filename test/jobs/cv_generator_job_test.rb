@@ -38,6 +38,19 @@ class CvGeneratorJobTest < ActiveSupport::TestCase
     JSON.parse(golden("snapshot_complete_resume.json"))
   end
 
+  # The snapshot reads sections with no ORDER BY, so row order follows the heap,
+  # which changes when a non-transactional test makes Rails reload the fixtures.
+  def in_any_order(data)
+    data.to_h { |key, value| [ key, value.is_a?(Array) ? value.sort_by(&:to_json) : value ] }
+  end
+
+  PROMPT_JSON = /^\{\n.*^\}$/m
+
+  def same_prompt?(actual, expected)
+    actual.sub(PROMPT_JSON, "") == expected.sub(PROMPT_JSON, "") &&
+      in_any_order(JSON.parse(actual[PROMPT_JSON])) == in_any_order(JSON.parse(expected[PROMPT_JSON]))
+  end
+
   def ai_message(content, tokens: 800)
     text = content.is_a?(String) ? content : content.to_json
     usage = Struct.new(:input, :output).new(tokens / 2, tokens - (tokens / 2))
@@ -104,10 +117,10 @@ class CvGeneratorJobTest < ActiveSupport::TestCase
       assert_equal saved_sections, meta["generated_data"].except("professional_summary")
       assert_not_equal resume.professional_summary, meta["generated_data"]["professional_summary"]
       expected_data = snapshot_golden.merge("professional_summary" => AI_REPLY[:professional_summary])
-      assert_equal expected_data, meta["generated_data"]
+      assert_equal in_any_order(expected_data), in_any_order(meta["generated_data"])
       assert_equal Base64.encode64("%PDF-fake"), meta["pdf_data"]
       assert_equal({
-        "generated_data" => expected_data,
+        "generated_data" => in_any_order(expected_data),
         "ats_optimization_notes" => "Preserved all existing resume data",
         "generation_notes" => "Updated only professional summary while preserving all existing data",
         "raw_response" => AI_REPLY.to_json,
@@ -117,7 +130,7 @@ class CvGeneratorJobTest < ActiveSupport::TestCase
         "pdf_size" => 9,
         "pdf_version" => CvGenerator::PdfRenderer::VERSION,
         "pdf_generated_at" => Time.now.to_i
-      }, meta.except("pdf_data"))
+      }, meta.except("pdf_data").merge("generated_data" => in_any_order(meta["generated_data"])))
     end
 
     resume.reload
@@ -133,7 +146,7 @@ class CvGeneratorJobTest < ActiveSupport::TestCase
     stub_ai_response(AI_REPLY)
     expected = snapshot_golden.merge("professional_summary" => AI_REPLY[:professional_summary]).deep_symbolize_keys
     AtsTemplatePdfService.expects(:generate_pdf)
-                         .with(resume, expected, template: "harvard_classic")
+                         .with { |r, data, **opts| r == resume && in_any_order(data) == in_any_order(expected) && opts == { template: "harvard_classic" } }
                          .returns({ path: @pdf_file.path, filename: "generated_cv.pdf" })
 
     run_job(user, resume.id, { "ats_template" => "harvard_classic" })
@@ -178,7 +191,7 @@ class CvGeneratorJobTest < ActiveSupport::TestCase
     AiModel.stubs(:complete).returns(ai_message(arabic)).then.returns(ai_message(english))
     expected = snapshot_golden.merge("professional_summary" => english).deep_symbolize_keys
     AtsTemplatePdfService.expects(:generate_pdf)
-                         .with(resume, expected, template: "original_classic")
+                         .with { |r, data, **opts| r == resume && in_any_order(data) == in_any_order(expected) && opts == { template: "original_classic" } }
                          .returns({ path: @pdf_file.path, filename: "generated_cv.pdf" })
 
     run_job(user, resume.id)
@@ -400,8 +413,10 @@ class CvGeneratorJobTest < ActiveSupport::TestCase
 
   test "existing resume sends the golden prompts" do
     AiModel.expects(:complete)
-           .with(system: golden("system_prompt.txt"), user: golden("user_prompt_existing.txt"), temperature: 0.7, max_tokens: 10000,
-                 check: anything)
+           .with { |system:, user:, temperature:, max_tokens:, check:|
+             system == golden("system_prompt.txt") && same_prompt?(user, golden("user_prompt_existing.txt")) &&
+               temperature == 0.7 && max_tokens == 10000
+           }
            .returns(ai_message(AI_REPLY))
 
     run_job(users(:user_with_resumes), resumes(:complete_resume).id)

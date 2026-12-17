@@ -321,3 +321,100 @@ jobs:
           ! grep -q seera-front-door <<< "$processes"
           curl -fsS -o /dev/null http://localhost:8081/
           docker rm -f web-off > /dev/null
+
+  # The image without Ruby (--build-arg SEERA_RUBY=none, rust/README.md "Image without Ruby"):
+  # `seera migrate`, the front door with no Rails behind it, and `seera worker`.
+  docker_boot_no_ruby:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=3
+
+      redis:
+        image: redis:7.2
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Build the image without Ruby
+        run: docker build --build-arg SEERA_RUBY=none --build-arg SEERA_ASSETS=node -t seera:no-ruby .
+
+      - name: No Ruby, Bundler or Node in it
+        shell: bash
+        run: |
+          set -euo pipefail
+          for program in ruby bundle gem node npm; do
+            if docker run --rm --entrypoint sh seera:no-ruby -c "command -v $program"; then
+              echo "$program is in the image"; exit 1
+            fi
+          done
+          docker run --rm --entrypoint sh seera:no-ruby -c 'test ! -d /usr/local/bundle && test -x bin/thrust && test -x bin/seera-front-door && test -x /usr/bin/chromium'
+
+      - name: Boot the web and worker roles
+        shell: bash
+        run: |
+          set -euo pipefail
+          env=(-e SECRET_KEY_BASE=ci-only-not-secret -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=ci-only-not-secret
+               -e MOYASAR_SECRET_KEY=sk_test_ci_only -e MOYASAR_API_URL=http://127.0.0.1:9
+               -e GOOGLE_CLIENT_ID=ci-only.apps.googleusercontent.com -e GOOGLE_CLIENT_SECRET=ci-only-not-secret
+               -e DATABASE_HOST=localhost -e DATABASE_USER=postgres -e CVCRAFT_DATABASE_PASSWORD=postgres
+               -e DATABASE_NAME=cvcraft_ci_no_ruby -e CACHE_DATABASE_NAME=cvcraft_ci_no_ruby_cache
+               -e CABLE_DATABASE_NAME=cvcraft_ci_no_ruby_cable -e REDIS_URL=redis://localhost:6379/0
+               -e SEERA_ORIGINAL=none -e SEERA_MIGRATE=rust -e SEERA_LOG_FALLBACKS=on -e RUST_ANYTHING_UNIT_CABLE=rust
+               -e AI_PROVIDER=bedrock -e AWS_REGION=us-east-1 -e AWS_ACCESS_KEY_ID=ci-only -e AWS_SECRET_ACCESS_KEY=ci-only
+               -e AWS_SES_ACCESS_KEY_ID=ci-only -e AWS_SES_SECRET_ACCESS_KEY=ci-only -e AWS_SES_FROM_EMAIL=ci@example.invalid
+               -e AWS_SES_REGION=us-east-1)
+          # The web role: the image's default command, as config/deploy.yml runs it.
+          docker run -d --name web --network host "${env[@]}" -e HTTP_PORT=8080 seera:no-ruby
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:8080/up > /dev/null; then echo "/up ok after ${i}s"; break; fi
+            [ "$i" = 90 ] && { docker logs web; exit 1; }
+            sleep 1
+          done
+          processes=$(docker top web -eo pid,args)
+          grep -q thrust <<< "$processes" && grep -q seera-front-door <<< "$processes"
+          if grep -Eq 'ruby|puma|bin/rails' <<< "$processes"; then echo "$processes"; exit 1; fi
+          # The worker role: config/deploy.yml's command.
+          docker run -d --name worker --network host "${env[@]}" seera:no-ruby bundle exec sidekiq -e production
+          sleep 5
+          [ "$(docker inspect -f '{{.State.Running}}' worker)" = true ] || { docker logs worker; exit 1; }
+          docker top worker -eo pid,args | grep -q 'seera-front-door worker'
+
+          status() {
+            local expected=$1 path=$2 code
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080$path")
+            [ "$code" = "$expected" ] || { echo "$path: $code, not $expected"; docker logs web; exit 1; }
+          }
+          status 200 /
+          status 200 /robots.txt
+          status 200 /sitemap.xml
+          status 301 /terms/
+          status 200 /terms
+          status 200 /privacy
+          status 200 /login
+          status 200 '/login?locale=en'
+          status 200 /cv-templates
+          status 200 /jobs
+          status 404 /no-such-page
+          curl -fsS -D - -o /dev/null http://localhost:8080/robots.txt | grep -qi '^x-cache: hit'
+          curl -fsS -D - -o /dev/null -H 'Accept-Encoding: gzip' http://localhost:8080/sitemap.xml | grep -qi '^content-encoding: gzip'
+          # Every unit and job found its files in the image (one that cannot logs "off:").
+          docker logs web 2>&1
+          docker logs worker 2>&1
+          if docker logs web 2>&1 | grep -E 'front door: .* off:'; then exit 1; fi
+          if docker logs worker 2>&1 | grep -E 'worker: .* off:'; then exit 1; fi
+          start=$(date +%s); docker stop web worker > /dev/null; echo "stopped in $(( $(date +%s) - start ))s"
+          for name in web worker; do
+            [ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" != 137 ] || { echo "$name killed, not stopped"; docker logs "$name"; exit 1; }
+          done
