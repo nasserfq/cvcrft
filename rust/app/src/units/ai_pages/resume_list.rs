@@ -22,6 +22,7 @@
 
 use axum::extract::Request;
 use axum::http::Method;
+use axum::middleware::Next;
 use axum::response::Response;
 use serde_json::Value as Json;
 
@@ -91,14 +92,14 @@ type GenerationRow = (
     String,
 );
 
-pub async fn serve(page: &AppPage, req: Request) -> Result<Response, Request> {
-    let Some((visit, user, base_url, fullpath)) = read(page, &req) else {
-        return Err(req);
-    };
-    match answer(page, visit, user, base_url, fullpath).await {
-        Some(response) => Ok(response),
-        None => Err(req),
+/// The page, or Rails' answer when Rust leaves the request to it.
+pub async fn serve(page: &AppPage, req: Request, next: Next) -> Response {
+    if let Some((visit, user, base_url, fullpath)) = read(page, &req)
+        && let Some(response) = answer(page, visit, user, base_url, fullpath).await
+    {
+        return response;
     }
+    next.run(req).await
 }
 
 fn read(

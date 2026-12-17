@@ -26,6 +26,7 @@ use std::path::Path;
 
 use axum::extract::Request;
 use axum::http::Method;
+use axum::middleware::Next;
 use axum::response::Response;
 use minijinja::Value;
 use serde_json::{Map, Value as Json};
@@ -160,14 +161,14 @@ impl Generations {
         })
     }
 
-    pub async fn serve(&self, page: &AppPage, req: Request) -> Result<Response, Request> {
-        let Some(read) = read(page, &req) else {
-            return Err(req);
-        };
-        match self.answer(page, read).await {
-            Some(response) => Ok(response),
-            None => Err(req),
+    /// The page, or Rails' answer when Rust leaves the request to it.
+    pub async fn serve(&self, page: &AppPage, req: Request, next: Next) -> Response {
+        if let Some(read) = read(page, &req)
+            && let Some(response) = self.answer(page, read).await
+        {
+            return response;
         }
+        next.run(req).await
     }
 
     async fn answer(&self, page: &AppPage, read: Read) -> Option<Response> {

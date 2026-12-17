@@ -191,31 +191,28 @@ impl AiPages {
         })
     }
 
-    /// The response of the unit the request is for, or the request back when there is none or
-    /// it leaves the request to Rails.
-    async fn route(&self, req: Request) -> Result<Response, Request> {
+    /// The response of the unit the request is for, or Rails' when there is none or it leaves
+    /// the request to Rails.
+    async fn route(&self, req: Request, next: Next) -> Response {
         let path = req.uri().path().to_string();
         let segments: Vec<&str> = path.split('/').skip(1).collect();
         match segments.as_slice() {
             ["cv-analysis"] | ["cv-analysis", _] => match &self.analysis {
-                Some(analysis) => analysis.serve(&self.page, req).await,
-                None => Err(req),
+                Some(analysis) => analysis.serve(&self.page, req, next).await,
+                None => next.run(req).await,
             },
             ["cv_generations", ..] => match &self.generations {
-                Some(generations) => generations.serve(&self.page, req).await,
-                None => Err(req),
+                Some(generations) => generations.serve(&self.page, req, next).await,
+                None => next.run(req).await,
             },
-            ["resumes"] if self.resume_list => resume_list::serve(&self.page, req).await,
-            _ => Err(req),
+            ["resumes"] if self.resume_list => resume_list::serve(&self.page, req, next).await,
+            _ => next.run(req).await,
         }
     }
 }
 
 async fn answer(State(pages): State<Arc<AiPages>>, req: Request, next: Next) -> Response {
-    match pages.route(req).await {
-        Ok(response) => response,
-        Err(req) => next.run(req).await,
-    }
+    pages.route(req, next).await
 }
 
 /// A Ruby constant's integer as its source writes it: the one line in `file` (under `root`) that
