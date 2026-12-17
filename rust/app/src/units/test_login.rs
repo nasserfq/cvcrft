@@ -93,6 +93,9 @@ pub struct TestLogin {
     error_page: Bytes,
 }
 
+/// Why `load` refuses when the test login is not set up: not a port problem, so not logged as `off:`.
+pub const NOT_SET_UP: &str = "the test login is not set up (TEST_LOGIN_TOKEN, TEST_USER_EMAIL)";
+
 impl TestLogin {
     /// `Err` (the unit stays off, Rails answers) when the test login is off
     /// (`TestLogin.enabled?` false) or set up in a way this port does not read as Rails does.
@@ -112,7 +115,7 @@ impl TestLogin {
             .trim_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r'])
             .to_ascii_lowercase();
         if token.chars().count() < MIN_TOKEN_LENGTH || email.is_empty() {
-            return Err("the test login is off (TEST_LOGIN_TOKEN, TEST_USER_EMAIL)".into());
+            return Err(NOT_SET_UP.into());
         }
         if !valid_email(&email) {
             return Err("TEST_USER_EMAIL is not an address User would save".into());

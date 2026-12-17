@@ -230,6 +230,9 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                     any(move |state, req| test_login::serve(unit.clone(), state, req)),
                 );
             }
+            Err(why) if why == test_login::NOT_SET_UP => {
+                eprintln!("front door: {}: {why}; Rails answers", test_login::SWITCH)
+            }
             Err(why) => eprintln!("front door: {} off: {why}", test_login::SWITCH),
         }
     }
