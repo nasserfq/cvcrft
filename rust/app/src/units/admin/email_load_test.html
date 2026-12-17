@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Email Load Testing - Seera AI Admin</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="csrf-param" content="authenticity_token" />
+<meta name="csrf-token" content="%%CSRF%%" />
+    <meta name="csp-nonce" />
+    
+    %%ASSETS%%
+    
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        margin: 0;
+        padding: 0;
+        background-color: #f8f9fa;
+      }
+      
+      .admin-header {
+        background: #2c3e50;
+        color: white;
+        padding: 1rem 2rem;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      }
+      
+      .admin-header h1 {
+        margin: 0;
+        font-size: 1.5rem;
+      }
+      
+      .admin-header a {
+        color: white;
+        text-decoration: none;
+        margin-left: 1rem;
+        font-size: 0.9rem;
+      }
+      
+      .admin-header a:hover {
+        text-decoration: underline;
+      }
+      
+      .admin-content {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 2rem;
+      }
+      
+      .flash-messages {
+        margin-bottom: 2rem;
+      }
+      
+      .flash-message {
+        padding: 1rem;
+        border-radius: 4px;
+        margin-bottom: 1rem;
+      }
+      
+      .flash-notice {
+        background: #d4edda;
+        color: #155724;
+        border: 1px solid #c3e6cb;
+      }
+      
+      .flash-alert {
+        background: #f8d7da;
+        color: #721c24;
+        border: 1px solid #f5c6cb;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="admin-header">
+      <h1>Seera AI Admin - Email Load Testing</h1>
+  <a href="/admin" data-hoverable="true" class="js-hover-target">← Back to Admin</a>
+  <a href="/sidekiq" target="_blank" data-hoverable="true" class="js-hover-target">Sidekiq Dashboard</a>
+    </div>
+
+    <div class="admin-content">
+%%FLASH%%      <div class="email-load-test-dashboard">
+  <div class="dashboard-header">
+    <h1>Email Load Testing Dashboard</h1>
+    <p>Test email sending capabilities with large volumes of users</p>
+  </div>
+  <!-- Statistics Cards -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-icon">👥</div>
+      <div class="stat-content">
+        <h3>%%TOTAL_USERS%%</h3>
+        <p>Total Users</p>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🧪</div>
+      <div class="stat-content">
+        <h3>%%TEST_USERS%%</h3>
+        <p>Test Users</p>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">📧</div>
+      <div class="stat-content">
+        <h3>0</h3>
+        <p>Emails Sent</p>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">📊</div>
+      <div class="stat-content">
+        <h3>0</h3>
+        <p>Today</p>
+      </div>
+    </div>
+  </div>
+  <!-- Load Test Configuration -->
+  <div class="load-test-section">
+    <h2>Start Load Test</h2>
+    <form class="load-test-form" action="/admin/email_load_test/start_test" accept-charset="UTF-8" method="post"><input type="hidden" name="authenticity_token" value="%%START%%" autocomplete="off" />
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="total_users">Total Users</label>
+          <input value="10000" min="1" max="50000" class="form-control" type="number" name="total_users" id="total_users" />
+          <small class="form-text">Maximum 50,000 users</small>
+        </div>
+        <div class="form-group">
+          <label for="batch_size">Batch Size</label>
+          <input value="100" min="10" max="1000" class="form-control" type="number" name="batch_size" id="batch_size" />
+          <small class="form-text">Users per batch</small>
+        </div>
+        <div class="form-group">
+          <label for="email_type">Email Type</label>
+          <select class="form-control" name="email_type" id="email_type"><option selected="selected" value="otp">OTP Email</option>
+<option value="welcome">Welcome Email</option>
+<option value="notification">Notification Email</option></select>
+        </div>
+        <div class="form-group">
+          <div class="checkbox-group">
+            <input name="simultaneous" type="hidden" value="false" autocomplete="off" /><input class="form-checkbox" type="checkbox" value="true" name="simultaneous" id="simultaneous" />
+            <label class="checkbox-label" for="simultaneous">Send all emails simultaneously (true load test)</label>
+          </div>
+          <small class="form-text">⚠️ Warning: This will send all emails at once and may overwhelm your system</small>
+        </div>
+      </div>
+  <div class="form-actions">
+    <input type="submit" name="commit" value="Start Load Test" class="btn btn-primary btn-lg js-hover-target" data-hoverable="true" data-disable-with="Start Load Test" />
+    <form style="display: inline" data-controller="confirm-delete" data-action="submit-&gt;confirm-delete#intercept" data-confirm-delete-title-param="Are you sure you want to stop the current test?" class="button_to" method="post" action="/admin/email_load_test/stop_test"><button class="btn btn-danger btn-lg js-hover-target" data-hoverable="true" type="submit">Stop Test</button><input type="hidden" name="authenticity_token" value="%%STOP%%" autocomplete="off" /></form>
+  </div>
+</form>  </div>
+  <!-- Queue Statistics -->
+  <div class="queue-stats-section">
+    <h2>Queue Statistics</h2>
+    <div class="queue-stats-grid">
+      <div class="queue-stat">
+        <span class="queue-stat-label">Processed</span>
+        <span class="queue-stat-value success">%%PROCESSED%%</span>
+      </div>
+      <div class="queue-stat">
+        <span class="queue-stat-label">Failed</span>
+        <span class="queue-stat-value error">%%FAILED%%</span>
+      </div>
+      <div class="queue-stat">
+        <span class="queue-stat-label">Enqueued</span>
+        <span class="queue-stat-value warning">%%ENQUEUED%%</span>
+      </div>
+      <div class="queue-stat">
+        <span class="queue-stat-label">Retry</span>
+        <span class="queue-stat-value info">%%RETRY%%</span>
+      </div>
+    </div>
+    <div class="queue-details">
+      <h3>Queue Details</h3>
+      <div class="queue-list">
+%%QUEUES%%      </div>
+    </div>
+  </div>
+  <!-- Actions -->
+  <div class="actions-section">
+    <h2>Actions</h2>
+  <div class="action-buttons">
+    <a class="btn btn-info js-hover-target" target="_blank" data-hoverable="true" href="/admin/email_load_test/monitor">Monitor Jobs</a>
+    <form style="display: inline" data-controller="confirm-delete" data-action="submit-&gt;confirm-delete#intercept" data-confirm-delete-title-param="Are you sure you want to delete all test users?" class="button_to" method="post" action="/admin/email_load_test/cleanup"><button class="btn btn-warning js-hover-target" data-hoverable="true" type="submit">Clean Up Test Data</button><input type="hidden" name="authenticity_token" value="%%CLEANUP%%" autocomplete="off" /></form>
+    <a class="btn btn-secondary js-hover-target" target="_blank" data-hoverable="true" href="/sidekiq">Sidekiq Dashboard</a>
+  </div>
+  </div>
+</div>
+<style>
+  .email-load-test-dashboard {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px;
+  }
+
+  .dashboard-header {
+    text-align: center;
+    margin-bottom: 40px;
+  }
+
+  .dashboard-header h1 {
+    color: #333;
+    margin-bottom: 10px;
+  }
+
+  .dashboard-header p {
+    color: #666;
+    font-size: 16px;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 20px;
+    margin-bottom: 40px;
+  }
+
+  .stat-card {
+    background: white;
+    border-radius: 8px;
+    padding: 20px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    display: flex;
+    align-items: center;
+    gap: 15px;
+  }
+
+  .stat-icon {
+    font-size: 24px;
+  }
+
+  .stat-content h3 {
+    font-size: 28px;
+    font-weight: bold;
+    margin: 0;
+    color: #333;
+  }
+
+  .stat-content p {
+    margin: 0;
+    color: #666;
+    font-size: 14px;
+  }
+
+  .load-test-section {
+    background: white;
+    border-radius: 8px;
+    padding: 30px;
+    margin-bottom: 40px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  }
+
+  .load-test-form {
+    margin-top: 20px;
+  }
+
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 20px;
+    margin-bottom: 30px;
+  }
+
+  .form-group {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .form-group label {
+    font-weight: 600;
+    margin-bottom: 5px;
+    color: #333;
+  }
+
+  .form-control {
+    padding: 10px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 14px;
+  }
+
+  .form-text {
+    color: #666;
+    font-size: 12px;
+    margin-top: 5px;
+  }
+
+  .form-actions {
+    display: flex;
+    gap: 15px;
+    justify-content: center;
+  }
+
+  .btn {
+    padding: 12px 24px;
+    border: none;
+    border-radius: 4px;
+    text-decoration: none;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .btn-primary {
+    background: #007bff;
+    color: white;
+  }
+
+  .btn-primary:hover {
+    background: #0056b3;
+  }
+
+  .btn-danger {
+    background: #dc3545;
+    color: white;
+  }
+
+  .btn-danger:hover {
+    background: #c82333;
+  }
+
+  .btn-info {
+    background: #17a2b8;
+    color: white;
+  }
+
+  .btn-warning {
+    background: #ffc107;
+    color: #212529;
+  }
+
+  .btn-secondary {
+    background: #6c757d;
+    color: white;
+  }
+
+  .queue-stats-section {
+    background: white;
+    border-radius: 8px;
+    padding: 30px;
+    margin-bottom: 40px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  }
+
+  .queue-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 20px;
+    margin-bottom: 30px;
+  }
+
+  .queue-stat {
+    text-align: center;
+    padding: 15px;
+    border-radius: 4px;
+    background: #f8f9fa;
+  }
+
+  .queue-stat-label {
+    display: block;
+    font-size: 14px;
+    color: #666;
+    margin-bottom: 5px;
+  }
+
+  .queue-stat-value {
+    display: block;
+    font-size: 24px;
+    font-weight: bold;
+  }
+
+  .queue-stat-value.success { color: #28a745; }
+  .queue-stat-value.error { color: #dc3545; }
+  .queue-stat-value.warning { color: #ffc107; }
+  .queue-stat-value.info { color: #17a2b8; }
+
+  .queue-details h3 {
+    margin-bottom: 15px;
+    color: #333;
+  }
+
+  .queue-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .queue-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px;
+    background: #f8f9fa;
+    border-radius: 4px;
+  }
+
+  .queue-name {
+    font-weight: 600;
+    color: #333;
+  }
+
+  .queue-size {
+    color: #666;
+    font-size: 14px;
+  }
+
+  .actions-section {
+    background: white;
+    border-radius: 8px;
+    padding: 30px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  }
+
+  .action-buttons {
+    display: flex;
+    gap: 15px;
+    flex-wrap: wrap;
+  }
+
+  .btn-lg {
+    padding: 15px 30px;
+    font-size: 16px;
+  }
+
+  .checkbox-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 5px;
+  }
+
+  .form-checkbox {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+  }
+
+  .checkbox-label {
+    font-weight: 600;
+    color: #333;
+    margin: 0;
+    cursor: pointer;
+  }
+</style>
+
+    </div>
+  </body>
+</html>

@@ -41,6 +41,10 @@ ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] 
 uuid = { version = "1", features = ["v4"] }
 yaml-rust2 = "0.13"
 ring = "0.17"
+futures-util = "0.3"
+scraper = "0.29.0"
+unicode-normalization = "0.1.26"
+chromiumoxide = { version = "0.9.1", default-features = false }
 
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }

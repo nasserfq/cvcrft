@@ -146,6 +146,9 @@ enum Accepts {
     /// A GET (no body) whose answer is a redirect, whatever it accepts: a sign-in provider sending
     /// the visitor back (no format read, no `Vary`).
     Return,
+    /// An admin form (POST, PATCH, PUT or DELETE): a redirect, or the form again as HTML, so an
+    /// HTML `Accept` only (`html_accept`, whose `Vary` the form page sends).
+    AdminWrite,
 }
 
 /// Which sessions a unit serves.
@@ -156,8 +159,9 @@ enum Sessions {
     /// A Warden user, and besides it only `session_id`, `_csrf_token` and `user_return_to` (no
     /// flash). The user is checked against the database before the answer (`sign_in`).
     SignedIn,
-    /// The admin panel: `Anonymous`, or a session `SignedIn` would take, Warden user unchecked.
-    Admin,
+    /// The admin panel: `Anonymous`, or a session `SignedIn` would take (Warden user unchecked),
+    /// either also with a flash (the page after an admin write shows it).
+    AdminFlashed,
     /// No Warden user: what `Anonymous` allows, a `user_return_to` and a flash of `notice` and
     /// `alert` texts (the login page, which shows them).
     Flashed,
@@ -212,16 +216,44 @@ impl Visit {
         Some(visit)
     }
 
-    /// An admin page's visit (`Administrate::ApplicationController`, which has none of
-    /// ApplicationController's callbacks: no `allow_browser`, no `switch_locale`, so English and
-    /// no locale cookie). The query is the unit's to read (`None` here only for one Rails could
-    /// not parse as UTF-8). The session may also hold a Warden user and a return path, which the
-    /// panel never reads and the cookie store writes back as they are; a flash or any other key
-    /// goes to Rails. The page prints CSRF tokens, made as `read` makes them.
-    pub fn read_admin(req: &Request, keys: &Keys) -> Option<Self> {
-        let (mut visit, _) = Self::read_as(req, keys, Sessions::Admin, &[], Accepts::Html)?;
+    /// An admin page's visit (a session with no user or a signed-in one; the page prints CSRF
+    /// tokens, made as `read` makes them), also with a flash in the session (`redirect_to ..., notice:` after an admin
+    /// write): taken out of the session, as `commit_flash` does once the page has shown it, and
+    /// returned as `(key, text)` pairs in the order the page prints them. `None` for a flash that
+    /// holds anything but texts.
+    pub fn read_admin_flashed(req: &Request, keys: &Keys) -> Option<(Self, Vec<(String, String)>)> {
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::AdminFlashed, &[], Accepts::Html)?;
+        let flash = match visit.session.shift_remove("flash") {
+            Some(value) => admin_flash(&value)?,
+            None => Vec::new(),
+        };
         visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
-        Some(visit)
+        Some((visit, flash))
+    }
+
+    /// An admin form's write (POST, PATCH, PUT or DELETE, the body the unit reads and checks
+    /// itself): a session `read_admin` takes, an HTML `Accept`. The session's CSRF token is left
+    /// as it is (`None` when it has none: no token can pass then).
+    /// A flash left in the session is taken out and returned, as `read_admin_flashed` does: the
+    /// write's own flash replaces it, and a page it renders would print it.
+    pub fn read_admin_write(req: &Request, keys: &Keys) -> Option<(Self, Vec<(String, String)>)> {
+        let (mut visit, _) =
+            Self::read_as(req, keys, Sessions::AdminFlashed, &[], Accepts::AdminWrite)?;
+        let flash = match visit.session.shift_remove("flash") {
+            Some(value) => admin_flash(&value)?,
+            None => Vec::new(),
+        };
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, flash))
+    }
+
+    /// The form a failed admin write renders again (`render :new, status: :unprocessable_entity`)
+    /// prints CSRF tokens: the session's, made when it has none.
+    pub fn admin_tokens(&mut self) -> Option<()> {
+        self.print_tokens()
     }
 
     /// The login page's visit: as `read`, also with a `user_return_to` and a flash in the
@@ -265,6 +297,47 @@ impl Visit {
             Some(token) => Some(RealToken::decode(token.as_str()?)?),
             None => None,
         };
+        Some(visit)
+    }
+
+    /// A form posted by a visitor `read_flashed` would serve (`Admin::EmailLoadTestController`'s
+    /// actions, whose answer is a redirect with a flash): as `read_anonymous_form`, but a flash
+    /// left in the session is dropped, as the one the action sets replaces it on commit.
+    pub fn read_flashed_form(req: &Request, keys: &Keys) -> Option<Self> {
+        if req.method() != Method::POST {
+            return None;
+        }
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Flashed, &[], Accepts::Form)?;
+        visit.session.shift_remove("flash");
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some(visit)
+    }
+
+    /// A JSON answer (`format.json { render json: }`) to a visitor `read` would serve: `None`
+    /// unless Rails would pick JSON (`.json`, or `Accept: application/json`). Rails writes the
+    /// session back only when the request brought one.
+    pub fn read_anonymous_json(
+        req: &Request,
+        keys: &Keys,
+        json_path: bool,
+        harmless: &[&str],
+    ) -> Option<Self> {
+        let (mut visit, _) = Self::read_as(
+            req,
+            keys,
+            Sessions::Anonymous,
+            harmless,
+            Accepts::Json(json_path),
+        )?;
+        if visit.format != Format::Json {
+            return None;
+        }
+        if visit.session.is_empty() {
+            visit.skip_session = true;
+        }
         Some(visit)
     }
 
@@ -364,6 +437,31 @@ impl Visit {
         Some((visit, user?))
     }
 
+    /// A JSON endpoint anyone may call, which renders JSON whatever the format (no `respond_to`):
+    /// a session `read` would serve (`None` user), or one `read_signed_in_json` would (its Warden
+    /// user, still unchecked). The CSRF token is left as it is.
+    pub fn read_any_json(req: &Request, keys: &Keys) -> Option<(Self, Option<WardenUser>)> {
+        let (mut visit, user) =
+            Self::read_as(req, keys, Sessions::Anonymous, &[], Accepts::Json(false)).or_else(
+                || Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Json(false)),
+            )?;
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, user))
+    }
+
+    /// LocalesController#update for a valid `locale`: `switch_locale` reads the route's
+    /// `params[:locale]` first, and the action sets the cookie whether or not it changed.
+    pub fn choose_locale(&mut self, locale: &'static str) {
+        self.locale = locale;
+        let expires = headers::http_date(headers::a_year_after(self.now));
+        self.set_locale = Some(format!(
+            "locale={locale}; path=/; expires={expires}; httponly; samesite=lax; secure"
+        ));
+    }
+
     /// A signed-in write (POST, PATCH, PUT or DELETE, with a body or none), read as
     /// `read_signed_in_json(.., false)` reads a GET, `*/*` as HTML (every write's `respond_to`
     /// lists `format.html` first). The unit still checks its CSRF token (`verified`) before
@@ -412,7 +510,7 @@ impl Visit {
         let now = SystemTime::now();
         let (method, headers) = (req.method(), req.headers());
         let method_ok = match accepts {
-            Accepts::Write(_) => {
+            Accepts::Write(_) | Accepts::AdminWrite => {
                 [Method::POST, Method::PATCH, Method::PUT, Method::DELETE].contains(method)
             }
             Accepts::Form => method == Method::POST || method == Method::DELETE,
@@ -423,19 +521,20 @@ impl Visit {
         };
         if !method_ok
             || headers::upgrades(headers)
-            || (sessions != Sessions::Admin && !headers::browser_allowed(headers))
+            || (!matches!(sessions, Sessions::AdminFlashed) && !headers::browser_allowed(headers))
             || headers.contains_key("x-requested-with")
         {
             return None;
         }
         let (format, vary_accept) = match accepts {
-            Accepts::Html => (Format::Html, html_accept(headers)?),
+            Accepts::Html | Accepts::AdminWrite => (Format::Html, html_accept(headers)?),
             Accepts::Json(true) | Accepts::Write(true) => (Format::Json, false),
             Accepts::Json(false) | Accepts::Write(false) => json_accept(headers)?,
             // A form's answer is a redirect, which reads no format and sends no `Vary`.
             Accepts::Form | Accepts::Return => (Format::Html, false),
         };
-        let query = if sessions == Sessions::Admin {
+        let admin = matches!(sessions, Sessions::AdminFlashed);
+        let query = if admin {
             Query {
                 locale: None,
                 empty: req.uri().query().is_none_or(str::is_empty),
@@ -464,7 +563,7 @@ impl Visit {
             Sessions::Flashed if flashed(&session) => None,
             Sessions::Social if social(&session) => None,
             Sessions::SignedIn if signed_in(&session) => Some(WardenUser::from_session(&session)?),
-            Sessions::Admin if anonymous(&session) || signed_in(&session) => None,
+            Sessions::AdminFlashed if admin_flashed(&session) => None,
             _ => return None,
         };
         let cookie_locale = cookies.get("locale").cloned().flatten();
@@ -475,7 +574,7 @@ impl Visit {
                 query.empty && cookies.get(SESSION_COOKIE).is_none() && locale.is_none_or(is_blank),
             ),
         };
-        let (locale, set_locale) = if sessions == Sessions::Admin {
+        let (locale, set_locale) = if admin {
             ("en", None)
         } else {
             let locale = locale_for(query.locale.as_deref(), cookie_locale.as_deref(), None);
@@ -510,7 +609,10 @@ impl Visit {
             first_visit,
             skip_session: false,
             format,
-            write: matches!(accepts, Accepts::Write(_) | Accepts::Form),
+            write: matches!(
+                accepts,
+                Accepts::Write(_) | Accepts::Form | Accepts::AdminWrite
+            ),
             flash: None,
             params: query.params,
         };
@@ -725,6 +827,31 @@ impl Visit {
         self.finish(site, status, response)
     }
 
+    /// A page rendered with `status:` other than 200 (an admin form again, 422): `no-cache`, no
+    /// ETag, the stylesheet's `Link`, the cookies and headers `respond_with_links` sends.
+    pub fn respond_status_with_links(
+        self,
+        site: &Site,
+        body: String,
+        link: String,
+        status: StatusCode,
+    ) -> Option<Response> {
+        let mut response = Response::new(if self.head {
+            Body::empty()
+        } else {
+            Body::from(body)
+        });
+        *response.status_mut() = status;
+        let out = response.headers_mut();
+        out.insert(header::CONTENT_TYPE, HeaderValue::from_static(HTML));
+        out.insert(header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE));
+        if self.vary_accept {
+            out.insert(header::VARY, HeaderValue::from_static("Accept"));
+        }
+        out.insert(header::LINK, HeaderValue::from_str(&link).ok()?);
+        self.finish(site, status, response)
+    }
+
     /// `redirect_to location` (302, `Cache-Control: no-cache`, an empty HTML body), with the
     /// flash, the locale and session cookies and the controller's headers. `location` is
     /// absolute, as `redirect_to` makes it from `request.base_url`.
@@ -732,7 +859,7 @@ impl Visit {
         self.redirect_status(site, location, StatusCode::FOUND)
     }
 
-    /// `redirect_to location, status:`, as `redirect`.
+    /// `redirect_to location, status:`, as `redirect` (`:see_other` after an admin update or destroy).
     pub fn redirect_status(
         self,
         site: &Site,
@@ -1014,6 +1141,39 @@ fn flashed(session: &Map<String, Json>) -> bool {
         "flash" => true,
         _ => plain_session_entry(key, value),
     })
+}
+
+/// A session an admin page may show with its flash: what `read_admin` takes, and a `flash`
+/// (`admin_flash` reads it).
+fn admin_flashed(session: &Map<String, Json>) -> bool {
+    let mut rest = session.clone();
+    rest.shift_remove("flash");
+    anonymous(&rest) || signed_in(&rest)
+}
+
+/// The session's `flash` as `_flashes.html.erb` prints it (`flash.each`, the discarded ones
+/// already swept): `(key, text)` in the order stored. `None` for anything but texts.
+fn admin_flash(value: &Json) -> Option<Vec<(String, String)>> {
+    let value = value.as_object()?;
+    if value.keys().any(|key| key != "discard" && key != "flashes") {
+        return None;
+    }
+    let discard = match value.get("discard") {
+        None | Some(Json::Null) => Vec::new(),
+        Some(list) => list
+            .as_array()?
+            .iter()
+            .map(|key| key.as_str())
+            .collect::<Option<Vec<_>>>()?,
+    };
+    let mut flash = Vec::new();
+    for (key, text) in value.get("flashes")?.as_object()? {
+        let text = text.as_str()?;
+        if !discard.contains(&key.as_str()) {
+            flash.push((key.clone(), text.to_string()));
+        }
+    }
+    Some(flash)
 }
 
 fn plain_session_entry(key: &str, value: &Json) -> bool {

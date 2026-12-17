@@ -73,10 +73,11 @@ unfinished; pollers use it.
   `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker):
   the same queries, row locks, conditional updates and `fail_*!` writes in the same order, and
   `UsageGate.refund!` as Rails makes it (the charge found by its ledger key, `Credits.grant!` of its
-  amount under `refund:<ledger key>`, user row lock). While a `sent` application waits for its charge
-  (`Sender#charge!`, `UsageGate.allow!`) the job goes back to Rails before anything is written. A
-  change to any model's `fail_stale!`/`fail_*!`, `refund_overage`, `refund!` or `MODEL_NAMES` must
-  change it too, or set the switch to `original`.
+  amount under `refund:<ledger key>`, user row lock). A `sent` application waiting for its charge is
+  charged as `Sender#charge!` does (`rust/app/src/worker/apply/send.rs`, below); only when the worker
+  could not load Seera Apply (its pinned sources changed) does the job go back to Rails before anything
+  is written. A change to any model's `fail_stale!`/`fail_*!`, `refund_overage`, `refund!` or
+  `MODEL_NAMES` must change it too, or set the switch to `original`.
 
 ## Recurring jobs (who schedules)
 
@@ -256,6 +257,14 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   destroyed, 429), `CvImportJob` pushed with the id alone; a failed push is `fail_active!` (nothing to
   refund). The PDF is read by `rust/app/src/pdf_reader/` or the request goes to Rails. A change to
   `create`, `charge_key`, `fail_active!`, the job's arguments or `sidekiq_options` must change it too.
+- The same for the pending LinkedIn import (`rust/app/src/units/ai_writes/linkedin_import.rs`, switch
+  `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT`): billing off and no `linkedin_import` credit charge in the
+  ledger, `UsageGate.available?` (a free use left) before the row, then the row, `allow!` as a free use
+  or blocked (the row destroyed, 429), `LinkedinImportJob` with the id alone, `fail_active!` on a
+  failure after the row. Users billing is on for stay with Rails, which charges past the free
+  allowance (`overage:document_ai:<uid>:linkedin_import:<id>`), so LinkedIn import stays paid. The
+  pages (`new`, `show`: a redirect to the status page until completed) are
+  `rust/app/src/units/linkedin_pages.rs` (`RUST_ANYTHING_UNIT_LINKEDIN_PAGES`).
 - Pollers: `CvImportModal.jsx` 2 s, after 3 min "taking longer" + "Check again" and 10 s polls (never a
   false failure); LinkedIn `status.html.erb` via `SeeraProgress.poll` (180 s, then "Check again").
 - The Rust worker can run both jobs (`rust/app/src/worker/imports.rs`, switches
@@ -353,6 +362,14 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   Budget: `DAILY_SCORE_LIMIT` (40) postings per user per day in `apply_ai_usages.scores`, reserved per batch
   before each AI call under a row lock (`AiUsage.reserve!`), so concurrent runs can't exceed it; a failed call
   keeps its reservation. `AiCircuit::OpenError` gives the reservation back and ends the run. No charge.
+- The Rust worker can run `FetchPostingsJob` and `MatchJob` (`rust/app/src/worker/apply/fetch.rs`,
+  `matching.rs`; switches `RUST_ANYTHING_JOB_JOB_APPLICATIONS_FETCH_POSTINGS_JOB` and `..._MATCH_JOB`,
+  only with `SEERA_RUST_WORKER=on`; rust/README.md Worker): the same seeding, feeds (one request per
+  page, as each fetcher asks), Gulf filter, upsert, closing, `last_error`, retention, batches,
+  reservations and `insert_all`, checked against Rails by `rust/fixtures/apply-cross-check` on fake
+  boards. The worker refuses to load Seera Apply (its jobs go back to Rails) when any Ruby file it
+  ported changed (`apply::SOURCES`, SHA-256 per file): a change to the pack's jobs, models or services
+  changes `rust/app/src/worker/apply/` and the digests together, or sets the switches to `original`.
 
 ## Seera Apply applications
 
@@ -407,6 +424,22 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   90 days and clears `answers`/`cover_letter` after 180. Postings deleted by the fetch cleanup cascade.
 - PDPL: one `apply_disclosures` row per send attempt that reaches a submitter, written before the submit, `outcome`
   `sent | fallback | retry | error` afterwards. Kept for the life of the account.
+- The Rust worker can run `QueueJob`, `PrepareJob`, `SendJob` and `DispatchJob`
+  (`rust/app/src/worker/apply/`: `queueing.rs`, `prepare.rs`, `send.rs` with `browser.rs`, `mod.rs`;
+  switches `RUST_ANYTHING_JOB_JOB_APPLICATIONS_<CLASS>`, only with `SEERA_RUST_WORKER=on`; rust/README.md
+  Worker) with every transition above made by the same conditional `UPDATE` (`status` in the from-set),
+  the same holds, caps (Asia/Riyadh day), consent and approval checks, `SEERA_APPLY_DRY_RUN`, disclosure
+  before the submit, `mark_submit_clicked!` before the click, proofs stored as `apply_documents`
+  (`proof`, JPEG; `.eml` for email) and `charge!` as `UsageGate.allow!` makes it. `PrepareJob`'s
+  `retry_on` is ActiveJob's (`exception_executions`, 3 attempts at 3 s with 15% jitter, 5 at 60-90 s for
+  an open breaker, then `prepare_failed`); `SendJob` drives headless Chromium through chromiumoxide
+  (`CHROMIUM_PATH`, Ferrum's flags, requests limited to the ATS's hosts) and never retries; a busy
+  `BrowserSlot` puts it in the `schedule` set 60 s out, which the worker's poller moves back. A change to
+  any of these methods, the submitters' selectors or scripts, or `emails/application.text.erb` must
+  change the Rust side too (its pinned digests make the worker hand the jobs back until it does).
+- A Rust worker job that dies (retries used up, or `retry: false`) is reported to Sentry as
+  `DeadJobReporter` does: message `Sidekiq job died: <class>`, tags `job_class`, `queue` (without
+  `rust_`) and `error_class`, fingerprint `["sidekiq-dead-job", class, error_class]`.
 
 ## Credit purchase (Moyasar)
 
@@ -418,10 +451,13 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   id/amount/currency, then under `with_lock` grants credits (key `purchase:<id>`) and sets paid.
 - failed: `fail!` when Moyasar says expired/failed/canceled; only from pending.
 - Terminal: paid, failed. No sweeper: a pending row changes only when settle! sees a final invoice.
-- The Rust front door checks every Moyasar callback against these rules in shadow
-  (`rust/app/src/units/moyasar_callback.rs`): Rails settles, Rust re-reads the purchase and its
-  `purchase:<id>` entry and logs `moyasar shadow: DIFF` on a transition not listed here. Change both
-  together. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
+- The Rust front door settles Moyasar's callback itself (`POST /credits/moyasar/callback`,
+  `rust/app/src/units/buy/callback.rs`, switch `RUST_ANYTHING_UNIT_MOYASAR_CALLBACK`) with the same
+  `settle!` as the redirect: paid stays paid (no fetch), else the invoice fetched with the secret key,
+  `failed` from pending, or the `purchase:<id>` grant and `paid` under `FOR UPDATE`; `head :ok`, 503
+  on Moyasar's error. With that switch `original`, Rails settles and the shadow
+  (`rust/app/src/units/moyasar_callback.rs`) re-reads the purchase and its `purchase:<id>` entry and
+  logs `moyasar shadow: DIFF` on a transition not listed here. Change both together. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
 - The Rust front door can do `start!` (`POST /credits/purchase`, switch `RUST_ANYTHING_UNIT_CREDITS_PURCHASE`)
   and the redirect's `settle!` (`GET /credits/complete`, `RUST_ANYTHING_UNIT_CREDITS_COMPLETE`) in
   `rust/app/src/units/buy/purchase.rs`: the same pending insert, `failed` on any invoice error, and
@@ -430,7 +466,7 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   for each 500; `rust/app/src/effects/sentry_report.rs`, rust/README.md, Buying with Sentry), and the
   invoice calls carry an `http.client` span's trace headers. A request with an incoming Sentry trace
   stays with Rails. A paid invoice that does not match logs `[billing] invoice ... does not match` from
-  both. The callback is always Rails'. Change both together.
+  both. Change both together.
 
 ## Credit wallet and ledger
 

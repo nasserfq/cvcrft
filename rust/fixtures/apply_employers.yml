@@ -1,0 +1,45 @@
+# Employers for rust/fixtures/apply_cross_check.rb (made-up; their feeds are the local fake board).
+- name: Acme Riyadh
+  ats: greenhouse
+  identifier: acme
+  country: SA
+  verified: true
+- name: Gone Co
+  ats: greenhouse
+  identifier: gone
+  country: SA
+- name: Gulf Lever Co
+  ats: lever
+  identifier: gulflever
+  country: AE
+  verified: true
+- name: Dunes
+  ats: ashby
+  identifier: dunes
+  country: QA
+- name: Oasis
+  ats: Workable
+  identifier: " oasis "
+  country: ae
+- name: Khobar Hiring
+  ats: smartrecruiters
+  identifier: khobar
+  country: SA
+- name: Desert Workday
+  ats: workday
+  identifier: desert
+  host: desert.wd3.myworkdayjobs.com
+  site: Careers
+  country: SA
+  verified: "yes"
+- name: No ATS
+  identifier: nothing
+- ats: lever
+  identifier: nameless
+- name: Lost Workday
+  ats: workday
+  identifier: lost
+- name: Paused
+  ats: greenhouse
+  identifier: paused-co
+  active: false

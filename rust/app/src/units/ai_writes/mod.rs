@@ -29,6 +29,7 @@ pub mod cv_analysis;
 pub mod cv_import;
 pub mod generation_writes;
 pub mod generations;
+pub mod linkedin_import;
 pub mod translations;
 pub mod uploads;
 

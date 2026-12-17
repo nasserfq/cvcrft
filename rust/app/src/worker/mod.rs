@@ -14,20 +14,23 @@
 //!   or `retried_at`, `retry_count`; under the limit (`retry: true` is config/sidekiq.yml's
 //!   `max_retries`, 3; a number is that number) the job goes to the `retry` set at
 //!   `now + count**4 + 15 + rand(10 * (count + 1))` with its `rust_` queue; past it, to the `dead`
-//!   set (trimmed to 6 months and 10 000 jobs). `retry: false` drops it. Rails' poller moves a due
-//!   retry back through its middleware (so the switch decides again); this worker moves due
-//!   `rust_` retries itself too, every 5 s, with the same pop-by-score.
+//!   set (trimmed to 6 months and 10 000 jobs) and `DeadJobReporter` tells Sentry, as Rails' death
+//!   handler does. `retry: false` drops it. Rails' poller moves a due retry or scheduled job back
+//!   through its middleware (so the switch decides again); this worker moves due `rust_` jobs of
+//!   the `retry` and `schedule` sets itself too, every 5 s, with the same pop-by-score.
 //! - Stop (SIGTERM, SIGINT): no new jobs; a job still running 8 s later is pushed back to its queue
 //!   (`RPUSH`, Sidekiq's `bulk_requeue`) and Rails' or this worker picks it up again.
 //!
 //! What differs from Sidekiq: no process heartbeat (the Sidekiq page lists no Rust process), no
-//! Sentry transaction or error event (failures are logged; the `dead` set still gets the job, and
-//! `SloCheckJob` still counts it), and `error_class` names the Rust failure as the Ruby exception
-//! it stands for (`Aws::SES::Errors::<Code>`, `PG::Error`) without a backtrace.
+//! Sentry transaction or error event for a failure that is retried (failures are logged; a job
+//! that dies gets `DeadJobReporter`'s event, and `SloCheckJob` still counts it), and
+//! `error_class` names the Rust failure as the Ruby exception it stands for
+//! (`Aws::SES::Errors::<Code>`, `PG::Error`) without a backtrace.
 
 pub mod routing;
 
 mod analysis;
+mod apply;
 mod bedrock;
 pub(crate) mod builder_pdf;
 mod coach;
@@ -289,7 +292,11 @@ impl Worker {
         eprintln!("worker: {class} JID-{jid} start");
         let result = self
             .jobs
-            .perform(&class, arguments.as_deref().unwrap_or_default())
+            .perform(
+                &class,
+                arguments.as_deref().unwrap_or_default(),
+                &apply::Running::from_payload(&job),
+            )
             .await;
         match result {
             Ok(Outcome::Done) => {
@@ -330,6 +337,7 @@ impl Worker {
                     self.jobs
                         .retries_exhausted(&class, arguments, &failure)
                         .await;
+                    self.jobs.dead_job(&job, &failure);
                 }
                 let payload = Value::Object(job).to_string();
                 let written: Result<(), redis::RedisError> = match decision {
@@ -505,9 +513,9 @@ async fn count_stats(con: &mut MultiplexedConnection, failed: bool) {
     }
 }
 
-/// Moves due `rust_` jobs from the `retry` set back to their queue, as Sidekiq's poller does
-/// (`zpopbyscore` one at a time, then the push), every `POLL_EVERY`. Rails' poller does the same
-/// for every job; `ZREM` decides which of the two moves one.
+/// Moves due `rust_` jobs from the `retry` and `schedule` sets back to their queue, as Sidekiq's
+/// poller does (`zpopbyscore` one at a time, then the push), every `POLL_EVERY`. Rails' poller
+/// does the same for every job; `ZREM` decides which of the two moves one.
 async fn poller(worker: Arc<Worker>, mut stop: watch::Receiver<bool>) {
     let mut con = None;
     loop {
@@ -521,17 +529,20 @@ async fn poller(worker: Arc<Worker>, mut stop: watch::Receiver<bool>) {
         let Some(connection) = con.as_mut() else {
             continue;
         };
-        if let Err(e) = move_due_retries(connection).await {
-            eprintln!("worker: retry poller: {e}");
-            con = None;
+        for set in ["retry", "schedule"] {
+            if let Err(e) = move_due(connection, set).await {
+                eprintln!("worker: {set} poller: {e}");
+                con = None;
+                break;
+            }
         }
     }
 }
 
-async fn move_due_retries(con: &mut MultiplexedConnection) -> Result<(), redis::RedisError> {
+async fn move_due(con: &mut MultiplexedConnection, set: &str) -> Result<(), redis::RedisError> {
     let now = unix_seconds(SystemTime::now()).to_string();
     let due: Vec<String> = redis::cmd("ZRANGE")
-        .arg("retry")
+        .arg(set)
         .arg("-inf")
         .arg(&now)
         .arg("BYSCORE")
@@ -551,7 +562,7 @@ async fn move_due_retries(con: &mut MultiplexedConnection) -> Result<(), redis::
         if !queue.starts_with(routing::PREFIX) {
             continue;
         }
-        let removed: i64 = con.zrem("retry", &payload).await?;
+        let removed: i64 = con.zrem(set, &payload).await?;
         if removed != 1 {
             continue;
         }

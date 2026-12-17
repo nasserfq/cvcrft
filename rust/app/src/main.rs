@@ -44,7 +44,13 @@ async fn front_door() {
     effects::posthog::init(std::path::Path::new(original::ROOT), |name| {
         std::env::var(name).ok()
     });
-    let original = original::Original::start().await;
+    // `SEERA_ORIGINAL=none`: no Rails; routes no unit claims get Rails' 404 (units::not_found).
+    let original = if units::not_found::no_original() {
+        eprintln!("front door: SEERA_ORIGINAL=none: no Rails, unknown routes get the 404 page");
+        original::Original::none()
+    } else {
+        original::Original::start().await
+    };
     let app = units::router().with_state(original.clone());
     let port = std::env::var("PORT")
         .ok()
