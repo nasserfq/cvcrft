@@ -60,8 +60,15 @@ RUN sed -i '/link application.css/d' app/assets/config/manifest.js && \
 # Precompile bootsnap code for faster boot times
 RUN bundle exec bootsnap precompile app/ lib/ packs/
 
-# Precompiling assets for production without requiring secret RAILS_MASTER_KEY
-RUN SECRET_KEY_BASE_DUMMY=1 ./bin/rails assets:precompile
+# Precompiling assets for production without requiring secret RAILS_MASTER_KEY.
+# --build-arg SEERA_ASSETS=node builds the same files without Ruby (bin/build-assets;
+# bin/compare-assets checks they are byte-equal).
+ARG SEERA_ASSETS=rails
+RUN if [ "$SEERA_ASSETS" = node ]; then \
+      node bin/build-assets; \
+    else \
+      SECRET_KEY_BASE_DUMMY=1 ./bin/rails assets:precompile; \
+    fi
 
 # Build CSS and copy to public directory for direct access
 RUN npm run build:css && mkdir -p public/assets && cp app/assets/builds/application.css public/assets/application.css

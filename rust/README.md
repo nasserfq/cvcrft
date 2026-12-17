@@ -703,6 +703,56 @@ thrust                        PID 1, port 80 (HTTP_PORT), gzip and cache as befo
   uploads are capped at 10 MB) and Rails must start answering within 60
   seconds.
 
+## Without Ruby
+
+Three switches, all off by default, take Ruby out of the deploy path. Each does what the Rails
+step does, checked against it.
+
+| Switch | Instead of | Checked by |
+| --- | --- | --- |
+| `SEERA_MIGRATE=rust` (runtime env) | `bin/rails db:prepare` in bin/docker-entrypoint | `cargo test migrate` |
+| `--build-arg SEERA_ASSETS=node` (image build) | `bin/rails assets:precompile` in the Dockerfile | `bin/compare-assets` |
+| `AWS_SES_ACCESS_KEY_ID`, `AWS_SES_SECRET_ACCESS_KEY`, `AWS_SES_FROM_EMAIL`, `AWS_SES_REGION` | `credentials.aws.*` for the Rust worker's SES mail | `cargo test ses` |
+
+### Migrations
+
+`seera migrate` (`app/src/migrate/`) prepares the four production databases as `db:prepare` does:
+it creates a missing one, loads a fresh one from `db/rust_migrate/baseline/<primary|cache|queue|cable>.sql`
+(pg_dump of what Rails loads from the schema files, with the same `schema_migrations` versions and
+`ar_internal_metadata` rows), then applies the plain-SQL files in `db/rust_migrate/` that
+`schema_migrations` does not list, in version order, recording each version as Rails does. A
+database Rails prepared, like today's production ones, is left untouched. A Rails migration that
+has not run stops it: run Rails' `db:prepare` first. Rails' migrator advisory lock keeps the two
+from migrating at once.
+
+- A migration: `db/rust_migrate/YYYYMMDDHHMMSS_snake_case.sql`, primary database only, run in one
+  transaction with its version. `-- seera:concurrently` in the file runs its statements one at a
+  time outside a transaction, for `CREATE INDEX CONCURRENTLY`; if one fails, the version is not
+  recorded and an invalid index may be left: drop it before the next deploy.
+- The lint (`app/src/migrate/sql.rs`) runs before any pending file does, and with
+  `seera migrate lint`: strong_migrations' checks for Postgres 17 (non-concurrent index, removing
+  or renaming a column or table, changing a type, `SET NOT NULL`, foreign keys and checks without
+  `NOT VALID`, unique constraints without `USING INDEX`, json, volatile defaults, ...). Put
+  `-- safety_assured: <why>` before a statement that is safe anyway.
+- Rails does not read db/rust_migrate: once a file there has run, db/schema.rb no longer describes
+  the database, so make fresh databases with `seera migrate` (or add the same change as a Rails
+  migration while Rails still prepares them).
+- `bin/seera-baseline` rewrites the baselines from the schema files (needs Ruby and Postgres); the
+  tests fail when a schema file changed without it. The database tests run with `DATABASE_URL` set
+  and compare a fresh `seera migrate` with `rails db:prepare` (`rust/fixtures/rails_db_prepare.rb`)
+  through `pg_dump --schema-only`.
+
+### Assets
+
+`node bin/build-assets` writes what `assets:precompile` writes: `npm run build:css`, Propshaft's
+digested copies and `public/assets/.manifest.json` (its load path, compilers and digests redone in
+Node; the gems' asset folders are read where Bundler installed them, `BUNDLE_PATH` in the image),
+then `vite build` with vite_ruby's settings (`public/vite/.vite/manifest*.json`). The front door
+still reads config/importmap.rb itself. `bin/compare-assets` builds both ways and checks every file
+is byte-equal and the Propshaft manifest equal as a map (Ruby lists its keys in file-system order).
+When Ruby leaves the image, copy the gem folders named in bin/build-assets' `LOAD_PATH` into the
+repository and point it at them.
+
 ## Fallbacks, traces and analytics
 
 `SEERA_LOG_FALLBACKS=on` prints one stdout line for each request the front door hands to Rails:

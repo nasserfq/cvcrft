@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Builds the assets twice, with `bin/rails assets:precompile` (as the Dockerfile does) and with
+# `node bin/build-assets` (no Ruby), and checks the outputs agree: every file in public/assets and
+# public/vite byte-equal, and Propshaft's public/assets/.manifest.json equal as a map (its key order
+# is the order Ruby reads the folders in, which the file system decides). Leaves bin/build-assets'
+# build in public/. Needs what assets:precompile needs (Ruby, the gems, Redis) and `npm ci` done.
+#
+#   bin/compare-assets
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+clean() {
+  rm -rf public/assets public/vite tmp/cache/vite app/assets/builds/application.css
+}
+
+echo "== bin/rails assets:precompile"
+clean
+RAILS_ENV=production SECRET_KEY_BASE_DUMMY=1 POSTHOG_API_KEY=" " bin/rails assets:precompile >"$work/rails.log" 2>&1 ||
+  { cat "$work/rails.log"; exit 1; }
+mkdir -p "$work/rails"
+mv public/assets public/vite "$work/rails/"
+cp app/assets/builds/application.css "$work/rails/application.css"
+
+echo "== node bin/build-assets"
+clean
+# The gems' folders, as Bundler installed them here (the image sets BUNDLE_PATH instead).
+SEERA_GEM_DIRS="$(bundle exec ruby -e 'puts Gem.path.map { |dir| File.join(dir, "gems") }.join(":")')" \
+  node bin/build-assets >"$work/node.log" 2>&1 || { cat "$work/node.log"; exit 1; }
+mkdir -p "$work/node"
+cp -r public/assets public/vite "$work/node/"
+cp app/assets/builds/application.css "$work/node/application.css"
+
+status=0
+if ! diff -r -q -x .manifest.json "$work/rails" "$work/node"; then
+  echo "FAIL: the files differ"
+  status=1
+fi
+if ! node -e '
+  const [a, b] = process.argv.slice(1).map((file) => JSON.parse(require("fs").readFileSync(file, "utf8")));
+  const sorted = (m) => JSON.stringify(Object.keys(m).sort().map((k) => [k, m[k]]));
+  process.exit(sorted(a) === sorted(b) ? 0 : 1);
+' "$work/rails/assets/.manifest.json" "$work/node/assets/.manifest.json"; then
+  echo "FAIL: public/assets/.manifest.json differs"
+  diff <(node -e 'const m=require(process.argv[1]);for(const k of Object.keys(m).sort())console.log(k,m[k].digested_path)' "$work/rails/assets/.manifest.json") \
+       <(node -e 'const m=require(process.argv[1]);for(const k of Object.keys(m).sort())console.log(k,m[k].digested_path)' "$work/node/assets/.manifest.json") || true
+  status=1
+fi
+if [ "$status" = 0 ]; then
+  assets=$(find "$work/node/assets" -type f ! -name .manifest.json | wc -l)
+  vite=$(find "$work/node/vite" -type f | wc -l)
+  echo "OK: byte-equal: $assets files in public/assets, $vite in public/vite (its manifests too)" \
+    "and app/assets/builds/application.css; public/assets/.manifest.json equal as a map"
+fi
+exit "$status"

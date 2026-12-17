@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Writes db/rust_migrate/baseline/{primary,cache,queue,cable}.sql: the four
+# databases exactly as `bin/rails db:prepare` creates them from db/schema.rb,
+# db/cache_schema.rb, db/queue_schema.rb and db/cable_schema.rb, dumped with
+# pg_dump --schema-only. `seera migrate` creates a fresh database from them
+# and records the schema_migrations versions and schema_sha1 in their header.
+# Run it again whenever a schema file changes (the migrate tests fail until then).
+#
+#   DATABASE_URL=postgres://postgres:postgres@localhost:5432 bin/seera-baseline
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+url="${DATABASE_URL:?DATABASE_URL=postgres://user:password@host:port}"
+rest="${url#*://}"
+rest="${rest%%/*}"
+if [[ "$rest" == *@* ]]; then
+  credentials="${rest%@*}"
+  rest="${rest##*@}"
+  export DATABASE_USER="${credentials%%:*}"
+  [[ "$credentials" == *:* ]] && export CVCRAFT_DATABASE_PASSWORD="${credentials#*:}"
+fi
+export DATABASE_HOST="${rest%%:*}"
+[[ "$rest" == *:* ]] && export DATABASE_PORT="${rest##*:}"
+unset DATABASE_URL
+
+prefix="seera_baseline_$$"
+export DATABASE_NAME="$prefix" CACHE_DATABASE_NAME="${prefix}_cache"
+export QUEUE_DATABASE_NAME="${prefix}_queue" CABLE_DATABASE_NAME="${prefix}_cable"
+export PGHOST="$DATABASE_HOST" PGPORT="${DATABASE_PORT:-5432}" PGUSER="${DATABASE_USER:-cvcraft}"
+export PGPASSWORD="${CVCRAFT_DATABASE_PASSWORD:-}"
+
+drop() {
+  for db in "$DATABASE_NAME" "$CACHE_DATABASE_NAME" "$QUEUE_DATABASE_NAME" "$CABLE_DATABASE_NAME"; do
+    psql -q -d postgres -c "DROP DATABASE IF EXISTS \"$db\"" >/dev/null 2>&1 || true
+  done
+}
+trap drop EXIT
+
+RAILS_ENV=production SECRET_KEY_BASE_DUMMY=1 POSTHOG_API_KEY=" " RAILS_LOG_LEVEL=warn \
+  bin/rails runner rust/fixtures/rails_db_prepare.rb >/dev/null
+
+write() {
+  local name="$1" db="$2" schema="$3" out="db/rust_migrate/baseline/$1.sql"
+  {
+    echo "-- The $name database as \`bin/rails db:prepare\` creates it from $schema."
+    echo "-- Written by bin/seera-baseline: do not edit, run it again."
+    echo "-- schema_sha1: $(psql -At -d "$db" -c "SELECT value FROM ar_internal_metadata WHERE key = 'schema_sha1'")"
+    echo "-- versions: $(psql -At -d "$db" -c "SELECT string_agg(version, ' ' ORDER BY version) FROM schema_migrations")"
+    echo
+    # pg_dump's session settings and comments are left out: what is left is the DDL,
+    # every name qualified with its schema. Runs of blank lines become one.
+    pg_dump --schema-only --no-owner --no-privileges --no-comments -d "$db" |
+      grep -v -e '^--' -e '^\\restrict' -e '^\\unrestrict' -e '^SET ' -e '^SELECT pg_catalog.set_config' |
+      cat -s | sed -e '/./,$!d'
+  } > "$out"
+  echo "wrote $out"
+}
+
+write primary "$DATABASE_NAME" db/schema.rb
+write cache "$CACHE_DATABASE_NAME" db/cache_schema.rb
+write queue "$QUEUE_DATABASE_NAME" db/queue_schema.rb
+write cable "$CABLE_DATABASE_NAME" db/cable_schema.rb

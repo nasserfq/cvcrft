@@ -27,6 +27,10 @@ route Rust answers: add `RUST_ANYTHING_UNIT_<NAME>: original` (names in `rust/RE
 `config/deploy.yml` and Deploy. The whole front door: `SEERA_FRONT_DOOR: "off"` there instead; Rails then
 starts exactly as before it.
 
+**Boot fails with `seera migrate:` lines** (only with `SEERA_MIGRATE: rust` in `env.clear`). Remove it and
+Deploy: Rails' `db:prepare` takes over. "Rails migrations have not run" means a db/migrate file is new: Rails
+must run it.
+
 **`/up` says redis or database is down** (often after a netcup reboot). Mac:
 
 ```
