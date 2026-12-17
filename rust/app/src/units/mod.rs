@@ -394,46 +394,33 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             }),
         );
     }
-    // The admin panel's read pages: three switches over one `Admin` (credentials, assets).
-    let admin_on = [
-        admin::USERS_SWITCH,
-        admin::RESUMES_SWITCH,
-        admin::HEALTH_SWITCH,
-    ]
-    .map(&on);
-    if admin_on.contains(&true) {
+    // The admin panel and `/sidekiq`: one `Admin` (credentials, assets) behind a switch for
+    // each part (`admin::SWITCHES`); a request to a part switched off goes to Rails.
+    let admin_on: Vec<&'static str> = admin::SWITCHES
+        .iter()
+        .copied()
+        .filter(|switch| on(switch))
+        .collect();
+    if !admin_on.is_empty() {
+        let switches = admin_on.clone();
         match site().and_then(|site| {
-            admin::Admin::load(root, site, db.clone(), |name| std::env::var(name).ok())
+            admin::Admin::load(root, site, db.clone(), writer.clone(), switches, |name| {
+                std::env::var(name).ok()
+            })
         }) {
             Ok(loaded) => {
                 let loaded = Arc::new(loaded);
-                let groups: [&[&str]; 3] = [
-                    &admin::USERS_PATHS,
-                    &admin::RESUMES_PATHS,
-                    &[admin::HEALTH_PATH],
-                ];
-                for (paths, on) in groups.into_iter().zip(admin_on) {
-                    for path in paths.iter().filter(|_| on) {
-                        let loaded = loaded.clone();
-                        router = router.route(
-                            path,
-                            any(move |state, req| admin::serve(loaded, state, req)),
-                        );
-                    }
+                for path in admin::PATHS {
+                    let loaded = loaded.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| admin::serve(loaded, state, req)),
+                    );
                 }
             }
             Err(why) => {
-                for (switch, on) in [
-                    admin::USERS_SWITCH,
-                    admin::RESUMES_SWITCH,
-                    admin::HEALTH_SWITCH,
-                ]
-                .into_iter()
-                .zip(admin_on)
-                {
-                    if on {
-                        eprintln!("front door: {switch} off: {why}");
-                    }
+                for switch in admin_on {
+                    eprintln!("front door: {switch} off: {why}");
                 }
             }
         }
