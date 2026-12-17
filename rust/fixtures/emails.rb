@@ -5,7 +5,11 @@
 # is run again and the Rust renderer matches it.
 dir = File.join(__dir__, "emails")
 FileUtils.mkdir_p(dir)
-{ "otp" => SeeraEmail.otp("042917") }.each do |kind, email|
+{
+  "otp" => SeeraEmail.otp("042917"),
+  "welcome" => SeeraEmail.welcome("test_user_7"),
+  "notification" => SeeraEmail.notification
+}.each do |kind, email|
   File.write(File.join(dir, "#{kind}.subject"), email.subject)
   File.write(File.join(dir, "#{kind}.html"), email.html)
   File.write(File.join(dir, "#{kind}.text"), email.text)

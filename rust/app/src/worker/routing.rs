@@ -33,6 +33,9 @@ pub const CLASSES: &[&str] = &[
     "JobApplications::PrepareJob",
     "JobApplications::QueueJob",
     "JobApplications::SendJob",
+    "EmailLoadTestJob",
+    "SimultaneousEmailLoadTestJob",
+    "BatchEmailService",
 ];
 
 /// The classes of `CLASSES` that are plain `Sidekiq::Job`s (no ActiveJob wrapper): their payload's
@@ -44,6 +47,7 @@ pub const NATIVE: &[&str] = &[
     "CvAnalysisJob",
     "CvGeneratorJob",
     "CvBuilderPdfJob",
+    "BatchEmailService",
 ];
 
 /// Whether the Rust worker is on: `SEERA_RUST_WORKER=on` (default off).

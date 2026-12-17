@@ -8,7 +8,10 @@
 //! `AiCircuit::OpenError`, else `Failed to regenerate PDF: <message>`.
 //!
 //! Rails keeps the run when Rust cannot run the job as Rails does (no Bedrock settings, a changed
-//! Ruby file: `Inline::load`) or when the worker's port would send it back before the model is
+//! Ruby file: `Inline::load`). With no Rails behind the front door (`SEERA_ORIGINAL=none`) the
+//! model is out of Rust's reach then, so the request gets what Rails answers while its model is
+//! unavailable: `refuse_when_ai_busy`'s busy answer, after the rate limit, with nothing claimed
+//! or charged. Rails also keeps it when the worker's port would send it back before the model is
 //! asked (a résumé the PDF port does not draw, options Ruby reads otherwise, an invalid row): all
 //! decided before the rate limit's write. After the model answered, a reply the port would not
 //! store as Ruby does (the worker's other Rails cases) gives the free use back, drops the claim
@@ -42,9 +45,18 @@ pub(super) async fn regenerate(
     refusal: Refusal,
     generation: Generation,
 ) -> Option<Response> {
-    let inline = ai.inline.as_ref().ok()?;
     let pool = ai.db.primary();
     let log = |why: String| eprintln!("front door: {SWITCH}: {why}");
+    let inline = match &ai.inline {
+        Ok(inline) => inline,
+        Err(why) if crate::units::not_found::no_original() => {
+            log(format!(
+                "regenerating {id}: the model is out of reach ({why}): busy"
+            ));
+            return unavailable(ai, write, user_id, refusal).await;
+        }
+        Err(_) => return None,
+    };
     let resume_id = generation.resume_id?;
     let metadata = generation.metadata.unwrap_or_default();
     let start = inline
@@ -135,6 +147,24 @@ pub(super) async fn regenerate(
         None => visit.set_flash("notice", text("ux_i18n2.cv_generations.show.pdf_ready")),
     }
     visit.redirect(&ai.site, &show)
+}
+
+/// `refuse_when_ai_busy` as Rails answers while its model is unavailable: the rate limit counted,
+/// then the busy answer (`render_ai_busy`, with `Retry-After`); a rate-limited request gets the
+/// rate limit's answer first, as in Rails.
+async fn unavailable(
+    ai: &AiWrites,
+    write: Write,
+    user_id: i64,
+    refusal: Refusal,
+) -> Option<Response> {
+    let mut busy = ai.busy("default", SystemTime::now(), SWITCH).await?;
+    busy.busy = true;
+    let refused = ai
+        .gate(write.visit, &refusal, &THROTTLE, user_id, &busy, SWITCH)
+        .await?;
+    // `gate` lets nothing through a busy breaker.
+    refused.err()
 }
 
 /// The free use `consume` took, given back (`update_counters` by -1) when Rails runs the request
