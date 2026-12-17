@@ -53,10 +53,11 @@ pub struct Coupon {
     /// Digests of the emails allowed to redeem it; empty for anyone.
     emails: Vec<String>,
     pub bonus_credits: i64,
+    /// `unlimited?`: `attrs.fetch("unlimited", false)`, so `nil` when the file says `null`.
+    pub unlimited: Option<bool>,
     /// `expires_at` as seconds since the epoch (UTC, `Time.zone.parse`).
     expires_at: Option<i64>,
     /// What `UserUsageLimits` and `ConfigCoupon#as_json` read (`units::account::usage`).
-    pub unlimited: bool,
     pub unlimited_coach: bool,
     pub bonus_summary_translations: i64,
     pub bonus_jobs_translations: i64,
@@ -135,7 +136,10 @@ impl Registry {
                 Some(other) => Err(format!("{code}: {name}: {other:?}")),
             };
             let active = flag("active", true)?;
-            let unlimited = flag("unlimited", false)?;
+            let unlimited = match get("unlimited") {
+                Some(Yaml::Null) => None,
+                _ => Some(flag("unlimited", false)?),
+            };
             let unlimited_coach = flag("unlimited_coach", false)?;
             let mut bonuses = [0i64; 5];
             for (i, name) in [
@@ -191,8 +195,8 @@ impl Registry {
                 active,
                 emails,
                 bonus_credits,
-                expires_at,
                 unlimited,
+                expires_at,
                 unlimited_coach,
                 bonus_summary_translations,
                 bonus_jobs_translations,
@@ -428,7 +432,13 @@ pub async fn serve(
     {
         return response;
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "buy/coupon",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
 async fn answer(
@@ -441,7 +451,7 @@ async fn answer(
         || write.method != Method::POST
         || write.json_body
         || write.visit.format != Format::Html
-        || write.analytics_consent
+        || write.analytics.unknown()
     {
         return None;
     }
@@ -483,7 +493,10 @@ async fn answer(
         .map_err(|why| eprintln!("front door: {SWITCH}: rate limit: {why}"))
         .ok()??;
     let Write {
-        visit, base_url, ..
+        visit,
+        base_url,
+        analytics,
+        ..
     } = write;
     let locale = visit.locale;
     let redirect = |visit, kind, key: &str| {
@@ -500,7 +513,14 @@ async fn answer(
     };
     match redeem(coupons, &coupon, user.id).await {
         Ok(Redeemed::Already) => redirect(visit, "alert", "coupons.already_redeemed"),
-        Ok(Redeemed::Now) => redirect(visit, "notice", "coupons.redeemed_success"),
+        Ok(Redeemed::Now) => {
+            analytics.track(
+                user.id,
+                "coupon_redeemed",
+                serde_json::json!({"coupon_code": coupon.code, "unlimited": coupon.unlimited}),
+            );
+            redirect(visit, "notice", "coupons.redeemed_success")
+        }
         Err(why) => {
             eprintln!(
                 "front door: {SWITCH}: redeeming for user {}: {why}",
@@ -585,7 +605,7 @@ mod tests {
                 emails: Vec::new(),
                 bonus_credits: 0,
                 expires_at: None,
-                unlimited: false,
+                unlimited: Some(false),
                 unlimited_coach: false,
                 bonus_summary_translations: 0,
                 bonus_jobs_translations: 0,
@@ -642,6 +662,7 @@ mod tests {
                     active: false,
                     emails: vec![],
                     bonus_credits: 25,
+                    unlimited: Some(false),
                     expires_at: Some(1_798_859_045),
                     ..Coupon::plain(A)
                 },
@@ -650,8 +671,8 @@ mod tests {
                     active: true,
                     emails: vec![B.into()],
                     bonus_credits: 0,
+                    unlimited: Some(true),
                     expires_at: None,
-                    unlimited: true,
                     ..Coupon::plain(B)
                 }
             ]
@@ -698,6 +719,7 @@ mod tests {
             active: true,
             emails: vec![digest("Owner@Example.com")],
             bonus_credits: 0,
+            unlimited: Some(false),
             expires_at: Some(1_000),
             ..Coupon::plain(A)
         };

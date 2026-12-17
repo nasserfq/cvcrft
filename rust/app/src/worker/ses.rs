@@ -2,9 +2,12 @@
 //! `SendEmail` as aws-sdk-ses 1.x calls it, the Query protocol over HTTPS, signed with SigV4.
 //!
 //! - settings, as the service reads them: `credentials.aws` `region` (default `us-east-1`),
-//!   `access_key_id`, `secret_access_key` and `from_email` (the `Source`). Rust takes the job only
-//!   when the keys are in the credentials: without them aws-sdk looks further (environment,
-//!   instance profile), so the job stays with Rails;
+//!   `access_key_id`, `secret_access_key` and `from_email` (the `Source`). Each is read from its
+//!   `AWS_SES_*` variable first when that is set (`AWS_SES_ACCESS_KEY_ID` and
+//!   `AWS_SES_SECRET_ACCESS_KEY` together, `AWS_SES_FROM_EMAIL`, `AWS_SES_REGION`), so Rust can
+//!   send without config/credentials.yml.enc; Rails reads only the credentials. Rust takes the job
+//!   only when it has keys: without them aws-sdk looks further (environment, instance profile), so
+//!   the job stays with Rails;
 //! - the endpoint: `https://email.<region>.amazonaws.com`, or `AWS_ENDPOINT_URL_SES`, else
 //!   `AWS_ENDPOINT_URL` (aws-sdk-core reads both, unless `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS` is
 //!   `true`). Tests and the cross-check point it at a local sink;
@@ -30,6 +33,13 @@ use super::email::Email;
 use crate::headers::civil_from_days;
 
 const SERVICE: &str = "ses";
+
+/// The environment variables that set SES without the credentials file. Not `AWS_ACCESS_KEY_ID`
+/// and `AWS_SECRET_ACCESS_KEY`: those are Bedrock's (config/initializers/ruby_llm.rb).
+pub const ENV_ACCESS_KEY_ID: &str = "AWS_SES_ACCESS_KEY_ID";
+pub const ENV_SECRET_ACCESS_KEY: &str = "AWS_SES_SECRET_ACCESS_KEY";
+pub const ENV_FROM_EMAIL: &str = "AWS_SES_FROM_EMAIL";
+pub const ENV_REGION: &str = "AWS_SES_REGION";
 const RETRY_LIMIT: u32 = 3;
 
 pub struct Ses {
@@ -50,17 +60,47 @@ impl Ses {
         rails_env: &str,
         env: &impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
-        let aws =
-            |key: &str| crate::rails_session::credentials_string(root, rails_env, env, "aws", key);
         let present = |value: Option<String>| value.filter(|v| !v.trim().is_empty());
-        let (Some(access_key_id), Some(secret_access_key)) = (
-            present(aws("access_key_id")?),
-            present(aws("secret_access_key")?),
-        ) else {
-            return Err("credentials.aws has no access_key_id and secret_access_key".into());
+        // Each setting from its `AWS_SES_*` variable when set, else from the credentials (read
+        // only then, so with every variable set no RAILS_MASTER_KEY is needed).
+        let setting = |var: &str, key: &str| -> Result<Option<String>, String> {
+            match present(env(var)) {
+                Some(value) => Ok(Some(value)),
+                None => Ok(present(crate::rails_session::credentials_string(
+                    root, rails_env, env, "aws", key,
+                )?)),
+            }
         };
-        let source = present(aws("from_email")?).ok_or("credentials.aws has no from_email")?;
-        let region = present(aws("region")?).unwrap_or_else(|| "us-east-1".into());
+        // The two keys come as a pair: both from the environment, or both from the credentials.
+        let (access_key_id, secret_access_key) = match (
+            present(env(ENV_ACCESS_KEY_ID)),
+            present(env(ENV_SECRET_ACCESS_KEY)),
+        ) {
+            (Some(id), Some(secret)) => (id, secret),
+            (None, None) => {
+                let aws = |key: &str| {
+                    crate::rails_session::credentials_string(root, rails_env, env, "aws", key)
+                        .map(present)
+                };
+                let (Some(id), Some(secret)) = (aws("access_key_id")?, aws("secret_access_key")?)
+                else {
+                    return Err(format!(
+                        "no SES keys: neither {ENV_ACCESS_KEY_ID} and {ENV_SECRET_ACCESS_KEY} \
+                         nor credentials.aws access_key_id and secret_access_key"
+                    ));
+                };
+                (id, secret)
+            }
+            _ => {
+                return Err(format!(
+                    "{ENV_ACCESS_KEY_ID} and {ENV_SECRET_ACCESS_KEY} must be set together"
+                ));
+            }
+        };
+        let source = setting(ENV_FROM_EMAIL, "from_email")?.ok_or_else(|| {
+            format!("no SES sender: neither {ENV_FROM_EMAIL} nor credentials.aws.from_email")
+        })?;
+        let region = setting(ENV_REGION, "region")?.unwrap_or_else(|| "us-east-1".into());
         if !region
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -310,6 +350,74 @@ mod tests {
             source: "Seera <no-reply@cvcrft.com>".into(),
             client: reqwest::Client::new(),
         }
+    }
+
+    /// `AWS_SES_*` first, the credentials (rust/fixtures/credentials/plain: `aws.bucket` only)
+    /// for what they leave unset.
+    #[test]
+    fn reads_the_settings_from_the_environment_first() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/credentials/plain");
+        let vars = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        const MASTER: (&str, &str) = ("RAILS_MASTER_KEY", "00112233445566778899aabbccddeeff");
+        let ses = Ses::from_credentials(
+            &fixtures,
+            "production",
+            &vars(&[
+                MASTER,
+                ("AWS_SES_ACCESS_KEY_ID", "AKIDENV"),
+                ("AWS_SES_SECRET_ACCESS_KEY", "secret"),
+                ("AWS_SES_FROM_EMAIL", "Seera <no-reply@example.com>"),
+            ]),
+        )
+        .expect("set from the environment");
+        assert_eq!(ses.access_key_id, "AKIDENV");
+        assert_eq!(ses.secret_access_key, "secret");
+        assert_eq!(ses.source, "Seera <no-reply@example.com>");
+        assert_eq!(ses.region, "us-east-1");
+        assert_eq!(ses.host, "email.us-east-1.amazonaws.com");
+        // No credentials file at all: the environment is enough.
+        let ses = Ses::from_credentials(
+            Path::new("/nonexistent"),
+            "production",
+            &vars(&[
+                ("AWS_SES_ACCESS_KEY_ID", "AKIDENV"),
+                ("AWS_SES_SECRET_ACCESS_KEY", "secret"),
+                ("AWS_SES_FROM_EMAIL", "a@example.com"),
+                ("AWS_SES_REGION", "eu-west-1"),
+            ]),
+        )
+        .expect("set from the environment");
+        assert_eq!(ses.host, "email.eu-west-1.amazonaws.com");
+        // One key alone, no sender, no keys anywhere: Rails keeps the job.
+        let one = Ses::from_credentials(
+            &fixtures,
+            "production",
+            &vars(&[MASTER, ("AWS_SES_ACCESS_KEY_ID", "AKIDENV")]),
+        );
+        assert!(one.err().expect("refused").contains("together"));
+        let no_sender = Ses::from_credentials(
+            &fixtures,
+            "production",
+            &vars(&[
+                MASTER,
+                ("AWS_SES_ACCESS_KEY_ID", "AKIDENV"),
+                ("AWS_SES_SECRET_ACCESS_KEY", "secret"),
+            ]),
+        );
+        assert!(
+            no_sender
+                .err()
+                .expect("refused")
+                .contains("AWS_SES_FROM_EMAIL")
+        );
+        assert!(Ses::from_credentials(&fixtures, "production", &vars(&[MASTER])).is_err());
     }
 
     #[test]

@@ -258,7 +258,7 @@ pub async fn serve(coach: Arc<Coach>, State(original): State<Original>, req: Req
             return response;
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("coach", "declined", State(original), req).await
 }
 
 /// The picker's label before the date: `resume.title.presence || resume.complete_name` (list),

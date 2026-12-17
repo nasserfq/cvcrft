@@ -7,7 +7,8 @@
 #
 #   A. A message Rust saved: Rails decrypts its content, sees the turn running, counts it in
 #      `Coach.daily_count`, reads the rate-limit entry; a second message, through Rails (a
-#      `Sentry-Trace` keeps it there) and through Rust, is refused (409) while the turn runs.
+#      `X-HTTP-Method-Override: POST` keeps it there) and through Rust, is refused (409) while the
+#      turn runs.
 #   B. The Coach::TurnJob Rust pushed: Sidekiq normalizes it to the same keys; a browser's WebSocket
 #      to /cable through the front door subscribes to the chat (Coach::ChatChannel), Rails' worker
 #      code runs the job (the model's reply stubbed), and the socket receives its chunks and `done`
@@ -26,7 +27,9 @@ require "socket"
 
 module CoachWritesCrossCheck
   DOMAIN = "cross.cw.rust.test"
-  RAILS_TRACE = { "Sentry-Trace" => "0123456789abcdef0123456789abcdef-0123456789abcdef" }.freeze
+  # `X-HTTP-Method-Override: POST` keeps a request in Rails (the front door's writes leave every
+  # override to Rails; Rack::MethodOverride reads it as the POST it is) without touching the trace.
+  RAILS = { "X-HTTP-Method-Override" => "POST" }.freeze
 
   module_function
 
@@ -162,7 +165,7 @@ module CoachWritesCrossCheck
     check message.role == "user" && message.content == text && message.valid?, "A: Rails decrypts Rust's message"
     check chat.reload.turn_running? && Coach.daily_count(user) == 1, "A: the turn runs and counts"
     check Rails.cache.read("rate-limit:coach/chats:coach-message:#{user.id}") == 1, "A: the rate-limit entry"
-    res = post_json(user, path, { content: "again" }, RAILS_TRACE)
+    res = post_json(user, path, { content: "again" }, RAILS)
     check res.code == "409", "A: Rails refuses the second turn: #{res.code}"
     since = mark
     res = post_json(user, path, { content: "again" })

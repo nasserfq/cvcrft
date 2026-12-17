@@ -101,7 +101,7 @@ pub async fn serve(
 ) -> Response {
     match robots.answer(&req) {
         Some(response) => response,
-        None => original::proxy(State(original), req).await,
+        None => original::fallback("robots", "declined", State(original), req).await,
     }
 }
 

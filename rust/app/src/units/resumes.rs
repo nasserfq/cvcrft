@@ -308,7 +308,7 @@ pub async fn serve(
             return response;
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("resumes", "declined", State(original), req).await
 }
 
 /// The résumé id and section a path names. `None` for an id that is not plain digits, which Rails

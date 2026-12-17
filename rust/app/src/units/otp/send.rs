@@ -66,7 +66,7 @@ pub async fn serve(otp: Arc<Otp>, State(original): State<Original>, req: Request
     {
         return response;
     }
-    original::proxy(State(original), req).await
+    original::fallback("otp/send", "declined", State(original), req).await
 }
 
 fn plan(otp: &Otp, req: &Request, body: &[u8]) -> Option<Plan> {
@@ -184,6 +184,7 @@ async fn count(
         }
     };
     tx.commit().await?;
+    solid_cache::track_writes(otp.db.cache(), 1 + u64::from(email.is_some()));
     Ok(Some((ip, email)))
 }
 

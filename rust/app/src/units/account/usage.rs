@@ -108,7 +108,7 @@ impl Usage {
         };
         let sum = |field: fn(&Coupon) -> i64| coupons.iter().map(|c| field(c)).sum::<i64>();
         Ok(Some(Self {
-            unlimited: coupons.iter().any(|c| c.unlimited),
+            unlimited: coupons.iter().any(|c| c.unlimited == Some(true)),
             summary_used: i64::from(summary).max(summary_rows),
             jobs_used: i64::from(jobs).max(jobs_rows),
             job_based_used: i64::from(job_based).max(job_rows),

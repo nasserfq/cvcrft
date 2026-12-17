@@ -104,7 +104,7 @@ async fn answer(
     headers: &axum::http::HeaderMap,
 ) -> Option<Response> {
     let buy = &coupons.buy;
-    if write.visit.path != PATH || write.method != Method::POST || write.analytics_consent {
+    if write.visit.path != PATH || write.method != Method::POST || write.analytics.unknown() {
         return None;
     }
     let code = match write.params.get("code") {
@@ -141,7 +141,9 @@ async fn answer(
         .await
         .map_err(|why| eprintln!("front door: {SWITCH}: rate limit: {why}"))
         .ok()??;
-    let visit = write.visit;
+    let Write {
+        visit, analytics, ..
+    } = write;
     let locale = visit.locale;
     let json = visit.format == Format::Json;
     let site = &buy.site;
@@ -181,7 +183,14 @@ async fn answer(
         Err(why) => Err(why),
     };
     let limits = match limits {
-        Ok(usage) => usage.as_json(),
+        Ok(usage) => {
+            analytics.track(
+                user.id,
+                "coupon_redeemed",
+                serde_json::json!({"coupon_code": coupon.code, "unlimited": coupon.unlimited}),
+            );
+            usage.as_json()
+        }
         Err(why) => {
             eprintln!(
                 "front door: {SWITCH}: redeeming for user {}: {why}",
