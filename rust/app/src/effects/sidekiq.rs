@@ -485,7 +485,7 @@ mod tests {
             routed,
             payload.replace(r#""queue":"default""#, r#""queue":"rust_default""#)
         );
-        let other = payload.replace("SendOtpEmailJob", "EmailLoadTestJob");
+        let other = payload.replace("SendOtpEmailJob", "RailsOnlyJob");
         assert_eq!(
             route("default", &other, &on),
             ("default".into(), other.clone())

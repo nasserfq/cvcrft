@@ -478,6 +478,10 @@ async fn journal_http(
 
 /// Sends the request to the original and passes its answer through. Each call is one fallback.
 pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
+    // `authenticate_user!`'s answer to a signed-out visitor, whichever unit declined the route.
+    if let Some(response) = crate::sign_in::answer(&req) {
+        return response;
+    }
     if original.base.is_empty() {
         return (
             StatusCode::SERVICE_UNAVAILABLE,

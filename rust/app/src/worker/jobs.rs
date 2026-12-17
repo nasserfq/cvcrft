@@ -1,5 +1,7 @@
 //! The job classes the Rust worker runs, each as its Ruby `perform` does it.
 
+mod load_test;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -110,6 +112,9 @@ impl Jobs {
         match class {
             "SendOtpEmailJob" => self.ses.as_ref().map(|_| ()).map_err(Clone::clone),
             "DataRetentionJob" | "StaleWorkSweeperJob" => Ok(()),
+            // Every send fails before SES (`load_test`), and the batch job only enqueues.
+            "EmailLoadTestJob" | "BatchEmailService" => Ok(()),
+            "SimultaneousEmailLoadTestJob" => self.ses.as_ref().map(|_| ()).map_err(Clone::clone),
             "SloCheckJob" => self.sentry.as_ref().map(|_| ()).map_err(Clone::clone),
             "CvImportJob" | "LinkedinImportJob" => {
                 self.ai.as_ref().map_err(Clone::clone)?;
@@ -175,6 +180,11 @@ impl Jobs {
             ("DataRetentionJob", []) => self.data_retention().await,
             ("StaleWorkSweeperJob", []) => self.stale_work_sweeper().await,
             ("SloCheckJob", []) => self.slo_check().await,
+            ("EmailLoadTestJob", _) => self.email_load_test(arguments, running).await,
+            ("SimultaneousEmailLoadTestJob", _) => {
+                self.simultaneous_email_load_test(arguments, running).await
+            }
+            ("BatchEmailService", _) => self.batch_email_service(arguments, running).await,
             ("CvImportJob" | "LinkedinImportJob", _) => {
                 let kind = Import::from_class(class).expect("an import class");
                 self.import(kind, arguments).await

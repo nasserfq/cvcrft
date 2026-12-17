@@ -3,8 +3,11 @@
 //! the `TEST_LOGIN_TOKEN` secret instead of an emailed code.
 //!
 //! On only while `TestLogin.enabled?` (a `TEST_LOGIN_TOKEN` of 32+ characters and a
-//! `TEST_USER_EMAIL`, read at start as the deploy sets them); otherwise no route is taken and Rails
-//! answers its `head :not_found`. Then, for a visitor who is not signed in:
+//! `TEST_USER_EMAIL`, read at start as the deploy sets them). Otherwise every request gets
+//! `require_enabled`'s `head :not_found` (after `allow_browser` and `switch_locale`, as the
+//! callbacks run): Rust answers it for a visitor `Visit::read` serves, with the cookies Rails
+//! writes; other requests go to Rails, or, with no Rails (`SEERA_ORIGINAL=none`), get the same
+//! empty 404. When on, for a visitor who is not signed in:
 //!
 //! - `GET /test-login` (`show`): the token form (`show.html.erb`, `layout false`), `no-store`.
 //! - `POST /test-login` (`create`), after the forgery check (a failure is Rails'): `rate_limit`
@@ -91,14 +94,18 @@ pub struct TestLogin {
     privacy_policy_version: String,
     /// public/500.html, what Rails sends when the action raises.
     error_page: Bytes,
+    /// `TestLogin.enabled?`: when false every request is `head :not_found`.
+    enabled: bool,
 }
 
-/// Why `load` refuses when the test login is not set up: not a port problem, so not logged as `off:`.
+/// Why the test login is off (`TestLogin.enabled?` false): not a port problem. `load` then gives
+/// the unit that answers `head :not_found`, and says so in the log (never with an `off:`).
 pub const NOT_SET_UP: &str = "the test login is not set up (TEST_LOGIN_TOKEN, TEST_USER_EMAIL)";
 
 impl TestLogin {
-    /// `Err` (the unit stays off, Rails answers) when the test login is off
-    /// (`TestLogin.enabled?` false) or set up in a way this port does not read as Rails does.
+    /// The unit, answering `head :not_found` when the test login is off (`TestLogin.enabled?`
+    /// false). `Err` (the unit stays off, Rails answers) when it is set up in a way this port
+    /// does not read as Rails does.
     pub fn load(
         root: &Path,
         site: Arc<Site>,
@@ -115,7 +122,16 @@ impl TestLogin {
             .trim_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r'])
             .to_ascii_lowercase();
         if token.chars().count() < MIN_TOKEN_LENGTH || email.is_empty() {
-            return Err(NOT_SET_UP.into());
+            eprintln!("front door: {SWITCH}: {NOT_SET_UP}; Rust answers its 404");
+            return Ok(Self {
+                site,
+                db,
+                token_digest: [0; 32],
+                email: String::new(),
+                privacy_policy_version: String::new(),
+                error_page: Bytes::new(),
+                enabled: false,
+            });
         }
         if !valid_email(&email) {
             return Err("TEST_USER_EMAIL is not an address User would save".into());
@@ -137,6 +153,7 @@ impl TestLogin {
             email,
             privacy_policy_version: privacy_policy_version(root)?,
             error_page: Bytes::from(error_page),
+            enabled: true,
         })
     }
 
@@ -170,6 +187,13 @@ impl TestLogin {
             Some(visit.request_id()),
             visit.started(),
         )
+    }
+
+    /// `require_enabled`'s `head :not_found` while the test login is off: no body, `no-cache`,
+    /// `text/html`, the locale and session cookies `switch_locale` and the session store write.
+    fn not_found(&self, req: &Request) -> Option<Response> {
+        let visit = Visit::read(req, self.site.keys())?;
+        visit.head_status(&self.site, StatusCode::NOT_FOUND)
     }
 
     /// `show`: the form, for a visitor `Visit::read` serves.
@@ -345,6 +369,17 @@ pub async fn serve(
     if req.uri().path() != PATH {
         return original::fallback("test_login", "declined", State(original), req).await;
     }
+    if !unit.enabled {
+        if let Some(response) = unit.not_found(&req) {
+            return response;
+        }
+        if super::not_found::no_original() {
+            // No Rails to read the rest (a POST, a signed-in visitor, other query keys): the
+            // same empty 404, with what every answer carries.
+            return bare_not_found(&req);
+        }
+        return original::fallback("test_login", "off", State(original), req).await;
+    }
     if req.method() == axum::http::Method::POST {
         let (req, body) = match read_body(req).await {
             Ok(read) => read,
@@ -362,6 +397,25 @@ pub async fn serve(
         Some(response) => response,
         None => original::fallback("test_login", "declined", State(original), req).await,
     }
+}
+
+/// `head :not_found` for a request `Visit::read` does not read, with no Rails behind the front
+/// door: no body, `no-cache`, HSTS, the request id and runtime.
+fn bare_not_found(req: &Request) -> Response {
+    let started = std::time::Instant::now();
+    let mut response = Response::new(axum::body::Body::empty());
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    let out = response.headers_mut();
+    out.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html"));
+    out.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    out.insert(header::STRICT_TRANSPORT_SECURITY, crate::headers::HSTS);
+    let id = crate::headers::request_id(req.headers())
+        .or_else(|| HeaderValue::from_str(&uuid::Uuid::new_v4().to_string()).ok());
+    if let Some(id) = id {
+        out.insert("x-request-id", id);
+    }
+    out.insert("x-runtime", crate::headers::runtime(started));
+    response
 }
 
 #[cfg(test)]
@@ -385,12 +439,14 @@ mod tests {
     #[tokio::test]
     async fn off_unless_rails_would_turn_it_on() {
         let long = "x".repeat(32);
-        assert!(unit(&"x".repeat(31), "tester@example.com").is_err());
-        assert!(unit(&long, "").is_err());
-        assert!(unit(&long, "   ").is_err());
+        let off = |unit: Result<TestLogin, String>| unit.is_ok_and(|unit| !unit.enabled);
+        assert!(off(unit(&"x".repeat(31), "tester@example.com")));
+        assert!(off(unit(&long, "")));
+        assert!(off(unit(&long, "   ")));
         assert!(unit(&long, "not an email").is_err());
         assert!(unit(&long, "té@example.com").is_err());
         let on = unit(&long, "  Tester@Example.COM ").expect("on");
+        assert!(on.enabled);
         assert_eq!(on.email, "tester@example.com");
         // Characters, not bytes: 32 Arabic letters are enough.
         assert!(unit(&"س".repeat(32), "tester@example.com").is_ok());

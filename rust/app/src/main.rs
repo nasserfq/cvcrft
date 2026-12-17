@@ -10,6 +10,7 @@ mod pdf_reader;
 // Read by the units that render pages (Phase 3 on); only its tests use it until then.
 #[allow(dead_code, unused_imports)]
 mod rails_session;
+mod sign_in;
 mod units;
 mod worker;
 
@@ -52,6 +53,8 @@ async fn front_door() {
         original::Original::start().await
     };
     let app = units::router().with_state(original.clone());
+    // Signed-out visits to signed-in pages: the login redirect (`original::proxy` asks first).
+    sign_in::init(std::path::Path::new(original::ROOT));
     let port = std::env::var("PORT")
         .ok()
         .and_then(|p| p.parse().ok())

@@ -9,8 +9,8 @@
 //! (`rust/fixtures/emails.rb`), and the tests compare the bytes: a change to the views or the copy
 //! fails them until this file follows.
 //!
-//! Only `otp` is ported (`SendOtpEmailJob`); `welcome` and `notification` (the admin's batch
-//! emails) stay in Rails.
+//! `otp` is `SendOtpEmailJob`'s; `welcome` and `notification` are the admin's load test's
+//! (`SimultaneousEmailLoadTestJob`, `worker::jobs::load_test`).
 
 use std::sync::OnceLock;
 
@@ -34,6 +34,9 @@ fn style(name: &str) -> String {
         ),
         "muted" => format!(
             "margin:0 0 16px;font-family:{FONT};font-size:14px;line-height:1.7;color:rgba(238,243,238,0.55);"
+        ),
+        "button" => format!(
+            "display:inline-block;padding:14px 28px;font-family:{FONT};font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;background:#0b7f48;border-radius:14px;"
         ),
         "code" => "margin:8px 0 20px;padding:18px 12px;font-family:'JetBrains Mono', Menlo, Consolas, monospace;font-size:34px;line-height:1;font-weight:700;letter-spacing:10px;text-align:center;color:#d6b877;background:#0b1a12;border:1px solid rgba(214,184,119,0.45);border-radius:16px;".to_string(),
         _ => unreachable!("no SeeraEmail::STYLES[:{name}]"),
@@ -90,6 +93,26 @@ fn t(locale: &str, key: &str) -> String {
         .to_string()
 }
 
+/// `I18n.t("emails.<key>")` of a list (`emails.welcome.steps`).
+fn t_list(locale: &str, key: &str) -> Vec<String> {
+    let mut node = match locale {
+        "ar" => &copy().ar,
+        _ => &copy().en,
+    };
+    for part in key.split('.') {
+        node = &node[part];
+    }
+    node.as_vec()
+        .unwrap_or_else(|| panic!("no list emails.{key} in {locale}"))
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .unwrap_or_else(|| panic!("emails.{key} in {locale}: not text"))
+                .to_string()
+        })
+        .collect()
+}
+
 /// `LOCALES.map { |locale| I18n.t(key, locale:) }.join(separator)`.
 fn both_languages(key: &str, separator: &str) -> String {
     LOCALES.map(|locale| t(locale, key)).join(separator)
@@ -137,6 +160,119 @@ fn otp_text(locale: &str, code: &str) -> String {
         intro = t(locale, "otp.intro"),
         expiry = t(locale, "otp.expiry"),
         ignore = t(locale, "otp.ignore"),
+    )
+}
+
+/// `SeeraEmail.welcome(name)`: its call to action is `SITE_URL/resumes/new`.
+pub fn welcome(name: &str) -> Email {
+    let cta_url = format!("{SITE_URL}/resumes/new");
+    let subject = both_languages("welcome.subject", " | ");
+    let preheader = both_languages("welcome.preheader", " · ");
+    let html = frame_html(&subject, &preheader, |locale| {
+        welcome_html(locale, name, &cta_url)
+    });
+    let text = frame_text(|locale| welcome_text(locale, name, &cta_url));
+    Email {
+        subject,
+        html,
+        text,
+    }
+}
+
+/// `t("emails.welcome.heading", name:)`: I18n's `%{name}` interpolation.
+fn welcome_heading(locale: &str, name: &str) -> String {
+    t(locale, "welcome.heading").replace("%{name}", name)
+}
+
+/// `emails/_welcome.html.erb` (`I18n.locale` is the card's: the list's padding side follows it).
+fn welcome_html(locale: &str, name: &str, cta_url: &str) -> String {
+    let e = html_escape;
+    let p = e(&style("p"));
+    let mut out = format!(
+        "<h1 style=\"{h1}\">{heading}</h1>\n\
+         <p style=\"{p}\">{intro}</p>\n\
+         <p style=\"{p}margin-bottom:8px;color:#eef3ee;\">{steps_title}</p>\n\
+         <ul style=\"margin:0 0 22px;padding-{side}:22px;\">\n",
+        h1 = e(&style("h1")),
+        heading = e(&welcome_heading(locale, name)),
+        intro = e(&t(locale, "welcome.intro")),
+        steps_title = e(&t(locale, "welcome.steps_title")),
+        side = if locale == "ar" { "right" } else { "left" },
+    );
+    for step in t_list(locale, "welcome.steps") {
+        out.push_str(&format!(
+            "    <li style=\"{p}margin-bottom:6px;\">{}</li>\n",
+            e(&step)
+        ));
+    }
+    out.push_str(&format!(
+        "</ul>\n\
+         <p style=\"margin:0 0 20px;\"><a href=\"{href}\" style=\"{button}\">{cta}</a></p>\n\
+         <p style=\"{muted}\">{help}</p>\n",
+        href = e(cta_url),
+        button = e(&style("button")),
+        cta = e(&t(locale, "welcome.cta")),
+        muted = e(&style("muted")),
+        help = e(&t(locale, "welcome.help")),
+    ));
+    out
+}
+
+/// `emails/_welcome.text.erb`.
+fn welcome_text(locale: &str, name: &str, cta_url: &str) -> String {
+    let mut out = format!(
+        "{heading}\n\n{intro}\n\n{steps_title}\n",
+        heading = welcome_heading(locale, name),
+        intro = t(locale, "welcome.intro"),
+        steps_title = t(locale, "welcome.steps_title"),
+    );
+    for step in t_list(locale, "welcome.steps") {
+        out.push_str(&format!("- {step}\n"));
+    }
+    out.push_str(&format!(
+        "\n{cta}: {cta_url}\n\n{help}\n",
+        cta = t(locale, "welcome.cta"),
+        help = t(locale, "welcome.help"),
+    ));
+    out
+}
+
+/// `SeeraEmail.notification`: its call to action is `SITE_URL`.
+pub fn notification() -> Email {
+    let subject = both_languages("notification.subject", " | ");
+    let preheader = both_languages("notification.preheader", " · ");
+    let html = frame_html(&subject, &preheader, notification_html);
+    let text = frame_text(notification_text);
+    Email {
+        subject,
+        html,
+        text,
+    }
+}
+
+/// `emails/_notification.html.erb`.
+fn notification_html(locale: &str) -> String {
+    let e = html_escape;
+    format!(
+        "<h1 style=\"{h1}\">{heading}</h1>\n\
+         <p style=\"{p}\">{body}</p>\n\
+         <p style=\"margin:0 0 4px;\"><a href=\"{SITE_URL}\" style=\"{button}\">{cta}</a></p>\n",
+        h1 = e(&style("h1")),
+        heading = e(&t(locale, "notification.heading")),
+        p = e(&style("p")),
+        body = e(&t(locale, "notification.body")),
+        button = e(&style("button")),
+        cta = e(&t(locale, "notification.cta")),
+    )
+}
+
+/// `emails/_notification.text.erb`.
+fn notification_text(locale: &str) -> String {
+    format!(
+        "{heading}\n\n{body}\n\n{cta}: {SITE_URL}\n",
+        heading = t(locale, "notification.heading"),
+        body = t(locale, "notification.body"),
+        cta = t(locale, "notification.cta"),
     )
 }
 
@@ -248,22 +384,45 @@ fn frame_text(body: impl Fn(&str) -> String) -> String {
 mod tests {
     use super::*;
 
-    /// What Rails renders for `SeeraEmail.otp("042917")` (rust/fixtures/emails.rb).
-    #[test]
-    fn renders_the_otp_email_as_rails_does() {
-        let email = otp("042917");
-        assert_eq!(
-            email.subject,
-            include_str!("../../../fixtures/emails/otp.subject")
-        );
-        assert_eq!(
-            email.text,
-            include_str!("../../../fixtures/emails/otp.text")
-        );
-        let rails = include_str!("../../../fixtures/emails/otp.html");
+    fn same_as_rails(email: &Email, subject: &str, text: &str, rails: &str) {
+        assert_eq!(email.subject, subject);
+        assert_eq!(email.text, text);
         for (line, (ours, theirs)) in email.html.lines().zip(rails.lines()).enumerate() {
             assert_eq!(ours, theirs, "line {}", line + 1);
         }
         assert_eq!(email.html, rails);
+    }
+
+    /// What Rails renders for `SeeraEmail.otp("042917")` (rust/fixtures/emails.rb).
+    #[test]
+    fn renders_the_otp_email_as_rails_does() {
+        same_as_rails(
+            &otp("042917"),
+            include_str!("../../../fixtures/emails/otp.subject"),
+            include_str!("../../../fixtures/emails/otp.text"),
+            include_str!("../../../fixtures/emails/otp.html"),
+        );
+    }
+
+    /// `SeeraEmail.welcome("test_user_7")`.
+    #[test]
+    fn renders_the_welcome_email_as_rails_does() {
+        same_as_rails(
+            &welcome("test_user_7"),
+            include_str!("../../../fixtures/emails/welcome.subject"),
+            include_str!("../../../fixtures/emails/welcome.text"),
+            include_str!("../../../fixtures/emails/welcome.html"),
+        );
+    }
+
+    /// `SeeraEmail.notification`.
+    #[test]
+    fn renders_the_notification_email_as_rails_does() {
+        same_as_rails(
+            &notification(),
+            include_str!("../../../fixtures/emails/notification.subject"),
+            include_str!("../../../fixtures/emails/notification.text"),
+            include_str!("../../../fixtures/emails/notification.html"),
+        );
     }
 }

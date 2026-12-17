@@ -9,7 +9,8 @@
 //! application/json`, or a path ending in `.json`) gets PublicExceptions' JSON instead.
 //!
 //! In that mode a unit that would hand a request to Rails (`original::proxy`) gets 503: there is
-//! no Rails to answer it.
+//! no Rails to answer it. Both ask `sign_in` first: a signed-out visit to a route behind
+//! `authenticate_user!` gets Rails' login redirect.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -37,6 +38,11 @@ const JSON_BODY: &str = r#"{"status":404,"error":"Not Found"}"#;
 /// The fallback in `SEERA_ORIGINAL=none` mode. Without the pages (public/ unreadable) it still
 /// answers 404, with an empty body.
 pub async fn serve(pages: Option<Arc<NotFoundPages>>, req: Request) -> Response {
+    // A route Rails has behind `authenticate_user!` but no unit claims: a signed-out visitor
+    // still gets Rails' login redirect.
+    if let Some(response) = crate::sign_in::answer(&req) {
+        return response;
+    }
     let started = Instant::now();
     let headers = req.headers();
     let request_id = headers::request_id(headers)
