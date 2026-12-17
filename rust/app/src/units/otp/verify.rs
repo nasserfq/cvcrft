@@ -343,7 +343,7 @@ async fn find_user(otp: &Otp, email: &str) -> Result<Option<(i64, String)>, Stri
 
 /// `otp_sign_up_name`: the email's part before `@` when it has at least 2 characters (cut to
 /// 100), else `None` for `t("social_auth.default_name")`. The email is ASCII here.
-fn sign_up_name(email: &str) -> Option<&str> {
+pub(crate) fn sign_up_name(email: &str) -> Option<&str> {
     let prefix = email.split('@').next().unwrap_or("").trim_matches(' ');
     (prefix.len() >= 2).then(|| &prefix[..prefix.len().min(100)])
 }

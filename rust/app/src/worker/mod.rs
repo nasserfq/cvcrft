@@ -36,7 +36,7 @@ mod builder_pdf;
 mod coach;
 mod cron;
 mod email;
-mod generation;
+pub(crate) mod generation;
 mod imports;
 mod jobs;
 mod ses;

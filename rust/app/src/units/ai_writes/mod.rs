@@ -80,6 +80,9 @@ pub struct AiWrites {
     queue_limit: i64,
     /// public/500.html, what Rails sends when an HTML action raises.
     error_page: axum::body::Bytes,
+    /// `CvGeneratorJob` as `regenerate` runs it in the request, `Err` (that regenerate stays in
+    /// Rails) when Rust cannot run it as Rails does.
+    inline: Result<crate::worker::generation::Inline, String>,
 }
 
 impl AiWrites {
@@ -114,6 +117,7 @@ impl AiWrites {
                 .iter()
                 .chain(&translations::TEXTS)
                 .chain(&generations::TEXTS)
+                .chain(&generations::inline::TEXTS)
                 .chain(&cv_import::TEXTS)
                 .chain(&cv_analysis::TEXTS);
             for key in texts {
@@ -122,7 +126,12 @@ impl AiWrites {
         }
         let path = root.join("public/500.html");
         let error_page = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let inline = crate::worker::generation::Inline::load(root, &env, db.cache().clone());
+        if let Err(why) = &inline {
+            eprintln!("front door: a regenerate with a free use stays in Rails: {why}");
+        }
         Ok(Self {
+            inline,
             error_page: axum::body::Bytes::from(error_page),
             coupons: Coupons::load(root, env("REDIS_URL"))?,
             billing: Flag::load(&env, "BILLING"),

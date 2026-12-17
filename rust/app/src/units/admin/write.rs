@@ -70,7 +70,7 @@ pub async fn serve(
     }
 }
 
-fn clone_parts(parts: &axum::http::request::Parts) -> axum::http::request::Parts {
+pub(super) fn clone_parts(parts: &axum::http::request::Parts) -> axum::http::request::Parts {
     let mut req = Request::new(());
     *req.method_mut() = parts.method.clone();
     *req.uri_mut() = parts.uri.clone();
@@ -87,7 +87,7 @@ pub(super) struct AdminWrite {
 }
 
 /// Reads the body as Rails does (a form, or none), the method override and the CSRF check.
-fn read(
+pub(super) fn read(
     parts: &axum::http::request::Parts,
     body: &[u8],
     visit: Visit,

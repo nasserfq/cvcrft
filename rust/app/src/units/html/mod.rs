@@ -852,6 +852,47 @@ impl Visit {
         self.finish(site, status, response)
     }
 
+    /// `render :page, status:` of a page with a stylesheet (its preload `Link`) whose controller
+    /// set `Cache-Control` itself (`no-store`): Rack::ETag's ETag and Rack::ConditionalGet's 304
+    /// for a 200 only, as `respond` sends them.
+    pub fn respond_page_status(
+        self,
+        site: &Site,
+        body: String,
+        cache_control: &'static str,
+        status: StatusCode,
+    ) -> Option<Response> {
+        let link = site.views.preload_link.clone();
+        if status == StatusCode::OK {
+            return self.respond_as(site, body, HTML, cache_control, Some(link), status);
+        }
+        let mut response = Response::new(if self.head {
+            Body::empty()
+        } else {
+            Body::from(body)
+        });
+        *response.status_mut() = status;
+        let out = response.headers_mut();
+        out.insert(header::CONTENT_TYPE, HeaderValue::from_static(HTML));
+        out.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static(cache_control),
+        );
+        if self.vary_accept {
+            out.insert(header::VARY, HeaderValue::from_static("Accept"));
+        }
+        out.insert(header::LINK, HeaderValue::from_str(&link).ok()?);
+        self.finish(site, status, response)
+    }
+
+    /// A form post that renders a page instead of redirecting: the `Vary: Accept` its render
+    /// sends, as a page's (`html_accept`). `None` for an `Accept` the page would not answer as
+    /// HTML: Rails answers it.
+    pub fn render_html_from_form(&mut self, headers: &axum::http::HeaderMap) -> Option<()> {
+        self.vary_accept = html_accept(headers)?;
+        Some(())
+    }
+
     /// `redirect_to location, status:` (`:see_other` after an admin update or destroy).
     pub fn redirect_status(
         self,

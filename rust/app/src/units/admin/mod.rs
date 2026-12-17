@@ -25,6 +25,7 @@ pub mod crud;
 pub mod email_load_test;
 pub mod health;
 pub mod page;
+pub mod regenerate_pdfs;
 pub mod sidekiq;
 pub mod write;
 
@@ -72,9 +73,11 @@ pub const EMAIL_LOAD_TEST_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_EMAIL_LOAD_TE
 /// Kill switch: `RUST_ANYTHING_UNIT_ADMIN_SIDEKIQ=original` sends `/sidekiq` back to Rails' Sidekiq
 /// Web UI.
 pub const SIDEKIQ_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_SIDEKIQ";
+/// `POST /admin/cv_generations/regenerate_all_pdfs`: every completed generation's PDF redrawn.
+pub const REGENERATE_PDFS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_REGENERATE_PDFS";
 
 /// Every admin switch, each its own.
-pub const SWITCHES: [&str; 13] = [
+pub const SWITCHES: [&str; 14] = [
     USERS_SWITCH,
     RESUMES_SWITCH,
     HEALTH_SWITCH,
@@ -88,6 +91,7 @@ pub const SWITCHES: [&str; 13] = [
     WRITES_SWITCH,
     EMAIL_LOAD_TEST_SWITCH,
     SIDEKIQ_SWITCH,
+    REGENERATE_PDFS_SWITCH,
 ];
 
 /// The paths the admin units take; `serve` sorts them out and sends the rest to Rails.
@@ -191,6 +195,7 @@ pub struct Admin {
     /// The switches on (Rust answers their routes).
     on: Vec<&'static str>,
     pub(crate) email_load_test: Option<email_load_test::Page>,
+    redraw: Option<regenerate_pdfs::Redraw>,
 }
 
 impl Admin {
@@ -223,6 +228,17 @@ impl Admin {
         } else {
             None
         };
+        let redraw = if on.contains(&REGENERATE_PDFS_SWITCH) {
+            match regenerate_pdfs::Redraw::load(root, &site) {
+                Ok(redraw) => Some(redraw),
+                Err(why) => {
+                    eprintln!("front door: {REGENERATE_PDFS_SWITCH} off: {why}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         Ok(Self {
             stylesheet_link: format!("<{stylesheet}>; rel=preload; as=style; nopush"),
             site,
@@ -236,6 +252,7 @@ impl Admin {
             redis: health::RedisConfig::from_env(&var),
             on,
             email_load_test,
+            redraw,
         })
     }
 
@@ -243,6 +260,7 @@ impl Admin {
         self.on.contains(&switch)
             && match switch {
                 EMAIL_LOAD_TEST_SWITCH => self.email_load_test.is_some(),
+                REGENERATE_PDFS_SWITCH => self.redraw.is_some(),
                 _ => true,
             }
     }
@@ -312,6 +330,8 @@ pub enum Route {
     /// `/admin/email_load_test` and its actions (`""` for the index).
     EmailLoadTest(&'static str),
     Sidekiq,
+    /// `POST /admin/cv_generations/regenerate_all_pdfs` (a GET is `show` with that id: Rails).
+    RegeneratePdfs,
 }
 
 impl PartialEq for crud::Resource {
@@ -347,9 +367,8 @@ pub fn route(path: &str) -> Option<Route> {
     if rest == "health" {
         return Some(Route::Health);
     }
-    // `regenerate_all_pdfs` redraws every PDF with Rails' renderer: Rails keeps it.
     if rest == "cv_generations/regenerate_all_pdfs" {
-        return None;
+        return Some(Route::RegeneratePdfs);
     }
     if let Some(action) = rest.strip_prefix("email_load_test") {
         return match action {
@@ -385,6 +404,7 @@ fn switch_for(route: Route, read: bool) -> &'static str {
         Route::Health => return HEALTH_SWITCH,
         Route::EmailLoadTest(_) => return EMAIL_LOAD_TEST_SWITCH,
         Route::Sidekiq => return SIDEKIQ_SWITCH,
+        Route::RegeneratePdfs => return REGENERATE_PDFS_SWITCH,
         Route::Index(r) | Route::Show(r, _) if !read => {
             let _ = r;
             return WRITES_SWITCH;
@@ -414,6 +434,9 @@ pub async fn serve(admin: Arc<Admin>, State(original): State<Original>, req: Req
     }
     match route {
         Route::Sidekiq => return sidekiq::serve(admin, State(original), req).await,
+        Route::RegeneratePdfs => {
+            return regenerate_pdfs::serve(admin, State(original), req).await;
+        }
         Route::EmailLoadTest(action) => {
             return email_load_test::serve(admin, action, State(original), req).await;
         }
@@ -1605,7 +1628,10 @@ mod tests {
         assert_eq!(route("/admin/users/12abc"), None);
         assert_eq!(route("/admin/users/012"), None);
         assert_eq!(route("/admin/health"), Some(Route::Health));
-        assert_eq!(route("/admin/cv_generations/regenerate_all_pdfs"), None);
+        assert_eq!(
+            route("/admin/cv_generations/regenerate_all_pdfs"),
+            Some(Route::RegeneratePdfs)
+        );
         assert_eq!(
             route("/admin/email_load_test/monitor.json"),
             Some(Route::EmailLoadTest("monitor.json"))
