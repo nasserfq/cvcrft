@@ -1524,6 +1524,8 @@ and `dump` run in `db-reset.sh` and `db-dump.sh`): `/up` in JSON and HEAD, the s
 six generations of every kind) and empty, the export, the language switch signed in, again and
 signed out, the coupon API (blank, unknown, redeemed, again, no token), the deletion, a failed
 token and the second deletion of a user who is gone (Rails), signed-out visits (Rails). The
+deletion cases are `write-99-acct-delete*`, so they run after every read: the landing caches its
+user count at reset and Rust counts live, so a deletion before `home-*` would differ by one. The
 recording normalizes the coupon field's random placeholder and the export's dated file name.
 
 `rust/fixtures/profile-cross-check` (run by `cross-check`) seeds twin users with a row in every

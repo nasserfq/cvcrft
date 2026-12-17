@@ -190,10 +190,10 @@ module AccountState
     abort "run with rust/rails-server's SECRET_KEY_BASE" unless Rails.application.secret_key_base == "rust-record-not-a-secret"
 
     cases = []
-    add = lambda do |label, method, path, headers: {}, body: nil, user: nil|
+    add = lambda do |label, method, path, headers: {}, body: nil, user: nil, prefix: "acct-"|
       h = headers.dup
       h["Cookie"] = "#{signed_in(user)}; locale=#{USERS.fetch(user)[0]}" if user
-      c = { "name" => "acct-#{label}", "method" => method, "path" => path, "headers" => h }
+      c = { "name" => "#{prefix}#{label}", "method" => method, "path" => path, "headers" => h }
       c["body"] = body if body
       cases << c
     end
@@ -237,12 +237,16 @@ module AccountState
     redeem.("later", "rust-later")
     redeem.("again", "RUST-LATER")
     add.("coupon-no-token", "POST", "/api/redeem_coupon", user: "coupon", headers: coupon, body: JSON.generate("code" => "RUST-GIFT-100"))
-    add.("delete-bad-token", "POST", "/profile", user: "delete-bad",
-         headers: form, body: URI.encode_www_form("_method" => "delete", "authenticity_token" => "nope"))
-    add.("delete", "POST", "/profile", user: "delete",
-         headers: form, body: URI.encode_www_form("_method" => "delete", "authenticity_token" => token("delete")))
-    add.("delete-gone", "POST", "/profile", user: "delete",
-         headers: form, body: URI.encode_www_form("_method" => "delete", "authenticity_token" => token("delete")))
+    # The deletion takes a user away, so it runs after every read, as the write cases do (cases run
+    # sorted by name): the landing's user count is cached at reset, and the home-* cases would find
+    # one user fewer in Rust, which counts live.
+    delete = ->(label, user, authenticity_token) do
+      add.("delete#{label}", "POST", "/profile", user:, prefix: "write-99-acct-", headers: form,
+           body: URI.encode_www_form("_method" => "delete", "authenticity_token" => authenticity_token))
+    end
+    delete.("-bad-token", "delete-bad", "nope")
+    delete.("", "delete", token("delete"))
+    delete.("-gone", "delete", token("delete"))
     cases
   end
 end
