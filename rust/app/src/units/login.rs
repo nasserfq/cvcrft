@@ -16,6 +16,7 @@ use axum::extract::{Request, State};
 use axum::response::Response;
 use minijinja::Value;
 
+use super::html::assets::Sentry;
 use super::html::views::html_escape;
 use super::html::{Site, Visit};
 use crate::original::{self, Original};
@@ -69,6 +70,8 @@ pub struct Login {
     /// `SocialAuth.providers`: the providers whose variables are all set, read at start as Rails
     /// reads them at boot.
     providers: Vec<Provider>,
+    /// layouts/_sentry, printed after the stylesheet.
+    sentry: Option<Sentry>,
 }
 
 impl Login {
@@ -93,7 +96,11 @@ impl Login {
                 providers.push(Provider { name, short, logo });
             }
         }
-        Ok(Self { site, providers })
+        Ok(Self {
+            sentry: site.sentry()?,
+            site,
+            providers,
+        })
     }
 
     /// The page, or `None` when Rails should answer.
@@ -132,6 +139,7 @@ impl Login {
             email_form_token => visit.masked_token(),
             otp_form_token => visit.masked_token(),
             resend_form_token => visit.masked_token(),
+            sentry => self.sentry.as_ref().map(|sentry| sentry.context("AuthController#login")),
         });
         let body = self
             .site
@@ -139,7 +147,8 @@ impl Login {
             .render("auth/login.html", context)
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
             .ok()?;
-        visit.respond(&self.site, body, CACHE_CONTROL, true)
+        let link = self.site.page_link(true, self.sentry.as_ref());
+        visit.respond(&self.site, body, CACHE_CONTROL, link)
     }
 }
 
@@ -426,5 +435,26 @@ mod tests {
         assert!(unit.providers[0].logo.ends_with("  </svg>\n"));
         assert!(unit.providers[1].logo.contains("viewBox=\"0 0 24 24\""));
         assert!(!unit.providers[2].logo.contains("<%"));
+    }
+
+    #[test]
+    fn sentry_after_the_stylesheet_and_in_the_link_header() {
+        let site = Arc::new(Site::for_tests_with_sentry(SECRET, Sentry::for_tests()));
+        let unit = Login::load(Path::new(original::ROOT), site.clone(), |_| None).expect("login");
+        let response = unit
+            .answer(&request(Method::GET, PATH, None))
+            .expect("an answer");
+        let link = format!(
+            "{},{}",
+            site.views.preload_link,
+            Sentry::for_tests().monitoring.link
+        );
+        assert_eq!(response.headers()["link"], link.as_str());
+        let block = Sentry::block_for_tests("AuthController#login");
+        let page = body(response);
+        assert!(
+            page.contains(&format!("data-turbo-track=\"reload\" />\n{block}")),
+            "{page}"
+        );
     }
 }

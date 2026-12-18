@@ -218,6 +218,12 @@ Home also needs the database (`users_count`): the front door connects as config/
 production block does, read-only, at most 4 connections. Its count and Rails' cached one can
 differ for up to 10 minutes (20 with Rails' fragment cache).
 
+Home, login, privacy, terms and the SEO pages render `layouts/_sentry` (the app layout's Sentry
+meta tags and monitoring entry, route `HomeController#index`, `AuthController#login` and so on)
+when `SENTRY_DSN` is set, and their `Link` header ends with the monitoring entry. Home renders it
+outside its fragment caches, so the edge-cached page carries it too. Vite's manifest is read only
+when `SENTRY_DSN` is set; one Rust cannot read keeps those units off.
+
 The templates are the app's ERB views turned into [minijinja](https://docs.rs/minijinja)
 under `app/src/templates/`, same paths (`shared/_ambient.html` is
 `shared/_ambient.html.erb`), built into the binary and parsed once at start.

@@ -32,6 +32,7 @@ use crate::headers::{self, Rails};
 use crate::rails_session::{
     self, CSRF_SESSION_KEY, Keys, RealToken, SESSION_COOKIE, WARDEN_USER_KEY, WardenUser,
 };
+use assets::Sentry;
 use views::Views;
 
 const HTML: &str = "text/html; charset=utf-8";
@@ -50,6 +51,8 @@ pub struct Site {
     pub views: Views,
     rails: Rails,
     keys: Keys,
+    /// layouts/_sentry's settings (`None` with no `SENTRY_DSN`), or why they could not be read.
+    sentry: Result<Option<Sentry>, String>,
 }
 
 impl Site {
@@ -60,6 +63,7 @@ impl Site {
             views: Views::load(root, |name| std::env::var(name).ok())?,
             rails: Rails::from_env()?,
             keys: Keys::from_env()?,
+            sentry: Sentry::from_env(root, &std::env::vars().collect::<Vec<_>>()),
         })
     }
 
@@ -74,11 +78,37 @@ impl Site {
             .expect("views"),
             rails: Rails::with_env(|_| None).expect("headers"),
             keys: Keys::derive(secret_key_base),
+            sentry: Ok(None),
+        }
+    }
+
+    /// As `for_tests`, with layouts/_sentry printing `sentry`.
+    #[cfg(test)]
+    pub fn for_tests_with_sentry(secret_key_base: &str, sentry: Sentry) -> Self {
+        Self {
+            sentry: Ok(Some(sentry)),
+            ..Self::for_tests(secret_key_base)
         }
     }
 
     pub fn keys(&self) -> &Keys {
         &self.keys
+    }
+
+    /// layouts/_sentry's settings, for a unit whose pages render it (`Err` keeps the unit off).
+    pub fn sentry(&self) -> Result<Option<Sentry>, String> {
+        self.sentry.clone()
+    }
+
+    /// The `Link` header of a page that renders layouts/_sentry after its stylesheet: the
+    /// stylesheet's preload when it sends one, then the monitoring entry's. `None` for neither.
+    pub fn page_link(&self, stylesheet: bool, sentry: Option<&Sentry>) -> Option<String> {
+        let mut links = Vec::new();
+        if stylesheet {
+            links.push(self.views.preload_link.as_str());
+        }
+        links.extend(sentry.map(|sentry| sentry.monitoring.link.as_str()));
+        (!links.is_empty()).then(|| preload_links(&links))
     }
 }
 
@@ -752,17 +782,16 @@ impl Visit {
     }
 
     /// The page as Rails sends it: `Cache-Control`, a weak ETag of the body (Rack::ETag) and a 304
-    /// for exactly that `If-None-Match` (Rack::ConditionalGet), the stylesheet's preload `Link`,
-    /// the locale cookie then the session cookie, the controller's security headers, request id
-    /// and runtime. HEAD gets the headers alone.
+    /// for exactly that `If-None-Match` (Rack::ConditionalGet), the `Link` header (`None`: none;
+    /// `Site::page_link`), the locale cookie then the session cookie, the controller's security
+    /// headers, request id and runtime. HEAD gets the headers alone.
     pub fn respond(
         self,
         site: &Site,
         body: String,
         cache_control: &'static str,
-        preload_link: bool,
+        link: Option<String>,
     ) -> Option<Response> {
-        let link = preload_link.then(|| site.views.preload_link.clone());
         self.respond_as(site, body, HTML, cache_control, link, StatusCode::OK)
     }
 
