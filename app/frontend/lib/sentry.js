@@ -21,6 +21,9 @@ if (dsn && !window.__sentry_initialized) {
 
   Sentry.init({
     dsn,
+    // Envelopes go to our own origin, which the Rust front door relays to
+    // Sentry (rust/app/src/units/sentry_tunnel.rs), so ad blockers let them through.
+    tunnel: "/api/e",
     environment: "production",
     release: meta("sentry-release") || undefined,
     integrations: [

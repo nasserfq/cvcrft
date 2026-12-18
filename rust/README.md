@@ -156,6 +156,7 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Action Cable | `RUST_ANYTHING_UNIT_CABLE` (off unless `rust`) | `/cable`: the WebSocket, `ApplicationCable::Connection` (the session's Warden user), `Coach::ChatChannel` and `ApplicationCable::Channel`, Solid Cable's rows streamed. Off by default: on only with `RUST_ANYTHING_UNIT_CABLE=rust`. See Action Cable |
 | Health check | `RUST_ANYTHING_UNIT_UP` | `ApplicationController#health_check` (`GET`/`HEAD /up`): `HealthProbe`'s Postgres `SELECT 1` and Redis `PING`, 200 or 503 with `status`, `checks`, `failing`, `timestamp`, `no-store`. Rails keeps a session or remember-me cookie, a body, `If-None-Match`, XHR. See Account |
 | PostHog proxy | `RUST_ANYTHING_UNIT_POSTHOG_PROXY` | `PosthogProxyController` (`/ingest`, `/ingest/*`, `/decide`, `/decide/*`, `/ph-static/*`): GET, POST and OPTIONS streamed to `VITE_PUBLIC_POSTHOG_HOST` (or its `-assets` host) with Rails' path, headers, timeouts and proxy, gzip and deflate decoded, Rails' CORS and response headers, 502 on failure. See Account |
+| Sentry tunnel | `RUST_ANYTHING_UNIT_SENTRY_TUNNEL` | Rust only, no Rails route: `POST /api/e`, the browser SDK's `tunnel`. An envelope up to 1 MB (else 413) whose header `dsn` names `SENTRY_DSN`'s host, port and project (else 400) is sent to that project's `/api/<project>/envelope/` as `application/x-sentry-envelope`, 5 seconds, without the visitor's IP, cookies or headers; Sentry's status and rate-limit headers back, 502 on failure, 404 without `SENTRY_DSN`. `original` means no tunnel: Rails 404s and browser events are lost. See Account |
 | Auth status | `RUST_ANYTHING_UNIT_AUTH_STATUS` | `AuthController#status` (`GET /auth/status`) for anyone: `{"authenticated":false}`, or the user's id, email and `created_at`. See Account |
 | Language switch | `RUST_ANYTHING_UNIT_LOCALE` | `LocalesController#update` (the header's form: `POST /locale/:locale` with `_method=patch`): the forgery check, the user's saved locale, the locale cookie, `redirect_back`. See Account |
 | Translation limit | `RUST_ANYTHING_UNIT_TRANSLATION_LIMIT` | `Api::TranslationsController#translation_limit` (`GET /api/translation_limit[.json]`) for a signed-in user: `UserUsageLimits#as_json` with the credits block when billing is on. See Account |
@@ -1904,8 +1905,8 @@ passes with the unit on too (`RUST_ANYTHING_UNIT_CABLE=rust`, also in `fixtures/
 ## Account
 
 The account's small routes (`units/account/`, `units/up.rs`, `units/posthog_proxy.rs`,
-`units/buy/coupon_api.rs`), each with its kill switch in Units. Who Rust serves, and what Rails
-keeps, is in each file's head; in short: a session Rust reads, the user found and the saved locale
+`units/sentry_tunnel.rs`, `units/buy/coupon_api.rs`), each with its kill switch in Units. Who Rust
+serves, and what Rails keeps, is in each file's head; in short: a session Rust reads, the user found and the saved locale
 settled, no flash, no analytics consent where Rails would send PostHog an event, the forgery check
 passed for the writes.
 
@@ -1924,6 +1925,9 @@ passed for the writes.
   was compared with Rails against a local upstream (paths, forwarded headers, bodies, gzip, empty,
   204, 404, missing `Content-Type`, OPTIONS, the 502); Rails also sends sentry-ruby's
   `Sentry-Trace` and `Baggage`, which Rust leaves out.
+- The Sentry tunnel (`POST /api/e`) has no Rails original and is not recorded (production pages
+  only load the SDK). Its tests run it against a local Sentry: our project relayed, others and
+  malformed headers 400, oversize 413, no visitor IP or cookie sent, rate limits passed back.
 
 Cases (`acct-*` in `inputs/account.jsonl`, written by `fixtures/account.rb --inputs`; its `reset`
 and `dump` run in `db-reset.sh` and `db-dump.sh`): `/up` in JSON and HEAD, the status signed out
