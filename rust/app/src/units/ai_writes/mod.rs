@@ -8,9 +8,8 @@
 //!
 //! What every one of them shares, decided before the first write (from the first write on Rust
 //! answers, as Rails would):
-//! - who: a write `units::writes` reads (session, CSRF, JSON or form body), no PostHog consent
-//!   (`track_event` would send the event), no incoming `sentry-trace` or `baggage` (Rails would
-//!   continue that trace into the job; CV import continues it as Rails does), billing off for the user (`Billing.enabled_for?`: credits,
+//! - who: a write `units::writes` reads (session, CSRF, JSON or form body), `track_event`
+//!   through `effects::posthog`, an incoming trace continued into the job, billing off for the user (`Billing.enabled_for?`: credits,
 //!   `credits_upsell` and the ledger stay in Rails), no redeemed coupon (`UserUsageLimits` adds the
 //!   coupons' bonuses; `ai_tools::Coupons`);
 //! - where a refusal goes: `render_rate_limited` and `render_ai_busy` answer 429 JSON for a JSON
@@ -22,14 +21,15 @@
 //!   `LLEN`, sends the request to Rails.
 //!
 //! The jobs carry sentry-sidekiq's `trace_propagation_headers` for the trace Rails would start for
-//! the request, or for CV import the incoming trace Rails would continue (`effects::sentry`), with
-//! or without `SENTRY_DSN`, as the email code's do.
+//! the request (`effects::sentry`), with or without `SENTRY_DSN`, as the email code's do.
 
 pub mod apply;
 pub mod coach;
 pub mod cv_analysis;
 pub mod cv_import;
+pub mod generation_writes;
 pub mod generations;
+pub mod linkedin_import;
 pub mod translations;
 pub mod uploads;
 
@@ -81,6 +81,9 @@ pub struct AiWrites {
     queue_limit: i64,
     /// public/500.html, what Rails sends when an HTML action raises.
     error_page: axum::body::Bytes,
+    /// `CvGeneratorJob` as `regenerate` runs it in the request, `Err` (that regenerate stays in
+    /// Rails) when Rust cannot run it as Rails does.
+    inline: Result<crate::worker::generation::Inline, String>,
 }
 
 impl AiWrites {
@@ -115,6 +118,7 @@ impl AiWrites {
                 .iter()
                 .chain(&translations::TEXTS)
                 .chain(&generations::TEXTS)
+                .chain(&generations::inline::TEXTS)
                 .chain(&cv_import::TEXTS)
                 .chain(&cv_analysis::TEXTS);
             for key in texts {
@@ -123,7 +127,12 @@ impl AiWrites {
         }
         let path = root.join("public/500.html");
         let error_page = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let inline = crate::worker::generation::Inline::load(root, &env, db.cache().clone());
+        if let Err(why) = &inline {
+            eprintln!("front door: a regenerate with a free use stays in Rails: {why}");
+        }
         Ok(Self {
+            inline,
             error_page: axum::body::Bytes::from(error_page),
             coupons: Coupons::load(root, env("REDIS_URL"))?,
             billing: Flag::load(&env, "BILLING"),
@@ -138,16 +147,15 @@ impl AiWrites {
     }
 
     /// The job's sentry-sidekiq `trace_propagation_headers`, for the trace Rails would start for
-    /// this request, or continue from its `sentry-trace` and `baggage` (`Sentry::continue_trace`).
-    /// `None` when Rust cannot tell the sampler's answer or read the incoming trace as Rails.
+    /// this request (`effects::sentry`). `None` when Rust cannot tell the sampler's answer.
     fn trace(&self, headers: &HeaderMap) -> Option<Trace> {
-        self.sentry.continue_trace(headers)
+        Some(self.sentry.request(headers)?.trace_propagation_headers())
     }
 
     /// The signed-in user, if Rust serves them: the session's user as Devise finds it, billing
     /// off, no coupon. `None` sends the request to Rails.
     async fn user(&self, write: &mut Write, switch: &str) -> Option<SessionUser> {
-        if write.analytics_consent {
+        if write.analytics.unknown() {
             return None;
         }
         let user = self
@@ -224,7 +232,10 @@ impl AiWrites {
             let mut tx = self.db.cache().begin().await?;
             let count = solid_cache::increment(&mut tx, &key, throttle.within, now).await?;
             match count {
-                Some(_) => tx.commit().await?,
+                Some(_) => {
+                    tx.commit().await?;
+                    solid_cache::track_writes(self.db.cache(), 1);
+                }
                 None => tx.rollback().await?,
             }
             Ok::<_, sqlx::Error>(count)
@@ -455,11 +466,6 @@ async fn consume(pool: &sqlx::PgPool, user_id: i64, usage: Usage) -> Result<bool
     }
     .await;
     result.map_err(|e| e.to_string())
-}
-
-/// Whether Rails would continue an incoming trace into the jobs it enqueues.
-fn traced(headers: &HeaderMap) -> bool {
-    headers.contains_key("sentry-trace") || headers.contains_key("baggage")
 }
 
 /// Ruby's `String#to_i` for what Rust reads the same: optional leading white space, a sign and

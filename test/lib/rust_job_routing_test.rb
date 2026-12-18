@@ -17,7 +17,9 @@ class RustJobRoutingTest < ActiveSupport::TestCase
     assert_equal "rust_default", RustJobRouting.queue_for("CvGeneratorJob", "default", ON)
     assert_equal "rust_cv_builder", RustJobRouting.queue_for("CvBuilderPdfJob", "cv_builder", ON)
     assert_equal "rust_coach", RustJobRouting.queue_for("Coach::TurnJob", "coach", ON)
-    assert_equal "default", RustJobRouting.queue_for("JobApplications::MatchJob", "default", ON)
+    assert_equal "rust_default", RustJobRouting.queue_for("JobApplications::MatchJob", "default", ON)
+    assert_equal "rust_apply_browser", RustJobRouting.queue_for("JobApplications::SendJob", "apply_browser", ON)
+    assert_equal "default", RustJobRouting.queue_for("RailsOnlyJob", "default", ON)
   end
 
   test "a switch set to original keeps the class in Rails" do
@@ -39,7 +41,7 @@ class RustJobRoutingTest < ActiveSupport::TestCase
   test "the client middleware rewrites the queue of the payload it pushes" do
     middleware = RustJobRouting::ClientMiddleware.new
     job = { "class" => "Sidekiq::ActiveJob::Wrapper", "wrapped" => "SendOtpEmailJob", "queue" => "default" }
-    other = { "class" => "Sidekiq::ActiveJob::Wrapper", "wrapped" => "JobApplications::MatchJob", "queue" => "rust_default" }
+    other = { "class" => "Sidekiq::ActiveJob::Wrapper", "wrapped" => "RailsOnlyJob", "queue" => "rust_default" }
 
     with_env("SEERA_RUST_WORKER" => "on") do
       middleware.call(nil, job, "default", nil) { }

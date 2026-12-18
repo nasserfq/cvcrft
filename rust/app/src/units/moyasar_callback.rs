@@ -119,7 +119,7 @@ pub async fn serve(
     req: Request,
 ) -> Response {
     if req.method() != Method::POST {
-        return original::proxy(State(original), req).await;
+        return original::fallback("moyasar_callback", "method", State(original), req).await;
     }
     let length = req
         .headers()
@@ -131,7 +131,7 @@ pub async fn serve(
         && length.is_none_or(|n| n <= MAX_BODY);
     if !readable {
         eprintln!("front door: moyasar shadow: skipped (body not read)");
-        return original::proxy(State(original), req).await;
+        return original::fallback("moyasar_callback", "body", State(original), req).await;
     }
     let (parts, body) = req.into_parts();
     let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else {
@@ -143,14 +143,15 @@ pub async fn serve(
     let req = Request::from_parts(parts, Body::from(body));
     let Some(ids) = ids else {
         eprintln!("front door: moyasar shadow: skipped (params Rust does not read)");
-        return original::proxy(State(original), req).await;
+        return original::fallback("moyasar_callback", "params", State(original), req).await;
     };
     let before = if ids.is_empty() {
         Ok(Vec::new())
     } else {
         shadow.purchases(&ids).await
     };
-    let response = original::proxy(State(original), req).await;
+    let response =
+        original::fallback("moyasar_callback", "shadow-only", State(original), req).await;
     let status = response.status().as_u16();
     tokio::spawn(async move {
         let line = match before {
@@ -185,7 +186,11 @@ pub async fn serve(
 
 /// `callback_invoice_ids` as Rails computes it from `params`, or `None` when the request has a
 /// shape this reading does not cover (Rails then answers alone, unchecked).
-fn invoice_ids(query: Option<&str>, headers: &HeaderMap, body: &[u8]) -> Option<Vec<String>> {
+pub(crate) fn invoice_ids(
+    query: Option<&str>,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Option<Vec<String>> {
     let mut params = Params::default();
     let content_type = headers
         .get(header::CONTENT_TYPE)

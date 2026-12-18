@@ -10,16 +10,11 @@
 //! locked, the counter up by one), or with no free use left (billing off) the row destroyed and the
 //! limit answered (429); `CvImportJob` pushed with the import's id; the JSON.
 //!
-//! The browser's Sentry SDK adds `sentry-trace` and `baggage` to every upload: the job's
-//! `trace_propagation_headers` continue that trace as sentry-ruby does (`Sentry::continue_trace`:
-//! the incoming trace id, a new span, the parent's sampling flag, the incoming `sentry-` baggage).
-//!
 //! Rails keeps: a PDF `pdf_reader` leaves to it (any construct it does not read as the gem does,
 //! a file the service calls corrupted), a file of another type, over 10 MB or not sent as
 //! `multipart::parse` reads it, a user with an `overage:document_ai:<id>:cv_import:` ledger entry
 //! (a past credit charge: the key of a new import can then only be new, so `allow!` never finds
-//! one and never refunds), an incoming trace Rust does not read as sentry-ruby
-//! (`Sentry::continue_trace`), and whatever else `AiWrites` and `units::writes` leave to it.
+//! one and never refunds), and whatever `AiWrites` and `units::writes` leave to it.
 //!
 //! A write that fails after the row is saved is answered as the action's `rescue` does
 //! (`CvImport.fail_active!` with Rust's error text, 500 JSON).
@@ -73,7 +68,8 @@ fn sidekiq_options() -> [(&'static str, Json); 3] {
 
 pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Request) -> Response {
     if req.uri().path() != PATH || req.method() != Method::POST {
-        return original::proxy(State(original), req).await;
+        return original::fallback("ai_writes/cv_import", "other-route", State(original), req)
+            .await;
     }
     let headers = req.headers().clone();
     let (write, sent) = match writes::read_upload(req, up.ai.site.keys(), Csrf::Always, false).await
@@ -87,7 +83,13 @@ pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Requ
     {
         return response;
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "ai_writes/cv_import",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
 async fn create(

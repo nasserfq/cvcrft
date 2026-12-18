@@ -268,13 +268,13 @@ pub async fn serve(
     mut req: Request,
 ) -> Response {
     let Some(handshake) = Handshake::read(&req) else {
-        return original::proxy(State(original), req).await;
+        return original::fallback("cable", "not-a-handshake", State(original), req).await;
     };
     let Some(user) = cable.user(req.headers()).await else {
-        return original::proxy(State(original), req).await;
+        return original::fallback("cable", "no-user", State(original), req).await;
     };
     let Some(on_upgrade) = req.extensions_mut().remove::<hyper::upgrade::OnUpgrade>() else {
-        return original::proxy(State(original), req).await;
+        return original::fallback("cable", "no-upgrade", State(original), req).await;
     };
     tokio::spawn(async move {
         match on_upgrade.await {

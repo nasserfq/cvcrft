@@ -362,7 +362,7 @@ pub async fn serve(
             return response;
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("resume_edit", "declined", State(original), req).await
 }
 
 /// The résumé id in `/resumes/:id/edit`, plain digits only, as `units::resumes` reads it.

@@ -403,7 +403,7 @@ pub async fn serve(
             }
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("resume_show", "declined", State(original), req).await
 }
 
 /// The résumé id in `/resumes/:id` or `/resumes/:id.json`, plain digits only, as the other
@@ -600,7 +600,7 @@ fn strftime(xmlschema: &str, with_time: bool) -> Option<String> {
 /// `AtsTemplatePdfService.template_catalog`'s keys and names: the classes
 /// `AtsStylePresets::AtsStyleCatalog.styles` lists, in order, each from its own file
 /// (`def self.key = "..."`, `def self.display_name = "..."`). Anything else keeps the unit off.
-fn template_catalog(root: &Path) -> Result<Vec<(String, String)>, String> {
+pub(crate) fn template_catalog(root: &Path) -> Result<Vec<(String, String)>, String> {
     let dir = root.join("packs/resume_builder/app/services/ats_style_presets");
     let catalog_path = dir.join("ats_style_catalog.rb");
     let catalog = std::fs::read_to_string(&catalog_path)

@@ -8,29 +8,38 @@
 //! Re-add them if `wire` rewrites this file. CI replays with every `RUST_ANYTHING_UNIT_*` name
 //! found in `src/` set to `original`.
 
+pub mod account;
 pub mod admin;
+pub mod ai_pages;
 pub mod ai_tools;
 pub mod ai_writes;
 pub mod app_page;
+pub mod apple;
 pub mod billing;
 pub mod buy;
 pub mod cable;
 pub mod coach;
 pub mod credits;
 pub mod cv_generation_pdf;
+pub mod export_pdf;
 pub mod google;
 pub mod home;
 pub mod html;
 pub mod imports;
 pub mod json_api;
+pub mod linkedin;
+pub mod linkedin_pages;
 pub mod linkedin_writes;
 pub mod login;
 pub mod logout;
 pub mod moyasar_callback;
 pub mod multipart;
 pub mod my_jobs;
+pub mod not_found;
 pub mod otp;
 pub mod pages;
+pub mod posthog_proxy;
+pub mod resume_ats;
 pub mod resume_drafts;
 pub mod resume_edit;
 pub mod resume_index;
@@ -43,7 +52,10 @@ pub mod resumes;
 pub mod robots;
 pub mod seo;
 pub mod sitemap;
+pub mod social;
+pub mod test_login;
 pub mod trailing_slash;
+pub mod up;
 pub mod writes;
 
 use std::path::Path;
@@ -214,6 +226,27 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             }
         }
     }
+    // The test login (on only while TEST_LOGIN_TOKEN and TEST_USER_EMAIL turn it on in Rails):
+    // its own pools.
+    if on(test_login::SWITCH) {
+        let databases = crate::effects::pg::Databases::from_env();
+        let loaded = site().and_then(|site| {
+            test_login::TestLogin::load(root, site, databases, |name| std::env::var(name).ok())
+        });
+        match loaded {
+            Ok(unit) => {
+                let unit = Arc::new(unit);
+                router = router.route(
+                    test_login::PATH,
+                    any(move |state, req| test_login::serve(unit.clone(), state, req)),
+                );
+            }
+            Err(why) if why == test_login::NOT_SET_UP => {
+                eprintln!("front door: {}: {why}; Rails answers", test_login::SWITCH)
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", test_login::SWITCH),
+        }
+    }
     // Google sign-in (both OmniAuth phases and the callback action): its own pools.
     if on(google::SWITCH) {
         let databases = crate::effects::pg::Databases::from_env();
@@ -235,6 +268,68 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                     );
             }
             Err(why) => eprintln!("front door: {} off: {why}", google::SWITCH),
+        }
+    }
+    // Apple sign-in (both OmniAuth phases, the form_post bounce, the callback action) and LinkedIn
+    // sign-in: on only where Rails has the provider on, otherwise Rails has no route for them.
+    if on(apple::SWITCH) {
+        let databases = crate::effects::pg::Databases::from_env();
+        let loaded = site().and_then(|site| {
+            apple::Apple::load(root, site, databases, |name| std::env::var(name).ok())
+        });
+        match loaded {
+            Ok(Some(apple)) => {
+                let apple = Arc::new(apple);
+                let (request, form_post) = (apple.clone(), apple.clone());
+                router = router
+                    .route(
+                        apple::REQUEST_PATH,
+                        any(move |state, req| apple::serve_request(request.clone(), state, req)),
+                    )
+                    .route(
+                        apple::FORM_POST_PATH,
+                        any(move |state, req| {
+                            apple::serve_form_post(form_post.clone(), state, req)
+                        }),
+                    )
+                    .route(
+                        apple::CALLBACK_PATH,
+                        any(move |state, req| apple::serve_callback(apple.clone(), state, req)),
+                    );
+            }
+            Ok(None) => eprintln!(
+                "front door: {}: Apple sign-in is not set up (APPLE_* blank), Rails has no route",
+                apple::SWITCH
+            ),
+            Err(why) => eprintln!("front door: {} off: {why}", apple::SWITCH),
+        }
+    }
+    if on(linkedin::SWITCH) {
+        let databases = crate::effects::pg::Databases::from_env();
+        let loaded = site().and_then(|site| {
+            linkedin::Linkedin::load(root, site, databases, |name| std::env::var(name).ok())
+        });
+        match loaded {
+            Ok(Some(linkedin)) => {
+                let linkedin = Arc::new(linkedin);
+                let request = linkedin.clone();
+                router = router
+                    .route(
+                        linkedin::REQUEST_PATH,
+                        any(move |state, req| linkedin::serve_request(request.clone(), state, req)),
+                    )
+                    .route(
+                        linkedin::CALLBACK_PATH,
+                        any(move |state, req| {
+                            linkedin::serve_callback(linkedin.clone(), state, req)
+                        }),
+                    );
+            }
+            Ok(None) => eprintln!(
+                "front door: {}: LinkedIn sign-in is not set up (LINKEDIN_* blank), Rails has no route",
+                linkedin::SWITCH
+            ),
+            Err(why) => eprintln!("front door: {} off: {why}", linkedin::SWITCH),
         }
     }
     if on(resumes::SWITCH) {
@@ -318,7 +413,9 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 async move {
                     match (read, show) {
                         (true, Some(show)) => resume_show::serve(show, state, req).await,
-                        (true, None) => original::proxy(state, req).await,
+                        (true, None) => {
+                            original::fallback("resume_show", "unit-off", state, req).await
+                        }
                         (false, _) => resume_update::serve(update, writes, state, req).await,
                     }
                 }
@@ -340,6 +437,19 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 }
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_drafts::SWITCH),
+        }
+    }
+    if on(resume_ats::SWITCH) {
+        match site().and_then(|site| resume_ats::ResumeAts::load(site, db.clone(), writer.clone()))
+        {
+            Ok(ats) => {
+                let ats = Arc::new(ats);
+                router = router.route(
+                    resume_ats::PATH,
+                    any(move |state, req| resume_ats::serve(ats.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", resume_ats::SWITCH),
         }
     }
     if on(resume_items::SWITCH) {
@@ -386,58 +496,45 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                             resume_update::serve(update, None, state, req).await
                         }
                         (false, Some(index)) => resume_index::serve(index, state, req).await,
-                        _ => original::proxy(state, req).await,
+                        _ => original::fallback("resume_index", "unit-off", state, req).await,
                     }
                 }
             }),
         );
     }
-    // The admin panel's read pages: three switches over one `Admin` (credentials, assets).
-    let admin_on = [
-        admin::USERS_SWITCH,
-        admin::RESUMES_SWITCH,
-        admin::HEALTH_SWITCH,
-    ]
-    .map(&on);
-    if admin_on.contains(&true) {
+    // The admin panel and `/sidekiq`: one `Admin` (credentials, assets) behind a switch for
+    // each part (`admin::SWITCHES`); a request to a part switched off goes to Rails.
+    let admin_on: Vec<&'static str> = admin::SWITCHES
+        .iter()
+        .copied()
+        .filter(|switch| on(switch))
+        .collect();
+    if !admin_on.is_empty() {
+        let switches = admin_on.clone();
         match site().and_then(|site| {
-            admin::Admin::load(root, site, db.clone(), |name| std::env::var(name).ok())
+            admin::Admin::load(root, site, db.clone(), writer.clone(), switches, |name| {
+                std::env::var(name).ok()
+            })
         }) {
             Ok(loaded) => {
                 let loaded = Arc::new(loaded);
-                let groups: [&[&str]; 3] = [
-                    &admin::USERS_PATHS,
-                    &admin::RESUMES_PATHS,
-                    &[admin::HEALTH_PATH],
-                ];
-                for (paths, on) in groups.into_iter().zip(admin_on) {
-                    for path in paths.iter().filter(|_| on) {
-                        let loaded = loaded.clone();
-                        router = router.route(
-                            path,
-                            any(move |state, req| admin::serve(loaded, state, req)),
-                        );
-                    }
+                for path in admin::PATHS {
+                    let loaded = loaded.clone();
+                    router = router.route(
+                        path,
+                        any(move |state, req| admin::serve(loaded, state, req)),
+                    );
                 }
             }
             Err(why) => {
-                for (switch, on) in [
-                    admin::USERS_SWITCH,
-                    admin::RESUMES_SWITCH,
-                    admin::HEALTH_SWITCH,
-                ]
-                .into_iter()
-                .zip(admin_on)
-                {
-                    if on {
-                        eprintln!("front door: {switch} off: {why}");
-                    }
+                for switch in admin_on {
+                    eprintln!("front door: {switch} off: {why}");
                 }
             }
         }
     }
     // `/linkedin-import/{id}/{action}` is both a poller (imports, GET) and save-to-cv (LinkedIn
-    // writes, POST).
+    // writes, POST): routed with the LinkedIn pages and upload (`linkedin_pages::routes`) below.
     let mut imports_unit: Option<Arc<imports::Imports>> = None;
     if on(imports::SWITCH) {
         match site() {
@@ -458,39 +555,6 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", linkedin_writes::SWITCH),
         }
     }
-    if let Some(imports_unit) = &imports_unit {
-        for path in imports::PATHS {
-            if linkedin.is_some() && linkedin_writes::PATHS.contains(&path) {
-                continue;
-            }
-            let imports_unit = imports_unit.clone();
-            router = router.route(
-                path,
-                any(move |state, req| imports::serve(imports_unit, state, req)),
-            );
-        }
-    }
-    if let Some(linkedin) = linkedin {
-        for path in linkedin_writes::PATHS {
-            let (linkedin, imports_unit) = (linkedin.clone(), imports_unit.clone());
-            router = router.route(
-                path,
-                any(move |state, req: axum::extract::Request| {
-                    let (linkedin, imports_unit) = (linkedin.clone(), imports_unit.clone());
-                    async move {
-                        match imports_unit {
-                            Some(imports_unit)
-                                if req.method() == Method::GET || req.method() == Method::HEAD =>
-                            {
-                                imports::serve(imports_unit, state, req).await
-                            }
-                            _ => linkedin_writes::serve(linkedin, state, req).await,
-                        }
-                    }
-                }),
-            );
-        }
-    }
     // `/cv_generations/{id}/{action}` is both a poller (AI tools) and retry/cancel (AI generate).
     let mut tools: Option<Arc<ai_tools::AiTools>> = None;
     if on(ai_tools::SWITCH) {
@@ -505,9 +569,20 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     let analysis_on = on(ai_writes::cv_analysis::SWITCH);
     let coach_writes_on = on(ai_writes::coach::SWITCH);
     let apply_writes_on = on(ai_writes::apply::SWITCH);
+    let drafts_on = on(ai_writes::generation_writes::DRAFTS_SWITCH);
+    let destroy_on = on(ai_writes::generation_writes::DESTROY_SWITCH);
+    let linkedin_create_on = on(ai_writes::linkedin_import::SWITCH);
     let mut ai_writes: Option<Arc<ai_writes::AiWrites>> = None;
     let mut templates: Option<Arc<ai_writes::generations::Templates>> = None;
-    if translate_on || generate_on || import_on || analysis_on || coach_writes_on || apply_writes_on
+    if translate_on
+        || generate_on
+        || import_on
+        || analysis_on
+        || coach_writes_on
+        || apply_writes_on
+        || drafts_on
+        || destroy_on
+        || linkedin_create_on
     {
         let loaded = site().and_then(|site| {
             ai_writes::AiWrites::load(
@@ -528,6 +603,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                     (ai_writes::cv_analysis::SWITCH, analysis_on),
                     (ai_writes::coach::SWITCH, coach_writes_on),
                     (ai_writes::apply::SWITCH, apply_writes_on),
+                    (ai_writes::linkedin_import::SWITCH, linkedin_create_on),
                 ] {
                     if on {
                         eprintln!("front door: {switch} off: {why}");
@@ -542,6 +618,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             }
         }
     }
+    let generation_writes = ai_writes.clone();
     let generate = ai_writes.clone().zip(templates);
     if let Some(tools) = &tools {
         for path in ai_tools::PATHS {
@@ -666,15 +743,12 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", credits::SWITCH),
         }
     }
+    // Moyasar's callback: answered by `buy::callback` when it is on (with the shadow check for
+    // what it leaves to Rails), else shadowed alone; routed after Buying below.
+    let mut shadow: Option<Arc<moyasar_callback::Shadow>> = None;
     if on(moyasar_callback::SWITCH) {
         match ledger.clone() {
-            Ok(ledger) => {
-                let shadow = Arc::new(moyasar_callback::Shadow::new(ledger));
-                router = router.route(
-                    moyasar_callback::PATH,
-                    any(move |state, req| moyasar_callback::serve(shadow.clone(), state, req)),
-                );
-            }
+            Ok(ledger) => shadow = Some(Arc::new(moyasar_callback::Shadow::new(ledger))),
             Err(why) => eprintln!("front door: {} off: {why}", moyasar_callback::SWITCH),
         }
     }
@@ -705,7 +779,12 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         }
     }
     // The PDF uploads that start AI work: the same, with the file read in Rust (`pdf_reader`).
-    if let Some(writes) = ai_writes.filter(|_| import_on || analysis_on) {
+    let mut linkedin_units = linkedin_pages::Units {
+        imports: imports_unit,
+        writes: linkedin,
+        ..Default::default()
+    };
+    if let Some(writes) = ai_writes.filter(|_| import_on || analysis_on || linkedin_create_on) {
         match ai_writes::uploads::Uploads::load(root, writes) {
             Ok(uploads) => {
                 let uploads = Arc::new(uploads);
@@ -717,6 +796,9 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                             ai_writes::cv_import::serve(uploads.clone(), state, req)
                         }),
                     );
+                }
+                if linkedin_create_on {
+                    linkedin_units.create = Some(uploads.clone());
                 }
                 if analysis_on {
                     for path in ai_writes::cv_analysis::PATHS {
@@ -734,6 +816,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 for (switch, on) in [
                     (ai_writes::cv_import::SWITCH, import_on),
                     (ai_writes::cv_analysis::SWITCH, analysis_on),
+                    (ai_writes::linkedin_import::SWITCH, linkedin_create_on),
                 ] {
                     if on {
                         eprintln!("front door: {switch} off: {why}");
@@ -742,11 +825,23 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             }
         }
     }
-    // Buying credits and redeeming coupons (units/buy): one `Buy` for the three switches.
+    if on(linkedin_pages::SWITCH) {
+        let vars: Vec<(String, String)> = std::env::vars().collect();
+        match site()
+            .and_then(|site| linkedin_pages::LinkedinPages::load(root, site, db.clone(), &vars))
+        {
+            Ok(pages) => linkedin_units.pages = Some(Arc::new(pages)),
+            Err(why) => eprintln!("front door: {} off: {why}", linkedin_pages::SWITCH),
+        }
+    }
+    router = linkedin_pages::routes(router, linkedin_units);
+    // Buying credits and redeeming coupons (units/buy): one `Buy` for the four switches.
     let redeem_coupon = on(buy::coupon::SWITCH);
     let purchase = on(buy::purchase::PURCHASE_SWITCH);
     let complete = on(buy::complete::COMPLETE_SWITCH);
-    if redeem_coupon || purchase || complete {
+    let callback = on(buy::callback::SWITCH);
+    let mut callback_routed = false;
+    if redeem_coupon || purchase || complete || callback {
         let env = |name: &str| std::env::var(name).ok();
         let loaded = ledger.clone().and_then(|ledger| {
             site().and_then(|site| {
@@ -758,6 +853,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             (buy::coupon::SWITCH, redeem_coupon),
             (buy::purchase::PURCHASE_SWITCH, purchase),
             (buy::complete::COMPLETE_SWITCH, complete),
+            (buy::callback::SWITCH, callback),
         ];
         match loaded.map(Arc::new) {
             Ok(shared) => {
@@ -775,7 +871,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                         Err(why) => eprintln!("front door: {} off: {why}", buy::coupon::SWITCH),
                     }
                 }
-                if purchase || complete {
+                if purchase || complete || callback {
                     match buy::purchase::Payments::load(shared, &env) {
                         Ok(payments) => {
                             let payments = Arc::new(payments);
@@ -789,12 +885,33 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                                 );
                             }
                             if complete {
+                                let payments = payments.clone();
                                 router = router.route(
                                     buy::complete::COMPLETE_PATH,
                                     any(move |state, req| {
                                         buy::complete::serve_complete(payments.clone(), state, req)
                                     }),
                                 );
+                            }
+                            if callback {
+                                match buy::callback::Callback::load(payments, shadow.clone()) {
+                                    Ok(loaded) => {
+                                        let loaded = Arc::new(loaded);
+                                        router = router.route(
+                                            buy::callback::PATH,
+                                            any(move |state, req| {
+                                                buy::callback::serve(loaded.clone(), state, req)
+                                            }),
+                                        );
+                                        callback_routed = true;
+                                    }
+                                    Err(why) => {
+                                        eprintln!(
+                                            "front door: {} off: {why}",
+                                            buy::callback::SWITCH
+                                        )
+                                    }
+                                }
                             }
                         }
                         Err(why) => {
@@ -816,6 +933,12 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             }
         }
     }
+    if let Some(shadow) = shadow.filter(|_| !callback_routed) {
+        router = router.route(
+            moyasar_callback::PATH,
+            any(move |state, req| moyasar_callback::serve(shadow.clone(), state, req)),
+        );
+    }
     // The CV PDFs (`cv_pdf`): the builder's PDF and the stored PDFs of AI generations.
     if on(resume_pdf::SWITCH) {
         let env = |name: &str| std::env::var(name).ok();
@@ -831,6 +954,22 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
                 );
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_pdf::SWITCH),
+        }
+    }
+    if on(export_pdf::SWITCH) {
+        let env = |name: &str| std::env::var(name).ok();
+        let databases = crate::effects::pg::Databases::from_env();
+        match site().and_then(|site| {
+            export_pdf::ExportPdf::load(root, site, db.clone(), writer.clone(), &databases, &env)
+        }) {
+            Ok(export) => {
+                let export = Arc::new(export);
+                router = router.route(
+                    export_pdf::PATH,
+                    any(move |state, req| export_pdf::serve(export.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", export_pdf::SWITCH),
         }
     }
     if on(cv_generation_pdf::SWITCH) {
@@ -850,9 +989,22 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", cv_generation_pdf::SWITCH),
         }
     }
-    let mut router = router.fallback(original::proxy);
+    // The small routes: the health check, PostHog's proxy, the account and the coupon API.
+    router = up::wire(router, &on, &db);
+    router = posthog_proxy::wire(router, &on);
+    router = account::wire(router, &on, root, &mut site, &db, &writer, &ledger);
+    // With no Rails behind it (`SEERA_ORIGINAL=none`), unknown routes get Rails' 404 page.
+    let router = if not_found::no_original() {
+        let pages = html::NotFoundPages::load(root).ok().map(Arc::new);
+        router.fallback(move |req| not_found::serve(pages.clone(), req))
+    } else {
+        router.fallback(original::proxy)
+    };
+    let mut router = ai_pages::wire(router, root, site(), db.clone(), &on);
     if on(trailing_slash::SWITCH) {
         router = router.layer(axum::middleware::from_fn(trailing_slash::redirect));
     }
+    // A layer, so the routes behind it keep `/cv_generations/{id}` and its actions.
+    router = ai_writes::generation_writes::wire(router, generation_writes, drafts_on, destroy_on);
     router
 }

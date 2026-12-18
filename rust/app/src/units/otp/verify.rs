@@ -15,8 +15,8 @@
 //! (`record_privacy_consent!`), Devise's `sign_in` (new session id, the CSRF token kept as Rails keeps it, the
 //! Warden user stored), the "signed in" flash and the return path or `/resumes/new`.
 //!
-//! Rails keeps a visitor with analytics consent (`identify_user` and `track_event` call PostHog)
-//! and a return path Rails would refuse to put in a header (control or non-ASCII characters),
+//! With analytics consent, `identify_user` and `track_event` go through `effects::posthog`.
+//! Rails keeps a return path Rails would refuse to put in a header (control or non-ASCII characters),
 //! besides what `Posted::read` leaves to it. The code is never logged.
 
 use std::sync::Arc;
@@ -31,7 +31,6 @@ use super::{Otp, Posted, RAILS_ENV, login_path, read_body, ruby_blank, strip_dow
 use crate::effects::pg::timestamp;
 use crate::effects::solid_cache::{self, namespaced};
 use crate::original::{self, Original};
-use crate::rails_session::request_cookie;
 
 /// Kill switch: `RUST_ANYTHING_UNIT_VERIFY_OTP=original` leaves `/auth/verify_otp` to Rails.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_VERIFY_OTP";
@@ -80,14 +79,14 @@ pub async fn serve(otp: Arc<Otp>, State(original): State<Original>, req: Request
     {
         return response;
     }
-    original::proxy(State(original), req).await
+    original::fallback("otp/verify", "declined", State(original), req).await
 }
 
 fn plan(otp: &Otp, req: &Request, body: &[u8]) -> Option<Plan> {
-    if request_cookie(req.headers(), "analytics_consent").is_some_and(|v| v == "granted") {
+    let posted = Posted::read(req, body, PATH, &FIELDS, &otp.site)?;
+    if posted.analytics.unknown() {
         return None;
     }
-    let posted = Posted::read(req, body, PATH, &FIELDS, &otp.site)?;
     let ip_key = namespaced(
         RAILS_ENV,
         &format!("rate-limit:auth:otp-verify-ip:{}", posted.remote_ip),
@@ -144,6 +143,7 @@ async fn answer(otp: &Otp, plan: Plan) -> Option<Response> {
         mut visit,
         form,
         base,
+        analytics,
         ..
     } = posted;
     if count > IP_LIMIT {
@@ -189,6 +189,13 @@ async fn answer(otp: &Otp, plan: Plan) -> Option<Response> {
     match sign_up(otp, &email, visit.locale, consent).await {
         Ok((id, encrypted_password)) => {
             visit.sign_in_user(id, &encrypted_password);
+            // `identify_user(user)` and `track_event("user_logged_in")`, in the background.
+            analytics.identify_then_track(
+                otp.db.primary().clone(),
+                id,
+                "user_logged_in",
+                serde_json::json!({"login_method": "otp"}),
+            );
             let path = return_to
                 .and_then(safe_return_to)
                 .unwrap_or(NEW_RESUME_PATH);
@@ -208,6 +215,7 @@ async fn count(otp: &Otp, key: &str, now: SystemTime) -> Result<Option<i64>, sql
     match solid_cache::increment(&mut tx, key, WITHIN, now).await? {
         Some(count) => {
             tx.commit().await?;
+            solid_cache::track_writes(otp.db.cache(), 1);
             Ok(Some(count))
         }
         None => {
@@ -336,7 +344,7 @@ async fn find_user(otp: &Otp, email: &str) -> Result<Option<(i64, String)>, Stri
 
 /// `otp_sign_up_name`: the email's part before `@` when it has at least 2 characters (cut to
 /// 100), else `None` for `t("social_auth.default_name")`. The email is ASCII here.
-fn sign_up_name(email: &str) -> Option<&str> {
+pub(crate) fn sign_up_name(email: &str) -> Option<&str> {
     let prefix = email.split('@').next().unwrap_or("").trim_matches(' ');
     (prefix.len() >= 2).then(|| &prefix[..prefix.len().min(100)])
 }

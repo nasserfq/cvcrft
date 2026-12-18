@@ -1,9 +1,8 @@
 //! ResumesController's writes on a résumé, for a signed-in user: `destroy`
 //! (`DELETE /resumes/:id`, or a form's `POST` with `_method=delete`, as `button_to` sends it).
 //!
-//! Who Rust serves is who `units::writes` reads (session, user, locale, CSRF), and only when
-//! `track_event` sends nothing (no `analytics_consent=granted` cookie: with it Rails sends the
-//! event to PostHog). `@resume.destroy` runs its `dependent:` callbacks: the five sections are
+//! Who Rust serves is who `units::writes` reads (session, user, locale, CSRF);
+//! `track_event("resume_deleted")` goes through `effects::posthog`. `@resume.destroy` runs its `dependent:` callbacks: the five sections are
 //! deleted (their models have no callbacks), LinkedIn and CV imports let go of the résumé
 //! (`nullify`), then the row, in one transaction under its lock. A résumé with AI translations or
 //! generated CVs (models with callbacks of their own) goes to Rails. Another user's résumé or none:
@@ -63,7 +62,7 @@ impl ResumeWrites {
         let (id, false) = resume_show::route(path)? else {
             return None;
         };
-        if write.method != Method::DELETE || write.analytics_consent {
+        if write.method != Method::DELETE || write.analytics.unknown() {
             return None;
         }
         let user = self
@@ -88,6 +87,7 @@ impl ResumeWrites {
         let Write {
             mut visit,
             base_url,
+            analytics,
             ..
         } = write;
         match outcome {
@@ -117,6 +117,11 @@ impl ResumeWrites {
             eprintln!("front door: {SWITCH}: destroying résumé {id}: {why}");
             return None;
         }
+        analytics.track(
+            user_id,
+            "resume_deleted",
+            serde_json::json!({ "resume_id": id }),
+        );
         match visit.format {
             Format::Html | Format::Any => {
                 let text = self

@@ -14,6 +14,9 @@ cd "$(dirname "$0")/../.."
 for seed in seed seed_ai seed_coach seed_pdf; do
   RAILS_LOG_LEVEL=error rust/rails-server --runner "rust/fixtures/$seed.rb"
 done
+# Sidekiq's queues, sets and counters (fixtures/admin_state.rb), emptied first: the ones below only
+# take out their own jobs, and the admin email load test page prints the counts.
+ruby rust/fixtures/admin_state.rb reset
 # The email code cases' users, codes, rate limits and jobs (fixtures/otp_state.rb), after the seeds
 # (seed_coach.rb clears the cache it writes the rate limits into). Before the landing: it removes the
 # users the last run's verify cases created, which the landing's cached user count would keep.
@@ -24,10 +27,19 @@ ruby rust/fixtures/ai_writes.rb reset
 ruby rust/fixtures/buy_state.rb reset
 # The LinkedIn import writes' users, imports and résumés (fixtures/linkedin_writes.rb), before the landing.
 ruby rust/fixtures/linkedin_writes.rb reset
+# The LinkedIn import pages' and upload's users, imports, rate limits and jobs (fixtures/linkedin_import.rb).
+ruby rust/fixtures/linkedin_import.rb reset
 # The CV uploads' users, rate limits, rows and jobs (fixtures/upload_writes.rb).
 ruby rust/fixtures/upload_writes.rb reset
 # The Coach and Seera Apply writes' users, chats, messages, rate limits and jobs (fixtures/coach_writes.rb).
 ruby rust/fixtures/coach_writes.rb reset
+# The account routes' users, rows, OTP codes and coupon API rate limits (fixtures/account.rb), before
+# the landing: its cached user count would keep the users the last run's deletion case removed.
+ruby rust/fixtures/account.rb reset
+# The CV generation draft and delete writes, ATS optimization and PDF export cases (fixtures/cvgen_writes.rb).
+ruby rust/fixtures/cvgen_writes.rb reset
+# The AI pages' users, résumés, generations, analyses, rate limits and jobs (fixtures/ai_pages.rb).
+ruby rust/fixtures/ai_pages.rb reset
 # seed_coach.rb clears Rails.cache, which takes the landing's fragments seed.rb rendered with it.
 RAILS_LOG_LEVEL=error rust/rails-server --runner rust/fixtures/seed.rb --warm-home
 url="${DATABASE_URL%/}"

@@ -20,7 +20,12 @@ const RUN: &[&str] = &["rust/rails-server", "{port}"];
 /// Names another script, relative to the repository, that starts the original on the port given
 /// as its argument: production sets it to `bin/rails-behind-front-door` (Puma).
 const RUN_ENV: &str = "SEERA_RAILS_SERVER";
+/// rust-anything's record and replay set it to a file that counts the cases Rails answers (one
+/// `METHOD /path?query` line each, appended, never rotated): for them only, never production.
 const FALLBACK_LOG: &str = "RUST_ANYTHING_FALLBACK_LOG";
+/// `on` prints one line to stdout for every request handed to Rails (see `log_fallback`): what
+/// production uses to see what Rails still answers.
+pub const LOG_FALLBACKS: &str = "SEERA_LOG_FALLBACKS";
 const READY: Option<&str> = Some("GET /up");
 
 fn resolve(word: &str, port: u16) -> OsString {
@@ -48,6 +53,84 @@ fn log() -> Option<std::fs::File> {
 /// Tells `rust-anything app replay` this build counts its fallbacks, even when it makes none.
 pub fn report_fallbacks() {
     let _ = log();
+    if logging_fallbacks() {
+        eprintln!("front door: {LOG_FALLBACKS} on: one line per request Rails answers");
+    }
+}
+
+fn logging_fallbacks() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var(LOG_FALLBACKS).is_ok_and(|v| v == "on"))
+}
+
+/// Why a request went to Rails: the unit that handed it over and its reason, both fixed words.
+#[derive(Clone, Copy, Debug)]
+struct Fallback {
+    unit: &'static str,
+    reason: &'static str,
+}
+
+/// A unit hands the request to Rails: `proxy`, with the unit's name and its reason for the
+/// fallback log (`SEERA_LOG_FALLBACKS`).
+pub async fn fallback(
+    unit: &'static str,
+    reason: &'static str,
+    original: State<Original>,
+    mut req: Request,
+) -> Response {
+    req.extensions_mut().insert(Fallback { unit, reason });
+    proxy(original, req).await
+}
+
+/// The route for the fallback log: the matched route's pattern (`/resumes/{id}`) when a unit's
+/// route matched, else the path with what could identify someone cut out: numbers as `:id`,
+/// long or odd segments (tokens, emails, digests) as `:x`. Never the query.
+fn route_for_log(req_path: &str, matched: Option<&str>) -> String {
+    if let Some(matched) = matched {
+        return matched.to_string();
+    }
+    let mut out = String::new();
+    for (i, segment) in req_path.split('/').enumerate() {
+        if i > 0 {
+            out.push('/');
+        }
+        let plain = segment
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+        if !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_digit()) {
+            out.push_str(":id");
+        } else if !plain
+            || segment.len() > 32
+            || (segment.len() >= 16 && segment.bytes().any(|b| b.is_ascii_digit()))
+        {
+            out.push_str(":x");
+        } else {
+            out.push_str(segment);
+        }
+        if out.len() > 200 {
+            out.push_str("...");
+            break;
+        }
+    }
+    out
+}
+
+/// One stdout line for a request Rails answered (`SEERA_LOG_FALLBACKS=on`): the method, the route
+/// (no query, no cookies, no ids), the unit and its reason, and Rails' status.
+fn log_fallback(method: &str, route: &str, fallback: Option<Fallback>, status: Option<u16>) {
+    if !logging_fallbacks() {
+        return;
+    }
+    let (unit, reason) = fallback.map_or(("-", "no-unit"), |f| (f.unit, f.reason));
+    let method = if method.bytes().all(|b| b.is_ascii_uppercase()) {
+        method
+    } else {
+        "OTHER"
+    };
+    let status = status.map_or_else(|| "none".to_string(), |s| s.to_string());
+    println!(
+        "front door: fallback method={method} route={route} unit={unit} reason={reason} status={status}"
+    );
 }
 
 /// The original server, started on a free port of its own.
@@ -315,6 +398,16 @@ impl Original {
         self.child.stop();
     }
 
+    /// No original at all (`SEERA_ORIGINAL=none`, `units::not_found`): nothing to start or stop,
+    /// and `proxy` answers 503.
+    pub fn none() -> Self {
+        Original {
+            base: String::new(),
+            proxy_client: proxy_client(),
+            child: Arc::new(Running(Mutex::new(None))),
+        }
+    }
+
     /// An original already listening at `base` (tests): nothing to start or stop.
     #[cfg(test)]
     pub fn at(base: String) -> Self {
@@ -385,11 +478,30 @@ async fn journal_http(
 
 /// Sends the request to the original and passes its answer through. Each call is one fallback.
 pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
+    // `authenticate_user!`'s answer to a signed-out visitor, whichever unit declined the route.
+    if let Some(response) = crate::sign_in::answer(&req) {
+        return response;
+    }
+    if original.base.is_empty() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "front door: no original to answer this (SEERA_ORIGINAL=none)",
+        )
+            .into_response();
+    }
     let peer = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|info| info.0.ip());
     let (mut parts, body) = req.into_parts();
+    let fallback = parts.extensions.remove::<Fallback>();
+    let route = route_for_log(
+        parts.uri.path(),
+        parts
+            .extensions
+            .get::<axum::extract::MatchedPath>()
+            .map(|m| m.as_str()),
+    );
     let upgrade = upgrade_protocol(&parts.headers).and_then(|protocol| {
         let client = parts.extensions.remove::<hyper::upgrade::OnUpgrade>()?;
         Some((protocol, client))
@@ -403,6 +515,7 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
         let _ = writeln!(file, "{} {target}", parts.method);
     }
     let Ok(body) = axum::body::to_bytes(body, 64 * 1024 * 1024).await else {
+        log_fallback(parts.method.as_str(), &route, fallback, Some(413));
         return (
             StatusCode::PAYLOAD_TOO_LARGE,
             "front door: request body too large or unreadable",
@@ -451,6 +564,7 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
             .header(header::UPGRADE, protocol);
     }
     let Ok(request) = request.body(Body::from(body)) else {
+        log_fallback(&method, &route, fallback, Some(400));
         return (
             StatusCode::BAD_REQUEST,
             "front door: request not forwardable",
@@ -487,12 +601,14 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
             // The body is streamed through, so the journal notes the status the original
             // announced: a body that breaks off later reaches the client under that status too.
             journal_http(&method, &target, &sent, Some(status.as_u16())).await;
+            log_fallback(&method, &route, fallback, Some(status.as_u16()));
             response
                 .body(Body::new(answer.into_body()))
                 .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response())
         }
         Err(e) => {
             journal_http(&method, &target, &sent, None).await;
+            log_fallback(&method, &route, fallback, None);
             (
                 StatusCode::BAD_GATEWAY,
                 format!("front door: the original did not answer: {e}"),
@@ -729,5 +845,29 @@ pub async fn shutdown_signal() {
     #[cfg(not(unix))]
     {
         let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::route_for_log;
+
+    #[test]
+    fn logs_routes_without_ids_or_tokens() {
+        assert_eq!(
+            route_for_log("/resumes/12", Some("/resumes/{id}")),
+            "/resumes/{id}"
+        );
+        assert_eq!(route_for_log("/resumes/12/edit", None), "/resumes/:id/edit");
+        assert_eq!(route_for_log("/", None), "/");
+        assert_eq!(route_for_log("/ingest/e/", None), "/ingest/e/");
+        assert_eq!(
+            route_for_log("/r/0f3a9c1e2b7d4e8f9a0b", None),
+            "/r/:x",
+            "a digest"
+        );
+        assert_eq!(route_for_log("/u/someone@example.com", None), "/u/:x");
+        assert_eq!(route_for_log("/a%20b/c", None), "/:x/c");
+        assert!(route_for_log(&"/abc".repeat(100), None).ends_with("..."));
     }
 }

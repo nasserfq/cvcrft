@@ -3,7 +3,8 @@
 # The AI requests, Rails and Rust in turn (rust/README.md, AI requests): a front door is running at
 # FRONT_DOOR_URL (rust/fixtures/ai-writes-cross-check starts one), and this script, run by
 # `rust/rails-server --runner`, posts the builder's translation requests through it, sending each
-# to Rust or to Rails on purpose (a `Sentry-Trace` header keeps a request in Rails). Then it checks,
+# to Rust or to Rails on purpose (an `X-HTTP-Method-Override: POST` header keeps a request in
+# Rails). Then it checks,
 # with Rails' own code:
 #
 #   A. A translation Rust queued: Rails reads its row, counter and rate-limit entry, and the job Rust
@@ -22,26 +23,27 @@
 #      a CV is) and it is the text its own CvPdfImportService / LinkedinPdfParserService gives the file;
 #      the rows are valid, the counter and rate limit are Rails' to read, the jobs find their rows and
 #      CvImportJob completes Rust's import (the AI reply stubbed); the same upload through Rails
-#      (a `Sentry-Trace` sentry-ruby does not read keeps it there) writes the same row and job but
-#      for ids and ciphertext.
+#      (the override header keeps it there) writes the same row and job but for ids and ciphertext.
+#   H. CV generation drafts and deletes Rust answered: the same draft saved by Rust and by Rails
+#      (the override header) leaves the same `draft_data`; the same draft resumed by each gives the
+#      same row, metadata and CvGeneratorJob options, and one free use each; past the last free use
+#      Rust refuses and puts the row back to its draft with nothing charged; Rust's delete of a
+#      running generation leaves nothing for Rails to find or cancel.
 #   E. Only with Sentry on (AI_WRITES_CROSS_CHECK_SENTRY_ENVELOPES, the sink's file): the jobs'
 #      `trace_propagation_headers` Rust and Rails write for the same requests both equal what
 #      sentry-ruby's own `Transaction` gives for their trace id (sampled, and sampled out for `oha/`);
 #      Rails' worker, through sentry-sidekiq's server middleware, continues Rust's trace; Rails' own
 #      job names its request's controller span; no request transaction carries Rust's trace (Rust
-#      answered). A `baggage` header with no Sentry item keeps a translation in Rails. A CV upload
-#      with the browser's `sentry-trace` and `baggage` stays in Rust, and its job's headers are what
-#      sentry-ruby's `continue_trace` gives for them.
+#      answered).
 #
 # Everything it writes is under @cross.ai4b.rust.test, removed first and last.
 require "net/http"
 
 module AiWritesCrossCheck
   DOMAIN = "cross.ai4b.rust.test"
-  RAILS_TRACE = { "Sentry-Trace" => "0123456789abcdef0123456789abcdef-0123456789abcdef" }.freeze
-  RAILS_BAGGAGE = { "Baggage" => "other=1" }.freeze
-  # CV import continues an incoming trace; one Rust does not read as sentry-ruby goes to Rails.
-  RAILS_UPLOAD = { "Sentry-Trace" => "rails" }.freeze
+  # `X-HTTP-Method-Override: POST` keeps a request in Rails (the front door's writes leave every
+  # override to Rails; Rack::MethodOverride reads it as the POST it is) without touching the trace.
+  RAILS = { "X-HTTP-Method-Override" => "POST" }.freeze
   LOAD_TEST = "oha/1.4.5"
   TEXT = "مطور برمجيات بخبرة عشر سنوات"
   Reply = Struct.new(:content, :tokens)
@@ -66,6 +68,8 @@ module AiWritesCrossCheck
       linkedin_by_rust
       clean!
       uploads_by_rust
+      clean!
+      drafts_by_rust
       clean!
       if sentry?
         traced
@@ -146,13 +150,13 @@ module AiWritesCrossCheck
   # B. One free counter and one rate limit between them.
   def shared_counters
     user, = user("b", summary_translations_count: 3)
-    res = translate(user, { arabic_text: TEXT }, headers: RAILS_TRACE)
+    res = translate(user, { arabic_text: TEXT }, headers: RAILS)
     check res.code == "200" && JSON.parse(res.body)["remaining_summary"] == 1, "B: Rails' 4th: #{res.code} #{res.body}"
     res = translate(user, { arabic_text: TEXT })
     check res.code == "200" && JSON.parse(res.body)["remaining_summary"] == 0, "B: Rust's 5th: #{res.code} #{res.body}"
     res = translate(user, { arabic_text: TEXT })
     check res.code == "429" && JSON.parse(res.body)["limit_reached"] == true, "B: Rust's 6th is refused: #{res.code} #{res.body}"
-    res = translate(user, { arabic_text: TEXT }, headers: RAILS_TRACE)
+    res = translate(user, { arabic_text: TEXT }, headers: RAILS)
     check res.code == "429", "B: Rails' 7th is refused: #{res.code}"
     check user.reload.summary_translations_count == 5 && AiTranslation.where(user_id: user.id).count == 2, "B: two uses, two rows"
     check Rails.cache.read("rate-limit:api/translations:translate:#{user.id}") == 4, "B: one rate-limit count"
@@ -222,6 +226,65 @@ module AiWritesCrossCheck
     check generation.reload.status == "cancelled" && !generation.cancel!, "D: cancelled for Rails too"
   end
 
+  # H. Drafts saved, resumed and refused, and a running generation deleted: Rust and Rails side by side.
+  def drafts_by_rust
+    user, resume = user("h", job_based_generations_count: 17)
+    resume.update_columns(is_draft: false)
+    twins = Array.new(3) do |n|
+      CvGeneration.create!(user: user, resume: resume, job_description: "Earlier <draft> & #{n}: senior backend engineer for a payments platform\nfive years of Ruby, Rails and Postgres",
+                           ai_model: AiModel.default, status: "failed")
+    end
+    fields = { job_description: "Senior <Rails> & Rust engineer\nfive years building platforms", resume_id: resume.id,
+               complete_name: "Cross <H>", email: "h@example.test", temperature: "0.35", max_tokens: "8000" }
+    saved = twins.first(2).each_with_index.map do |generation, n|
+      res = post(user, "/cv_generations/#{generation.id}/save_draft", URI.encode_www_form(fields),
+                 accept: "application/json", headers: n.zero? ? {} : RAILS)
+      check res.code == "200" && JSON.parse(res.body)["success"] == true, "H: #{n.zero? ? 'Rust' : 'Rails'}'s save_draft: #{res.code} #{res.body}"
+      generation.reload
+    end
+    rust, rails = saved
+    check rust.is_draft && rust.status == "draft" && rust.valid?, "H: Rails reads Rust's draft #{rust.attributes}"
+    strip = ->(g) { g.draft_data.except("saved_at") }
+    check strip.(rust) == strip.(rails) && rust.draft_data.keys == rails.draft_data.keys, "H: the same draft_data #{rust.draft_data} #{rails.draft_data}"
+    check rust.read_attribute_before_type_cast(:draft_data).sub(/"saved_at":"[^"]*"/, "") ==
+          rails.read_attribute_before_type_cast(:draft_data).sub(/"saved_at":"[^"]*"/, ""), "H: the json column's text"
+    check Time.iso8601(rust.draft_data["saved_at"]).utc? && rust.draft_data["saved_at"].end_with?("Z"), "H: saved_at as Time.current.iso8601"
+
+    jobs = saved.each_with_index.map do |generation, n|
+      res = post(user, "/cv_generations/#{generation.id}/resume_draft", "", accept: "application/json", headers: n.zero? ? {} : RAILS)
+      check res.code == "200" && JSON.parse(res.body)["redirect_url"] == "/cv_generations/#{generation.id}",
+            "H: #{n.zero? ? 'Rust' : 'Rails'}'s resume_draft: #{res.code} #{res.body}"
+      generation.reload
+      generator_job(generation) or check(false, "H: no job for #{n}")
+    end
+    check user.reload.job_based_generations_count == 19, "H: one free use each: #{user.job_based_generations_count}"
+    rust.reload
+    rails.reload
+    same = %w[status is_draft job_description resume_id ai_model metadata draft_data]
+    check same.all? { |a| rust.public_send(a) == rails.public_send(a) }, "H: the same resumed row #{rust.attributes} #{rails.attributes}"
+    check rust.read_attribute_before_type_cast(:metadata) == rails.read_attribute_before_type_cast(:metadata), "H: the metadata's text"
+    rust_job, rails_job = jobs
+    check rust_job["args"][0..2] == rails_job["args"][0..2] &&
+          rust_job["args"][3].except("cv_generation_id") == rails_job["args"][3].except("cv_generation_id") &&
+          rust_job["args"][3].keys == rails_job["args"][3].keys, "H: the same job #{rust_job['args']} #{rails_job['args']}"
+    check CvGeneratorJob.find_generation(*rust_job["args"].values_at(1, 0, 3)) == rust, "H: the worker finds Rust's row"
+
+    # No free use left: Rust refuses and puts the row back to its draft, nothing charged.
+    last = twins.last
+    last.update_columns(is_draft: true, status: "draft", draft_data: rails.draft_data)
+    user.update_columns(job_based_generations_count: 20)
+    res = post(user, "/cv_generations/#{last.id}/resume_draft", "", accept: "application/json")
+    check res.code == "429" && JSON.parse(res.body)["limit_reached"] == true, "H: Rust's refusal: #{res.code} #{res.body}"
+    last.reload
+    check last.status == "draft" && last.is_draft && user.reload.job_based_generations_count == 20 && generator_job(last).nil?,
+          "H: back to its draft, nothing charged #{last.attributes}"
+
+    # Rust deletes a running generation: Rails finds nothing to cancel.
+    res = post(user, "/cv_generations/#{rust.id}", "_method=delete")
+    check res.code == "302" && res["Location"].end_with?("/resumes"), "H: Rust's delete: #{res.code}"
+    check !CvGeneration.exists?(rust.id) && user.reload.job_based_generations_count == 20, "H: deleted, no use given back"
+  end
+
   # F. The LinkedIn editor's writes by Rust, read by Rails.
   def linkedin_by_rust
     user, resume = user("f")
@@ -270,9 +333,9 @@ module AiWritesCrossCheck
       queued_jobs.find { |j| j["class"] == "AiTranslationJob" && j.dig("args", 3, "translation_id") == id } or check(false, "E: no job for #{name}")
     end
     rust = send.("Rust", {})
-    rails = send.("Rails", RAILS_BAGGAGE)
+    rails = send.("Rails", RAILS)
     rust_out = send.("Rust, oha", { "User-Agent" => LOAD_TEST })
-    rails_out = send.("Rails, oha", RAILS_BAGGAGE.merge("User-Agent" => LOAD_TEST))
+    rails_out = send.("Rails, oha", RAILS.merge("User-Agent" => LOAD_TEST))
     check_trace_headers(rust, path, nil, "E: Rust, sampled")
     check_trace_headers(rails, path, nil, "E: Rails, sampled")
     check_trace_headers(rust_out, path, LOAD_TEST, "E: Rust, sampled out")
@@ -295,9 +358,7 @@ module AiWritesCrossCheck
           "E: the worker's transaction continues Rust's trace: #{transaction&.to_h.inspect}"
     check AiTranslation.find(rust.dig("args", 3, "translation_id")).completed?, "E: the worker completed Rust's row"
 
-    imported = continued_upload
-
-    rust_traces = [ rust, rust_out, generated, imported ].map { |job| job["trace_propagation_headers"]["sentry-trace"].split("-").first }
+    rust_traces = [ rust, rust_out, generated ].map { |job| job["trace_propagation_headers"]["sentry-trace"].split("-").first }
     rails_trace, rails_span = rails["trace_propagation_headers"]["sentry-trace"].split("-")
     sent = wait_for_transactions { |events| events.any? { |e| e.dig("contexts", "trace", "trace_id") == trace && e.dig("contexts", "trace", "op") == "queue.process" } &&
                                             events.any? { |e| e.dig("contexts", "trace", "trace_id") == rails_trace } }
@@ -309,37 +370,11 @@ module AiWritesCrossCheck
           "E: Rust answered (no request transaction for its traces)"
   end
 
-  # E. A CV upload with the browser's trace: Rust answers, and the job continues the trace as
-  # sentry-ruby's CaptureExceptions would (the same trace id and baggage, a new span, the parent's
-  # decision).
-  def continued_upload
-    user, = user("e3")
-    incoming = { "Sentry-Trace" => "#{SecureRandom.hex(16)}-#{SecureRandom.hex(8)}-1",
-                 "Baggage" => "other=1,sentry-sample_rand=0.5,sentry-environment=browser,sentry-transaction=%2Fbuilder" }
-    res = upload(user, "/cv-import", Rails.root.join("rust/fixtures/pdf_text/files/prawn-helvetica.pdf"), headers: incoming)
-    check res.code == "200", "E: the traced upload: #{res.code} #{res.body}"
-    id = JSON.parse(res.body)["id"]
-    job = queued_jobs.find { |j| j["class"] == "CvImportJob" && j["args"] == [ id ] } or check(false, "E: no CvImportJob for the traced upload")
-    headers = job["trace_propagation_headers"]
-    env = { "PATH_INFO" => "/cv-import", "HTTP_SENTRY_TRACE" => incoming["Sentry-Trace"], "HTTP_BAGGAGE" => incoming["Baggage"] }
-    expected = Sentry.with_scope do
-      options = { name: "/cv-import", source: :url, op: "http.server" }
-      transaction = Sentry.continue_trace(env, **options)
-      transaction = Sentry.start_transaction(transaction: transaction, custom_sampling_context: { env: env }, **options)
-      span = headers["sentry-trace"].to_s.split("-")[1]
-      { "sentry-trace" => "#{transaction.trace_id}-#{span}-#{transaction.sampled ? 1 : 0}", "baggage" => transaction.get_baggage.serialize }
-    end
-    check headers.to_a == expected.to_a && expected["sentry-trace"].start_with?(incoming["Sentry-Trace"][0, 33]) &&
-          !headers["sentry-trace"].include?(incoming["Sentry-Trace"][33, 16]),
-          "E: the traced upload's job #{headers.inspect}, sentry-ruby gives #{expected.inspect}"
-    job
-  end
-
   # G. The uploads: Rails reads what Rust wrote, and writes the same itself.
   def uploads_by_rust
     files = Rails.root.join("rust/fixtures/pdf_text/files")
     user, = user("g", document_ai_count: 1)
-    [ [ "prawn-helvetica.pdf", nil ], [ "reportlab-forms.pdf", RAILS_UPLOAD ] ].each do |name, headers|
+    [ [ "prawn-helvetica.pdf", nil ], [ "reportlab-forms.pdf", RAILS ] ].each do |name, headers|
       path = files.join(name)
       res = upload(user, "/cv-import", path, headers: headers || {})
       check res.code == "200", "G: import #{name}: #{res.code} #{res.body}"
@@ -365,7 +400,7 @@ module AiWritesCrossCheck
     check rust.reload.completed?, "G: CvImportJob on Rust's import: #{rust.status} #{rust.error_message}"
     AiModel.singleton_class.alias_method(:complete, :cross_check_import_complete)
 
-    [ [ "chrome-cv_en.pdf", nil ], [ "reportlab-helvetica.pdf", RAILS_TRACE ] ].each do |name, headers|
+    [ [ "chrome-cv_en.pdf", nil ], [ "reportlab-helvetica.pdf", RAILS ] ].each do |name, headers|
       path = files.join(name)
       res = upload(user, "/cv-analysis.json", path, fields: { "target_job" => "Data <Eng>", "target_industry" => "", "language" => "en" },
                                                      headers: headers || {})

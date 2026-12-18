@@ -62,7 +62,20 @@ module RustSeedPdf
     null_metadata: 3_000_008_208,
     strict_base64: 3_000_008_209,
     empty_filename: 3_000_008_210,
-    processing: 3_000_008_211
+    processing: 3_000_008_211,
+    redraw: 3_000_008_212,
+    redraw_no_resume: 3_000_008_213
+  }.freeze
+
+  # What POST /admin/cv_generations/regenerate_all_pdfs redraws :redraw from (and :redraw_no_resume,
+  # with no résumé, does not): the lists the templates read, a work experience normalize splits.
+  REDRAW_DATA = {
+    "professional_summary" => "Redrawn summary: operations <leader> & builder.",
+    "work_experiences" => [ { "job_title" => "Director", "description" => "Led teams.\n\nCut costs." } ],
+    "skills" => [ { "category" => "Leadership", "details" => "Coaching, Hiring" }, { "category" => nil, "details" => "Orphan" } ],
+    "educations" => [ { "degree" => "MBA", "institution" => "King Saud University", "start_date" => "2014", "end_date" => "2016" } ],
+    "certifications" => [ { "name" => "PMP", "organization" => "PMI", "date" => nil } ],
+    "languages" => [ { "language" => "Arabic", "proficiency" => "Native" } ]
   }.freeze
 
   module_function
@@ -278,7 +291,13 @@ module RustSeedPdf
       strict_base64: [ :en, "completed", "gpt-4o-mini",
                        stored("Strict", "pdf_data" => Base64.strict_encode64(tiny_pdf("Strict"))) ],
       empty_filename: [ :en, "completed", "gpt-4o-mini", stored("Empty", "pdf_filename" => "") ],
-      processing: [ :en, "processing", "gpt-4o-mini", stored("Processing").except("pdf_generated") ]
+      processing: [ :en, "processing", "gpt-4o-mini", stored("Processing").except("pdf_generated") ],
+      # Redrawn by the admin's regenerate_all_pdfs: pdf_error goes, the PDF keys are rewritten in
+      # place and the new ones appended, the floats written back as Ruby spells them.
+      redraw: [ :en, "completed", "gpt-4o-mini",
+                stored("Redraw", "pdf_error" => "Prawn failed", "pdf_version" => "2.1", "temperature" => 0.7,
+                       "score" => 12_345.678, "notes" => "<b>&</b>", "generated_data" => REDRAW_DATA) ],
+      redraw_no_resume: [ :ar, "completed", "gpt-4o-mini", stored("NoResume", "generated_data" => REDRAW_DATA) ]
     }
   end
 
@@ -414,6 +433,12 @@ module RustSeedPdf
         add.("drawn-#{key}-#{template}", resume.(key, "template=#{template}"), en)
       end
     end
+    # The builder's download (Api::TranslationsController#export_pdf, the job run inline).
+    export = ->(key, query = nil) { "/api/export_pdf?resume_id=#{RESUMES.fetch(key)}#{"&#{query}" if query}" }
+    add.("drawn-export-default", export.(:sample), en)
+    add.("drawn-export-sidebar", export.(:sidebar, "template=infographic_light"), en)
+    add.("drawn-export-unknown-template", export.(:minimal, "template=no_such_style"), en)
+    add.("drawn-export-view", export.(:long, "view_in_browser=true"), en)
     cases
   end
 

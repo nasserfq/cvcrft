@@ -16,9 +16,8 @@
 //! - `parsed_data` (`jsonb`) as Ruby decodes and encodes it; a float in it, or nesting deeper than
 //!   `JSON.parse` reads, leaves the request to Rails.
 //!
-//! The uploads (`POST /cv-import`, `POST /linkedin-import`) stay in Rails: they read the PDF with
-//! pdf-reader, encrypt the text with Active Record encryption, charge through
-//! `Billing::UsageGate` and enqueue the Sidekiq job (rust/README.md, Imports and AI tools).
+//! The uploads (`POST /cv-import`, `POST /linkedin-import`) are `ai_writes::cv_import` and
+//! `ai_writes::linkedin_import`; `units::linkedin_pages::routes` routes the LinkedIn paths.
 
 use std::sync::Arc;
 
@@ -231,7 +230,7 @@ pub async fn serve(
             return response;
         }
     }
-    original::proxy(State(original), req).await
+    original::fallback("imports", "declined", State(original), req).await
 }
 
 #[cfg(test)]

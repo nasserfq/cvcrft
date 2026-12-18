@@ -568,7 +568,13 @@ pub async fn serve(
     {
         return response;
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "resume_items",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
 #[cfg(test)]

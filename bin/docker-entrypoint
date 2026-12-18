@@ -8,7 +8,13 @@ fi
 
 # If running the rails server then create or migrate existing database
 if [ "${@: -2:1}" == "./bin/rails" ] && [ "${@: -1:1}" == "server" ]; then
-  ./bin/rails db:prepare
+  # SEERA_MIGRATE=rust: `seera migrate` (rust/app/src/migrate) prepares the databases instead,
+  # without Ruby. Default: Rails.
+  if [ "${SEERA_MIGRATE:-rails}" == "rust" ]; then
+    ./bin/seera-front-door migrate
+  else
+    ./bin/rails db:prepare
+  fi
 
   # The default web command puts the Rust front door (rust/app) between
   # Thruster and Puma: Thruster keeps port 80 and runs the front door in

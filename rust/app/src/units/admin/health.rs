@@ -17,11 +17,11 @@ use super::super::html::views::html_escape;
 use super::Admin;
 
 /// `ServiceLevels::WINDOWS`.
-const WINDOWS: [(&str, f64); 2] = [("24h", 24.0 * 3600.0), ("7d", 7.0 * 24.0 * 3600.0)];
+pub(crate) const WINDOWS: [(&str, f64); 2] = [("24h", 24.0 * 3600.0), ("7d", 7.0 * 24.0 * 3600.0)];
 /// `ServiceLevels::AI_SUCCESS_TARGET`, `AI_SUCCESS_WINDOW`, `AI_SUCCESS_MIN_FINISHED`.
-const AI_SUCCESS_TARGET: f64 = 0.98;
-const AI_SUCCESS_WINDOW: &str = "24h";
-const AI_SUCCESS_MIN_FINISHED: i64 = 20;
+pub(crate) const AI_SUCCESS_TARGET: f64 = 0.98;
+pub(crate) const AI_SUCCESS_WINDOW: &str = "24h";
+pub(crate) const AI_SUCCESS_MIN_FINISHED: i64 = 20;
 /// `ServiceLevels::UPTIME_TARGET`.
 const UPTIME_TARGET: f64 = 0.995;
 /// `Coach::Chat::TURN_TIMEOUT`, in seconds.
@@ -236,6 +236,15 @@ struct Sidekiq {
     queues: Vec<(String, i64)>,
 }
 
+/// `HealthProbe.redis_ok?`: a connection and `PING` answered `PONG`, each step within
+/// `HealthProbe::TIMEOUT`, no retry (`GET /up`, `units::up`).
+pub async fn redis_ok(config: &RedisConfig) -> bool {
+    let Some(mut redis) = Redis::connect(config).await else {
+        return false;
+    };
+    redis.call(&["PING"]).await == Some(Reply::Simple("PONG".into()))
+}
+
 /// `HealthProbe.redis_ok?` then `Sidekiq::Stats`, on one connection. `None` when Redis does not
 /// answer in time (Rails then shows it down) or the queue order is not certain.
 async fn redis_parts(config: &RedisConfig) -> Option<Sidekiq> {
@@ -296,15 +305,16 @@ async fn redis_parts(config: &RedisConfig) -> Option<Sidekiq> {
 }
 
 /// `ServiceLevels.kind_stats`.
-struct Stats {
-    completed: i64,
-    failed: i64,
-    p50: Option<f64>,
-    p95: Option<f64>,
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Stats {
+    pub(crate) completed: i64,
+    pub(crate) failed: i64,
+    pub(crate) p50: Option<f64>,
+    pub(crate) p95: Option<f64>,
 }
 
 impl Stats {
-    fn success_rate(&self) -> Option<f64> {
+    pub(crate) fn success_rate(&self) -> Option<f64> {
         let finished = self.completed + self.failed;
         (finished != 0).then(|| self.completed as f64 / finished as f64)
     }
@@ -324,22 +334,13 @@ pub async fn page(admin: &Admin, now: SystemTime) -> Option<String> {
     let now = now.duration_since(UNIX_EPOCH).ok()?.as_secs_f64();
     let mut windows = Vec::new();
     for (window, length) in WINDOWS {
-        let since = now - length;
-        let mut kinds = Vec::new();
-        for (table, ai_generated) in STATUS_KINDS {
-            let scope = if ai_generated {
-                format!("({table}.ai_model IS DISTINCT FROM 'cv_builder') AND ")
-            } else {
-                String::new()
-            };
-            let sql = format!(
-                "SELECT {STATUS_COLUMNS} FROM \"{table}\" WHERE {scope}\"{table}\".\"created_at\" >= \
-                 (to_timestamp($1) AT TIME ZONE 'UTC') LIMIT 1"
-            );
-            kinds.push((table, stats(admin, &sql, &[since]).await?));
-        }
-        let coach = stats(admin, COACH_SQL, &[since, now - TURN_TIMEOUT]).await?;
-        kinds.push((COACH_KIND, coach));
+        let kinds = match ai_window(admin.db.pool(), now - length, now).await {
+            Ok(kinds) => kinds,
+            Err(e) => {
+                eprintln!("front door: admin health: {e}");
+                return None;
+            }
+        };
         windows.push((window, kinds));
     }
     let sidekiq = tokio::time::timeout(Duration::from_secs(2), redis_parts(config))
@@ -348,28 +349,49 @@ pub async fn page(admin: &Admin, now: SystemTime) -> Option<String> {
     render(&windows, &sidekiq)
 }
 
-async fn stats(admin: &Admin, sql: &str, binds: &[f64]) -> Option<Stats> {
+/// `ServiceLevels.ai_work` for one window: every kind's stats for the work created since `since`,
+/// at `now` (seconds since the epoch), in `KINDS` order. The Health page and `SloCheckJob`
+/// (`worker::slo_check`) both read it.
+pub(crate) async fn ai_window(
+    pool: &sqlx::PgPool,
+    since: f64,
+    now: f64,
+) -> Result<Vec<(&'static str, Stats)>, sqlx::Error> {
+    let mut kinds = Vec::new();
+    for (table, ai_generated) in STATUS_KINDS {
+        let scope = if ai_generated {
+            format!("({table}.ai_model IS DISTINCT FROM 'cv_builder') AND ")
+        } else {
+            String::new()
+        };
+        let sql = format!(
+            "SELECT {STATUS_COLUMNS} FROM \"{table}\" WHERE {scope}\"{table}\".\"created_at\" >= \
+             (to_timestamp($1) AT TIME ZONE 'UTC') LIMIT 1"
+        );
+        kinds.push((table, stats(pool, &sql, &[since]).await?));
+    }
+    let coach = stats(pool, COACH_SQL, &[since, now - TURN_TIMEOUT]).await?;
+    kinds.push((COACH_KIND, coach));
+    Ok(kinds)
+}
+
+async fn stats(pool: &sqlx::PgPool, sql: &str, binds: &[f64]) -> Result<Stats, sqlx::Error> {
     let mut query = sqlx::query_as::<_, (i64, i64, Option<f64>, Option<f64>)>(sqlx::AssertSqlSafe(
         sql.to_string(),
     ));
     for bind in binds {
         query = query.bind(*bind);
     }
-    match query.fetch_optional(admin.db.pool()).await {
-        Ok(row) => {
-            let (completed, failed, p50, p95) = row.unwrap_or((0, 0, None, None));
-            Some(Stats {
-                completed,
-                failed,
-                p50,
-                p95,
-            })
-        }
-        Err(e) => {
-            eprintln!("front door: admin health: {e}");
-            None
-        }
-    }
+    let (completed, failed, p50, p95) = query
+        .fetch_optional(pool)
+        .await?
+        .unwrap_or((0, 0, None, None));
+    Ok(Stats {
+        completed,
+        failed,
+        p50,
+        p95,
+    })
 }
 
 /// `String#humanize` of a kind: the first letter up, underscores as spaces.

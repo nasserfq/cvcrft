@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GET /resumes/:id/generate_pdf where Rust draws the PDF, through the front door with the PDF units
+# GET /resumes/:id/generate_pdf and /api/export_pdf where Rust draws the PDF, through the front door with the PDF units
 # off (Rails answers) and on (Rust answers): the same status, headers, cookies and session
 # (pdf_render/http_check.rb), then the same pages, text runs and positions (pdf_render/compare.rb).
 # The replay cannot check these cases: their PDF bytes differ by design (rust/README.md, CV PDFs).
@@ -36,15 +36,15 @@ start() {
     sleep 1
   done
 }
-start RUST_ANYTHING_UNIT_RESUME_PDF=original RUST_ANYTHING_UNIT_CV_GENERATION_PDF=original
+start RUST_ANYTHING_UNIT_RESUME_PDF=original RUST_ANYTHING_UNIT_CV_GENERATION_PDF=original RUST_ANYTHING_UNIT_EXPORT_PDF=original
 rails_port=$port
 start
 rust_port=$port
-if grep -E "UNIT_RESUME_PDF off" "$dir/front-door-$rust_port.log"; then exit 1; fi
+if grep -E "UNIT_(RESUME|EXPORT)_PDF off" "$dir/front-door-$rust_port.log"; then exit 1; fi
 
 cache="${DATABASE_URL%/}/${CACHE_DATABASE_NAME:-cvcraft_production_cache}"
 ruby rust/fixtures/pdf_render/http_check.rb "$dir/drawn.jsonl" "http://127.0.0.1:$rails_port" \
   "http://127.0.0.1:$rust_port" "$dir/pdfs" "$cache"
 echo "Of these, the front door left to Rails:"
-grep "RESUME_PDF: résumé" "$dir/front-door-$rust_port.log" | sort | uniq -c || echo "  none"
+grep -E "(RESUME|EXPORT)_PDF: résumé" "$dir/front-door-$rust_port.log" | sort | uniq -c || echo "  none"
 bundle exec ruby rust/fixtures/pdf_render/compare.rb "$dir/pdfs/rails" "$dir/pdfs/rust" ${1:+"$1"}

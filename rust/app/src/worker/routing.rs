@@ -19,6 +19,7 @@ pub const CLASSES: &[&str] = &[
     "SendOtpEmailJob",
     "DataRetentionJob",
     "StaleWorkSweeperJob",
+    "SloCheckJob",
     "CvImportJob",
     "LinkedinImportJob",
     "AiTranslationJob",
@@ -26,6 +27,15 @@ pub const CLASSES: &[&str] = &[
     "CvGeneratorJob",
     "CvBuilderPdfJob",
     "Coach::TurnJob",
+    "JobApplications::FetchPostingsJob",
+    "JobApplications::DispatchJob",
+    "JobApplications::MatchJob",
+    "JobApplications::PrepareJob",
+    "JobApplications::QueueJob",
+    "JobApplications::SendJob",
+    "EmailLoadTestJob",
+    "SimultaneousEmailLoadTestJob",
+    "BatchEmailService",
 ];
 
 /// The classes of `CLASSES` that are plain `Sidekiq::Job`s (no ActiveJob wrapper): their payload's
@@ -37,6 +47,7 @@ pub const NATIVE: &[&str] = &[
     "CvAnalysisJob",
     "CvGeneratorJob",
     "CvBuilderPdfJob",
+    "BatchEmailService",
 ];
 
 /// Whether the Rust worker is on: `SEERA_RUST_WORKER=on` (default off).
@@ -147,8 +158,9 @@ mod tests {
         assert_eq!(queue_for("Coach::TurnJob", "coach", &on), "rust_coach");
         assert_eq!(
             queue_for("JobApplications::MatchJob", "default", &on),
-            "default"
+            "rust_default"
         );
+        assert_eq!(queue_for("UnportedJob", "default", &on), "default");
         let original = env(&[
             ("SEERA_RUST_WORKER", "on"),
             ("RUST_ANYTHING_JOB_SEND_OTP_EMAIL_JOB", "original"),

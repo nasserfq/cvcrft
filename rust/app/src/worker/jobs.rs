@@ -1,5 +1,7 @@
 //! The job classes the Rust worker runs, each as its Ruby `perform` does it.
 
+mod load_test;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -16,6 +18,8 @@ use super::translation::TranslationPrompts;
 use super::{Failure, Outcome, email};
 use crate::cv_pdf::Fonts;
 use crate::effects::pg::timestamp;
+use crate::effects::sentry::Sentry;
+use crate::effects::sentry_report::Reporter;
 use crate::rails_session::{ArEncryption, derived_column_keys};
 
 /// What the jobs need.
@@ -46,6 +50,16 @@ pub struct Jobs {
     pub(super) cable: PgPool,
     /// What `Coach::TurnJob` copies from its Ruby files (which must be as ported).
     pub(super) coach_prompts: Result<CoachPrompts, String>,
+    /// Solid Cache's database and `Rails.cache`'s namespace (`RAILS_ENV`), for `SloCheckJob`.
+    pub(super) cache: PgPool,
+    pub(super) cache_namespace: String,
+    /// Sidekiq's Redis, for `SloCheckJob`'s dead set.
+    pub(super) redis: redis::Client,
+    /// Where `SloCheckJob` warns: `Ok(None)` when Sentry sends nothing (as Rails' would not),
+    /// `Err` when Rust cannot tell (the job stays in Rails).
+    pub(super) sentry: Result<Option<Reporter>, String>,
+    /// Seera Apply's settings (`apply`), `Err` when Rust cannot run its jobs as Rails does.
+    pub(super) apply: Result<super::apply::Apply, String>,
 }
 
 /// A class's `sidekiq_retry_in` answer.
@@ -64,6 +78,7 @@ impl Jobs {
         db: PgPool,
         cache: PgPool,
         cable: PgPool,
+        redis: redis::Client,
         env: &impl Fn(&str) -> Option<String>,
     ) -> Self {
         let rails_env = env("RAILS_ENV").unwrap_or_else(|| "development".into());
@@ -72,7 +87,7 @@ impl Jobs {
         Self {
             db,
             ses: Ses::from_credentials(root, &rails_env, env),
-            ai: AiModel::from_env(env, cache),
+            ai: AiModel::from_env(env, cache.clone()),
             encryption,
             cv_import: Import::Cv.load(root),
             linkedin_import: Import::Linkedin.load(root),
@@ -84,6 +99,11 @@ impl Jobs {
             builder: super::builder_pdf::load(root),
             cable,
             coach_prompts: CoachPrompts::load(root, env),
+            cache,
+            cache_namespace: rails_env.clone(),
+            redis,
+            sentry: Sentry::from_env(env).and_then(|sentry| Reporter::from_sentry(&sentry)),
+            apply: super::apply::Apply::load(root, env),
         }
     }
 
@@ -92,6 +112,10 @@ impl Jobs {
         match class {
             "SendOtpEmailJob" => self.ses.as_ref().map(|_| ()).map_err(Clone::clone),
             "DataRetentionJob" | "StaleWorkSweeperJob" => Ok(()),
+            // Every send fails before SES (`load_test`), and the batch job only enqueues.
+            "EmailLoadTestJob" | "BatchEmailService" => Ok(()),
+            "SimultaneousEmailLoadTestJob" => self.ses.as_ref().map(|_| ()).map_err(Clone::clone),
+            "SloCheckJob" => self.sentry.as_ref().map(|_| ()).map_err(Clone::clone),
             "CvImportJob" | "LinkedinImportJob" => {
                 self.ai.as_ref().map_err(Clone::clone)?;
                 self.encryption.as_ref().map_err(Clone::clone)?;
@@ -133,12 +157,21 @@ impl Jobs {
                     .map(|_| ())
                     .map_err(Clone::clone)
             }
+            _ if super::apply::CLASSES.contains(&class) => self.apply_ready(class),
             _ => Err("not ported".into()),
         }
     }
 
     /// `perform(*arguments)` of an ActiveJob class.
-    pub async fn perform(&self, class: &str, arguments: &[Value]) -> Result<Outcome, Failure> {
+    pub async fn perform(
+        &self,
+        class: &str,
+        arguments: &[Value],
+        running: &super::apply::Running,
+    ) -> Result<Outcome, Failure> {
+        if super::apply::CLASSES.contains(&class) {
+            return self.apply_perform(class, arguments, running).await;
+        }
         match (class, arguments) {
             ("SendOtpEmailJob", [Value::Number(id)]) => match id.as_i64() {
                 Some(id) => self.send_otp_email(id).await,
@@ -146,6 +179,12 @@ impl Jobs {
             },
             ("DataRetentionJob", []) => self.data_retention().await,
             ("StaleWorkSweeperJob", []) => self.stale_work_sweeper().await,
+            ("SloCheckJob", []) => self.slo_check().await,
+            ("EmailLoadTestJob", _) => self.email_load_test(arguments, running).await,
+            ("SimultaneousEmailLoadTestJob", _) => {
+                self.simultaneous_email_load_test(arguments, running).await
+            }
+            ("BatchEmailService", _) => self.batch_email_service(arguments, running).await,
             ("CvImportJob" | "LinkedinImportJob", _) => {
                 let kind = Import::from_class(class).expect("an import class");
                 self.import(kind, arguments).await
@@ -205,6 +244,40 @@ impl Jobs {
                 e.class, e.message
             );
         }
+    }
+
+    /// `DeadJobReporter.call(job, exception)` (Sidekiq's death handler): one Sentry error naming
+    /// the class, the queue (as Rails names it, without `rust_`) and the error class; never the
+    /// arguments or the message.
+    pub fn dead_job(&self, job: &serde_json::Map<String, Value>, failure: &Failure) {
+        let Ok(Some(reporter)) = &self.sentry else {
+            return;
+        };
+        let class = job
+            .get("wrapped")
+            .and_then(Value::as_str)
+            .filter(|c| !c.trim().is_empty())
+            .or_else(|| job.get("class").and_then(Value::as_str))
+            .unwrap_or("")
+            .to_string();
+        let queue = job.get("queue").and_then(Value::as_str).unwrap_or("");
+        let queue = queue.strip_prefix(super::routing::PREFIX).unwrap_or(queue);
+        let mut tags = serde_json::Map::new();
+        tags.insert("job_class".into(), Value::from(class.as_str()));
+        tags.insert("queue".into(), Value::from(queue));
+        tags.insert("error_class".into(), Value::from(failure.class.as_str()));
+        reporter.message(
+            "error",
+            &format!("Sidekiq job died: {class}"),
+            &tags,
+            &serde_json::Map::new(),
+            &[
+                "sidekiq-dead-job".to_string(),
+                class.clone(),
+                failure.class.clone(),
+            ],
+            "",
+        );
     }
 
     /// `SendOtpEmailJob#perform(otp_verification_id)`: the code only while it is still `valid`

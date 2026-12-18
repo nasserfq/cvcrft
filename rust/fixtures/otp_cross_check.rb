@@ -3,8 +3,8 @@
 # The email code, Rails and Rust in turn (rust/README.md, Sign-in): a front door is running at
 # FRONT_DOOR_URL (rust/fixtures/otp-cross-check starts one), and this script, run by
 # `rust/rails-server --runner`, posts the login forms through it, sending each request to Rust or
-# to Rails on purpose: a `Sentry-Trace` header keeps send_otp in Rails, an `analytics_consent`
-# cookie keeps verify_otp in Rails. Then it checks, with Rails' own code:
+# to Rails on purpose: an `X-HTTP-Method-Override: POST` header keeps either form in Rails. Then it
+# checks, with Rails' own code:
 #
 #   A. A code Rust sent: one pending OtpVerification, the job Rust queued runs in Rails' worker
 #      (Sidekiq::ActiveJob::Wrapper) and mails that code to that address, and Rails signs in with it.
@@ -17,8 +17,7 @@
 #      gives for their trace id (a new trace, the sampler's decision, the head baggage), sampled
 #      and sampled out (`oha/`); Rails' worker, through sentry-sidekiq's server middleware,
 #      continues Rust's trace and mails the code; Rails' own job names the controller span of the
-#      request transaction Rails sent, and Rust sent none for its request. A `baggage` header with
-#      no Sentry item keeps send_otp in Rails without touching the trace.
+#      request transaction Rails sent, and Rust sent none for its request.
 #
 # Everything it writes is under @cross.otp.rust.test and TEST-NET-2 addresses, removed first.
 require "net/http"
@@ -26,9 +25,9 @@ require "net/http"
 module OtpCrossCheck
   DOMAIN = "cross.otp.rust.test"
   IPS = %w[198.51.100.201 198.51.100.202 198.51.100.203 198.51.100.204 198.51.100.205 198.51.100.206].freeze
-  RAILS_TRACE = { "Sentry-Trace" => "0123456789abcdef0123456789abcdef-0123456789abcdef" }.freeze
-  RAILS_VERIFY = "analytics_consent=granted"
-  RAILS_BAGGAGE = { "Baggage" => "other=1" }.freeze
+  # `X-HTTP-Method-Override: POST` keeps a request in Rails (the front door's writes leave every
+  # override to Rails; Rack::MethodOverride reads it as the POST it is) without touching the trace.
+  RAILS = { "X-HTTP-Method-Override" => "POST" }.freeze
   LOAD_TEST = "oha/1.4.5"
 
   module_function
@@ -84,7 +83,7 @@ module OtpCrossCheck
           "A: the worker's mail"
 
     cookie = follow(res)
-    res = post("/auth/verify_otp", "#{cookie}; #{RAILS_VERIFY}", { authenticity_token: token, email: email, otp_code: otp.otp_code, privacy_consent: "1" }, ip: IPS[0])
+    res = post("/auth/verify_otp", cookie, { authenticity_token: token, email: email, otp_code: otp.otp_code, privacy_consent: "1" }, ip: IPS[0], headers: RAILS)
     check res.code == "302" && res["Location"].end_with?("/resumes/new"), "A: Rails signs in with Rust's code: #{res.code} #{res["Location"]}"
     check otp.reload.verified && User.find_by(email: email)&.privacy_policy_version == PrivacyPolicy::VERSION, "A: consumed, user with consent"
   end
@@ -94,7 +93,7 @@ module OtpCrossCheck
     email = "b@#{DOMAIN}"
     cookie, token = login_page
     before = read_session_cookie(cookie)
-    res = post("/auth/send_otp", cookie, { authenticity_token: token, email: email, privacy_consent: "1" }, ip: IPS[1], headers: RAILS_TRACE)
+    res = post("/auth/send_otp", cookie, { authenticity_token: token, email: email, privacy_consent: "1" }, ip: IPS[1], headers: RAILS)
     check res.code == "302" && read_session(res)["flash"], "B: Rails' send"
     cookie = follow(res)
     code = OtpVerification.valid.where(email: email).sole.otp_code
@@ -120,16 +119,16 @@ module OtpCrossCheck
     ip = IPS[2]
     send = ->(n, headers = {}) { post("/auth/send_otp", cookie, { authenticity_token: token, email: "c#{n}@#{DOMAIN}", privacy_consent: "1" }, ip: ip, headers: headers) }
     send.(1)
-    send.(2, RAILS_TRACE)
+    send.(2, RAILS)
     send.(3)
-    send.(4, RAILS_TRACE)
+    send.(4, RAILS)
     count = Rails.cache.read("rate-limit:auth:otp-send-ip:#{ip}")
     check count == 4, "C: Rails reads #{count.inspect}, not 4"
     check send.(5)["Location"].include?("otp_sent=true"), "C: the fifth is sent"
     res = send.(6)
     check res["Location"].end_with?("/login"), "C: Rust refuses the sixth: #{res["Location"]}"
     check Rails.cache.read("rate-limit:auth:otp-send-ip:#{ip}") == 6, "C: Rails reads 6"
-    check send.(7, RAILS_TRACE)["Location"].end_with?("/login"), "C: Rails refuses the seventh"
+    check send.(7, RAILS)["Location"].end_with?("/login"), "C: Rails refuses the seventh"
   end
 
   # D. One attempt count for both.
@@ -139,8 +138,8 @@ module OtpCrossCheck
     wrong = code == "000000" ? "111111" : "000000"
     cookie, token = login_page
     guess = lambda do |otp_code, rails: false|
-      post("/auth/verify_otp", rails ? "#{cookie}; #{RAILS_VERIFY}" : cookie,
-           { authenticity_token: token, email: email, otp_code: otp_code }, ip: IPS[3])
+      post("/auth/verify_otp", cookie, { authenticity_token: token, email: email, otp_code: otp_code },
+           ip: IPS[3], headers: rails ? RAILS : {})
     end
     guess.(wrong)
     guess.(wrong, rails: true)
@@ -166,9 +165,9 @@ module OtpCrossCheck
       queued_jobs.find { |j| j.dig("args", 0, "arguments") == [ id ] } or check(false, "E: no job for #{name}")
     end
     rust = send.("e1", {})
-    rails = send.("e2", RAILS_BAGGAGE)
+    rails = send.("e2", RAILS)
     rust_out = send.("e3", { "User-Agent" => LOAD_TEST })
-    rails_out = send.("e4", RAILS_BAGGAGE.merge("User-Agent" => LOAD_TEST))
+    rails_out = send.("e4", RAILS.merge("User-Agent" => LOAD_TEST))
     check_trace_headers(rust, nil, "E: Rust, sampled")
     check_trace_headers(rails, nil, "E: Rails, sampled")
     check_trace_headers(rust_out, LOAD_TEST, "E: Rust, sampled out")

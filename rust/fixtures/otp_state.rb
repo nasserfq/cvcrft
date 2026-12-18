@@ -10,7 +10,8 @@
 #
 # Reads DATABASE_URL (postgres://USER:PASSWORD@HOST:PORT), DATABASE_NAME (cvcraft_rust_record or a
 # cvcraft_rust_record_<suffix> copy; anything else is refused) and REDIS_URL (redis://HOST:PORT/DB).
-# Touches only users and codes under @otp.rust.test, the cache's `production:rate-limit:auth:`
+# Touches only users and codes under @otp.rust.test (the test login's account too), the cache's
+# `production:rate-limit:auth:` and `production:rate-limit:test_logins:`
 # entries (CACHE_DATABASE_NAME, default cvcraft_production_cache) and SendOtpEmailJob jobs in the
 # `default` queue. Checkouts recording side by side: give each its own REDIS_URL database and its own
 # CACHE_DATABASE_NAME (another checkout's seed.rb clears the whole shared cache mid-run).
@@ -29,6 +30,10 @@ module OtpState
   EXISTING_USER_ID = 3_000_000_701
   # A visitor who has used up the verify limit (20 in 10 minutes) when the recording starts.
   VERIFY_LIMITED_IP = "198.51.100.30"
+  # The test login's visitor already at its limit (seed.rb's TEST_LOGIN_LIMITED_IP).
+  TEST_LOGIN_LIMITED_IP = "198.51.100.70"
+  # The rate-limit entries the email code and the test login write.
+  RATE_LIMITS = "(key LIKE 'production:rate-limit:auth:%'::bytea OR key LIKE 'production:rate-limit:test_logins:%'::bytea)"
   # Codes the verify cases post, by email (`<name>@otp.rust.test`): [code, failed attempts, state].
   CODES = {
     "new" => [ "123456", 0, :pending ],
@@ -78,13 +83,18 @@ module OtpState
     sql << "COMMIT;\n"
     psql(database, sql)
 
-    key = "production:rate-limit:auth:otp-verify-ip:#{VERIFY_LIMITED_IP}"
-    value = "\x00\x11".b + [ 1, now.to_f + 600, -1 ].pack("CEl<") + Marshal.dump(20)
+    # A visitor at each limit: the code check's 20 and the test login's 5 (seed.rb's test-login cases).
+    limited = { "production:rate-limit:auth:otp-verify-ip:#{VERIFY_LIMITED_IP}" => 20,
+                "production:rate-limit:test_logins:test-login-ip:#{TEST_LOGIN_LIMITED_IP}" => 5 }
+    inserts = limited.map do |key, count|
+      value = "\x00\x11".b + [ 1, now.to_f + 600, -1 ].pack("CEl<") + Marshal.dump(count)
+      "INSERT INTO solid_cache_entries (key, value, key_hash, byte_size, created_at) " \
+        "VALUES ('\\x#{key.unpack1("H*")}', '\\x#{value.unpack1("H*")}', #{key_hash(key)}, #{key.bytesize + value.bytesize + 140}, CURRENT_TIMESTAMP);"
+    end
     psql(cache_database, <<~SQL)
       BEGIN;
-      DELETE FROM solid_cache_entries WHERE key LIKE 'production:rate-limit:auth:%'::bytea;
-      INSERT INTO solid_cache_entries (key, value, key_hash, byte_size, created_at)
-        VALUES ('\\x#{key.unpack1("H*")}', '\\x#{value.unpack1("H*")}', #{key_hash(key)}, #{key.bytesize + value.bytesize + 140}, CURRENT_TIMESTAMP);
+      DELETE FROM solid_cache_entries WHERE #{RATE_LIMITS};
+      #{inserts.join("\n")}
       COMMIT;
     SQL
 
@@ -109,8 +119,9 @@ module OtpState
     SQL
     out << "codes:"
     fixtures = CODES.values.map(&:first)
+    # The code's lifetime, not `expires_at > now()`: a slow replay outlives a 10-minute code.
     psql(database, <<~SQL).each_line do |line|
-      SELECT email, otp_code, failed_attempts, verified, expires_at > now() AT TIME ZONE 'UTC',
+      SELECT email, otp_code, failed_attempts, verified,
              round(extract(epoch FROM expires_at - created_at)), created_at = updated_at
       FROM otp_verifications WHERE email LIKE '%@#{DOMAIN}' ORDER BY email, created_at
     SQL
@@ -121,7 +132,7 @@ module OtpState
     out << "rate limits:"
     psql(cache_database, <<~SQL).each_line do |line|
       SELECT encode(key, 'hex'), encode(value, 'hex'), key_hash, byte_size
-      FROM solid_cache_entries WHERE key LIKE 'production:rate-limit:auth:%'::bytea ORDER BY key
+      FROM solid_cache_entries WHERE #{RATE_LIMITS} ORDER BY key
     SQL
       key_hex, hex, hash, size = line.chomp.split("|")
       key = [ key_hex ].pack("H*").force_encoding(Encoding::UTF_8)

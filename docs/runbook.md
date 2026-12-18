@@ -27,6 +27,10 @@ route Rust answers: add `RUST_ANYTHING_UNIT_<NAME>: original` (names in `rust/RE
 `config/deploy.yml` and Deploy. The whole front door: `SEERA_FRONT_DOOR: "off"` there instead; Rails then
 starts exactly as before it.
 
+**Boot fails with `seera migrate:` lines** (only with `SEERA_MIGRATE: rust` in `env.clear`). Remove it and
+Deploy: Rails' `db:prepare` takes over. "Rails migrations have not run" means a db/migrate file is new: Rails
+must run it.
+
 **`/up` says redis or database is down** (often after a netcup reboot). Mac:
 
 ```
@@ -70,6 +74,10 @@ billing, the coach and Seera Apply, with normal quotas and credits.
 | AI jobs completed vs failed (24 h, at least 20 finished) | 98% | `/admin/health`; `SloCheckJob` reports to Sentry hourly when below |
 
 When an SLO is missed two weeks running, fix reliability before new features.
+
+Recurring jobs (config/schedule.yml) run from sidekiq-cron, or from the Rust worker when `SEERA_RUST_CRON=on`
+(worker logs `worker: cron: <name> ... to <queue>` per run). A run missing: check that variable and
+`SEERA_RUST_WORKER`, then the `cron_job:default:<name>:enqueued` set in Redis (docs/state-machines.md).
 
 ## 4. After an incident
 

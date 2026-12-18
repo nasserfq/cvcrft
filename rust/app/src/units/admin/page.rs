@@ -19,10 +19,11 @@ pub enum Kind {
     BelongsTo,
     HasMany,
     UserDetail,
+    Boolean,
 }
 
 impl Kind {
-    fn html_class(self) -> &'static str {
+    pub fn html_class(self) -> &'static str {
         match self {
             Kind::Number => "number",
             Kind::String => "string",
@@ -32,6 +33,7 @@ impl Kind {
             Kind::BelongsTo => "belongs-to",
             Kind::HasMany => "has-many",
             Kind::UserDetail => "user-detail-field",
+            Kind::Boolean => "boolean",
         }
     }
 }
@@ -442,6 +444,9 @@ pub struct Layout<'a> {
     pub active: &'a str,
     /// `content_for(:title)` as captured.
     pub title: &'a str,
+    /// The flash the page shows (`_flashes.html.erb`), in order: `(key, text)`, the text as is
+    /// (`html_safe`).
+    pub flash: &'a [(String, String)],
 }
 
 /// `layouts/administrate/application.html.erb` around `main` (the action's view, after the empty
@@ -458,6 +463,17 @@ pub fn layout(page: &Layout, main: &str) -> String {
             "    <a class=\"navigation__link navigation__link--{state}\" href=\"{path}\">{name}</a>\n"
         ));
     }
+    let mut flashes = String::new();
+    if !page.flash.is_empty() {
+        flashes.push_str("\n  <div class=\"flashes\">\n");
+        for (key, text) in page.flash {
+            flashes.push_str(&format!(
+                "      <div class=\"flash flash-{}\">{text}</div>\n",
+                html_escape(key)
+            ));
+        }
+        flashes.push_str("  </div>");
+    }
     let health = if page.active == "health" {
         "active"
     } else {
@@ -473,7 +489,7 @@ pub fn layout(page: &Layout, main: &str) -> String {
          <a class=\"button button--alt button--nav\" href=\"{root}\">Back to app</a>\n\n{nav}\n  \
          <a class=\"navigation__link navigation__link--inactive\" href=\"/admin/email_load_test\">Email load test</a>\n  \
          <a class=\"navigation__link navigation__link--{health}\" href=\"/admin/health\">Health</a>\n</nav>\n\n    \
-         <main class=\"main-content\">\n      \n      {main}\n    </main>\n  </div>\n</body>\n</html>\n",
+         <main class=\"main-content\">\n      {flashes}\n      {main}\n    </main>\n  </div>\n</body>\n</html>\n",
         title = html_escape(page.title),
         css = html_escape(page.stylesheet),
         token = html_escape(page.csrf_token),

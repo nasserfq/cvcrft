@@ -1,0 +1,24 @@
+{# new.html.erb's content_for :head. #}
+  <meta name="turbo-visit-control" content="reload">
+  {{ pdf_preview_tag | safe }}
+  {{ cv_generation_tag | safe }}
+  <style>
+    .line-clamp-3 {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .pdf-viewer {
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: #ffffff;
+    }
+    .pdf-preview-frame {
+      width: 100%;
+      height: 100%;
+      border: none;
+      margin: 0;
+    }
+  </style>

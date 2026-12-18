@@ -26,11 +26,12 @@ use serde_json::{Map, Value as Json};
 
 use super::html::{self, Visit};
 use super::multipart;
+use crate::effects::posthog::{Analytics, RequestFacts};
 use crate::headers;
 use crate::rails_session::{self, Keys, WardenUser};
 
 /// The largest body a unit reads, as the proxy does.
-const MAX_BODY: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_BODY: usize = 64 * 1024 * 1024;
 
 /// A signed-in write Rust may answer, read as Rails reads it.
 pub struct Write {
@@ -42,8 +43,8 @@ pub struct Write {
     pub method: Method,
     /// `request.base_url`, for `redirect_to`'s absolute `Location`.
     pub base_url: String,
-    /// `cookies[:analytics_consent] == "granted"`: `track_event` would send the event to PostHog.
-    pub analytics_consent: bool,
+    /// `analytics_consent?`, and what `track_event` sends to PostHog (`effects::posthog`).
+    pub analytics: Analytics,
     /// The body was JSON: Rails' ParamsWrapper also wraps its keys under the controller's name.
     pub json_body: bool,
     /// The file a `multipart/form-data` body sent (`read_upload` only): `params[upload.name]`.
@@ -193,22 +194,35 @@ fn write(
     if !skipped && verified != Ok(true) {
         return None;
     }
-    let analytics_consent =
-        rails_session::request_cookie(headers, "analytics_consent").as_deref() == Some("granted");
+    let peer = parts
+        .extensions
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|info| info.0.ip());
+    let analytics = Analytics::read(&RequestFacts {
+        headers,
+        method: method.as_str(),
+        path: parts.uri.path(),
+        query: parts.uri.query(),
+        base_url: &base_url,
+        peer,
+    });
     Some(Write {
         visit,
         user,
         params,
         method,
         base_url,
-        analytics_consent,
+        analytics,
         json_body: !form && !body.is_empty(),
         upload,
     })
 }
 
 /// A header sent at most once: `Some(None)` when absent, `None` when repeated.
-fn one(headers: &HeaderMap, name: header::HeaderName) -> Option<Option<&header::HeaderValue>> {
+pub(crate) fn one(
+    headers: &HeaderMap,
+    name: header::HeaderName,
+) -> Option<Option<&header::HeaderValue>> {
     let mut values = headers.get_all(name).iter();
     match (values.next(), values.next()) {
         (Some(_), Some(_)) => None,
@@ -218,7 +232,7 @@ fn one(headers: &HeaderMap, name: header::HeaderName) -> Option<Option<&header::
 
 /// The body's media type, lower case without parameters (`charset`); `Some(None)` when there is
 /// no `Content-Type`, `None` when it is repeated or not text.
-fn content_type(headers: &HeaderMap) -> Option<Option<String>> {
+pub(crate) fn content_type(headers: &HeaderMap) -> Option<Option<String>> {
     Some(match one(headers, header::CONTENT_TYPE)? {
         None => None,
         Some(value) => {
