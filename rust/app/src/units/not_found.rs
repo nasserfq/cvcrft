@@ -8,6 +8,9 @@
 //! HSTS, the request id and runtime, no cookie. A request whose format is JSON (`Accept:
 //! application/json`, or a path ending in `.json`) gets PublicExceptions' JSON instead.
 //!
+//! A GET or HEAD for a file in public/ (the built assets, icons, previews) gets the file first, as
+//! ActionDispatch::Static sends it (`units::public_files`); a missing one gets the 404.
+//!
 //! In that mode a unit that would hand a request to Rails (`original::proxy`) gets 503: there is
 //! no Rails to answer it. Both ask `sign_in` first: a signed-out visit to a route behind
 //! `authenticate_user!` gets Rails' login redirect.
@@ -35,9 +38,16 @@ pub fn no_original() -> bool {
 /// PublicExceptions' JSON for a 404 (`{ status:, error: }.to_json`).
 const JSON_BODY: &str = r#"{"status":404,"error":"Not Found"}"#;
 
-/// The fallback in `SEERA_ORIGINAL=none` mode. Without the pages (public/ unreadable) it still
-/// answers 404, with an empty body.
+/// The fallback in `SEERA_ORIGINAL=none` mode: a file in public/ as ActionDispatch::Static sends
+/// it (`public_files`), else the 404. Without the pages (public/ unreadable) it still answers 404,
+/// with an empty body.
 pub async fn serve(pages: Option<Arc<NotFoundPages>>, req: Request) -> Response {
+    // ActionDispatch::Static runs before the routes (and so before `authenticate_user!`).
+    if let Some(response) =
+        super::public_files::serve(std::path::Path::new(crate::original::ROOT), &req)
+    {
+        return response;
+    }
     // A route Rails has behind `authenticate_user!` but no unit claims: a signed-out visitor
     // still gets Rails' login redirect.
     if let Some(response) = crate::sign_in::answer(&req) {

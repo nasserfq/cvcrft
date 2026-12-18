@@ -122,6 +122,25 @@ impl Flag {
         let email = email.to_ascii_lowercase();
         Some(!self.testers.iter().any(|t| t.to_ascii_lowercase() == email))
     }
+
+    /// `enabled_for?(user)` decided for every email, for the front door without Rails
+    /// (`html::public`): where `off_for` is unsure, Ruby's `downcase` is taken as Unicode
+    /// lowercasing, and `split(",")` drops the empty entries at the end as Ruby does.
+    pub fn on_for(&self, email: &str) -> bool {
+        if let Some(off) = self.off_for(email) {
+            return !off;
+        }
+        let email = email.to_lowercase();
+        let test_user = self
+            .test_user
+            .as_ref()
+            .is_some_and(|test_user| ruby_strip(&email) == test_user.to_lowercase());
+        let mut testers: Vec<String> = self.testers.iter().map(|t| t.to_lowercase()).collect();
+        while testers.last().is_some_and(String::is_empty) {
+            testers.pop();
+        }
+        test_user || testers.contains(&email)
+    }
 }
 
 /// What new.html.erb prints of the résumé: `@resume.to_json(only: [...])`, its

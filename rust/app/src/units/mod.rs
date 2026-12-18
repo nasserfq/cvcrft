@@ -39,6 +39,7 @@ pub mod not_found;
 pub mod otp;
 pub mod pages;
 pub mod posthog_proxy;
+pub mod public_files;
 pub mod resume_ats;
 pub mod resume_drafts;
 pub mod resume_edit;
@@ -121,10 +122,35 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         site.get_or_insert_with(|| Site::load(root).map(Arc::new))
             .clone()
     };
+    // One read-only pool for every unit that reads the database (it connects on first use).
+    let db = crate::rails_session::PgUsers::from_env();
+    // With no Rails behind the front door (`SEERA_ORIGINAL=none`), the public pages answer the
+    // visits they would hand to Rails (`html::public`).
+    let door = if not_found::no_original() {
+        let loaded = site().and_then(|site| {
+            html::public::Door::load(
+                root,
+                site,
+                db.clone(),
+                crate::rails_session::PgUsers::writer_from_env(),
+                billing::Ledger::from_env(|name| std::env::var(name).ok()).ok(),
+                |name| std::env::var(name).ok(),
+            )
+        });
+        match loaded {
+            Ok(door) => Some(Arc::new(door)),
+            Err(why) => {
+                eprintln!("front door: public pages without Rails off: {why}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     if on(pages::SWITCH) {
         match site().and_then(|site| pages::Pages::load(root, site)) {
             Ok(pages) => {
-                let pages = Arc::new(pages);
+                let pages = Arc::new(pages.with_door(door.clone()));
                 for path in pages::PATHS {
                     let pages = pages.clone();
                     router =
@@ -137,7 +163,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     if on(seo::SWITCH) {
         match site().and_then(|site| seo::Seo::load(root, site)) {
             Ok(seo) => {
-                let seo = Arc::new(seo);
+                let seo = Arc::new(seo.with_door(door.clone()));
                 for path in seo::PATHS {
                     let seo = seo.clone();
                     router = router.route(path, any(move |state, req| seo::serve(seo, state, req)));
@@ -160,15 +186,13 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", login::SWITCH),
         }
     }
-    // One read-only pool for every unit that reads the database (it connects on first use).
-    let db = crate::rails_session::PgUsers::from_env();
     if on(home::SWITCH) {
         let users = db.clone();
         match site()
             .and_then(|site| home::Home::load(root, site, users, |name| std::env::var(name).ok()))
         {
             Ok(home) => {
-                let home = Arc::new(home);
+                let home = Arc::new(home.with_door(door.clone()));
                 router = router.route(
                     home::PATH,
                     any(move |state, req| home::serve(home.clone(), state, req)),
