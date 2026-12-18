@@ -7,8 +7,7 @@ module OtpUser
   # code is used up.
   def find_or_create_otp_user(email)
     User.find_or_create_by!(email: email) do |u|
-      u.password = SecureRandom.hex(16) # Random password since we're using OTP
-      u.password_confirmation = u.password
+      u.assign_unused_password
       u.name = otp_sign_up_name(email)
     end
   rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid

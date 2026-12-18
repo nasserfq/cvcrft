@@ -29,6 +29,7 @@ use minijinja::Value;
 use serde_json::{Map, Value as Json};
 use yaml_rust2::{Yaml, YamlLoader};
 
+use super::html::assets::Sentry;
 use super::html::i18n::yaml11_differs;
 use super::html::views::ruby_strip;
 use super::html::{Site, Visit};
@@ -56,6 +57,8 @@ pub struct Seo {
     job_titles: Vec<Json>,
     /// public/404.html, as PublicExceptions sends it.
     not_found: super::html::NotFoundPages,
+    /// layouts/_sentry, printed after the stylesheet.
+    sentry: Option<Sentry>,
 }
 
 /// What a path asks for.
@@ -66,6 +69,19 @@ enum Route<'a> {
     CvTemplateLocation { city: &'a str, job: &'a str },
     CitiesIndex,
     CityJobs(&'a str),
+}
+
+impl Route<'_> {
+    /// `ControllerClass#action`, for Sentry's meta tag.
+    fn action(&self) -> &'static str {
+        match self {
+            Route::CvTemplatesIndex => "SeoController#cv_templates_index",
+            Route::CvTemplate(_) => "SeoController#cv_template",
+            Route::CvTemplateLocation { .. } => "SeoController#cv_template_location",
+            Route::CitiesIndex => "SeoController#cities_index",
+            Route::CityJobs(_) => "SeoController#city_jobs",
+        }
+    }
 }
 
 impl Seo {
@@ -101,6 +117,7 @@ impl Seo {
         };
         let not_found = super::html::NotFoundPages::load(root)?;
         let seo = Self {
+            sentry: site.sentry()?,
             site,
             categories: list("categories")?,
             cities: list("cities")?,
@@ -131,6 +148,10 @@ impl Seo {
     pub fn answer(&self, req: &Request) -> Option<Response> {
         let route = route(req.uri().path())?;
         let visit = Visit::read(req, self.site.keys())?;
+        let sentry = self
+            .sentry
+            .as_ref()
+            .map(|sentry| sentry.context(route.action()));
         let page = match route {
             Route::CvTemplatesIndex => Some(self.cv_templates_index()),
             Route::CvTemplate(slug) => self.cv_template(slug, visit.locale),
@@ -146,10 +167,14 @@ impl Seo {
         let body = self
             .site
             .views
-            .render(template, visit.context(page))
+            .render(
+                template,
+                visit.context(minijinja::context! { sentry, ..page }),
+            )
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
             .ok()?;
-        visit.respond(&self.site, body, CACHE_CONTROL, true)
+        let link = self.site.page_link(true, self.sentry.as_ref());
+        visit.respond(&self.site, body, CACHE_CONTROL, link)
     }
 
     fn job(&self, slug: &str) -> Option<&Json> {
@@ -573,5 +598,41 @@ mod tests {
         assert!(doc("a: yes").is_err());
         assert!(doc("a: 10").is_err());
         assert!(doc("a: 2026-01-01").is_err());
+    }
+
+    #[test]
+    fn sentry_after_the_stylesheet_and_in_the_link_header() {
+        let site = Arc::new(Site::for_tests_with_sentry(SECRET, Sentry::for_tests()));
+        let seo = Seo::load(Path::new(original::ROOT), site.clone()).expect("seo");
+        let link = format!(
+            "{},{}",
+            site.views.preload_link,
+            Sentry::for_tests().monitoring.link
+        );
+        for (target, route) in [
+            ("/cv-templates", "SeoController#cv_templates_index"),
+            (
+                "/cv-templates/software-engineer",
+                "SeoController#cv_template",
+            ),
+            (
+                "/cv-templates/riyadh/software-engineer",
+                "SeoController#cv_template_location",
+            ),
+            ("/jobs", "SeoController#cities_index"),
+            ("/jobs/riyadh", "SeoController#city_jobs"),
+        ] {
+            let response = seo
+                .answer(&request(Method::GET, target, &[]))
+                .expect("an answer");
+            assert_eq!(response.status(), StatusCode::OK, "{target}");
+            assert_eq!(response.headers()["link"], link.as_str(), "{target}");
+            let block = Sentry::block_for_tests(route);
+            let page = body(response);
+            assert!(
+                page.contains(&format!("data-turbo-track=\"reload\" />\n{block}")),
+                "{target}: {page}"
+            );
+        }
     }
 }

@@ -105,15 +105,7 @@
     {# Includes all stylesheet files in app/assets/stylesheets #}
     {{ stylesheet_link_tag("application", {"data-turbo-track": "reload"}) }}
     {{ javascript_importmap_tags }}
-    {# Rails.env.production? holds wherever the front door runs. #}
-    {% if sentry %}
-      <meta name="sentry-dsn" content="{{ sentry.dsn }}">
-      <meta name="sentry-route" content="{{ sentry.route }}">
-      {% if sentry.release %}
-        <meta name="sentry-release" content="{{ sentry.release }}">
-      {% endif %}
-      {{ sentry.monitoring_tag }}
-    {% endif %}
+{% include "layouts/_sentry.html" %}
     <!--
       If using a TypeScript entrypoint file:
         vite_typescript_tag 'application'

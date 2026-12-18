@@ -68,6 +68,16 @@ class User < ApplicationRecord
     update_columns(privacy_accepted_at: Time.current, privacy_policy_version: PrivacyPolicy::VERSION)
   end
 
+  # Sign-in is only by email code or a social provider, so nobody ever types
+  # this password: hash it at bcrypt's minimum cost instead of Devise's 12
+  # (~400ms per sign-up). Setting @password directly skips Devise's
+  # `password=`, which would hash at cost 12; validatable still sees both.
+  def assign_unused_password
+    @password = SecureRandom.hex(16)
+    self.password_confirmation = @password
+    self.encrypted_password = BCrypt::Password.create(@password, cost: BCrypt::Engine::MIN_COST)
+  end
+
   def usage_limits
     @usage_limits ||= UserUsageLimits.new(self)
   end

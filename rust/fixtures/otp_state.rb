@@ -113,7 +113,7 @@ module OtpState
       SELECT email, name, locale, privacy_policy_version,
              privacy_accepted_at IS NOT NULL, created_at = updated_at,
              CASE WHEN encrypted_password = '#{PASSWORD}' THEN 'fixture'
-                  WHEN encrypted_password ~ '^\\$2a\\$12\\$[./A-Za-z0-9]{53}$' THEN 'bcrypt-12' ELSE encrypted_password END,
+                  WHEN encrypted_password ~ '^\\$2a\\$04\\$[./A-Za-z0-9]{53}$' THEN 'bcrypt-4' ELSE encrypted_password END,
              remember_created_at IS NULL, credit_balance
       FROM users WHERE email LIKE '%@#{DOMAIN}' ORDER BY email
     SQL

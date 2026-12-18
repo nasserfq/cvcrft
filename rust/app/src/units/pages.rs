@@ -13,6 +13,7 @@ use std::sync::Arc;
 use axum::extract::{Request, State};
 use axum::response::Response;
 
+use super::html::assets::Sentry;
 use super::html::{Site, Visit};
 use crate::original::{self, Original};
 
@@ -30,6 +31,8 @@ pub struct Pages {
     policy_version: String,
     /// `PrivacyPolicy.last_updated.strftime("%d/%m/%Y")`.
     last_updated: String,
+    /// layouts/_sentry, printed after the stylesheet.
+    sentry: Option<Sentry>,
 }
 
 impl Pages {
@@ -44,6 +47,7 @@ impl Pages {
         let (month, day) = (&rest[1..3], &rest[4..6]);
         let last_updated = format!("{day}/{month}/{year}");
         Ok(Self {
+            sentry: site.sentry()?,
             site,
             policy_version,
             last_updated,
@@ -52,15 +56,16 @@ impl Pages {
 
     /// The page, or `None` when Rails should answer.
     pub fn answer(&self, req: &Request) -> Option<Response> {
-        let template = match req.uri().path() {
-            "/privacy" => "pages/privacy.html",
-            "/terms" => "pages/terms.html",
+        let (template, route) = match req.uri().path() {
+            "/privacy" => ("pages/privacy.html", "PagesController#privacy"),
+            "/terms" => ("pages/terms.html", "PagesController#terms"),
             _ => return None,
         };
         let visit = Visit::read(req, self.site.keys())?;
         let context = visit.context(minijinja::context! {
             privacy_version => &self.policy_version,
             privacy_last_updated => &self.last_updated,
+            sentry => self.sentry.as_ref().map(|sentry| sentry.context(route)),
         });
         let body = self
             .site
@@ -68,7 +73,8 @@ impl Pages {
             .render(template, context)
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
             .ok()?;
-        visit.respond(&self.site, body, CACHE_CONTROL, true)
+        let link = self.site.page_link(true, self.sentry.as_ref());
+        visit.respond(&self.site, body, CACHE_CONTROL, link)
     }
 }
 
@@ -335,5 +341,36 @@ mod tests {
             "/privacy?utm_source=x",
             &[("cookie", "_ga=1; locale=en")]
         ));
+    }
+
+    #[test]
+    fn sentry_after_the_stylesheet_and_in_the_link_header() {
+        let site = Arc::new(Site::for_tests_with_sentry(SECRET, Sentry::for_tests()));
+        let pages = Pages::load(Path::new(original::ROOT), site.clone()).expect("pages");
+        let link = format!(
+            "{},{}",
+            site.views.preload_link,
+            Sentry::for_tests().monitoring.link
+        );
+        for (target, route) in [
+            ("/privacy", "PagesController#privacy"),
+            ("/terms", "PagesController#terms"),
+        ] {
+            let response = pages
+                .answer(&request(Method::GET, target, &[]))
+                .expect("an answer");
+            assert_eq!(response.headers()["link"], link.as_str());
+            let body = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .expect("a runtime")
+                .block_on(axum::body::to_bytes(response.into_body(), usize::MAX))
+                .expect("the body");
+            let body = String::from_utf8(body.to_vec()).expect("UTF-8");
+            let block = Sentry::block_for_tests(route);
+            assert!(
+                body.contains(&format!("data-turbo-track=\"reload\" />\n{block}")),
+                "{body}"
+            );
+        }
     }
 }

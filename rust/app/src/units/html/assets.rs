@@ -402,6 +402,48 @@ impl Sentry {
             monitoring: vite.javascript_tag("entrypoints/monitoring.js")?,
         }))
     }
+
+    /// `load` for the pages with no other use for Vite (home, login, privacy, terms, SEO): Vite's
+    /// manifest is read only when `SENTRY_DSN` is set.
+    pub fn from_env(root: &Path, vars: &[(String, String)]) -> Result<Option<Self>, String> {
+        let var = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
+        if var("SENTRY_DSN").is_none_or(|dsn| dsn.chars().all(char::is_whitespace)) {
+            return Ok(None);
+        }
+        Self::load(&Vite::load(root, vars)?, var)
+    }
+
+    /// A DSN, a release and a monitoring entry with one import, for the page units' tests.
+    #[cfg(test)]
+    pub fn for_tests() -> Self {
+        Self {
+            dsn: "https://key@o1.ingest.example/2".into(),
+            release: Some("v1&2".into()),
+            monitoring: ViteTag {
+                html: "<script src=\"/vite/assets/monitoring-N.js\" crossorigin=\"anonymous\" type=\"module\"></script><link rel=\"modulepreload\" href=\"/vite/assets/p.js\" as=\"script\" crossorigin=\"anonymous\">".into(),
+                link: "</vite/assets/monitoring-N.js>; rel=modulepreload; as=script; crossorigin=anonymous; nopush".into(),
+            },
+        }
+    }
+
+    /// The block layouts/_sentry prints for `route` with `for_tests`' settings.
+    #[cfg(test)]
+    pub fn block_for_tests(route: &str) -> String {
+        format!(
+            "    <meta name=\"sentry-dsn\" content=\"https://key@o1.ingest.example/2\">\n    <meta name=\"sentry-route\" content=\"{route}\">\n      <meta name=\"sentry-release\" content=\"v1&amp;2\">\n    {}\n",
+            Self::for_tests().monitoring.html
+        )
+    }
+
+    /// What layouts/_sentry.html reads as `sentry`, for `route` (`ControllerClass#action`).
+    pub fn context(&self, route: &str) -> minijinja::Value {
+        minijinja::context! {
+            dsn => &self.dsn,
+            route => route,
+            release => &self.release,
+            monitoring_tag => minijinja::Value::from_safe_string(self.monitoring.html.clone()),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,9 @@
+{# Rails.env.production? holds wherever the front door runs. #}
+{% if sentry %}
+    <meta name="sentry-dsn" content="{{ sentry.dsn }}">
+    <meta name="sentry-route" content="{{ sentry.route }}">
+    {% if sentry.release %}
+      <meta name="sentry-release" content="{{ sentry.release }}">
+    {% endif %}
+    {{ sentry.monitoring_tag }}
+{% endif %}

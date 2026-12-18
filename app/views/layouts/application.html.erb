@@ -99,14 +99,7 @@
     <%# Includes all stylesheet files in app/assets/stylesheets %>
     <%= stylesheet_link_tag "application", "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
-    <% if Rails.env.production? && ENV["SENTRY_DSN"].present? %>
-      <meta name="sentry-dsn" content="<%= ENV["SENTRY_DSN"] %>">
-      <meta name="sentry-route" content="<%= "#{controller.class.name}##{action_name}" %>">
-      <% if (sentry_release = Sentry.configuration&.release).present? %>
-        <meta name="sentry-release" content="<%= sentry_release %>">
-      <% end %>
-      <%= vite_javascript_tag 'entrypoints/monitoring.js' %>
-    <% end %>
+<%= render "layouts/sentry" -%>
     <!--
       If using a TypeScript entrypoint file:
         vite_typescript_tag 'application'

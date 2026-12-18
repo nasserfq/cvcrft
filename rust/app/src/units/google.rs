@@ -16,9 +16,9 @@
 //! credentials, `tokeninfo`, `userinfo` with the Bearer token), the ID token's claims checked as
 //! `JWT::Claims.verify_payload!` does (required `iss aud exp sub`, the issuers, the client id, 60 s
 //! of leeway on `exp` and `nbf`; no signature, as the strategy), and SocialSignIn: the linked
-//! identity, else the verified email's user (`LOWER(email)`), else a new user (BCrypt at Devise's
-//! cost, the request's locale, the display name rule) and identity in one transaction; consent as
-//! `finish` records or demands it. Then Devise's `sign_in` (new session id, Warden user), the
+//! identity, else the verified email's user (`LOWER(email)`), else a new user (BCrypt at the
+//! minimum cost, as `User#assign_unused_password`, the request's locale, the display name rule)
+//! and identity in one transaction; consent as `finish` records or demands it. Then Devise's `sign_in` (new session id, Warden user), the
 //! flash and the redirect; a refusal or an OmniAuth failure (`fail!`, logged at error level, so a
 //! Sentry log with a DSN) goes to `/login` with the return path.
 //!

@@ -50,6 +50,7 @@ pub mod resume_update;
 pub mod resume_writes;
 pub mod resumes;
 pub mod robots;
+pub mod sentry_tunnel;
 pub mod seo;
 pub mod sitemap;
 pub mod social;
@@ -989,9 +990,11 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", cv_generation_pdf::SWITCH),
         }
     }
-    // The small routes: the health check, PostHog's proxy, the account and the coupon API.
+    // The small routes: the health check, PostHog's proxy, Sentry's tunnel, the account and the
+    // coupon API.
     router = up::wire(router, &on, &db);
     router = posthog_proxy::wire(router, &on);
+    router = sentry_tunnel::wire(router, &on);
     router = account::wire(router, &on, root, &mut site, &db, &writer, &ledger);
     // With no Rails behind it (`SEERA_ORIGINAL=none`), unknown routes get Rails' 404 page.
     let router = if not_found::no_original() {

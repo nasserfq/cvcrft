@@ -70,6 +70,10 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/layouts/_header.html"),
     ),
     (
+        "layouts/_sentry.html",
+        include_str!("../../templates/layouts/_sentry.html"),
+    ),
+    (
         "layouts/application.html",
         include_str!("../../templates/layouts/application.html"),
     ),

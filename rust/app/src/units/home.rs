@@ -18,7 +18,9 @@
 //! - `Billing.enabled_for?(nil)` is false: the pricing table never shows to this visitor.
 //!
 //! The fragment caches (`landing_cached?`) leave the page as it renders. The view sets
-//! `preload_links_header: false` on its stylesheet, so neither side sends a preload `Link`.
+//! `preload_links_header: false` on its stylesheet, so neither side sends its preload `Link`;
+//! layouts/_sentry renders outside the caches, so with `SENTRY_DSN` every answer (the edge's
+//! included) carries the monitoring entry and its `Link`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -31,6 +33,7 @@ use minijinja::Value;
 use sha2::{Digest, Sha256};
 use yaml_rust2::{Yaml, YamlLoader};
 
+use super::html::assets::Sentry;
 use super::html::{Site, Visit};
 use crate::original::{self, Original};
 use crate::rails_session::PgUsers;
@@ -101,6 +104,8 @@ pub struct Home {
     users: Option<PgUsers>,
     /// `number_with_delimiter(User.count)` (`None` after a failed count) and when it expires.
     users_count: Mutex<Option<(Instant, Option<String>)>>,
+    /// layouts/_sentry, printed at the end of the head.
+    sentry: Option<Sentry>,
 }
 
 impl Home {
@@ -113,6 +118,7 @@ impl Home {
         env_var: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
         Ok(Self {
+            sentry: site.sentry()?,
             site,
             previews: previews(root, env_var("ATS_PREVIEW_CDN_HOST").as_deref())?,
             users: Some(users),
@@ -152,6 +158,7 @@ impl Home {
             users_count => users_count,
             templates => templates,
             icons => icons,
+            sentry => self.sentry.as_ref().map(|sentry| sentry.context("HomeController#index")),
         });
         let body = views
             .render("home/index.html", context)
@@ -160,7 +167,8 @@ impl Home {
         if edge {
             visit.skip_session();
         }
-        visit.respond(&self.site, body, if edge { EDGE } else { PRIVATE }, false)
+        let link = self.site.page_link(false, self.sentry.as_ref());
+        visit.respond(&self.site, body, if edge { EDGE } else { PRIVATE }, link)
     }
 
     /// `number_with_delimiter(users_count)`, counted again every 10 minutes. `None` when the
@@ -321,8 +329,13 @@ mod tests {
     const SECRET: &str = "home-test-not-a-secret";
 
     fn home() -> Home {
+        home_with(None)
+    }
+
+    fn home_with(sentry: Option<Sentry>) -> Home {
         let root = Path::new(original::ROOT);
         Home {
+            sentry,
             site: Arc::new(Site::for_tests(SECRET)),
             previews: previews(root, None).expect("previews"),
             users: None,
@@ -388,6 +401,24 @@ mod tests {
         assert!(!body.contains("csrf-token"));
         assert!(body.contains("href=\"/?locale=en\""));
         assert!(body.contains("1,234+"));
+    }
+
+    #[tokio::test]
+    async fn sentry_on_every_answer_the_edge_cached_one_too() {
+        for (target, cache_control) in [("/", EDGE), ("/?locale=en", PRIVATE)] {
+            let response = answer(&home_with(Some(Sentry::for_tests())), request(target, &[]))
+                .await
+                .expect("an answer");
+            let h = response.headers();
+            assert_eq!(h["cache-control"], cache_control);
+            assert_eq!(h["link"], Sentry::for_tests().monitoring.link.as_str());
+            let body = page(response).await;
+            let block = Sentry::block_for_tests("HomeController#index");
+            assert!(
+                body.contains(&format!("</noscript>\n{block}  </head>\n")),
+                "{body}"
+            );
+        }
     }
 
     #[tokio::test]

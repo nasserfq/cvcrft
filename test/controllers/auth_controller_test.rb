@@ -101,6 +101,8 @@ class AuthControllerTest < ActionDispatch::IntegrationTest
       user = User.find_by!(email: email)
       assert_equal Time.current, user.privacy_accepted_at
       assert_equal PrivacyPolicy::VERSION, user.privacy_policy_version
+      assert_equal BCrypt::Engine::MIN_COST, BCrypt::Password.new(user.encrypted_password).cost
+      assert user.valid?
     end
     assert_redirected_to new_resume_path
   end

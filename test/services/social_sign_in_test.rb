@@ -27,6 +27,13 @@ class SocialSignInTest < ActiveSupport::TestCase
     assert_equal [ [ "google_oauth2", hash.uid, hash.info.email ] ], user.identities.pluck(:provider, :uid, :email)
   end
 
+  test "a new user's unused password is hashed at bcrypt's minimum cost" do
+    user = SocialSignIn.call(auth, consent: true, locale: :en).user
+
+    assert_equal BCrypt::Engine::MIN_COST, BCrypt::Password.new(user.encrypted_password).cost
+    assert user.valid?
+  end
+
   test "a new user without consent is refused and nothing is created" do
     assert_no_difference [ "User.count", "UserIdentity.count" ] do
       result = SocialSignIn.call(auth, consent: false)

@@ -470,10 +470,9 @@ mod tests {
         assert!(
             read("packs/accounts/app/jobs/send_otp_email_job.rb").contains("queue_as :default")
         );
-        assert!(
-            read("config/initializers/devise.rb")
-                .contains("config.stretches = Rails.env.test? ? 1 : 12")
-        );
+        assert!(read("packs/accounts/app/models/user.rb").contains(
+            "self.encrypted_password = BCrypt::Password.create(@password, cost: BCrypt::Engine::MIN_COST)"
+        ));
     }
 
     #[test]
