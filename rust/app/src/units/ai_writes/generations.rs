@@ -5,22 +5,26 @@
 //!   application/json`, CSRF skipped for JSON): `rate_limit_per_user` `cv-generation` (5 a minute),
 //!   `ensure_user_has_resume` (422), `refuse_when_ai_busy`, the 150 finished CVs cap (422), the free
 //!   generations left (429), `cv_generation` params, the résumé (422 when blank), the job
-//!   description checked with the model's rule (422), `UsageGate.allow!` (a free use, or 429), then
+//!   description checked with the model's rule (422), `UsageGate.allow!` (`charge::allow`: a free use, else a credit while billing is on, or
+//!   429 with `credits_upsell`), then
 //!   `CvGenerationService#generate_cv`: the `processing` row with its options as `metadata` and
 //!   `CvGeneratorJob` pushed, and the 201 JSON.
 //! - `retry` (`POST /cv_generations/:id/retry`, the page's button): the same rate limit,
 //!   `require_saved_resume`, `refuse_when_ai_busy`, then `retry_cv_generation`: `failed ->
-//!   processing` (conditional), a free use or back to `failed`, the `metadata` written again without
-//!   `overage_key`, `CvGeneratorJob` with `OPTION_KEYS`; the redirect and its flash.
+//!   processing` (conditional), `allow!` under `retry:<id>:<uuid>` or back to `failed`, the
+//!   `metadata` written again with the new `overage_key` when a credit paid (none otherwise),
+//!   `CvGeneratorJob` with `OPTION_KEYS`; the redirect and its flash. A push that fails resets the
+//!   row to `failed` and refunds the credit.
 //! - `cancel` (`POST /cv_generations/:id/cancel`): `cancel!` (`processing -> cancelled`,
-//!   conditional); the redirect and its flash.
+//!   conditional, then `refund_overage`: the credit named by `metadata["overage_key"]` given
+//!   back); the redirect and its flash.
+//! - `regenerate` (`generations/inline.rs` for the run): the redirects where no AI runs, and the
+//!   run in the request with a free use or a credit, refunded when it fails.
 //!
-//! Rails keeps: an HTML `create` (its redirects and the `new` page), `regenerate` (it runs
-//! `CvGeneratorJob` inline: the AI call happens in the request) and `resume_draft`, another user's
-//! generation or résumé (404), a generation whose `metadata` holds `overage_key` on cancel (the
-//! refund goes through the credit ledger), `metadata` Rust would not print back as Active Support
-//! does (floats outside plain decimals), parameters Rails reads differently, and what `AiWrites`
-//! and `units::writes` leave to it.
+//! Rails keeps: an HTML `create` (its redirects and the `new` page) and `resume_draft`
+//! (`generation_writes`), another user's generation or résumé (404), `metadata` Rust would not
+//! print back as Active Support does (floats outside plain decimals), parameters Rails reads
+//! differently, and what `AiWrites` and `units::writes` leave to it.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -31,7 +35,8 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
-use super::{AiWrites, Busy, Refusal, Throttle, Trace, Usage, consume, remaining};
+use super::charge::{self, Charge, Payer};
+use super::{AiWrites, Busy, Refusal, Throttle, Trace, Usage};
 
 pub(super) mod inline;
 use crate::effects::pg::timestamp;
@@ -208,14 +213,16 @@ pub async fn serve(
             Action::Create => {
                 let refusal = Refusal::read(&write.visit, &headers, &write.base_url);
                 match refusal {
-                    Some(refusal) => create(&ai, &templates, write, user.id, refusal, &trace).await,
+                    Some(refusal) => {
+                        create(&ai, &templates, write, &user.payer, refusal, &trace).await
+                    }
                     None => None,
                 }
             }
             Action::Retry(id) => {
                 let refusal = Refusal::read(&write.visit, &headers, &write.base_url);
                 match refusal {
-                    Some(refusal) => retry(&ai, write, user.id, id, refusal, &trace).await,
+                    Some(refusal) => retry(&ai, write, &user.payer, id, refusal, &trace).await,
                     None => None,
                 }
             }
@@ -223,7 +230,7 @@ pub async fn serve(
             Action::Regenerate(id) => {
                 let refusal = Refusal::read(&write.visit, &headers, &write.base_url);
                 match refusal {
-                    Some(refusal) => regenerate(&ai, write, user.id, id, refusal).await,
+                    Some(refusal) => regenerate(&ai, write, &user.payer, id, refusal).await,
                     None => None,
                 }
             }
@@ -337,10 +344,11 @@ async fn create(
     ai: &AiWrites,
     templates: &Templates,
     write: Write,
-    user_id: i64,
+    payer: &Payer,
     refusal: Refusal,
     trace: &Trace,
 ) -> Option<Response> {
+    let user_id = payer.id;
     // Only the JSON answers: an HTML create redirects or renders `new`.
     if write.visit.format != Format::Json {
         return None;
@@ -396,6 +404,12 @@ async fn create(
         let values: Vec<(&str, String)> = max.map(|m| ("max", m.to_string())).into_iter().collect();
         ai.site.views.text_with(locale, key, &values).ok()
     };
+    let text_with = |key: &str, max: &str| {
+        ai.site
+            .views
+            .text_with(locale, key, &[("max", max.to_string())])
+            .ok()
+    };
     if !has_resume {
         return ai.json(
             visit,
@@ -429,20 +443,24 @@ async fn create(
         );
     }
     let usage = Usage::JobBasedGeneration;
-    let left = match remaining(pool, user_id, usage).await {
-        Ok(left) => left,
+    let upsell = || payer.upsell(|| text("ux_credits.get_credits", None));
+    match charge::available(pool, payer, usage, ai.signup_bonus).await {
+        Ok(true) => {}
+        Ok(false) => {
+            let mut body = Map::new();
+            body.insert(
+                "error".into(),
+                Json::String(text_with(
+                    "ux_i18n2.cv_generations.job_credits_used_with_max",
+                    &payer.max_text(usage),
+                )?),
+            );
+            body.insert("limit_reached".into(), json!(true));
+            body.insert("remaining".into(), json!(0));
+            body.extend(upsell()?);
+            return ai.json(visit, &Json::Object(body), StatusCode::TOO_MANY_REQUESTS);
+        }
         Err(why) => return server_error(ai, visit, &why),
-    };
-    if left <= 0 {
-        return ai.json(
-            visit,
-            &json!({
-                "error": text("ux_i18n2.cv_generations.job_credits_used_with_max", Some(usage.base()))?,
-                "limit_reached": true,
-                "remaining": 0,
-            }),
-            StatusCode::TOO_MANY_REQUESTS,
-        );
     }
     let Some(resume_id) = params.resume_id else {
         return ai.json(
@@ -458,21 +476,32 @@ async fn create(
             StatusCode::UNPROCESSABLE_ENTITY,
         );
     }
-    match consume(pool, user_id, usage).await {
-        Ok(true) => {}
-        Ok(false) => {
-            return ai.json(
-                visit,
-                &json!({
-                    "error": text("ux_i18n2.cv_generations.job_credits_used", None)?,
-                    "limit_reached": true,
-                    "remaining": 0,
-                }),
-                StatusCode::TOO_MANY_REQUESTS,
+    let charge_key = charge::uuid();
+    let charged = match charge::allow(pool, payer, usage, &charge_key, ai.signup_bonus).await {
+        Ok(Charge::Blocked) => {
+            let mut body = Map::new();
+            body.insert(
+                "error".into(),
+                Json::String(text("ux_i18n2.cv_generations.job_credits_used", None)?),
             );
+            body.insert("limit_reached".into(), json!(true));
+            body.insert("remaining".into(), json!(0));
+            body.extend(upsell()?);
+            return ai.json(visit, &Json::Object(body), StatusCode::TOO_MANY_REQUESTS);
         }
+        Ok(charged) => charged,
         Err(why) => return server_error(ai, visit, &why),
-    }
+    };
+    // `overage_key(charge, charge_key)`: the key when a credit paid, so a final failure refunds.
+    let overage_key = matches!(charged, Charge::Credit { .. }).then(|| charge_key.clone());
+    // `refund_generation(charge, charge_key)`, from the action's `rescue`.
+    let refund = || async {
+        if overage_key.is_some()
+            && let Err(why) = charge::refund(pool, user_id, usage, &charge_key).await
+        {
+            eprintln!("front door: {SWITCH}: refunding {charge_key}: {why}");
+        }
+    };
     // `generate_cv`'s options, `.compact`ed, keys as strings, in the controller's order.
     let mut options = Map::new();
     if let Some(name) = params.complete_name {
@@ -489,6 +518,9 @@ async fn create(
     );
     options.insert("force_pdf_regeneration".into(), Json::Bool(true));
     options.insert("source".into(), Json::String("job_description".into()));
+    if let Some(key) = &overage_key {
+        options.insert("overage_key".into(), Json::String(key.clone()));
+    }
     let metadata = json_column(&Json::Object(options.clone()));
     let now = timestamp(SystemTime::now());
     let id: i64 = match sqlx::query_scalar(
@@ -506,7 +538,10 @@ async fn create(
     .await
     {
         Ok(id) => id,
-        Err(why) => return server_error(ai, visit, &why.to_string()),
+        Err(why) => {
+            refund().await;
+            return server_error(ai, visit, &why.to_string());
+        }
     };
     options.insert("cv_generation_id".into(), json!(id));
     let job_args = vec![
@@ -520,6 +555,7 @@ async fn create(
         if let Err(failed) = reset_to_failed(pool, id).await {
             eprintln!("front door: {SWITCH}: failing generation {id}: {failed}");
         }
+        refund().await;
         return server_error(ai, visit, &why);
     }
     let path = format!("/cv_generations/new?cv_generation_id={id}");
@@ -650,11 +686,12 @@ fn printable(value: &Json, depth: usize) -> bool {
 async fn retry(
     ai: &AiWrites,
     write: Write,
-    user_id: i64,
+    payer: &Payer,
     id: i64,
     refusal: Refusal,
     trace: &Trace,
 ) -> Option<Response> {
+    let user_id = payer.id;
     let pool = ai.db.primary();
     let generation = find(pool, user_id, id)
         .await
@@ -717,10 +754,13 @@ async fn retry(
         visit.set_flash("alert", "CV generation is not in failed status".into());
         return visit.redirect(&ai.site, &show);
     }
-    let charged = consume(pool, user_id, Usage::JobBasedGeneration).await;
-    match charged {
-        Ok(true) => {}
-        Ok(false) | Err(_) => {
+    // The service's block: `charge_generation("retry:<id>:<uuid>")`.
+    let charge_key = format!("retry:{id}:{}", charge::uuid());
+    let usage = Usage::JobBasedGeneration;
+    let charged = charge::allow(pool, payer, usage, &charge_key, ai.signup_bonus).await;
+    match &charged {
+        Ok(Charge::Free | Charge::Credit { .. }) => {}
+        Ok(Charge::Blocked) | Err(_) => {
             if let Err(why) = &charged {
                 eprintln!("front door: {SWITCH}: charging {id}: {why}");
             }
@@ -739,9 +779,14 @@ async fn retry(
             return visit.redirect(&ai.site, &show);
         }
     }
-    // `metadata.except("overage_key").merge({})`, written back (`update_columns`, no `updated_at`).
+    let credit = matches!(charged, Ok(Charge::Credit { .. }));
+    // `metadata.except("overage_key").merge({ "overage_key" => overage_key }.compact)`, written
+    // back (`update_columns`, no `updated_at`).
     let mut metadata = generation.metadata.unwrap_or_default();
     metadata.shift_remove("overage_key");
+    if credit {
+        metadata.insert("overage_key".into(), Json::String(charge_key.clone()));
+    }
     let written = sqlx::query(
         "UPDATE \"cv_generations\" SET \"metadata\" = $1::json WHERE \"cv_generations\".\"id\" = $2",
     )
@@ -771,6 +816,10 @@ async fn retry(
         if let Err(why) = reset_to_failed(pool, id).await {
             eprintln!("front door: {SWITCH}: resetting {id}: {why}");
         }
+        // The action's `rescue`: `refund_generation(charge, charge_key)`.
+        if credit && let Err(why) = charge::refund(pool, user_id, usage, &charge_key).await {
+            eprintln!("front door: {SWITCH}: refunding {charge_key}: {why}");
+        }
         return Some(html_error(ai, &visit));
     }
     visit.set_flash("notice", "CV generation job has been re-queued".into());
@@ -786,7 +835,8 @@ enum Regeneration {
     NoResume,
     /// `claim_regeneration!` false: another regenerate claimed it under the TTL.
     Claimed,
-    /// Claimed, then `UsageGate.allow!` blocked (no free use left, billing off): released.
+    /// Claimed, then `UsageGate.allow!` blocked (no free use left, no credit to pay with):
+    /// released.
     Blocked,
 }
 
@@ -815,10 +865,11 @@ fn unix_now() -> i64 {
 async fn regenerate(
     ai: &AiWrites,
     write: Write,
-    user_id: i64,
+    payer: &Payer,
     id: i64,
     refusal: Refusal,
 ) -> Option<Response> {
+    let user_id = payer.id;
     let pool = ai.db.primary();
     let log = |why: String| eprintln!("front door: {SWITCH}: {why}");
     let generation = find(pool, user_id, id).await.map_err(log).ok()??;
@@ -828,14 +879,14 @@ async fn regenerate(
         Regeneration::NoResume
     } else if !claimable(&generation.status, generation.metadata.as_ref(), unix_now())? {
         Regeneration::Claimed
-    } else if remaining(pool, user_id, Usage::JobBasedGeneration)
+    } else if charge::would_be_available(pool, payer, Usage::JobBasedGeneration, ai.signup_bonus)
         .await
         .map_err(log)
         .ok()?
-        > 0
     {
-        // A free use left: the job runs in the request (`inline`), or Rails runs it.
-        return inline::regenerate(ai, write, user_id, id, refusal, generation).await;
+        // A free use left, or a credit to pay with: the job runs in the request (`inline`), or
+        // Rails runs it.
+        return inline::regenerate(ai, write, payer, id, refusal, generation).await;
     } else {
         Regeneration::Blocked
     };
@@ -871,15 +922,28 @@ async fn regenerate(
             }
             Ok(false) => "ux_i18n2.cv_generations.show.processing_title",
             Ok(true) => {
-                // `UsageGate.allow!`: no ledger entry for a new key, no free use, billing off.
-                let left = remaining(pool, user_id, Usage::JobBasedGeneration).await;
+                // `regenerate_pdf`'s `charge_generation`: no free use and no credit to pay with,
+                // as read before the gate.
+                let key = format!("regenerate:{id}:{}", charge::uuid());
+                let usage = Usage::JobBasedGeneration;
+                let charged = charge::allow(pool, payer, usage, &key, ai.signup_bonus).await;
+                // A use or a credit came since the first read (a completed generation deleted, a
+                // purchase): given back, and Rails runs it, after one more count of the rate
+                // limit.
+                let back = match &charged {
+                    Ok(Charge::Free) => inline::give_back(pool, user_id).await,
+                    Ok(Charge::Credit { .. }) => {
+                        charge::refund(pool, user_id, usage, &key).await.map(|_| ())
+                    }
+                    Ok(Charge::Blocked) | Err(_) => Ok(()),
+                };
                 let released = release(pool, id).await;
-                match (left, released) {
-                    (Ok(0), Ok(())) => "ux_i18n2.cv_generations.job_credits_used",
-                    // A free use came back since the first read (a completed generation
-                    // deleted): Rails runs it, after one more count of the rate limit.
-                    (Ok(_), Ok(())) => return None,
-                    (Err(why), _) | (_, Err(why)) => {
+                match (charged, back, released) {
+                    (Ok(Charge::Blocked), Ok(()), Ok(())) => {
+                        "ux_i18n2.cv_generations.job_credits_used"
+                    }
+                    (Ok(_), Ok(()), Ok(())) => return None,
+                    (Err(why), _, _) | (_, Err(why), _) | (_, _, Err(why)) => {
                         log(format!("regenerating {id}: {why}"));
                         return Some(html_error(ai, &visit));
                     }
@@ -965,18 +1029,10 @@ pub(super) fn html_error(ai: &AiWrites, visit: &Visit) -> Response {
 
 async fn cancel(ai: &AiWrites, write: Write, user_id: i64, id: i64) -> Option<Response> {
     let pool = ai.db.primary();
-    let generation = find(pool, user_id, id)
+    find(pool, user_id, id)
         .await
         .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
         .ok()??;
-    // A charged run's refund goes through the credit ledger: Rails.
-    if generation
-        .metadata
-        .as_ref()
-        .is_some_and(|m| m.get("overage_key").is_some_and(|k| !is_blank_json(k)))
-    {
-        return None;
-    }
     let Write {
         mut visit,
         base_url,
@@ -997,12 +1053,52 @@ async fn cancel(ai: &AiWrites, write: Write, user_id: i64, id: i64) -> Option<Re
             return Some(html_error(ai, &visit));
         }
     };
+    // `cancel!`: `reload`, then `refund_overage` when this call cancelled it.
+    if cancelled && let Err(why) = refund_overage(pool, user_id, id).await {
+        eprintln!("front door: {SWITCH}: refunding {id}: {why}");
+        return Some(html_error(ai, &visit));
+    }
     if cancelled {
         visit.set_flash("notice", "CV generation has been cancelled".into());
     } else {
         visit.set_flash("alert", "CV generation cannot be cancelled".into());
     }
     visit.redirect(&ai.site, &format!("{base_url}/cv_generations/{id}"))
+}
+
+/// `CvGeneration#refund_overage` (`CvGeneratorJob.refund_overage(user_id, metadata)`) on the row
+/// as it reads now: `metadata["overage_key"].presence`, then `UsageGate.refund!` of the
+/// job-based generation charged under it. Nothing when no credit paid for the run.
+pub(super) async fn refund_overage(
+    pool: &sqlx::PgPool,
+    user_id: i64,
+    id: i64,
+) -> Result<(), String> {
+    let metadata: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT \"metadata\"::text FROM \"cv_generations\" WHERE \"cv_generations\".\"id\" = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    let metadata = metadata
+        .flatten()
+        .and_then(|text| serde_json::from_str::<Json>(&text).ok());
+    let key = match metadata.as_ref().and_then(|m| m.get("overage_key")) {
+        Some(key) if !is_blank_json(key) => match key {
+            Json::String(key) => key.clone(),
+            Json::Number(n) => n.to_string(),
+            other => {
+                return Err(format!(
+                    "generation {id}: an overage_key Rust does not read: {other}"
+                ));
+            }
+        },
+        _ => return Ok(()),
+    };
+    charge::refund(pool, user_id, Usage::JobBasedGeneration, &key)
+        .await
+        .map(|_| ())
 }
 
 /// `value.presence` is nil: null, false, or blank text.

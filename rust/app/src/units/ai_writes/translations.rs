@@ -4,20 +4,24 @@
 //! `*/*`), for a user `AiWrites` serves.
 //!
 //! In Rails' order: `rate_limit_per_user` `translate` (20 a minute), `refuse_when_ai_busy`, then
-//! the action: the free translations left (`UserUsageLimits`, 5 less the higher of the counter and
-//! the completed rows); none left is `render_translation_limit` (429, billing off); the résumé
-//! named must be the user's; the text (or the job descriptions, combined as Rails combines them)
-//! checked (422 for none); `UsageGate.allow!` takes a free use (`consume!`: the user's row locked,
-//! the count again, the counter up by one) or answers the limit; the `ai_translations` row
-//! (`pending`, `AiModel.default`, `metadata` with a new `job_id`) saved; `AiTranslationJob` pushed
-//! with Rails' arguments (text, user id, résumé id, `metadata` with `translation_id`); the JSON.
+//! the action: the free translations left (`UserUsageLimits`: the base plus the coupons' bonuses
+//! less the higher of the counter and the completed rows, `nil` when unlimited);
+//! `UsageGate.available?` (a free use, or billing on and the balance, the signup bonus granted
+//! first, covering the cost), else `render_translation_limit` (429: `no_credits` while billing is
+//! on, else `limit_reached`, with `credits_upsell`); the résumé named must be the user's; the
+//! text (or the job descriptions, combined as Rails combines them) checked (422 for none);
+//! `UsageGate.allow!` under the new `job_id` (`charge::allow`: a free use, else a credit) or the
+//! limit; the `ai_translations` row (`pending`, `AiModel.default`, `metadata` with the `job_id`
+//! and `overage_kind` when a credit paid) saved; `AiTranslationJob` pushed with Rails' arguments
+//! (text, user id, résumé id, `metadata` with `translation_id`); the JSON with `charge_json`.
 //!
 //! Rails keeps: a résumé that is not the user's (the `rescue` prints the exception),
 //! values Rails reads differently (a NUL, a résumé id that is not plain digits, job descriptions
 //! that are not objects of text), and whatever `AiWrites` and `units::writes` leave to it.
 //!
 //! A push that fails after the row is saved is answered as `translation_enqueue_failed` does (the
-//! row failed with `error_code: internal`, 500 JSON), with Rust's error text in place of Ruby's.
+//! row failed with `error_code: internal` and its credit refunded by `overage_kind`; with no row,
+//! the credit refunded by the `job_id`; 500 JSON), with Rust's error text in place of Ruby's.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -27,7 +31,8 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
-use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume, remaining};
+use super::charge::{self, Charge, Payer};
+use super::{AiWrites, Refusal, Throttle, Trace, Usage};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
@@ -43,9 +48,12 @@ pub const PATHS: [&str; 2] = [
 ];
 
 /// The texts the action prints (`render_translation_limit`), checked at start.
-pub(super) const TEXTS: [&str; 2] = [
+pub(super) const TEXTS: [&str; 5] = [
     "ux_overage.translations.summary_translation.limit_reached",
     "ux_overage.translations.jobs_translation.limit_reached",
+    "ux_overage.translations.summary_translation.no_credits",
+    "ux_overage.translations.jobs_translation.no_credits",
+    "ux_credits.get_credits",
 ];
 
 const THROTTLE: Throttle = Throttle {
@@ -100,9 +108,6 @@ impl Kind {
         }
     }
 }
-
-/// `UserUsageLimits::BASE_SUMMARY_TRANSLATIONS`, `BASE_JOBS_TRANSLATIONS`: the limit's `max`.
-const BASE_TRANSLATIONS: i64 = 5;
 
 /// The request, as far as the action reads it before charging.
 #[derive(Debug, PartialEq)]
@@ -314,12 +319,15 @@ async fn translate(
         Err(refused) => return Some(refused),
     };
     // From here Rust answers whatever happens: the counter is written.
-    let remaining = match remaining(pool, user.id, kind.usage()).await {
+    let payer = &user.payer;
+    let remaining = match charge::remaining(pool, payer, kind.usage()).await {
         Ok(remaining) => remaining,
         Err(why) => return internal_error(ai, visit, &why),
     };
-    if remaining <= 0 {
-        return limit(ai, visit, kind);
+    match charge::available(pool, payer, kind.usage(), ai.signup_bonus).await {
+        Ok(true) => {}
+        Ok(false) => return limit(ai, visit, kind, payer),
+        Err(why) => return internal_error(ai, visit, &why),
     }
     let (text, options, job_count) = match text {
         Text::Refused(error) => {
@@ -342,20 +350,32 @@ async fn translate(
             job_count,
         } => (text, options, job_count),
     };
-    match consume(pool, user.id, kind.usage()).await {
-        Ok(true) => {}
-        Ok(false) => return limit(ai, visit, kind),
-        Err(why) => return internal_error(ai, visit, &why),
-    }
     let job_id = random_hex(12);
     let mut metadata = Map::new();
     for (key, value) in options {
         metadata.insert(key.into(), value);
     }
     metadata.insert("job_id".into(), Json::String(job_id.clone()));
+    let charged = match charge::allow(pool, payer, kind.usage(), &job_id, ai.signup_bonus).await {
+        Ok(Charge::Blocked) => return limit(ai, visit, kind, payer),
+        Ok(charged) => charged,
+        Err(why) => return internal_error(ai, visit, &why),
+    };
+    // `enqueue_translation`: a credit is named on the row, so a failure refunds it.
+    if let Charge::Credit { .. } = charged {
+        metadata.insert("overage_kind".into(), Json::String(kind.name().into()));
+    }
     let id = match insert(ai, user.id, resume_id, &text, &metadata).await {
         Ok(id) => id,
-        Err(why) => return internal_error(ai, visit, &why),
+        Err(why) => {
+            // `translation_enqueue_failed` with no row saved: the credit given back.
+            if let Charge::Credit { .. } = charged
+                && let Err(failed) = charge::refund(pool, user.id, kind.usage(), &job_id).await
+            {
+                eprintln!("front door: {SWITCH}: refunding {job_id}: {failed}");
+            }
+            return internal_error(ai, visit, &why);
+        }
     };
     let mut job_options = metadata.clone();
     job_options.insert("translation_id".into(), json!(id));
@@ -375,7 +395,7 @@ async fn translate(
         .push(job.queue(), &job.payload(trace.clone(), SystemTime::now()))
         .await
     {
-        if let Err(failed) = fail_unfinished(pool, id, &why).await {
+        if let Err(failed) = fail_unfinished(pool, user.id, id, &why).await {
             eprintln!("front door: {SWITCH}: failing translation {id}: {failed}");
         }
         eprintln!("front door: {SWITCH}: {} error: {why}", kind.name());
@@ -385,8 +405,9 @@ async fn translate(
             StatusCode::INTERNAL_SERVER_ERROR,
         );
     }
-    // `projected_remaining`: the count read before the charge, less this one.
-    let projected = (remaining - 1).max(0);
+    // `projected_remaining`: the count read before the charge, less this one; `nil` when
+    // unlimited.
+    let projected = remaining.map_or(Json::Null, |left| json!((left - 1).max(0)));
     let resume = resume_id.map_or(Json::Null, Json::from);
     let event = match job_count {
         None => {
@@ -400,44 +421,67 @@ async fn translate(
         }),
     };
     analytics.track(user.id, "translation_requested", event);
-    let body = match job_count {
-        None => json!({
-            "job_id": job_id,
-            "status": "queued",
-            "remaining_summary": projected,
-            "unlimited": false,
-            "charged": "free",
-            "message": "Translation job has been queued. Please poll for status.",
-        }),
-        Some(count) => json!({
-            "job_id": job_id,
-            "status": "queued",
-            "job_count": count,
-            "remaining_jobs": projected,
-            "unlimited": false,
-            "charged": "free",
-            "message": format!("Translation job has been queued for {count} job descriptions."),
-        }),
+    let mut body = Map::new();
+    body.insert("job_id".into(), json!(job_id));
+    body.insert("status".into(), json!("queued"));
+    match job_count {
+        None => {
+            body.insert("remaining_summary".into(), projected);
+        }
+        Some(count) => {
+            body.insert("job_count".into(), json!(count));
+            body.insert("remaining_jobs".into(), projected);
+        }
+    }
+    body.insert("unlimited".into(), json!(payer.unlimited));
+    // `charge_json`.
+    match charged {
+        Charge::Credit { balance } => {
+            body.insert("charged".into(), json!("credit"));
+            body.insert("credits_spent".into(), json!(kind.usage().cost()));
+            body.insert("credit_balance".into(), json!(balance));
+        }
+        _ => {
+            body.insert("charged".into(), json!("free"));
+        }
+    }
+    let message = match job_count {
+        None => "Translation job has been queued. Please poll for status.".to_string(),
+        Some(count) => format!("Translation job has been queued for {count} job descriptions."),
     };
-    ai.json(visit, &body, StatusCode::OK)
+    body.insert("message".into(), Json::String(message));
+    ai.json(visit, &Json::Object(body), StatusCode::OK)
 }
 
-/// `render_translation_limit(kind)` with billing off: `limit_reached`, no upsell.
-fn limit(ai: &AiWrites, visit: crate::units::html::Visit, kind: Kind) -> Option<Response> {
+/// `render_translation_limit(kind)`: `no_credits` while billing is on, else `limit_reached`,
+/// with `max` (or `∞`) and `credits_upsell`.
+fn limit(
+    ai: &AiWrites,
+    visit: crate::units::html::Visit,
+    kind: Kind,
+    payer: &Payer,
+) -> Option<Response> {
+    let variant = if payer.billing {
+        "no_credits"
+    } else {
+        "limit_reached"
+    };
     let error = ai
         .site
         .views
         .text_with(
             visit.locale,
-            &format!("ux_overage.translations.{}.limit_reached", kind.name()),
-            &[("max", BASE_TRANSLATIONS.to_string())],
+            &format!("ux_overage.translations.{}.{variant}", kind.name()),
+            &[("max", payer.max_text(kind.usage()))],
         )
         .ok()?;
-    ai.json(
-        visit,
-        &json!({ "error": error, "limit_reached": true, "remaining": 0 }),
-        StatusCode::TOO_MANY_REQUESTS,
-    )
+    let mut body = Map::new();
+    body.insert("error".into(), Json::String(error));
+    body.insert("limit_reached".into(), json!(true));
+    body.insert("remaining".into(), json!(0));
+    let locale = visit.locale;
+    body.extend(payer.upsell(|| ai.site.views.text(locale, "ux_credits.get_credits").ok())?);
+    ai.json(visit, &Json::Object(body), StatusCode::TOO_MANY_REQUESTS)
 }
 
 /// A database error after the counter: the action's `rescue` (500 JSON with the message).
@@ -475,23 +519,34 @@ async fn insert(
     .map_err(|e| e.to_string())
 }
 
-/// `AiTranslation#fail_unfinished!(message, error_code: "internal")` on the row just saved
-/// (nothing to refund: the use was free).
-async fn fail_unfinished(pool: &sqlx::PgPool, id: i64, message: &str) -> Result<(), String> {
+/// `AiTranslation#fail_unfinished!(message, error_code: "internal")` on the row just saved, then
+/// `AiTranslationJob.refund_overage`: the credit named by `overage_kind` given back under the
+/// row's `job_id`.
+async fn fail_unfinished(
+    pool: &sqlx::PgPool,
+    user_id: i64,
+    id: i64,
+    message: &str,
+) -> Result<(), String> {
     let english: String = format!("Translation failed: {message}")
         .chars()
         .take(MAX_TEXT)
         .collect();
     let result = async {
         let mut tx = pool.begin().await?;
-        let status: Option<String> = sqlx::query_scalar(
-            "SELECT \"status\" FROM \"ai_translations\" WHERE \"ai_translations\".\"id\" = $1 \
-             LIMIT 1 FOR UPDATE",
+        let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT \"status\", \"metadata\"->>'overage_kind', \"metadata\"->>'job_id' \
+             FROM \"ai_translations\" WHERE \"ai_translations\".\"id\" = $1 LIMIT 1 FOR UPDATE",
         )
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
-        if matches!(status.as_deref(), Some("pending" | "processing")) {
+        let Some((status, kind, job_id)) = row else {
+            tx.commit().await?;
+            return Ok(None);
+        };
+        let failed = matches!(status.as_str(), "pending" | "processing");
+        if failed {
             sqlx::query(
                 "UPDATE \"ai_translations\" SET \"status\" = 'failed', \"english_text\" = $1, \
                  \"metadata\" = COALESCE(\"metadata\", '{}'::jsonb) || $2::jsonb, \
@@ -504,10 +559,24 @@ async fn fail_unfinished(pool: &sqlx::PgPool, id: i64, message: &str) -> Result<
             .execute(&mut *tx)
             .await?;
         }
-        tx.commit().await
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(failed.then_some((kind, job_id)))
     }
     .await;
-    result.map_err(|e| e.to_string())
+    // `refund_overage`: `overage_kind.presence`, the charge under the row's `job_id`.
+    if let Some((Some(kind), job_id)) = result.map_err(|e| e.to_string())?
+        && !writes::blank(Some(&kind))
+    {
+        let key = format!("overage:{kind}:{user_id}:{}", job_id.unwrap_or_default());
+        charge::give_back(
+            pool,
+            user_id,
+            &key,
+            |charge_id| json!({ "kind": kind, "refunded_entry_id": charge_id }),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// `SecureRandom.hex(n)`.

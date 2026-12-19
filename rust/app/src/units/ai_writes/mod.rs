@@ -1,17 +1,19 @@
 //! The POSTs that start AI work (Phase 4b), for a signed-in user, with every effect Rails has
 //! before its Sidekiq worker takes over: the `rate_limit_per_user` counter in Solid Cache
 //! (`effects::solid_cache`), `refuse_when_ai_busy` (`AiCircuit.busy?`: the breaker's Solid Cache
-//! entry, then the length of the job's Sidekiq queue), `Billing::UsageGate.allow!` through the free
-//! counters (`UserUsageLimits#consume!` under the user's row lock), the rows, and the job JSON in
-//! Redis (`effects::sidekiq::NativeJob`), so Rails' worker calls the AI provider as if Rails had
-//! enqueued it.
+//! entry, then the length of the job's Sidekiq queue), `Billing::UsageGate` (`charge`: the free
+//! counters under the user's row lock, the coupons' bonuses and `unlimited`, then credits from
+//! the wallet while billing is on, refunded exactly as Rails refunds them), the rows, and the job
+//! JSON in Redis (`effects::sidekiq::NativeJob`), so Rails' worker calls the AI provider as if
+//! Rails had enqueued it.
 //!
 //! What every one of them shares, decided before the first write (from the first write on Rust
 //! answers, as Rails would):
 //! - who: a write `units::writes` reads (session, CSRF, JSON or form body), `track_event`
-//!   through `effects::posthog`, an incoming trace continued into the job, billing off for the user (`Billing.enabled_for?`: credits,
-//!   `credits_upsell` and the ledger stay in Rails), no redeemed coupon (`UserUsageLimits` adds the
-//!   coupons' bonuses; `ai_tools::Coupons`);
+//!   through `effects::posthog` (consent with no client Rust can send with: Rails answers while it
+//!   is there, else the event is skipped), an incoming trace continued into the job, and what
+//!   billing knows about the user (`charge::Payer`: `Billing.enabled_for?`, the coupons redeemed
+//!   in `CouponRedemptionStore` and allowed for them);
 //! - where a refusal goes: `render_rate_limited` and `render_ai_busy` answer 429 JSON for a JSON
 //!   request and `redirect_back(fallback_location: root_path)` otherwise (a bare `fetch` sends
 //!   `*/*`): no `Referer` is `/`, a `Referer` on the request's own base URL is itself, any other
@@ -24,6 +26,7 @@
 //! the request (`effects::sentry`), with or without `SENTRY_DSN`, as the email code's do.
 
 pub mod apply;
+pub mod charge;
 pub mod coach;
 pub mod cv_analysis;
 pub mod cv_import;
@@ -42,6 +45,7 @@ use axum::response::Response;
 use serde_json::json;
 
 use super::ai_tools::Coupons;
+use super::buy::coupon::Registry;
 use super::html::{Format, Site, Visit};
 use super::resume_edit::Flag;
 use super::writes::Write;
@@ -50,6 +54,8 @@ use crate::effects::sentry::Sentry;
 use crate::effects::sidekiq::Redis;
 use crate::effects::solid_cache::{self, Read, namespaced};
 use crate::rails_session::{self, PgUsers, SessionUser};
+use crate::units::account::usage as account_usage;
+use charge::Payer;
 
 /// A job's `trace_propagation_headers` (`effects::sentry`).
 type Trace = serde_json::Map<String, serde_json::Value>;
@@ -73,8 +79,15 @@ pub struct AiWrites {
     db: Databases,
     redis: Redis,
     sentry: Sentry,
+    /// config/coupons.yml (or `COUPONS_FILE`) as `CouponRegistry` reads it, and the redemptions'
+    /// Redis (`REDIS_URL`, default database 1). `Err` when Rust cannot read the file as Psych
+    /// does: then a user who redeemed a coupon goes to Rails (`coupons` tells who).
+    registry: Result<Registry, String>,
+    coupon_redis: Redis,
     coupons: Coupons,
     billing: Flag,
+    /// `Billing::SIGNUP_BONUS`.
+    signup_bonus: i32,
     /// `AiModel.default`: `ENV.fetch("AI_MODEL", "gpt-4.1-mini")`.
     ai_model: String,
     /// `AiCircuit.queue_limit`: `ENV.fetch("AI_QUEUE_LIMIT", 200).to_i`.
@@ -134,8 +147,13 @@ impl AiWrites {
         Ok(Self {
             inline,
             error_page: axum::body::Bytes::from(error_page),
+            registry: Registry::load(root, env("COUPONS_FILE").as_deref()),
+            coupon_redis: Redis::from_env_or(&env, "redis://localhost:6379/1")?,
             coupons: Coupons::load(root, env("REDIS_URL"))?,
             billing: Flag::load(&env, "BILLING"),
+            signup_bonus: crate::units::billing::signup_bonus(
+                env("SIGNUP_BONUS_CREDITS").as_deref(),
+            )?,
             site,
             users,
             db,
@@ -152,11 +170,19 @@ impl AiWrites {
         Some(self.sentry.request(headers)?.trace_propagation_headers())
     }
 
-    /// The signed-in user, if Rust serves them: the session's user as Devise finds it, billing
-    /// off, no coupon. `None` sends the request to Rails.
-    async fn user(&self, write: &mut Write, switch: &str) -> Option<SessionUser> {
+    /// The signed-in user, as Devise finds them, with what billing knows about them
+    /// (`Billing.enabled_for?`, the coupons they redeemed). `None` sends the request to Rails:
+    /// an email whose `downcase` Ruby and Rust might read apart while Rails is there, Redis or
+    /// the database failing. With consent but no PostHog client Rust can send with
+    /// (`Analytics::Unknown`): Rails answers while it is there; with no Rails, the event is
+    /// skipped, as `track_event` skips it when PostHog cannot take it.
+    async fn user(&self, write: &mut Write, switch: &str) -> Option<Member> {
+        let no_rails = crate::units::not_found::no_original();
         if write.analytics.unknown() {
-            return None;
+            if !no_rails {
+                return None;
+            }
+            write.analytics = crate::effects::posthog::Analytics::Off;
         }
         let user = self
             .users
@@ -165,16 +191,34 @@ impl AiWrites {
             .map_err(|why| eprintln!("front door: {switch}: finding the user: {why}"))
             .ok()??;
         write.visit.sign_in_as(user.id, &user.locale).await?;
-        if self.billing.off_for(&user.email) != Some(true) {
-            return None;
-        }
-        let redeemed = self
-            .coupons
-            .any_redeemed(user.id)
-            .await
-            .map_err(|why| eprintln!("front door: {switch}: coupons: {why}"))
-            .ok()?;
-        (!redeemed).then_some(user)
+        let billing = match self.billing.off_for(&user.email) {
+            Some(off) => !off,
+            None if no_rails => self.billing.on_for(&user.email),
+            None => return None,
+        };
+        let payer = match &self.registry {
+            Ok(registry) => {
+                let coupons =
+                    account_usage::redeemed(registry, &self.coupon_redis, user.id, &user.email)
+                        .await
+                        .map_err(|why| eprintln!("front door: {switch}: coupons: {why}"))
+                        .ok()?;
+                Payer::new(user.id, billing, &coupons)
+            }
+            Err(_) => {
+                let redeemed = self
+                    .coupons
+                    .any_redeemed(user.id)
+                    .await
+                    .map_err(|why| eprintln!("front door: {switch}: coupons: {why}"))
+                    .ok()?;
+                if redeemed {
+                    return None;
+                }
+                Payer::new(user.id, billing, &[])
+            }
+        };
+        Some(Member { user, payer })
     }
 
     /// `AiCircuit.busy?(queue:)`, read: `Some(state)`, or `None` (Rails answers) when the breaker's
@@ -301,6 +345,20 @@ impl AiWrites {
     }
 }
 
+/// The signed-in user an AI request is served for, and what billing knows about them.
+pub struct Member {
+    pub user: SessionUser,
+    pub payer: Payer,
+}
+
+impl std::ops::Deref for Member {
+    type Target = SessionUser;
+
+    fn deref(&self) -> &SessionUser {
+        &self.user
+    }
+}
+
 /// What `AiCircuit.busy?` read: the answer, and the expired breaker entry `Store#read` deletes.
 struct Busy {
     busy: bool,
@@ -360,7 +418,7 @@ impl Refusal {
 
 /// A `UsageGate` kind with a free allowance Rust takes (`UserUsageLimits::COUNTERS`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Usage {
+pub enum Usage {
     SummaryTranslation,
     JobsTranslation,
     JobBasedGeneration,
@@ -427,45 +485,6 @@ impl Usage {
             }
         }
     }
-}
-
-/// `remaining_*` for a user with no coupon: the base less the higher of the counter and the
-/// completed rows, never below 0.
-async fn remaining(pool: &sqlx::PgPool, user_id: i64, usage: Usage) -> Result<i64, String> {
-    let (counter, rows): (i32, i64) = sqlx::query_as(usage.used_sql())
-        .bind(user_id)
-        .fetch_one(pool)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok((usage.base() - i64::from(counter).max(rows)).max(0))
-}
-
-/// `UserUsageLimits#consume!(kind)`, as `UsageGate.allow!` calls it before credits: under the
-/// user's row lock (`with_lock`), the count again, then the counter up by one. Whether it was free.
-async fn consume(pool: &sqlx::PgPool, user_id: i64, usage: Usage) -> Result<bool, String> {
-    let result = async {
-        let mut tx = pool.begin().await?;
-        sqlx::query("SELECT 1 FROM \"users\" WHERE \"users\".\"id\" = $1 LIMIT 1 FOR UPDATE")
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
-        let (counter, rows): (i32, i64) = sqlx::query_as(usage.used_sql())
-            .bind(user_id)
-            .fetch_one(&mut *tx)
-            .await?;
-        let allowed = usage.base() - i64::from(counter).max(rows) > 0;
-        if allowed {
-            sqlx::query(usage.increment_sql())
-                .bind(1i32)
-                .bind(user_id)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
-        Ok::<_, sqlx::Error>(allowed)
-    }
-    .await;
-    result.map_err(|e| e.to_string())
 }
 
 /// Ruby's `String#to_i` for what Rust reads the same: optional leading white space, a sign and

@@ -135,28 +135,33 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   charges nothing and changes no status. A change to `stale?`, `PdfRenderer::VERSION` or the metadata
   keys must change it too, or set the switch to `original` (rust/README.md, CV PDFs).
 - The Rust front door (`rust/app/src/units/ai_writes/generations.rs`, switch
-  `RUST_ANYTHING_UNIT_AI_GENERATE`) makes three of these transitions for users with billing off and no
-  coupon: new → processing (JSON `create`: free use, the row with its `metadata` as the `json` column
-  stores it, `CvGeneratorJob`), failed → processing (`retry`: the same conditional UPDATE, a free use or
-  back to failed, `metadata` without `overage_key`, the job with `OPTION_KEYS`), and processing →
-  cancelled (`cancel`, only when `metadata` has no `overage_key`: a refund stays in Rails). It also
-  answers `regenerate` where no AI runs: not completed (redirect), no résumé, a live claim, and no free
-  use left, where it claims and releases as Rails does (`regenerating_at` merged in under the row lock,
-  then `metadata.except("regenerating_at")`, both `update_columns`). A free use left runs the job
-  inline as Rails does (`generations/inline.rs`, with Bedrock): gate, claim, the free use, the
-  worker's port of `CvGeneratorJob#perform` on the completed row (no `mark_completed`), release.
-  Without Bedrock, or a run the worker's port would send back before the model, Rails answers before
-  the first write. A reply the port would not store after the model answered: the free use is given
-  back (`update_counters` -1), the claim dropped, and Rails runs the request again. Change both together.
+  `RUST_ANYTHING_UNIT_AI_GENERATE`) makes these transitions for every signed-in user, charging
+  through `rust/app/src/units/ai_writes/charge.rs` (`UsageGate.allow!`/`refund!` with the same
+  keys, rows and row locks; coupons' bonuses and `unlimited` counted): new → processing (JSON
+  `create`: `available?`, then `allow!` under a new UUID, the row with its `metadata` as the `json`
+  column stores it and `overage_key` when a credit paid, `CvGeneratorJob`; a failed insert or push
+  resets to failed and refunds), failed → processing (`retry`: the same conditional UPDATE,
+  `allow!` under `retry:<id>:<uuid>` or back to failed, `metadata` without the old `overage_key`
+  and with the new one when a credit paid, the job with `OPTION_KEYS`; a failed push resets to
+  failed and refunds), and processing → cancelled (`cancel`: the conditional flip, then
+  `refund_overage` by `metadata["overage_key"]`). It also answers `regenerate` where no AI runs
+  (not completed, no résumé, a live claim, nothing to pay with: claim, `allow!` blocked, release)
+  and runs it inline (`generations/inline.rs`, with Bedrock) when a free use or a credit is left:
+  gate, claim, `allow!` under `regenerate:<id>:<uuid>`, the worker's port of
+  `CvGeneratorJob#perform` on the completed row, release; a raised run (the breaker's
+  `OpenError` included) refunds the credit. Without Bedrock, or a run the worker's port would send
+  back before the model, Rails answers before the first write. A reply the port would not store
+  after the model answered: the use is given back (the free count `update_counters` -1, or the
+  credit refunded), the claim dropped, and Rails runs the request again. Change both together.
 - The Rust front door (`rust/app/src/units/ai_writes/generation_writes.rs`) also makes, for the same
   users: failed/cancelled/draft/pending → draft (`save_draft`, switch
   `RUST_ANYTHING_UNIT_CV_GENERATION_DRAFTS`: under the row lock, refusing processing and completed with
   `Status is invalid`, the model's validations), draft → processing (`resume_draft`, same switch: the
-  conditional claim, `draft_options` as `metadata`, one free use or `reset_to_draft` and the 429, the
-  job; a failed push resets to the draft and is Rails' 500; nothing is refunded, as a free use is never
-  given back), and processing → cancelled then deleted (`destroy`, switch
-  `RUST_ANYTHING_UNIT_CV_GENERATION_DESTROY`, only when `metadata` has no `overage_key`: a charged run's
-  refund stays in Rails). Change both together.
+  conditional claim, `draft_options` as `metadata`, `allow!` under `draft:<id>:<uuid>` with a
+  credit's key merged into `metadata`, or `reset_to_draft` and the 429; a failed push resets to the
+  draft, refunds the credit and is Rails' 500), and processing → cancelled then deleted (`destroy`,
+  switch `RUST_ANYTHING_UNIT_CV_GENERATION_DESTROY`: `cancel!` and its `refund_overage`, then the
+  delete). Change both together.
 - The Rust worker can run `CvGeneratorJob` (`rust/app/src/worker/generation.rs`, switch
   `RUST_ANYTHING_JOB_CV_GENERATOR_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker): the
   same transitions in the same order. Only a `processing` row named by `cv_generation_id` (the
@@ -188,8 +193,8 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - No refund (nothing charged in credits). `progress` is written with `update_column` from the job's threads.
 - Pollers: `SeeraProgress.poll` (`app/views/shared/_ai_progress.html.erb`), default 180 s then "taking longer" + "Check again".
 - The Rust front door also makes the pending row (`rust/app/src/units/ai_writes/cv_analysis.rs`, switch
-  `RUST_ANYTHING_UNIT_CV_ANALYSIS`; rust/README.md, AI requests: CV uploads) for a user billing is off
-  for: the same rate limit, `AiCircuit.busy?` read, the PDF read by `rust/app/src/pdf_reader/` (the
+  `RUST_ANYTHING_UNIT_CV_ANALYSIS`; rust/README.md, AI requests: CV uploads) for every signed-in
+  user: the same rate limit, `AiCircuit.busy?` read, the PDF read by `rust/app/src/pdf_reader/` (the
   gem's text, or the request goes to Rails), `consume!(:document_ai)` under the user row lock, the row
   (`extracted_text` encrypted as `encrypts` does), then `CvAnalysisJob` pushed. A failed push fails the
   row as the action's `rescue` does (`fail_unfinished!`). A change to `create`, the model's defaults or
@@ -223,10 +228,11 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Terminal: completed, failed (job returns early on both).
 - Job: `retry: 3`, backoff `5 * (count + 1)` s.
 - The Rust front door also makes the pending row (`rust/app/src/units/ai_writes/translations.rs`, switch
-  `RUST_ANYTHING_UNIT_AI_TRANSLATE`; rust/README.md, AI requests) for a user billing is off for: the same
-  rate limit, `AiCircuit.busy?` read, free use taken under the user row lock, row, then
-  `AiTranslationJob` pushed with Rails' arguments. A failed push fails the row as
-  `translation_enqueue_failed` does. A change to the request actions, `build_translation`, the job's
+  `RUST_ANYTHING_UNIT_AI_TRANSLATE`; rust/README.md, AI requests) for every signed-in user: the
+  same rate limit, `AiCircuit.busy?` read, `available?`, `allow!` with the `job_id` as key (a free
+  use under the user row lock, or a credit; `charge.rs`), the row with `overage_kind` when a credit
+  paid, then `AiTranslationJob` pushed with Rails' arguments. A failed push fails the row as
+  `translation_enqueue_failed` does, refunding by `overage_kind` (no row: by the `job_id`). A change to the request actions, `build_translation`, the job's
   arguments or `sidekiq_options` must change it too, or set the switch to `original`.
 - Status: `GET /api/translation_status/:job_id`, answered from the row; 404 `not_found` if none.
 - Pollers: `pollTranslation` in `app/frontend/components/MultiStepResumeForm.jsx` — 1 s × 30, then 5 s,
@@ -263,19 +269,19 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   never the status), `save_to_cv` when the résumé already exists (the same row lock, no write), and
   `destroy` (the row deleted, whatever its status). Making the résumé stays in Rails. Change both together.
 - The Rust front door also makes the pending CV import (`rust/app/src/units/ai_writes/cv_import.rs`, switch
-  `RUST_ANYTHING_UNIT_CV_IMPORT`) for a user billing is off for and with no `cv_import` credit charge in
-  the ledger: the row saved (`extracted_text` encrypted), `allow!` as a free use or blocked (the row
-  destroyed, 429), `CvImportJob` pushed with the id alone; a failed push is `fail_active!` (nothing to
-  refund). The PDF is read by `rust/app/src/pdf_reader/` or the request goes to Rails. A change to
-  `create`, `charge_key`, `fail_active!`, the job's arguments or `sidekiq_options` must change it too.
+  `RUST_ANYTHING_UNIT_CV_IMPORT`) for every signed-in user: the row saved (`extracted_text`
+  encrypted), `allow!` under `cv_import:<id>` (a free use, a credit, or blocked: the row destroyed,
+  429 with `credits_upsell`), `CvImportJob` pushed with the id (and the charge key when a credit
+  paid); a failed push is `fail_active!` and its refund. The PDF is read by
+  `rust/app/src/pdf_reader/` or the request goes to Rails. A change to `create`, `charge_key`,
+  `fail_active!`, the job's arguments or `sidekiq_options` must change it too.
 - The same for the pending LinkedIn import (`rust/app/src/units/ai_writes/linkedin_import.rs`, switch
-  `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT`): billing off and no `linkedin_import` credit charge in the
-  ledger, `UsageGate.available?` (a free use left) before the row, then the row, `allow!` as a free use
-  or blocked (the row destroyed, 429), `LinkedinImportJob` with the id alone, `fail_active!` on a
-  failure after the row. Users billing is on for stay with Rails, which charges past the free
-  allowance (`overage:document_ai:<uid>:linkedin_import:<id>`), so LinkedIn import stays paid. The
-  pages (`new`, `show`: a redirect to the status page until completed) are
-  `rust/app/src/units/linkedin_pages.rs` (`RUST_ANYTHING_UNIT_LINKEDIN_PAGES`).
+  `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT`): `UsageGate.available?` (a free use, or billing on and
+  the balance covers 2 credits) before the row, then the row, `allow!` under
+  `linkedin_import:<id>` (blocked: the row destroyed, the limit with `credits_upsell`),
+  `LinkedinImportJob` with the id (and the key when a credit paid), `fail_active!` and its refund
+  on a failure after the row. The pages (`new`, `show`: a redirect to the status page until
+  completed) are `rust/app/src/units/linkedin_pages.rs` (`RUST_ANYTHING_UNIT_LINKEDIN_PAGES`).
 - Pollers: `CvImportModal.jsx` 2 s, after 3 min "taking longer" + "Check again" and 10 s polls (never a
   false failure); LinkedIn `status.html.erb` via `SeeraProgress.poll` (180 s, then "Check again").
 - The Rust worker can run both jobs (`rust/app/src/worker/imports.rs`, switches
@@ -335,12 +341,14 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   the user, otherwise creates one with `create_from_draft` and stores its id.
 - Client: `CoachChat.jsx` watchdog, 60 s without a chunk → timeout notice with reload.
 - The Rust front door (`rust/app/src/units/ai_writes/coach.rs`, switch `RUST_ANYTHING_UNIT_COACH_WRITES`)
-  also starts a turn, for users billing is off for with no coupon (so `Coach.charge!` is `:free`): the
-  same rate limit, `AiCircuit.busy?` read (queue `coach`), daily cap, chat row lock, `turn_running?`,
-  the message saved with `content` encrypted as `encrypts` does, then `Coach::TurnJob` pushed as
-  `perform_later` pushes it. It also makes a scratch chat, rejects a proposal (`proposals - [proposal]`
+  also starts a turn, for every signed-in user `Coach.enabled_for?` lets in: the same rate limit,
+  `AiCircuit.busy?` read (queue `coach`), daily cap (none with `unlimited_coach`), chat row lock,
+  `turn_running?`, the message saved with `content` encrypted as `encrypts` does, `Coach.charge!`
+  in the same transaction (free with `unlimited_coach`, billing off or within
+  `COACH_FREE_MESSAGES`, else `Credits.spend!` under `coach_message:<message id>`; blocked rolls
+  the message back, 402), then `Coach::TurnJob` pushed as `perform_later` pushes it. It also makes a scratch chat, rejects a proposal (`proposals - [proposal]`
   under the lock, no broadcast) and answers `accept`/`reject` of a missing proposal and the
-  `send_to_seera` redirects that make no résumé. An import, `accept` of a proposal, the credit charge
+  `send_to_seera` redirects that make no résumé. An import and `accept` of a proposal
   stay in Rails. A change to `message`, `turn_running?`, `charge!`, `settle_proposal`,
   the job's arguments or queue must change it too, or set the switch to `original`.
 - `TurnJob` can run in the Rust worker (`rust/app/src/worker/coach.rs`, switch
@@ -491,8 +499,10 @@ Refunds are `grant!` with key `refund:<charge key>`. Reasons: `CreditLedgerEntry
 The Rust front door (`rust/app/src/units/billing.rs`, `Ledger`) makes one of these writes too: the
 signup bonus, when `GET /credits` or the résumé edit page's credit chip asks for the balance, as `record!`
 does (user row `FOR UPDATE`, key looked up, `update_column` then the entry, one transaction). The
-coupon and purchase grants of `rust/app/src/units/buy/` go through the same `record`. Any other
-wallet change stays in Rails; change both together.
+coupon and purchase grants of `rust/app/src/units/buy/` go through the same `record`, and so do the
+AI requests' charges and refunds (`rust/app/src/units/ai_writes/charge.rs`: `UsageGate.allow!` with
+`spend!`'s signup bonus, lock, key and balance checks, `refund!`, `Coach.charge!`). Any other wallet
+change stays in Rails; change both together.
 
 ## Free-tier counters
 
@@ -501,8 +511,9 @@ wallet change stays in Rails; change both together.
 under the user row lock. `UsageGate.allow!` uses them before credits. Never decremented on failure.
 The Rust front door's translation requests, job-based CV generation (create, retry, resume_draft), CV import and CV
 analysis take a free use the same way (row `FOR UPDATE`, the count
-again, `+ 1` with no `updated_at`), only for users billing is off for and with no coupon; credit
-charges stay in Rails.
+again, `+ 1` with no `updated_at`) for every user, the coupons' bonuses and `unlimited` read from
+`CouponRedemptionStore` as `UserUsageLimits` reads them (`rust/app/src/units/ai_writes/charge.rs`);
+then credits while billing is on.
 
 ## OTP
 

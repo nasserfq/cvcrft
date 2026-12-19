@@ -6,8 +6,8 @@
 //! In Rails' order: `rate_limit_per_user` `cv-analysis` (5 a minute), `refuse_when_ai_busy`, then
 //! the action: the file (at most 10 MB) read by `LinkedinPdfParserService` (Rust's `pdf_reader`,
 //! the gem's text to the byte); no text is `text_extraction_failed` (422 JSON, or a redirect to the
-//! page with the alert); `usage_limits.consume!(:document_ai)` (the user's row locked, the counter
-//! up by one), none left is `limit_reached` (429 JSON, or the redirect); the `cv_analyses` row
+//! page with the alert); `usage_limits.consume!(:document_ai)` (the user's row locked, unlimited or a
+//! use left with the coupons, the counter up by one; no credits), none left is `limit_reached` (429 JSON, or the redirect); the `cv_analyses` row
 //! (`pending`, the text encrypted, the targets, the language); `CvAnalysisJob` pushed with its id;
 //! the JSON, or a redirect to the analysis.
 //!
@@ -27,8 +27,9 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
+use super::charge::consume;
 use super::uploads::{MAX_PDF, Uploads, pdf_file};
-use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume};
+use super::{AiWrites, Refusal, Throttle, Trace, Usage};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
@@ -177,7 +178,7 @@ async fn create(
         );
     }
     let pool = ai.db.primary();
-    match consume(pool, user.id, Usage::DocumentAi).await {
+    match consume(pool, &user.payer, Usage::DocumentAi).await {
         Ok(true) => {}
         Ok(false) => {
             return reject(

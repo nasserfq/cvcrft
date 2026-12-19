@@ -1,7 +1,7 @@
-//! `CvGenerationsController#regenerate` with a free use left (packs/ai_tools): after the gate
+//! `CvGenerationsController#regenerate` with a free use or a credit left (packs/ai_tools): after the gate
 //! (`rate_limit_per_user`, `refuse_when_ai_busy`), `claim_regeneration!`, then `regenerate_pdf`:
-//! `UsageGate.allow!` takes the free use (billing is off for every user Rust serves, so no credit
-//! is charged and nothing is refunded), `CvGeneratorJob#perform` runs in the request with the
+//! `UsageGate.allow!` (`charge::allow`: a free use, else a credit while billing is on, under
+//! `regenerate:<id>:<uuid>`; a failed run refunds the credit), `CvGeneratorJob#perform` runs in the request with the
 //! generation's options (`crate::worker::generation::Inline`, the worker's port of the job: the
 //! model, the PDF, `ResultPersister#record!`), and `release_regeneration!`. Then the redirect to
 //! the generation with "PDF ready", or the error the action's `rescue` shows: the busy text for
@@ -22,7 +22,8 @@ use std::time::SystemTime;
 
 use axum::response::Response;
 
-use super::super::{AiWrites, Refusal, Usage, consume};
+use super::super::charge::{self, Charge, Payer};
+use super::super::{AiWrites, Refusal, Usage};
 use super::{Generation, SWITCH, THROTTLE, claim, html_error, release, unix_now};
 use crate::units::writes::Write;
 use crate::worker::generation::{InlineEnd, InlineStart};
@@ -40,11 +41,12 @@ const OPEN_ERROR: &str = "AiCircuit::OpenError";
 pub(super) async fn regenerate(
     ai: &AiWrites,
     write: Write,
-    user_id: i64,
+    payer: &Payer,
     id: i64,
     refusal: Refusal,
     generation: Generation,
 ) -> Option<Response> {
+    let user_id = payer.id;
     let pool = ai.db.primary();
     let log = |why: String| eprintln!("front door: {SWITCH}: {why}");
     let inline = match &ai.inline {
@@ -103,11 +105,24 @@ pub(super) async fn regenerate(
     }
     // `regenerate_pdf`: from here every error is the action's `rescue`, after the claim is dropped.
     let failed = |message: &str| format!("Failed to regenerate PDF: {message}");
-    let alert = match consume(pool, user_id, Usage::JobBasedGeneration).await {
+    let usage = Usage::JobBasedGeneration;
+    let key = format!("regenerate:{id}:{}", charge::uuid());
+    // `refund_generation(charge, charge_key)`, from the action's `rescue`s.
+    let refund = |charged: Charge| {
+        let key = key.clone();
+        async move {
+            if let Charge::Credit { .. } = charged
+                && let Err(why) = charge::refund(pool, user_id, usage, &key).await
+            {
+                eprintln!("front door: {SWITCH}: refunding {key}: {why}");
+            }
+        }
+    };
+    let alert = match charge::allow(pool, payer, usage, &key, ai.signup_bonus).await {
         Err(why) => Some(failed(&why)),
         // `UsageGate.allow!` :blocked (a completed generation came in since the count).
-        Ok(false) => Some(text("ux_i18n2.cv_generations.job_credits_used")),
-        Ok(true) => {
+        Ok(Charge::Blocked) => Some(text("ux_i18n2.cv_generations.job_credits_used")),
+        Ok(charged) => {
             let end = match run {
                 Ok(run) => inline.finish(pool, *run).await,
                 Err(failure) => InlineEnd::Raised(failure),
@@ -115,9 +130,11 @@ pub(super) async fn regenerate(
             match end {
                 InlineEnd::Done => None,
                 InlineEnd::Raised(failure) if failure.class == OPEN_ERROR => {
+                    refund(charged).await;
                     Some(text("ux_i18n.ai_busy"))
                 }
                 InlineEnd::Raised(failure) => {
+                    refund(charged).await;
                     log(format!("Error regenerating PDF: {}", failure.message));
                     Some(failed(&failure.message))
                 }
@@ -125,7 +142,14 @@ pub(super) async fn regenerate(
                     log(format!(
                         "regenerating {id}: back to Rails after the model: {why}"
                     ));
-                    let back = give_back(pool, user_id).await;
+                    // The use given back (the free count, or the credit refunded), so Rails
+                    // takes its own.
+                    let back = match charged {
+                        Charge::Credit { .. } => {
+                            charge::refund(pool, user_id, usage, &key).await.map(|_| ())
+                        }
+                        _ => give_back(pool, user_id).await,
+                    };
                     return match (back, release(pool, id).await) {
                         (Ok(()), Ok(())) => None,
                         (Err(why), _) | (_, Err(why)) => {
@@ -169,7 +193,7 @@ async fn unavailable(
 
 /// The free use `consume` took, given back (`update_counters` by -1) when Rails runs the request
 /// again and takes its own.
-async fn give_back(pool: &sqlx::PgPool, user_id: i64) -> Result<(), String> {
+pub(super) async fn give_back(pool: &sqlx::PgPool, user_id: i64) -> Result<(), String> {
     sqlx::query(Usage::JobBasedGeneration.increment_sql())
         .bind(-1i32)
         .bind(user_id)
