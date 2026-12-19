@@ -17,6 +17,11 @@
 //! with no cookie and none of the controller's headers (the exception skips them). Any other
 //! segment (a `.`, which Rails reads as a format, a `%`, upper case, Arabic) goes to Rails, as does
 //! whatever `units::html::Visit` leaves to it and any page that fails to render.
+//!
+//! With no Rails behind the front door (`SEERA_ORIGINAL=none`) those go to `html::public::Door`
+//! instead, and the unit reads the path as Rails' router does: `slug.ext` is the slug and
+//! `params[:format]`, the slug is unescaped, any other method or shape is a routing 404, and
+//! `?job_slug=` names the job on `/cv-templates/:slug` (`params[:job_slug] || params[:slug]`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -30,8 +35,9 @@ use serde_json::{Map, Value as Json};
 use yaml_rust2::{Yaml, YamlLoader};
 
 use super::html::i18n::yaml11_differs;
+use super::html::public::{Door, Entry, Viewer};
 use super::html::views::ruby_strip;
-use super::html::{Site, Visit};
+use super::html::{Site, Visit, Why};
 use crate::original::{self, Original};
 
 /// Kill switch: `RUST_ANYTHING_UNIT_SEO=original` leaves the SEO pages to Rails.
@@ -56,6 +62,8 @@ pub struct Seo {
     job_titles: Vec<Json>,
     /// public/404.html, as PublicExceptions sends it.
     not_found: super::html::NotFoundPages,
+    /// What answers the visits Rails would take, when there is no Rails (`SEERA_ORIGINAL=none`).
+    door: Option<Arc<Door>>,
 }
 
 /// What a path asks for.
@@ -106,6 +114,7 @@ impl Seo {
             cities: list("cities")?,
             job_titles: list("job_titles")?,
             not_found,
+            door: None,
         };
         for job in &seo.job_titles {
             for key in ["title_ar", "title_en", "description_ar", "description_en"] {
@@ -127,29 +136,109 @@ impl Seo {
         Ok(seo)
     }
 
+    /// Answers what Rails would take when no Rails is behind the front door.
+    pub fn with_door(mut self, door: Option<Arc<Door>>) -> Self {
+        self.door = door;
+        self
+    }
+
     /// The page or Rails' 404, or `None` when Rails should answer.
+    #[cfg(test)]
     pub fn answer(&self, req: &Request) -> Option<Response> {
-        let route = route(req.uri().path())?;
-        let visit = Visit::read(req, self.site.keys())?;
-        let page = match route {
-            Route::CvTemplatesIndex => Some(self.cv_templates_index()),
-            Route::CvTemplate(slug) => self.cv_template(slug, visit.locale),
-            Route::CvTemplateLocation { city, job } => {
-                self.cv_template_location(city, job, visit.locale)
-            }
-            Route::CitiesIndex => Some(self.cities_index(visit.locale)),
-            Route::CityJobs(slug) => self.city_jobs(slug, visit.locale),
-        };
-        let Some((template, page)) = page else {
-            return Some(self.not_found(req.method() == Method::HEAD, req, &visit));
+        self.answer_why(req).ok()
+    }
+
+    /// The page or Rails' 404, or why Rails should answer.
+    fn answer_why(&self, req: &Request) -> Result<Response, Why> {
+        let route = route(req.uri().path()).ok_or("route")?;
+        let visit = Visit::read_page(req, self.site.keys())?;
+        let Some((template, page)) = self.page(&route, visit.locale) else {
+            return Ok(self.not_found(req.method() == Method::HEAD, req, &visit));
         };
         let body = self
             .site
             .views
             .render(template, visit.context(page))
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
-            .ok()?;
-        visit.respond(&self.site, body, CACHE_CONTROL, true)
+            .map_err(|()| "render")?;
+        visit
+            .respond(&self.site, body, CACHE_CONTROL, true)
+            .ok_or("render")
+    }
+
+    /// The template and its values for `route`, `None` for a slug not in the data (Rails' 404).
+    fn page(&self, route: &Route<'_>, locale: &str) -> Option<(&'static str, Value)> {
+        match route {
+            Route::CvTemplatesIndex => Some(self.cv_templates_index()),
+            Route::CvTemplate(slug) => self.cv_template(slug, locale),
+            Route::CvTemplateLocation { city, job } => self.cv_template_location(city, job, locale),
+            Route::CitiesIndex => Some(self.cities_index(locale)),
+            Route::CityJobs(slug) => self.city_jobs(slug, locale),
+        }
+    }
+
+    /// The page as Rails renders it whatever the request (`html::public`), with no Rails behind
+    /// the front door.
+    async fn lenient(&self, door: &Door, req: Request) -> Response {
+        let Some(path) = RouterPath::read(req.method(), req.uri().path()) else {
+            return door.no_route(req).await;
+        };
+        let mut lenient = match door.read(&req) {
+            Entry::Answer(response) => return response,
+            Entry::Visit(lenient) => *lenient,
+        };
+        drop(req);
+        if let Some(extension) = &path.format {
+            lenient.set_path_format(extension);
+        }
+        let viewer = match door.sign_in(&mut lenient).await {
+            Ok(viewer) => viewer,
+            Err(response) => return response,
+        };
+        // `params[:job_slug] || params[:slug]`: the query's `job_slug` comes first on
+        // `/cv-templates/:slug`; brackets make it a list, which no job's slug equals.
+        let query_job = match path.segments.as_slice() {
+            [_] if path.kind == Kind::CvTemplate => {
+                if lenient
+                    .query
+                    .iter()
+                    .any(|(key, _)| key.starts_with("job_slug["))
+                {
+                    Some(None)
+                } else {
+                    lenient.param("job_slug").map(|job| Some(job.to_string()))
+                }
+            }
+            _ => None,
+        };
+        let route = match (path.kind, path.segments.as_slice(), &query_job) {
+            (Kind::CvTemplatesIndex, _, _) => Some(Route::CvTemplatesIndex),
+            (Kind::CitiesIndex, _, _) => Some(Route::CitiesIndex),
+            (Kind::CvTemplate, _, Some(Some(job))) => Some(Route::CvTemplate(job)),
+            (Kind::CvTemplate, _, Some(None)) => None,
+            (Kind::CvTemplate, [slug], None) => Some(Route::CvTemplate(slug)),
+            (Kind::CvTemplateLocation, [city, job], _) => {
+                Some(Route::CvTemplateLocation { city, job })
+            }
+            (Kind::CityJobs, [city], _) => Some(Route::CityJobs(city)),
+            _ => None,
+        };
+        let page = route.and_then(|route| self.page(&route, lenient.visit.locale));
+        let Some((template, page)) = page else {
+            return door.not_found(&lenient);
+        };
+        if let Some(response) = door.not_acceptable(&lenient) {
+            return response;
+        }
+        let mut visit = lenient.visit;
+        if let Err(response) = door.print_tokens(&mut visit) {
+            return response;
+        }
+        let page = minijinja::value::merge_maps([Viewer::context(viewer.as_ref(), &visit), page]);
+        match self.site.views.render(template, visit.context(page)) {
+            Ok(body) => door.respond(visit, body, CACHE_CONTROL, true),
+            Err(why) => door.fail(&visit, &why),
+        }
     }
 
     fn job(&self, slug: &str) -> Option<&Json> {
@@ -336,10 +425,103 @@ impl Seo {
 }
 
 pub async fn serve(seo: Arc<Seo>, State(original): State<Original>, req: Request) -> Response {
-    match seo.answer(&req) {
-        Some(response) => response,
-        None => original::fallback("seo", "declined", State(original), req).await,
+    match seo.answer_why(&req) {
+        Ok(response) => response,
+        Err(why) => match &seo.door {
+            Some(door) => seo.lenient(door, req).await,
+            None => original::declined("seo", why, State(original), req).await,
+        },
     }
+}
+
+/// Which action a path routes to, as `config/routes.rb` has them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    CvTemplatesIndex,
+    CvTemplate,
+    CvTemplateLocation,
+    CitiesIndex,
+    CityJobs,
+}
+
+/// A path as Rails' router reads it: GET or HEAD (`get` routes), each segment `[^/.?]+`
+/// unescaped, the last one optionally followed by `.format`.
+#[derive(Debug, PartialEq)]
+struct RouterPath {
+    kind: Kind,
+    segments: Vec<String>,
+    format: Option<String>,
+}
+
+impl RouterPath {
+    /// `None` when no route matches (Rails' routing 404).
+    fn read(method: &Method, path: &str) -> Option<Self> {
+        if method != Method::GET && method != Method::HEAD {
+            return None;
+        }
+        let raw: Vec<&str> = path.strip_prefix('/')?.split('/').collect();
+        let (kind, rest) = match raw.as_slice() {
+            ["cv-templates", rest @ ..] => match rest.len() {
+                0 => (Kind::CvTemplatesIndex, rest),
+                1 => (Kind::CvTemplate, rest),
+                2 => (Kind::CvTemplateLocation, rest),
+                _ => return None,
+            },
+            ["jobs", rest @ ..] => match rest.len() {
+                0 => (Kind::CitiesIndex, rest),
+                1 => (Kind::CityJobs, rest),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let mut segments = Vec::new();
+        let mut format = None;
+        for (i, segment) in rest.iter().enumerate() {
+            let mut parts = segment.split('.');
+            let name = parts.next().unwrap_or_default();
+            let ext = parts.next();
+            if name.is_empty() || parts.next().is_some() || ext.is_some_and(str::is_empty) {
+                return None;
+            }
+            if ext.is_some() && i + 1 < rest.len() {
+                return None;
+            }
+            format = ext.map(unescape);
+            segments.push(unescape(name));
+        }
+        Some(Self {
+            kind,
+            segments,
+            format,
+        })
+    }
+}
+
+/// `Journey::Router::Utils.unescape_uri`: each `%XX` as its byte (`+` stays), the rest as sent;
+/// text that is not UTF-8 matches no slug.
+fn unescape(segment: &str) -> String {
+    let bytes = segment.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .filter(|_| bytes[i] == b'%')
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .filter(|hex| hex.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match hex {
+            Some(byte) => {
+                out.push(byte);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| "\u{fffd}".to_string())
 }
 
 /// The action a path names, or `None` when Rails should read it (a segment that is not a plain
@@ -561,6 +743,175 @@ mod tests {
                 "Mozilla/5.0 (Windows NT 10.0) Chrome/110.0.0.0 Safari/537.36"
             )]
         ));
+    }
+
+    /// What the unit answers with no Rails behind the front door (`serve` with a door).
+    async fn without_rails(method: Method, target: &str, headers: &[(&str, &str)]) -> Response {
+        let site = Arc::new(Site::for_tests(SECRET));
+        let door = Arc::new(Door::for_tests(site.clone()));
+        let seo = Arc::new(
+            Seo::load(Path::new(original::ROOT), site)
+                .expect("seo")
+                .with_door(Some(door)),
+        );
+        serve(
+            seo,
+            State(Original::none()),
+            request(method, target, headers),
+        )
+        .await
+    }
+
+    async fn text(response: Response) -> String {
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("the body");
+        String::from_utf8(bytes.to_vec()).expect("UTF-8")
+    }
+
+    #[test]
+    fn reads_paths_as_rails_router_does() {
+        let read = |path: &str| RouterPath::read(&Method::GET, path);
+        assert_eq!(
+            read("/cv-templates/software-engineer.json"),
+            Some(RouterPath {
+                kind: Kind::CvTemplate,
+                segments: vec!["software-engineer".into()],
+                format: Some("json".into()),
+            })
+        );
+        assert_eq!(
+            read("/cv-templates/%73oftware-engineer").map(|p| p.segments),
+            Some(vec!["software-engineer".to_string()])
+        );
+        assert_eq!(read("/cv-templates/a.b.json"), None);
+        assert_eq!(read("/cv-templates/riyadh.json/x"), None);
+        assert_eq!(read("/cv-templates/x."), None);
+        assert_eq!(read("/jobs/riyadh/x"), None);
+        assert_eq!(RouterPath::read(&Method::POST, "/jobs"), None);
+    }
+
+    #[tokio::test]
+    async fn without_rails_answers_what_rails_would() {
+        let ok = |response: &Response| response.status() == StatusCode::OK;
+        // Query keys the page does not read, XHR, an upgrade, two If-None-Match: the page.
+        for (target, headers) in [
+            ("/jobs?page=2", &[][..]),
+            (
+                "/cv-templates/riyadh/software-engineer",
+                &[("x-requested-with", "XMLHttpRequest")][..],
+            ),
+            ("/jobs", &[("upgrade", "websocket")][..]),
+            (
+                "/jobs",
+                &[("if-none-match", "W/\"a\""), ("if-none-match", "W/\"b\"")][..],
+            ),
+            ("/jobs", &[("cookie", "remember_user_token=not-signed")][..]),
+            ("/jobs", &[("cookie", "_cvcraft_session=garbage")][..]),
+            ("/cv-templates/%73oftware-engineer", &[][..]),
+            ("/jobs", &[("accept", "text/javascript")][..]),
+        ] {
+            let response = without_rails(Method::GET, target, headers).await;
+            assert!(ok(&response), "{target} {headers:?}: {}", response.status());
+            let cookies: Vec<_> = response.headers().get_all("set-cookie").iter().collect();
+            assert!(
+                cookies
+                    .iter()
+                    .any(|c| c.to_str().is_ok_and(|c| c.starts_with("_cvcraft_session="))),
+                "{target}"
+            );
+            assert!(!cookies.iter().any(|c| {
+                c.to_str()
+                    .is_ok_and(|c| c.starts_with("remember_user_token="))
+            }));
+            assert!(text(response).await.contains("<html"));
+        }
+        // `params[:job_slug] || params[:slug]`.
+        let page = text(
+            without_rails(
+                Method::GET,
+                "/cv-templates/software-engineer?job_slug=devops-engineer&locale=en",
+                &[],
+            )
+            .await,
+        )
+        .await;
+        assert!(
+            page.contains("DevOps Engineer Resume Template"),
+            "the query's job"
+        );
+        // Formats the page has no template for: UnknownFormat's 406, after the 404 of a slug.
+        let json = without_rails(
+            Method::GET,
+            "/jobs/riyadh",
+            &[("accept", "application/json")],
+        )
+        .await;
+        assert_eq!(json.status(), StatusCode::NOT_ACCEPTABLE);
+        assert_eq!(
+            text(json).await,
+            r#"{"status":406,"error":"Not Acceptable"}"#
+        );
+        let path = without_rails(Method::GET, "/cv-templates/software-engineer.json", &[]).await;
+        assert_eq!(path.status(), StatusCode::NOT_ACCEPTABLE);
+        let missing = without_rails(Method::GET, "/cv-templates/no-such-job.json", &[]).await;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        assert_eq!(text(missing).await, r#"{"status":404,"error":"Not Found"}"#);
+        let plain = without_rails(Method::GET, "/jobs", &[("accept", "text/plain")]).await;
+        assert_eq!(plain.status(), StatusCode::NOT_ACCEPTABLE);
+        assert!(text(plain).await.is_empty());
+        // Before the action: the routing 404, a bad query, an old browser.
+        let post = without_rails(Method::POST, "/jobs", &[]).await;
+        assert_eq!(post.status(), StatusCode::NOT_FOUND);
+        let bad = without_rails(Method::GET, "/jobs?a=%zz", &[]).await;
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+        let old = without_rails(
+            Method::GET,
+            "/cv-templates/riyadh/software-engineer",
+            &[(
+                "user-agent",
+                "Mozilla/5.0 (Windows NT 10.0) Chrome/110.0.0.0 Safari/537.36",
+            )],
+        )
+        .await;
+        assert_eq!(old.status(), StatusCode::NOT_ACCEPTABLE);
+        assert!(text(old).await.contains("<html"));
+    }
+
+    #[tokio::test]
+    async fn without_rails_keeps_a_flash_the_page_never_reads() {
+        let keys = crate::rails_session::Keys::derive(SECRET);
+        let session = serde_json::json!({
+            "session_id": "abc",
+            "flash": {"discard": [], "flashes": {"notice": "saved"}},
+            "user_return_to": "/resumes",
+        });
+        let raw = keys.write_encrypted(crate::rails_session::SESSION_COOKIE, &session, None);
+        let cookie = format!("_cvcraft_session={}", crate::rails_session::escape(&raw));
+        let response = without_rails(Method::GET, "/jobs", &[("cookie", &cookie)]).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let set = response
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|c| c.to_str().ok())
+            .find_map(|c| c.strip_prefix("_cvcraft_session="))
+            .and_then(|c| c.split(';').next())
+            .expect("the session cookie")
+            .to_string();
+        let set = crate::headers::form_decode(&set)
+            .map(|b| String::from_utf8(b).expect("text"))
+            .expect("escaped");
+        let read = keys
+            .read_encrypted(
+                crate::rails_session::SESSION_COOKIE,
+                &set,
+                std::time::SystemTime::now(),
+            )
+            .expect("Rust's cookie");
+        assert_eq!(read.value["flash"], session["flash"]);
+        assert_eq!(read.value["user_return_to"], "/resumes");
+        assert!(read.value["_csrf_token"].is_string());
     }
 
     #[test]

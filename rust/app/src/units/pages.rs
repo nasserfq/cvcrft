@@ -5,7 +5,8 @@
 //!
 //! Rails answers whatever `units::html::Visit` leaves to it (a signed-in or unreadable session, a
 //! flash, other query keys, other methods, browsers `allow_browser` refuses) and any page that
-//! fails to render.
+//! fails to render. With no Rails behind the front door (`SEERA_ORIGINAL=none`),
+//! `html::public::Door` answers those as Rails would: other methods get the routing 404.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -13,7 +14,8 @@ use std::sync::Arc;
 use axum::extract::{Request, State};
 use axum::response::Response;
 
-use super::html::{Site, Visit};
+use super::html::public::{Door, Entry, Viewer};
+use super::html::{Site, Visit, Why};
 use crate::original::{self, Original};
 
 /// Kill switch: `RUST_ANYTHING_UNIT_PAGES=original` leaves `/privacy` and `/terms` to Rails.
@@ -30,6 +32,8 @@ pub struct Pages {
     policy_version: String,
     /// `PrivacyPolicy.last_updated.strftime("%d/%m/%Y")`.
     last_updated: String,
+    /// What answers the visits Rails would take, when there is no Rails (`SEERA_ORIGINAL=none`).
+    door: Option<Arc<Door>>,
 }
 
 impl Pages {
@@ -47,35 +51,93 @@ impl Pages {
             site,
             policy_version,
             last_updated,
+            door: None,
         })
     }
 
-    /// The page, or `None` when Rails should answer.
-    pub fn answer(&self, req: &Request) -> Option<Response> {
-        let template = match req.uri().path() {
-            "/privacy" => "pages/privacy.html",
-            "/terms" => "pages/terms.html",
-            _ => return None,
-        };
-        let visit = Visit::read(req, self.site.keys())?;
-        let context = visit.context(minijinja::context! {
+    /// Answers what Rails would take when no Rails is behind the front door.
+    pub fn with_door(mut self, door: Option<Arc<Door>>) -> Self {
+        self.door = door;
+        self
+    }
+
+    fn template(path: &str) -> Option<&'static str> {
+        match path {
+            "/privacy" => Some("pages/privacy.html"),
+            "/terms" => Some("pages/terms.html"),
+            _ => None,
+        }
+    }
+
+    fn page(&self) -> minijinja::Value {
+        minijinja::context! {
             privacy_version => &self.policy_version,
             privacy_last_updated => &self.last_updated,
-        });
+        }
+    }
+
+    /// The page, or `None` when Rails should answer.
+    #[cfg(test)]
+    pub fn answer(&self, req: &Request) -> Option<Response> {
+        self.answer_why(req).ok()
+    }
+
+    /// The page, or why Rails should answer.
+    fn answer_why(&self, req: &Request) -> Result<Response, Why> {
+        let template = Self::template(req.uri().path()).ok_or("route")?;
+        let visit = Visit::read_page(req, self.site.keys())?;
+        let context = visit.context(self.page());
         let body = self
             .site
             .views
             .render(template, context)
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
-            .ok()?;
-        visit.respond(&self.site, body, CACHE_CONTROL, true)
+            .map_err(|()| "render")?;
+        visit
+            .respond(&self.site, body, CACHE_CONTROL, true)
+            .ok_or("render")
+    }
+
+    /// The page as Rails renders it whatever the request (`html::public`), with no Rails behind
+    /// the front door.
+    async fn lenient(&self, door: &Door, req: Request) -> Response {
+        let get =
+            req.method() == axum::http::Method::GET || req.method() == axum::http::Method::HEAD;
+        let Some(template) = Self::template(req.uri().path()).filter(|_| get) else {
+            return door.no_route(req).await;
+        };
+        let mut lenient = match door.read(&req) {
+            Entry::Answer(response) => return response,
+            Entry::Visit(lenient) => *lenient,
+        };
+        drop(req);
+        let viewer = match door.sign_in(&mut lenient).await {
+            Ok(viewer) => viewer,
+            Err(response) => return response,
+        };
+        if let Some(response) = door.not_acceptable(&lenient) {
+            return response;
+        }
+        let mut visit = lenient.visit;
+        if let Err(response) = door.print_tokens(&mut visit) {
+            return response;
+        }
+        let page =
+            minijinja::value::merge_maps([Viewer::context(viewer.as_ref(), &visit), self.page()]);
+        match self.site.views.render(template, visit.context(page)) {
+            Ok(body) => door.respond(visit, body, CACHE_CONTROL, true),
+            Err(why) => door.fail(&visit, &why),
+        }
     }
 }
 
 pub async fn serve(pages: Arc<Pages>, State(original): State<Original>, req: Request) -> Response {
-    match pages.answer(&req) {
-        Some(response) => response,
-        None => original::fallback("pages", "declined", State(original), req).await,
+    match pages.answer_why(&req) {
+        Ok(response) => response,
+        Err(why) => match &pages.door {
+            Some(door) => pages.lenient(door, req).await,
+            None => original::declined("pages", why, State(original), req).await,
+        },
     }
 }
 
@@ -152,6 +214,52 @@ mod tests {
             builder = builder.header(*name, *value);
         }
         builder.body(Body::empty()).expect("a request")
+    }
+
+    #[tokio::test]
+    async fn without_rails_answers_what_rails_would() {
+        let site = Arc::new(Site::for_tests(SECRET));
+        let door = Arc::new(crate::units::html::public::Door::for_tests(site.clone()));
+        let pages = Arc::new(
+            Pages::load(Path::new(original::ROOT), site)
+                .expect("pages")
+                .with_door(Some(door)),
+        );
+        let answer = |method: Method, target: &str, headers: &[(&str, &str)]| {
+            serve(
+                pages.clone(),
+                State(Original::none()),
+                request(method, target, headers),
+            )
+        };
+        // A rotated (legacy) session or an unreadable one is read or replaced, never handed over.
+        let response = answer(
+            Method::GET,
+            "/terms?ref=x&page=1",
+            &[
+                ("x-requested-with", "XMLHttpRequest"),
+                ("cookie", "_cvcraft_session=x"),
+            ],
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookie = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|c| c.to_str().ok())
+            .find(|c| c.starts_with("_cvcraft_session="))
+            .expect("a new session")
+            .to_string();
+        assert!(session_of(&cookie).contains_key("session_id"));
+        let response = answer(Method::DELETE, "/privacy", &[]).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let response = answer(Method::GET, "/privacy", &[("accept", "application/xml")]).await;
+        assert_eq!(response.status(), StatusCode::NOT_ACCEPTABLE);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/xml; charset=utf-8"
+        );
     }
 
     fn session_of(set_cookie: &str) -> serde_json::Map<String, Json> {

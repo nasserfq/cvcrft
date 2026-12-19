@@ -105,7 +105,7 @@ impl Account {
 }
 
 /// Ruby's `String#to_i`: leading whitespace, a sign, the digits before anything else; 0 for none.
-fn ruby_to_i(text: &str) -> i64 {
+pub(crate) fn ruby_to_i(text: &str) -> i64 {
     let text = text.trim_start();
     let (sign, rest) = match text.as_bytes().first() {
         Some(b'-') => (-1, &text[1..]),

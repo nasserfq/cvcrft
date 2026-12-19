@@ -297,7 +297,7 @@
     <div class="sr-page lp-page">
       {%+ with home=true, locale_link=edge, spacer=false %}{% include "shared/_site_header.html" %}{% endwith +%}
 
-      {% set build_href = build_cv_path %}
+      {% set build_href = new_resume_path if user_signed_in else build_cv_path %}
       {% macro svg(d, cls=none) %}<svg{% if cls %} class="{{ cls }}"{% endif %} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ d }}</svg>{% endmacro %}
       {% set line1 = t('home.hero_title_1')|words %}
       {% set line2 = t('home.hero_title_2')|words %}
@@ -313,8 +313,8 @@
             <h1 class="lp-h1"><span>{% for word in line1 %}<span class="sr-w" style="--i: {{ loop.index0 }}">{{ word }} </span>{% endfor %}</span><span class="lp-l2">{% for word in line2 %}<span class="sr-w" style="--i: {{ line1|length + loop.index0 }}">{{ word }} </span>{% endfor %}</span></h1>
             <p class="lp-sub sr-fade" style="--sr-fd: .9s">{{ t('home.hero_description') }}</p>
 
-            <form class="lp-ask sr-fade" style="--sr-fd: 1.05s" method="get" action="{{ login_path }}" data-lp-ask data-lp-samples="{{ t('home_landing.hero_samples')|to_json }}">
-              <input type="hidden" name="return_to" value="/cv_generations/new" data-lp-return>
+            <form class="lp-ask sr-fade" style="--sr-fd: 1.05s" method="get" action="{{ '/cv_generations/new' if user_signed_in else login_path }}" data-lp-ask data-lp-samples="{{ t('home_landing.hero_samples')|to_json }}">
+              {%+ if not user_signed_in %}<input type="hidden" name="return_to" value="/cv_generations/new" data-lp-return>{% endif +%}
               {{ svg(icons.brief, 'lp-lead') }}
               <label class="lp-fld">
                 <span class="sr-only">{{ t('home_landing.ask_label') }}</span>
@@ -326,8 +326,8 @@
 
             <div class="lp-cta sr-fade" style="--sr-fd: 1.2s">
               <a href="{{ build_href }}" class="sr-btn sr-dark">{{ svg(icons.pen) }}{{ t('home.resume_builder') }}</a>
-              <a href="/login?return_to=%2Fcv-analysis" class="sr-btn sr-outline">{{ svg(icons.chart) }}{{ t('home.analyze_resume') }}</a>
-              <a href="/login?return_to=%2Flinkedin-import" class="sr-btn sr-outline">{{ svg(icons.import) }}{{ t('home.import_from_linkedin') }}</a>
+              <a href="{{ '/cv-analysis' if user_signed_in else '/login?return_to=%2Fcv-analysis' }}" class="sr-btn sr-outline">{{ svg(icons.chart) }}{{ t('home.analyze_resume') }}</a>
+              <a href="{{ '/linkedin-import' if user_signed_in else '/login?return_to=%2Flinkedin-import' }}" class="sr-btn sr-outline">{{ svg(icons.import) }}{{ t('home.import_from_linkedin') }}</a>
             </div>
             <p class="lp-proof sr-fade" style="--sr-fd: 1.3s">{{ t('home.trusted_by', count=users_count) }}</p>
 
@@ -477,6 +477,56 @@
         </section>
 
         <!-- Pricing: billing testers only until payments launch -->
+        {% if pricing %}
+          <section id="pricing" class="lp-band" style="padding-top: 32px" data-testid="landing-pricing">
+            <div class="lp-wrap">
+              <div class="sr-sec-head sr-rv"><h2>{{ t('home_landing.pricing.title') }}</h2></div>
+              <div class="sr-box sr-rv lp-price" data-testid="pricing-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <td class="lp-c0"></td>
+                      <th scope="col">
+                        <span class="lp-p">{{ t('home_landing.pricing.free_price') }}</span>
+                        <span class="lp-s">{{ t('home_landing.pricing.free_name') }}</span>
+                      </th>
+                      {% for pack in pricing.packs %}
+                        <th scope="col">
+                          <span class="lp-p lp-gr">{{ t('home_landing.pricing.price', price=pack.price) }}</span>
+                          <span class="lp-s">{{ t('home_landing.pricing.pack_name', credits=pack.credits) }}</span>
+                        </th>
+                      {% endfor %}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for row in pricing.rows %}
+                      <tr class="lp-lbl">
+                        <th scope="colgroup" colspan="{{ pricing.packs|length + 1 }}">{{ t("home_landing.pricing.free_uses." ~ row.key) }}</th>
+                      </tr>
+                      <tr class="lp-val">
+                        <th scope="row">{{ t("home_landing.pricing.free_uses." ~ row.key) }}</th>
+                        <td>{{ row.free }}</td>
+                        {% for cell in row.cells %}
+                          <td>{{ cell }}</td>
+                        {% endfor %}
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td class="lp-c0"></td>
+                      <td><a href="{{ build_href }}" class="sr-btn sr-outline">{{ t('home_landing.pricing.free_cta') }}</a></td>
+                      {% for pack in pricing.packs %}
+                        <td><a href="{{ '/credits' if user_signed_in else '/login?return_to=%2Fcredits' }}" class="sr-btn sr-primary">{{ t('home_landing.pricing.buy_cta') }}</a></td>
+                      {% endfor %}
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <p class="lp-price-foot">{{ t('home_landing.pricing.footnote', bonus=pricing.bonus) }} {{ t('home_landing.pricing.payment_note') }}</p>
+            </div>
+          </section>
+        {% endif %}
 
         <!-- FAQ -->
         <section id="faq" class="lp-band" style="padding-top: 32px">

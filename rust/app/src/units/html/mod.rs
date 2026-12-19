@@ -15,6 +15,7 @@
 
 pub mod assets;
 pub mod i18n;
+pub mod public;
 pub mod views;
 
 use std::path::Path;
@@ -30,7 +31,8 @@ use sha2::{Digest, Sha256};
 
 use crate::headers::{self, Rails};
 use crate::rails_session::{
-    self, CSRF_SESSION_KEY, Keys, RealToken, SESSION_COOKIE, WARDEN_USER_KEY, WardenUser,
+    self, CSRF_SESSION_KEY, Keys, REMEMBER_COOKIE, RealToken, SESSION_COOKIE, WARDEN_USER_KEY,
+    WardenUser,
 };
 use views::Views;
 
@@ -117,7 +119,13 @@ pub struct Visit {
     flash: Option<(&'static str, String)>,
     /// The query parameters a unit let through (`harmless`), as `params` reads them.
     params: Vec<(String, Option<String>)>,
+    /// `Set-Cookie` lines written before the locale and session cookies (Devise deleting a
+    /// remember-me cookie it could not use, `public::Door`).
+    extra_cookies: Vec<String>,
 }
+
+/// Why Rust leaves a visit to Rails: a fixed word for the fallback log (`why=`).
+pub type Why = &'static str;
 
 /// `request.format` as `respond_to` and `formats` read it: the path's `.json`
 /// (`params[:format]`), else `Accept`.
@@ -506,6 +514,26 @@ impl Visit {
         harmless: &[&str],
         accepts: Accepts,
     ) -> Option<(Self, Option<WardenUser>)> {
+        Self::read_why(req, keys, sessions, harmless, accepts).ok()
+    }
+
+    /// A page for anyone (`read`), or why Rails should answer it: a fixed word for the fallback
+    /// log (`original::declined`), and the cue for `public::Door` when no Rails is behind the
+    /// front door.
+    pub fn read_page(req: &Request, keys: &Keys) -> Result<Self, Why> {
+        let (mut visit, _) = Self::read_why(req, keys, Sessions::Anonymous, &[], Accepts::Html)?;
+        visit.real_token = Some(RealToken::from_session(&mut visit.session).ok_or("csrf-token")?);
+        Ok(visit)
+    }
+
+    /// `read_as`, with why Rails should answer when Rust does not.
+    fn read_why(
+        req: &Request,
+        keys: &Keys,
+        sessions: Sessions,
+        harmless: &[&str],
+        accepts: Accepts,
+    ) -> Result<(Self, Option<WardenUser>), Why> {
         let started = Instant::now();
         let now = SystemTime::now();
         let (method, headers) = (req.method(), req.headers());
@@ -514,22 +542,32 @@ impl Visit {
                 [Method::POST, Method::PATCH, Method::PUT, Method::DELETE].contains(method)
             }
             Accepts::Form => method == Method::POST || method == Method::DELETE,
-            Accepts::Return => method == Method::GET && !headers::has_body(headers),
-            Accepts::Html | Accepts::Json(_) => {
-                (method == Method::GET || method == Method::HEAD) && !headers::has_body(headers)
-            }
+            Accepts::Return => method == Method::GET,
+            Accepts::Html | Accepts::Json(_) => method == Method::GET || method == Method::HEAD,
         };
-        if !method_ok
-            || headers::upgrades(headers)
-            || (!matches!(sessions, Sessions::AdminFlashed) && !headers::browser_allowed(headers))
-            || headers.contains_key("x-requested-with")
+        if !method_ok {
+            return Err("method");
+        }
+        if matches!(accepts, Accepts::Return | Accepts::Html | Accepts::Json(_))
+            && headers::has_body(headers)
         {
-            return None;
+            return Err("body");
+        }
+        if headers::upgrades(headers) {
+            return Err("upgrade");
+        }
+        if !matches!(sessions, Sessions::AdminFlashed) && !headers::browser_allowed(headers) {
+            return Err("browser");
+        }
+        if headers.contains_key("x-requested-with") {
+            return Err("xhr");
         }
         let (format, vary_accept) = match accepts {
-            Accepts::Html | Accepts::AdminWrite => (Format::Html, html_accept(headers)?),
+            Accepts::Html | Accepts::AdminWrite => {
+                (Format::Html, html_accept(headers).ok_or("accept")?)
+            }
             Accepts::Json(true) | Accepts::Write(true) => (Format::Json, false),
-            Accepts::Json(false) | Accepts::Write(false) => json_accept(headers)?,
+            Accepts::Json(false) | Accepts::Write(false) => json_accept(headers).ok_or("accept")?,
             // A form's answer is a redirect, which reads no format and sends no `Vary`.
             Accepts::Form | Accepts::Return => (Format::Html, false),
         };
@@ -541,20 +579,23 @@ impl Visit {
                 params: Vec::new(),
             }
         } else {
-            Query::read(req.uri().query(), harmless)?
+            Query::read(req.uri().query(), harmless).ok_or("query")?
         };
-        let cookies = Cookies::read(headers)?;
-        if cookies.get("remember_user_token").is_some() {
-            return None;
+        let cookies = Cookies::read(headers).ok_or("cookies")?;
+        if cookies.get(REMEMBER_COOKIE).is_some() {
+            return Err("remember-me");
         }
         let session = match cookies.get(SESSION_COOKIE) {
             None => Map::new(),
             Some(raw) => {
-                let raw = raw.as_deref()?;
-                let read = keys.read_encrypted(SESSION_COOKIE, raw, now)?;
+                let raw = raw.as_deref().ok_or("session-unreadable")?;
+                let read = keys
+                    .read_encrypted(SESSION_COOKIE, raw, now)
+                    .ok_or("session-unreadable")?;
                 match read.value {
-                    Json::Object(data) if !read.rotated => data,
-                    _ => return None,
+                    Json::Object(_) if read.rotated => return Err("session-rotated"),
+                    Json::Object(data) => data,
+                    _ => return Err("session-unreadable"),
                 }
             }
         };
@@ -562,9 +603,11 @@ impl Visit {
             Sessions::Anonymous if anonymous(&session) => None,
             Sessions::Flashed if flashed(&session) => None,
             Sessions::Social if social(&session) => None,
-            Sessions::SignedIn if signed_in(&session) => Some(WardenUser::from_session(&session)?),
+            Sessions::SignedIn if signed_in(&session) => {
+                Some(WardenUser::from_session(&session).ok_or("session")?)
+            }
             Sessions::AdminFlashed if admin_flashed(&session) => None,
-            _ => return None,
+            _ => return Err(session_why(&session)),
         };
         let cookie_locale = cookies.get("locale").cloned().flatten();
         // `blank?` also counts Unicode spaces: a non-ASCII cookie leaves the question open.
@@ -589,7 +632,7 @@ impl Visit {
         };
         let mut none_match = headers.get_all(header::IF_NONE_MATCH).iter();
         let if_none_match = match (none_match.next(), none_match.next()) {
-            (Some(_), Some(_)) => return None,
+            (Some(_), Some(_)) => return Err("if-none-match"),
             (tag, _) => tag.cloned(),
         };
         let visit = Self {
@@ -603,7 +646,7 @@ impl Visit {
             set_locale,
             session,
             real_token: None,
-            request_id: headers::request_id(headers)?,
+            request_id: headers::request_id(headers).ok_or("request-id")?,
             if_none_match,
             vary_accept,
             first_visit,
@@ -615,8 +658,9 @@ impl Visit {
             ),
             flash: None,
             params: query.params,
+            extra_cookies: Vec::new(),
         };
-        Some((visit, user))
+        Ok((visit, user))
     }
 
     /// `switch_locale` for a signed-in user whose saved locale is `user_locale`: the parameter,
@@ -1102,6 +1146,9 @@ impl Visit {
     /// The cookies, the controller's headers, the request id and the runtime on an answer.
     fn finish(self, site: &Site, status: StatusCode, mut response: Response) -> Option<Response> {
         let out = response.headers_mut();
+        for cookie in &self.extra_cookies {
+            out.append(header::SET_COOKIE, HeaderValue::from_str(cookie).ok()?);
+        }
         if let Some(cookie) = &self.set_locale {
             out.append(header::SET_COOKIE, HeaderValue::from_str(cookie).ok()?);
         }
@@ -1224,6 +1271,18 @@ fn plain_session_entry(key: &str, value: &Json) -> bool {
             .as_str()
             .is_some_and(|t| RealToken::decode(t).is_some()),
         _ => false,
+    }
+}
+
+/// Why a session no reader took goes to Rails, for the fallback log: a signed-in user, a flash, or
+/// some other key (or a malformed value).
+fn session_why(session: &Map<String, Json>) -> Why {
+    if session.contains_key(WARDEN_USER_KEY) {
+        "session-signed-in"
+    } else if session.contains_key("flash") {
+        "session-flash"
+    } else {
+        "session-keys"
     }
 }
 

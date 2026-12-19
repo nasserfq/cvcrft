@@ -891,7 +891,7 @@ logged and ignored):
 
 What still needs Rails, so answers 503 or waits in a Rails queue here: a request a unit hands to
 Rails (signed-out visits to signed-in pages, the HTML `/resumes` page, `/test-login` without its
-settings, ...; the 503 is not logged as a fallback), a job the worker sends back to Rails (its
+settings, ...; the 503 is logged as a fallback with `status=503`), a job the worker sends back to Rails (its
 switch `original`, a class not ported such as the email load tests, arguments it does not read), a
 Rails migration in db/migrate that has not run (`seera migrate` stops), and rewriting the baselines
 (`bin/seera-baseline`). CI job `docker_boot_no_ruby` builds this image and boots both roles.
@@ -909,6 +909,11 @@ front door: fallback method=POST route=/resumes/:id unit=resume_update reason=pa
 `-` with `reason=no-unit` for a path no unit routes. Reasons: `declined` (a case the unit leaves
 to Rails), `method`, `body`, `params`, `other-route`, `unit-off`, `shadow-only`, and for `/cable`
 `not-a-handshake`, `no-user`, `no-upgrade`. Any other value, or none, is off.
+The public pages (home, `/privacy`, `/terms`, SEO) add what they could not serve to a decline,
+before `status`: `why=` one of `route`, `method`, `body`, `upgrade`, `browser`, `xhr`, `accept`,
+`query`, `cookies`, `remember-me`, `session-unreadable`, `session-rotated`, `session-signed-in`,
+`session-flash`, `session-keys`, `if-none-match`, `request-id`, `csrf-token`, `locale-cookie`,
+`users-count`, `render`. With `SEERA_ORIGINAL=none` the line is still printed, with `status=503`.
 `RUST_ANYTHING_FALLBACK_LOG` is a file of request lines (query included) that grows for ever.
 It is for record and replay only: never set it in production.
 
@@ -1941,3 +1946,22 @@ With `SEERA_ORIGINAL=none` the front door starts no Rails and answers the routes
 with Rails' 404 (`public/404.html`, `404.en.html` for `?locale=en` or the `en` locale cookie, the
 JSON for a `.json` path or `Accept: application/json`), as Rails does for an unknown route. A
 request a unit would hand to Rails gets 503. Without it nothing changes: the fallback is Rails.
+
+Before the 404, a GET or HEAD for a file in `public/` gets it as ActionDispatch::Static sends it
+(`units/public_files.rs`): the built assets, icons and previews, `path.html` and
+`path/index.html`, a `.br` or `.gz` copy for `Accept-Encoding`, `Last-Modified` and its 304, one
+byte range, the one-year `Cache-Control` and HSTS. A missing `/vite/assets/...` file is the 404.
+
+The public pages (home, `/privacy`, `/terms`, the SEO pages) answer every visit themselves
+(`units/html/public.rs`), as Rails would, instead of the 503: a query Rack cannot parse is the 400
+page; a browser `allow_browser` refuses gets `public/406-unsupported-browser.html` (406, no
+cookie); query keys the page does not read, XHR, `Upgrade`, several `If-None-Match`, an unreadable
+or legacy session cookie, a flash or other session keys are read as Rails reads them and the page
+is rendered (a flash the page never reads stays in the session; the landing drops it); a signed-in
+session gets the signed-in header (and the landing's signed-in links and pricing for billing
+users), with the locale saved on the user when `switch_locale` would; a `remember_user_token`
+goes through Devise's Rememberable strategy (ignored when its signature fails, deleted when it
+names no user it may sign in); an `Accept` or `format` with no template is
+`ActionController::UnknownFormat`'s 406 (PublicExceptions' JSON or XML, else empty); the SEO
+pages read `slug.json` as the format, unescape the slug, read `?job_slug=` on `/cv-templates/:slug`
+and give other methods the routing 404. With Rails behind the front door these still go to Rails.

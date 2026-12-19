@@ -220,7 +220,8 @@ module AiWritesState
       next unless limited
 
       key = "production:rate-limit:#{scope}:#{id(name)}"
-      value = "\x00\x11".b + [ 1, now.to_f + 3600, -1 ].pack("CEl<") + Marshal.dump(limited)
+      # 3 hours, longer than a recording: the dump's ttl<=60 must not flip partway through.
+      value = "\x00\x11".b + [ 1, now.to_f + 3 * 3600, -1 ].pack("CEl<") + Marshal.dump(limited)
       cache << "INSERT INTO solid_cache_entries (key, value, key_hash, byte_size, created_at) VALUES " \
                "('\\x#{key.unpack1('H*')}', '\\x#{value.unpack1('H*')}', #{key_hash(key)}, " \
                "#{key.bytesize + value.bytesize + 140}, CURRENT_TIMESTAMP);\n"

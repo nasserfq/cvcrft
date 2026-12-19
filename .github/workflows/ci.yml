@@ -407,6 +407,14 @@ jobs:
           status 200 /cv-templates
           status 200 /jobs
           status 404 /no-such-page
+          # Without Rails: public/ files as ActionDispatch::Static serves them, and the visits the
+          # public pages used to hand to Rails (rust/app/src/units/html/public.rs).
+          status 200 /icon.png
+          status 404 /vite/assets/no-such-file.js
+          status 200 '/cv-templates?page=2'
+          status 404 /cv-templates/no-such-job.json
+          code=$(curl -s -o /dev/null -w '%{http_code}' -A 'Mozilla/5.0 (Windows NT 10.0) Chrome/110.0.0.0 Safari/537.36' http://localhost:8080/jobs)
+          [ "$code" = 406 ] || { echo "old browser: $code, not 406"; docker logs web; exit 1; }
           curl -fsS -D - -o /dev/null http://localhost:8080/robots.txt | grep -qi '^x-cache: hit'
           curl -fsS -D - -o /dev/null -H 'Accept-Encoding: gzip' http://localhost:8080/sitemap.xml | grep -qi '^content-encoding: gzip'
           # Every unit and job found its files in the image (one that cannot logs "off:").

@@ -63,11 +63,13 @@ fn logging_fallbacks() -> bool {
     *ON.get_or_init(|| std::env::var(LOG_FALLBACKS).is_ok_and(|v| v == "on"))
 }
 
-/// Why a request went to Rails: the unit that handed it over and its reason, both fixed words.
+/// Why a request went to Rails: the unit that handed it over and its reason, both fixed words,
+/// and for a decline, what the unit could not serve (`why`, e.g. `browser`, `session-signed-in`).
 #[derive(Clone, Copy, Debug)]
 struct Fallback {
     unit: &'static str,
     reason: &'static str,
+    why: Option<&'static str>,
 }
 
 /// A unit hands the request to Rails: `proxy`, with the unit's name and its reason for the
@@ -78,7 +80,27 @@ pub async fn fallback(
     original: State<Original>,
     mut req: Request,
 ) -> Response {
-    req.extensions_mut().insert(Fallback { unit, reason });
+    req.extensions_mut().insert(Fallback {
+        unit,
+        reason,
+        why: None,
+    });
+    proxy(original, req).await
+}
+
+/// A unit declines the request: `fallback(unit, "declined", ..)` with what it could not serve
+/// (`why`, a fixed word), which the fallback log prints as `why=`.
+pub async fn declined(
+    unit: &'static str,
+    why: &'static str,
+    original: State<Original>,
+    mut req: Request,
+) -> Response {
+    req.extensions_mut().insert(Fallback {
+        unit,
+        reason: "declined",
+        why: Some(why),
+    });
     proxy(original, req).await
 }
 
@@ -116,12 +138,16 @@ fn route_for_log(req_path: &str, matched: Option<&str>) -> String {
 }
 
 /// One stdout line for a request Rails answered (`SEERA_LOG_FALLBACKS=on`): the method, the route
-/// (no query, no cookies, no ids), the unit and its reason, and Rails' status.
+/// (no query, no cookies, no ids), the unit and its reason (and for a decline, `why=`), and Rails'
+/// status (503 with no Rails behind the front door).
 fn log_fallback(method: &str, route: &str, fallback: Option<Fallback>, status: Option<u16>) {
     if !logging_fallbacks() {
         return;
     }
     let (unit, reason) = fallback.map_or(("-", "no-unit"), |f| (f.unit, f.reason));
+    let why = fallback
+        .and_then(|f| f.why)
+        .map_or_else(String::new, |why| format!(" why={why}"));
     let method = if method.bytes().all(|b| b.is_ascii_uppercase()) {
         method
     } else {
@@ -129,7 +155,7 @@ fn log_fallback(method: &str, route: &str, fallback: Option<Fallback>, status: O
     };
     let status = status.map_or_else(|| "none".to_string(), |s| s.to_string());
     println!(
-        "front door: fallback method={method} route={route} unit={unit} reason={reason} status={status}"
+        "front door: fallback method={method} route={route} unit={unit} reason={reason}{why} status={status}"
     );
 }
 
@@ -483,6 +509,15 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
         return response;
     }
     if original.base.is_empty() {
+        // No Rails (`SEERA_ORIGINAL=none`): still one log line, so what is left shows up.
+        let fallback = req.extensions().get::<Fallback>().copied();
+        let route = route_for_log(
+            req.uri().path(),
+            req.extensions()
+                .get::<axum::extract::MatchedPath>()
+                .map(|m| m.as_str()),
+        );
+        log_fallback(req.method().as_str(), &route, fallback, Some(503));
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             "front door: no original to answer this (SEERA_ORIGINAL=none)",
