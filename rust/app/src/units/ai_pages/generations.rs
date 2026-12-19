@@ -15,8 +15,9 @@
 //! index and new first run `ensure_user_has_resume`: without a saved CV (`resumes.not_drafts`) the
 //! user is sent to `/resumes/new` with the `resume.need_resume_for_job` alert.
 //!
-//! Rails keeps: what `units::app_page` and `html::Visit` leave to it (signed out, a flash, other
-//! query keys, JSON, browsers, Billing on), `?recent_with_pdf` (JSON), an id or `resume_id` that is
+//! Rails keeps: what `units::app_page` and `html::Visit` leave to it (signed out, a flash unless
+//! there is no Rails, `Visit::read_signed_in_flashed`, other query keys, JSON, browsers, Billing
+//! on), `?recent_with_pdf` (JSON), an id or `resume_id` that is
 //! not plain digits, two generations made at the same instant (their order is the database's), a
 //! status outside the model's, and stored values Rust cannot be sure Ruby prints the same: a
 //! `draft_data` that is not an object, a `saved_at` that is not an ISO 8601 time, a `pdf_size`
@@ -122,6 +123,8 @@ pub struct Generations {
 struct Read {
     visit: Visit,
     user: WardenUser,
+    /// `flash[:alert]`: a flashed session only with no Rails behind the front door.
+    flash_alert: Option<String>,
     action: Action,
     base_url: String,
     fullpath: String,
@@ -175,6 +178,7 @@ impl Generations {
         let Read {
             mut visit,
             user,
+            flash_alert,
             action,
             base_url,
             fullpath,
@@ -200,10 +204,13 @@ impl Generations {
                 return visit.redirect(&page.site, &format!("{base_url}/resumes/new"));
             }
         }
+        // Each view reads `flash` (shared/flash_alert): `commit_flash` drops what it loaded.
+        visit.sweep_flash();
         visit.print_tokens()?;
         let parts = Parts {
             page,
             viewer,
+            flash_alert,
             base_url,
             fullpath,
         };
@@ -239,7 +246,10 @@ impl Generations {
         let content = views
             .render(
                 "cv_generations/index.html",
-                visit.context(minijinja::context! { generations }),
+                visit.context(minijinja::context! {
+                    generations,
+                    flash_alert => parts.flash_alert.clone(),
+                }),
             )
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
             .ok()?;
@@ -284,6 +294,7 @@ impl Generations {
             .render(
                 "cv_generations/new.html",
                 visit.context(minijinja::context! {
+                    flash_alert => parts.flash_alert.clone(),
                     prefill_job_title => prefill,
                     max_wait_seconds => self.max_processing,
                     ats_templates_json => rails_session::as_json_encode(&Json::Array(templates)),
@@ -337,6 +348,7 @@ impl Generations {
             .render(
                 "cv_generations/show.html",
                 visit.context(minijinja::context! {
+                    flash_alert => parts.flash_alert.clone(),
                     generation,
                     max_attempts => self.max_processing.div_ceil(4),
                     regenerate_cost => self.regenerate_cost,
@@ -372,6 +384,7 @@ impl Generations {
 struct Parts<'a> {
     page: &'a AppPage,
     viewer: Viewer,
+    flash_alert: Option<String>,
     base_url: String,
     fullpath: String,
 }
@@ -426,14 +439,17 @@ fn read(page: &AppPage, req: &Request) -> Option<Read> {
         _ => return None,
     };
     let keys = page.site.keys();
-    let (visit, user) = if update {
-        Visit::read_signed_in_write(req, keys)?
+    let (visit, user, flash_alert) = if update {
+        let (visit, user) = Visit::read_signed_in_write(req, keys)?;
+        (visit, user, None)
     } else {
-        Visit::read_signed_in_with(req, keys, harmless)?
+        let (visit, user, flash) = Visit::read_signed_in_flashed(req, keys, harmless)?;
+        (visit, user, flash.alert)
     };
     Some(Read {
         visit,
         user,
+        flash_alert,
         action,
         base_url: html::base_url(req.headers())?,
         fullpath: app_page::original_fullpath(req.uri()),
@@ -691,6 +707,33 @@ fn ats_templates(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each page renders shared/flash_alert where its Rails view does: first in the page's column.
+    #[test]
+    fn each_page_prints_the_flash_alert_where_rails_does() {
+        let root = Path::new(crate::original::ROOT);
+        for name in ["index", "new", "show"] {
+            let erb = std::fs::read_to_string(root.join(format!(
+                "packs/ai_tools/app/views/cv_generations/{name}.html.erb"
+            )))
+            .expect("the view");
+            let column = "pt-10 pb-20 flex flex-col gap-";
+            let at = erb.find(column).expect("the column");
+            let next = erb[at..].lines().nth(1).expect("a line");
+            assert_eq!(next.trim(), "<%= render 'shared/flash_alert' %>", "{name}");
+            let (_, source) = super::super::TEMPLATES
+                .iter()
+                .find(|(path, _)| *path == format!("cv_generations/{name}.html"))
+                .expect("the template");
+            let at = source.find(column).expect("the column");
+            let next = source[at..].lines().nth(1).expect("a line");
+            assert_eq!(
+                next.trim(),
+                "{{ \"\" }}{% include \"shared/_flash_alert.html\" %}{{ \"\" }}",
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     fn stamps_as_rails_prints_them() {

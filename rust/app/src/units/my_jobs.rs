@@ -2,19 +2,30 @@
 //! its first two states and `GET /my-jobs/setup` (`ProfilesController#edit`), for a signed-in
 //! user, in the app layout (`units::app_page`).
 //!
+//! A session holding a flash stays with Rails; with no Rails (`SEERA_ORIGINAL=none`) Rust serves
+//! it too (`Visit::read_signed_in_flashed`): the dashboard prints and sweeps it, setup (whose view
+//! never reads `flash`) leaves it in the session.
+//!
 //! As the controllers: `authenticate_user!` (Rails keeps signed-out visits), `require_seera_apply!`
 //! (Seera Apply off for the user: Rails' 404 page), then the action.
 //! - The dashboard: no finished CV (`PublicApi.latest_complete` is nil), or preferences that are
 //!   not `ready?` (none saved, or no titles or no cities): the preferences form. Once they are
-//!   ready the page shows the tracker and the matches, which stay with Rails.
+//!   ready the page shows the tracker and the matches (`units::apply_dashboard`), which stay with
+//!   Rails when it is behind the front door.
 //! - Setup: the saved profile, or a new one whose phone is the newest finished CV's
 //!   (`phone_number.to_s.strip`) when it matches `Profile::PHONE_FORMAT`. A select value outside
 //!   the model's list stays with Rails. `Profile#consented?` checks the box and names the button.
 //!
 //! `Profile::VISA_STATUSES`, `NOTICE_PERIODS`, `JobApplications::CONSENT_VERSION` and `CITIES` are read from
 //! the pack's Ruby at start, so they cannot drift. The writes (`PATCH /my-jobs/preferences`,
-//! `/my-jobs/setup`, `/my-jobs/sending`, the applications' approve and skip) are
-//! `units::ai_writes::apply`; the answer and the documents (`cv`, `proof`) stay with Rails.
+//! `/my-jobs/setup`, `/my-jobs/sending`, the applications' approve, skip and answer) are
+//! `units::ai_writes::apply`.
+//!
+//! The documents (`GET /my-jobs/applications/:id/cv` and `/proof`, `ApplicationsController`'s
+//! `send_document`): the user's application's document of that kind, or Rails' 404 page;
+//! `message/rfc822` as `text/plain`; a type in `INLINE_TYPES` inline, any other as
+//! `application/octet-stream` attachment; the filename as `ContentDisposition` writes it
+//! (`resume_pdf::content_disposition`). A GET to an application's write has no route: Rails' 404, Rust's with no Rails.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -24,6 +35,7 @@ use axum::response::Response;
 use minijinja::Value;
 
 use super::app_page::{self, AppPage, Page, Viewer};
+use super::apply_dashboard;
 use super::html::views::html_escape;
 use super::html::{self, Site, Visit};
 use crate::original::{self, Original};
@@ -32,13 +44,31 @@ use crate::rails_session::{PgUsers, WardenUser};
 /// Kill switch: `RUST_ANYTHING_UNIT_MY_JOBS=original` leaves Seera Apply's pages to Rails.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_MY_JOBS";
 
-/// `my_jobs_root_path` and `my_jobs_setup_path`, as config/routes.rb's `scope "my-jobs"` names them.
-pub const PATHS: [&str; 2] = ["/my-jobs", "/my-jobs/setup"];
+/// `my_jobs_root_path`, `my_jobs_setup_path` and the applications' members (`cv` and `proof` are
+/// GETs), as config/routes.rb's `scope "my-jobs"` names them.
+pub const PATHS: [&str; 3] = [
+    "/my-jobs",
+    "/my-jobs/setup",
+    "/my-jobs/applications/{id}/{action}",
+];
 
 /// `PublicApi.latest_complete`: the newest finished résumé's phone (`read(...)["phone_number"]`).
 const LATEST_COMPLETE_SQL: &str = "SELECT \"phone_number\" FROM \"resumes\" \
      WHERE \"resumes\".\"user_id\" = $1 AND \"resumes\".\"is_draft\" = FALSE \
      ORDER BY \"resumes\".\"updated_at\" DESC, \"resumes\".\"id\" DESC LIMIT 1";
+
+/// `Application.where(user: current_user).find(params[:id])` and its document of a kind
+/// (`documents.find_by(kind:)`), in one query: either missing is the same 404.
+const DOCUMENT_SQL: &str = "SELECT \"apply_documents\".\"content_type\", \
+     \"apply_documents\".\"filename\", \"apply_documents\".\"data\" \
+     FROM \"apply_applications\" INNER JOIN \"apply_documents\" \
+     ON \"apply_documents\".\"application_id\" = \"apply_applications\".\"id\" \
+     AND \"apply_documents\".\"kind\" = $3 \
+     WHERE \"apply_applications\".\"user_id\" = $1 AND \"apply_applications\".\"id\" = $2 \
+     LIMIT 1";
+
+/// `ApplicationsController::INLINE_TYPES`.
+const INLINE_TYPES: [&str; 4] = ["application/pdf", "image/jpeg", "image/png", "text/plain"];
 
 const PREFERENCE_SQL: &str = "SELECT \"titles\", \"cities\" FROM \"apply_preferences\" \
      WHERE \"apply_preferences\".\"user_id\" = $1 LIMIT 1";
@@ -66,6 +96,10 @@ pub struct MyJobs {
     consent_version: String,
     /// `JobApplications::CITIES`, in order: the preferences form's chips and legend.
     cities: Vec<String>,
+    /// What the ready dashboard reads (`units::apply_dashboard`).
+    ready: apply_dashboard::Settings,
+    /// Rails' 404 for a GET to an application's write (no such route), with no Rails.
+    not_found: Option<Arc<html::NotFoundPages>>,
 }
 
 impl MyJobs {
@@ -87,6 +121,12 @@ impl MyJobs {
             notice_periods: ruby_words(&profile, "NOTICE_PERIODS")?,
             consent_version: ruby_string(&module, "CONSENT_VERSION")?,
             cities: ruby_words(&module, "CITIES")?,
+            ready: apply_dashboard::Settings {
+                min_score: ruby_integer(&module, "MIN_SCORE")?,
+                consent_version: ruby_string(&module, "CONSENT_VERSION")?,
+                time_zone: ruby_string(&module, "TIME_ZONE")?,
+            },
+            not_found: html::NotFoundPages::load(root).ok().map(Arc::new),
         })
     }
 
@@ -94,6 +134,7 @@ impl MyJobs {
         &self,
         mut visit: Visit,
         user: WardenUser,
+        flash: html::Flash,
         base_url: String,
         fullpath: String,
     ) -> Option<Response> {
@@ -101,12 +142,35 @@ impl MyJobs {
         if !viewer.jobs {
             return Some(self.page.not_found(&visit));
         }
+        if let Some((id, kind)) = document_route(&visit.path) {
+            return self.document(visit, viewer.user.id, id, kind).await;
+        }
         visit.print_tokens()?;
         if visit.path == "/my-jobs/setup" {
             self.setup(visit, viewer, base_url, fullpath).await
         } else {
-            self.dashboard(visit, viewer, base_url, fullpath).await
+            self.dashboard(visit, viewer, flash, base_url, fullpath)
+                .await
         }
+    }
+
+    /// `ApplicationsController#cv` and `#proof`: `send_document`, or Rails' 404 page for another
+    /// user's application or a missing document (`RecordNotFound`).
+    async fn document(&self, visit: Visit, user_id: i64, id: i64, kind: &str) -> Option<Response> {
+        let row: Option<(String, String, Vec<u8>)> = sqlx::query_as(DOCUMENT_SQL)
+            .bind(user_id)
+            .bind(id)
+            .bind(kind)
+            .fetch_optional(self.page.db.pool())
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: application {id}'s {kind}: {why}"))
+            .ok()?;
+        let Some((content_type, filename, data)) = row else {
+            return Some(self.page.not_found(&visit));
+        };
+        let (content_type, disposition) = document_type(&content_type);
+        let disposition = super::resume_pdf::content_disposition(disposition, &filename)?;
+        visit.send_data(&self.page.site, data, content_type, &disposition)
     }
 
     /// The newest finished résumé's phone: `None` for no such résumé.
@@ -120,8 +184,9 @@ impl MyJobs {
 
     async fn dashboard(
         &self,
-        visit: Visit,
+        mut visit: Visit,
         viewer: Viewer,
+        flash: html::Flash,
         base_url: String,
         fullpath: String,
     ) -> Option<Response> {
@@ -133,20 +198,39 @@ impl MyJobs {
             .map_err(|why| eprintln!("front door: {SWITCH}: the preference: {why}"))
             .ok()?;
         let (titles, cities) = preference.unwrap_or_default();
-        if !no_cv && !titles.is_empty() && !cities.is_empty() {
-            // `ready?`: the tracker and the matches.
-            return None;
-        }
+        // `ready?`: the tracker and the matches, with no Rails behind the front door.
+        let ready = !no_cv && !titles.is_empty() && !cities.is_empty();
+        let tracker = if ready {
+            if !super::not_found::no_original() {
+                return None;
+            }
+            apply_dashboard::context(
+                self.page.db.pool(),
+                &self.ready,
+                &self.page.site.views,
+                &visit,
+                viewer.user.id,
+                viewer.credit_balance.is_some(),
+            )
+            .await?
+        } else {
+            minijinja::context! { ready => false }
+        };
+        // The view reads `flash`: `commit_flash` drops what the request loaded.
+        visit.sweep_flash();
         let views = &self.page.site.views;
         let content = views
             .render(
                 "job_applications/dashboard/show.html",
                 visit.context(minijinja::context! {
+                    flash_alert => flash.alert,
+                    flash_notice => flash.notice,
                     no_cv => no_cv,
                     titles => titles.join(", "),
                     cities => cities,
                     all_cities => self.cities.clone(),
                     preferences_token => visit.form_token("/my-jobs/preferences", "patch"),
+                    ..tracker
                 }),
             )
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
@@ -262,16 +346,57 @@ impl MyJobs {
 }
 
 pub async fn serve(jobs: Arc<MyJobs>, State(original): State<Original>, req: Request) -> Response {
+    // `/my-jobs/applications/:id/approve` (and the others but `cv` and `proof`) has no GET route:
+    // Rails' 404, which only Rails sends while it is behind the front door.
+    let path = req.uri().path();
+    let read_only =
+        req.method() == axum::http::Method::GET || req.method() == axum::http::Method::HEAD;
+    if path.starts_with("/my-jobs/applications/") && document_route(path).is_none() {
+        if read_only && super::not_found::no_original() {
+            return super::not_found::serve(jobs.not_found.clone(), req).await;
+        }
+        return original::fallback("my_jobs", "other-route", State(original), req).await;
+    }
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    let read = Visit::read_signed_in(&req, jobs.page.site.keys());
+    // A flash (the writes' `redirect_to my_jobs_root_path, notice:`) only with no Rails behind the
+    // front door: the dashboard prints it, setup leaves it in the session.
+    // `params[:tab]` (the dashboard's tracker) is read through `Visit::param`; setup reads none.
+    let read = Visit::read_signed_in_flashed(&req, jobs.page.site.keys(), &["tab"]);
     let base_url = html::base_url(req.headers());
-    if let (Some((visit, user)), Some(base_url)) = (read, base_url) {
+    if let (Some((visit, user, flash)), Some(base_url)) = (read, base_url) {
         let fullpath = app_page::original_fullpath(req.uri());
-        if let Some(response) = jobs.answer(visit, user, base_url, fullpath).await {
+        if let Some(response) = jobs.answer(visit, user, flash, base_url, fullpath).await {
             return response;
         }
     }
     original::fallback("my_jobs", "declined", State(original), req).await
+}
+
+/// `cv_my_jobs_application_path(id)` or `proof_...`: the id and the document's kind.
+fn document_route(path: &str) -> Option<(i64, &'static str)> {
+    let (id, action) = path
+        .strip_prefix("/my-jobs/applications/")?
+        .split_once('/')?;
+    let kind = match action {
+        "cv" => "cv_pdf",
+        "proof" => "proof",
+        _ => return None,
+    };
+    Some((super::app_page::plain_id(id)?, kind))
+}
+
+/// `send_document`'s type and disposition: an email proof (`message/rfc822`) is text; a type
+/// outside `INLINE_TYPES` downloads as bytes.
+fn document_type(content_type: &str) -> (&'static str, &'static str) {
+    let content_type = if content_type == "message/rfc822" {
+        "text/plain"
+    } else {
+        content_type
+    };
+    match INLINE_TYPES.iter().find(|inline| **inline == content_type) {
+        Some(inline) => (inline, "inline"),
+        None => ("application/octet-stream", "attachment"),
+    }
 }
 
 /// `new_profile`'s phone from the résumé's `phone_number`: `.to_s.strip`, kept when it matches
@@ -304,6 +429,23 @@ pub(super) fn ruby_words(source: &str, name: &str) -> Result<Vec<String>, String
     Ok(words)
 }
 
+/// `NAME = 7` in Ruby source (a comment may follow): the integer.
+pub(super) fn ruby_integer(source: &str, name: &str) -> Result<i32, String> {
+    let start = format!("{name} = ");
+    let at = source
+        .find(&start)
+        .ok_or_else(|| format!("no {name} = <integer>"))?;
+    let rest = &source[at + start.len()..];
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    let after = rest[digits.len()..].chars().next();
+    if after.is_some_and(|c| !matches!(c, ' ' | '\n' | '#')) {
+        return Err(format!("{name}: not a plain integer"));
+    }
+    digits
+        .parse()
+        .map_err(|_| format!("{name}: not a plain integer"))
+}
+
 /// `NAME = "text"` in Ruby source: the text (no escapes or interpolation).
 pub(super) fn ruby_string(source: &str, name: &str) -> Result<String, String> {
     let start = format!("{name} = \"");
@@ -324,6 +466,70 @@ pub(super) fn ruby_string(source: &str, name: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_documents_route_and_type() {
+        assert_eq!(
+            document_route("/my-jobs/applications/7/cv"),
+            Some((7, "cv_pdf"))
+        );
+        assert_eq!(
+            document_route("/my-jobs/applications/7/proof"),
+            Some((7, "proof"))
+        );
+        assert_eq!(document_route("/my-jobs/applications/7/approve"), None);
+        assert_eq!(document_route("/my-jobs/applications/07/cv"), None);
+        assert_eq!(
+            document_type("application/pdf"),
+            ("application/pdf", "inline")
+        );
+        assert_eq!(document_type("message/rfc822"), ("text/plain", "inline"));
+        assert_eq!(
+            document_type("text/html"),
+            ("application/octet-stream", "attachment")
+        );
+    }
+
+    /// The dashboard prints a redirect's alert, then its notice, as show.html.erb does (with no
+    /// Rails behind the front door; a flashed session stays with Rails otherwise).
+    #[test]
+    fn the_dashboard_prints_the_flash_as_the_view_does() {
+        let views = html::Site::for_tests("my-jobs-not-a-secret").views;
+        let render = |alert: Option<&str>, notice: Option<&str>| {
+            views
+                .render(
+                    "job_applications/dashboard/show.html",
+                    minijinja::context! {
+                        locale => "en",
+                        dir => "ltr",
+                        no_cv => true,
+                        flash_alert => alert,
+                        flash_notice => notice,
+                    },
+                )
+                .expect("the dashboard")
+        };
+        let plain = render(None, None);
+        assert!(!plain.contains("role=\"alert\"") && !plain.contains("role=\"status\""));
+        let page = render(Some("Pick <b>a city</b>"), Some("Saved"));
+        let alert = "<p class=\"glass-soft sr-up m-0 rounded-2xl px-5 py-4 text-[15px]\" \
+             style=\"color: var(--sr-warn)\" role=\"alert\">Pick &lt;b&gt;a city&lt;/b&gt;</p>";
+        let notice = "<p class=\"glass-soft sr-up m-0 rounded-2xl px-5 py-4 text-[15px]\" \
+             style=\"color: var(--sr-ok)\" role=\"status\">Saved</p>";
+        let (at_alert, at_notice) = (page.find(alert), page.find(notice));
+        assert!(at_alert.is_some() && at_notice.is_some(), "{page}");
+        assert!(at_alert < at_notice && at_notice < page.find("data-testid=\"no-cv\""));
+        // The same markup as the Rails view.
+        let erb = std::fs::read_to_string(
+            Path::new(crate::original::ROOT)
+                .join("packs/job_applications/app/views/job_applications/dashboard/show.html.erb"),
+        )
+        .expect("the view");
+        assert!(
+            erb.contains(&alert.replace("Pick &lt;b&gt;a city&lt;/b&gt;", "<%= flash[:alert] %>"))
+        );
+        assert!(erb.contains(&notice.replace("Saved", "<%= flash[:notice] %>")));
+    }
 
     #[test]
     fn reads_the_packs_constants() {

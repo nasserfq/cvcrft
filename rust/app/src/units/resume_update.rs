@@ -239,7 +239,7 @@ impl ResumeUpdate {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        write.visit.sign_in(&user.locale)?;
+        write.visit.sign_in_as(user.id, &user.locale).await?;
         let now = Stamp::now();
         let mut tx = self
             .writer

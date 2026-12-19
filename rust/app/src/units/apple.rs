@@ -308,10 +308,14 @@ pub async fn serve_callback(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
-    if let Some(plan) = super::social::callback_plan(&apple, &req, CALLBACK_PATH, &CALLBACK_QUERY)
-        && let Some(names) = user_names(plan.visit.param("user").flatten())
-    {
-        return callback(&apple, plan, names, req.headers()).await;
+    if let Some(plan) = super::social::callback_plan(&apple, &req, CALLBACK_PATH, &CALLBACK_QUERY) {
+        // OmniAuth's `fail!` before the exchange reads no `user`.
+        if plan.failure.is_some() {
+            return super::social::fail_callback(&apple, &NAMES, plan, req.headers()).await;
+        }
+        if let Some(names) = user_names(plan.visit.param("user").flatten()) {
+            return callback(&apple, plan, names, req.headers()).await;
+        }
     }
     original::fallback("apple", "declined", State(original), req).await
 }
@@ -356,6 +360,7 @@ async fn callback(
         base,
         trace,
         analytics,
+        ..
     } = plan;
     let request_id = visit.request_id();
     let request_id = request_id.to_str().unwrap_or_default();

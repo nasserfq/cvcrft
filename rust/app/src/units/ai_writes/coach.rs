@@ -6,7 +6,8 @@
 //! (one of the user's chats; another's or none: the 404 page), then `rate_limit_per_user`
 //! (`coach-message`, 20 a minute; `coach-chat`, 10) and `refuse_when_ai_busy` for a message
 //! (`queue: "coach"`), then the action:
-//! - `message`: `Coach.daily_cap_reached?` (60 user messages today, UTC: 429 JSON), then under the
+//! - `message`: `Coach.daily_cap_reached?` (60 user messages today, UTC, unless `unlimited_coach`:
+//!   429 JSON), then under the
 //!   chat's row lock (`with_lock`) `turn_running?` (409 JSON), the message saved (`content` checked
 //!   as the model's validations do, else `head :unprocessable_entity`; encrypted as `encrypts
 //!   :content` stores it), `Coach.charge!` (`:free`: billing is off for every user Rust serves and
@@ -41,6 +42,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value as Json, json};
 
+use super::charge::{self, Payer};
 use super::{AiWrites, Busy, Refusal, Throttle};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::Job;
@@ -58,7 +60,9 @@ pub const SWITCH: &str = "RUST_ANYTHING_UNIT_COACH_WRITES";
 pub const PATHS: [&str; 2] = ["/coach/chats", "/coach/chats/{id}/{action}"];
 
 /// The texts the actions print, checked at start for both locales.
-pub(super) const TEXTS: [&str; 6] = [
+pub(super) const TEXTS: [&str; 8] = [
+    "coach.no_credits",
+    "ux_credits.get_credits",
     "coach.first_question",
     "coach.first_name",
     "coach.last_name",
@@ -85,6 +89,8 @@ const CHAT_THROTTLE: Throttle = Throttle {
 const QUEUE: &str = "coach";
 /// `Coach::DAILY_LIMIT`.
 const DAILY_LIMIT: i64 = 60;
+/// `Coach::FREE_MESSAGES`' default.
+const DEFAULT_FREE_MESSAGES: i64 = 60;
 /// `Coach::Chat::TURN_TIMEOUT`.
 const TURN_TIMEOUT: Duration = Duration::from_secs(120);
 /// `Coach::Message`'s `length: { maximum: 20_000 }` on `content`.
@@ -96,6 +102,8 @@ const CHAT_PATHS: [&str; 2] = ["scratch", "import"];
 pub struct CoachWrites {
     ai: Arc<AiWrites>,
     coach: Flag,
+    /// `Coach::FREE_MESSAGES`: `ENV.fetch("COACH_FREE_MESSAGES", 60).to_i`.
+    free_messages: i64,
     encryption: ArEncryption,
     /// public/404.html, `RecordNotFound`'s page.
     not_found: html::NotFoundPages,
@@ -109,13 +117,26 @@ impl CoachWrites {
     ) -> Result<Self, String> {
         for locale in ["ar", "en"] {
             for key in TEXTS {
-                ai.site
-                    .views
-                    .text_with(locale, key, &[("limit", DAILY_LIMIT.to_string())])?;
+                ai.site.views.text_with(
+                    locale,
+                    key,
+                    &[
+                        ("limit", DAILY_LIMIT.to_string()),
+                        ("free", "60".into()),
+                        ("cost", "1".into()),
+                    ],
+                )?;
             }
         }
         let not_found = html::NotFoundPages::load(root)?;
+        let free_messages = match env("COACH_FREE_MESSAGES") {
+            None => DEFAULT_FREE_MESSAGES,
+            Some(text) => {
+                super::ruby_to_i(&text).ok_or_else(|| format!("COACH_FREE_MESSAGES {text:?}"))?
+            }
+        };
         Ok(Self {
+            free_messages,
             coach: Flag::load(&env, "COACH"),
             encryption: ArEncryption::from_env()?,
             not_found,
@@ -225,7 +246,7 @@ async fn answer(
         return None;
     }
     match action {
-        Action::Message => message(coach, write, user.id, chat_id, headers).await,
+        Action::Message => message(coach, write, &user.payer, chat_id, headers).await,
         Action::Accept | Action::Reject => settle(coach, write, chat_id, action).await,
         Action::SendToSeera => {
             send_to_seera(coach, write, user.id, chat_id, &draft, resume_id).await
@@ -238,11 +259,12 @@ async fn answer(
 async fn message(
     coach: &CoachWrites,
     write: Write,
-    user_id: i64,
+    payer: &Payer,
     chat_id: i64,
     headers: &axum::http::HeaderMap,
 ) -> Option<Response> {
     let ai = &coach.ai;
+    let user_id = payer.id;
     // `params[:content]`: text, or nothing (the model refuses a blank one). Anything else Active
     // Record casts with an encoding of its own: Rails.
     let content = match write.params.get("content") {
@@ -270,7 +292,12 @@ async fn message(
     // From here Rust answers whatever happens: the counter is written.
     let pool = ai.db.primary();
     let now = SystemTime::now();
-    let today = daily_count(pool, user_id, now).await;
+    // `Coach.daily_cap_reached?`: never with `unlimited_coach`.
+    let today = if payer.unlimited_coach {
+        Ok(0)
+    } else {
+        daily_count(pool, user_id, now).await
+    };
     match today {
         Ok(count) if count >= DAILY_LIMIT => {
             let error = ai
@@ -295,7 +322,12 @@ async fn message(
         .as_deref()
         .filter(|text| !writes::blank(Some(text)) && text.chars().count() <= MAX_CONTENT);
     let stored = valid.map(|text| coach.encryption.encrypt(text));
-    let saved = match start_turn(pool, chat_id, stored.as_deref(), now).await {
+    let pay = Pay {
+        payer,
+        free_messages: coach.free_messages,
+        signup_bonus: ai.signup_bonus,
+    };
+    let saved = match start_turn(pool, chat_id, stored.as_deref(), now, &pay).await {
         Ok(saved) => saved,
         Err(why) => return Some(server_error(ai, &visit, &why)),
     };
@@ -305,6 +337,28 @@ async fn message(
             return ai.json(visit, &json!({ "error": error }), StatusCode::CONFLICT);
         }
         Turn::Invalid => return visit.head_status(&ai.site, StatusCode::UNPROCESSABLE_ENTITY),
+        Turn::Blocked => {
+            // `no_credits_message` and `credits_upsell`, 402.
+            let locale = visit.locale;
+            let error = ai
+                .site
+                .views
+                .text_with(
+                    locale,
+                    "coach.no_credits",
+                    &[
+                        ("free", coach.free_messages.to_string()),
+                        ("cost", charge::COACH_MESSAGE_COST.to_string()),
+                    ],
+                )
+                .ok()?;
+            let mut body = serde_json::Map::new();
+            body.insert("error".into(), Json::String(error));
+            body.extend(
+                payer.upsell(|| ai.site.views.text(locale, "ux_credits.get_credits").ok())?,
+            );
+            return ai.json(visit, &Json::Object(body), StatusCode::PAYMENT_REQUIRED);
+        }
         Turn::Started(id) => id,
     };
     let job = Job {
@@ -331,6 +385,15 @@ enum Turn {
     Invalid,
     /// The message's id.
     Started(i64),
+    /// `Coach.charge!` :blocked: the transaction rolled back, nothing saved.
+    Blocked,
+}
+
+/// What `Coach.charge!` reads about the user.
+struct Pay<'a> {
+    payer: &'a Payer,
+    free_messages: i64,
+    signup_bonus: i32,
 }
 
 /// `Coach.daily_count`: the user's messages in the chats created today (`Time.current.all_day`, UTC).
@@ -357,6 +420,7 @@ async fn start_turn(
     chat_id: i64,
     stored: Option<&str>,
     now: SystemTime,
+    pay: &Pay<'_>,
 ) -> Result<Turn, String> {
     let result = async {
         let mut tx = pool.begin().await?;
@@ -389,7 +453,13 @@ async fn start_turn(
             .bind(&created)
             .fetch_one(&mut *tx)
             .await?;
-            Turn::Started(id)
+            if charge_message(&mut tx, id, pay).await? {
+                Turn::Started(id)
+            } else {
+                // `raise ActiveRecord::Rollback`: the message is not kept.
+                tx.rollback().await?;
+                return Ok(Turn::Blocked);
+            }
         } else {
             Turn::Invalid
         };
@@ -398,6 +468,44 @@ async fn start_turn(
     }
     .await;
     result.map_err(|e| e.to_string())
+}
+
+/// `Coach.charge!(user, message)` inside the chat's lock, after the message is saved (so it counts
+/// itself): free with `unlimited_coach`, with billing off, or within the first `FREE_MESSAGES`
+/// of the user's messages; else `Credits.spend!` of `UsageGate.cost(:coach_message)` under
+/// `coach_message:<message id>` (reason `coach_message`, no metadata). Whether the turn may start
+/// (`false` is `:blocked`).
+async fn charge_message(
+    tx: &mut sqlx::PgConnection,
+    message_id: i64,
+    pay: &Pay<'_>,
+) -> Result<bool, sqlx::Error> {
+    let payer = pay.payer;
+    if payer.unlimited_coach || !payer.billing {
+        return Ok(true);
+    }
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM \"coach_messages\" INNER JOIN \"coach_chats\" ON \"coach_chats\".\"id\" = \
+         \"coach_messages\".\"coach_chat_id\" WHERE \"coach_messages\".\"role\" = 'user' AND \
+         \"coach_chats\".\"user_id\" = $1",
+    )
+    .bind(payer.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if count <= pay.free_messages {
+        return Ok(true);
+    }
+    let spent = charge::spend(
+        tx,
+        payer.id,
+        charge::COACH_MESSAGE_COST,
+        "coach_message",
+        &format!("coach_message:{message_id}"),
+        "{}",
+        pay.signup_bonus,
+    )
+    .await?;
+    Ok(spent.is_some())
 }
 
 /// `POST /coach/chats` with `path=scratch`: the chat and its opening question, then its page.

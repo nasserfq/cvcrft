@@ -9,10 +9,17 @@
 //!   (`entrypoints/cv_analysis_results.jsx`); otherwise the processing page, which polls the
 //!   status (`units::ai_tools`).
 //!
-//! Rails keeps: what `units::app_page` and `html::Visit` leave to it (signed out, a flash, other
-//! query keys, browsers, Billing on), `track_event` that would reach PostHog (an
-//! `analytics_consent=granted` cookie), an id that is not plain digits, a float in
-//! `analysis_results` (`units::resumes::attribute`).
+//! A session holding a flash stays with Rails; with no Rails (`SEERA_ORIGINAL=none`) Rust serves
+//! it too (`Visit::read_signed_in_flashed`) and leaves the flash in the session, as these actions
+//! never read it.
+//!
+//! `track_event` (`cv_analysis_page_viewed` on new, `cv_analysis_results_viewed` on a completed
+//! show) for a visitor who consented to analytics goes through `effects::posthog` with no Rails;
+//! with Rails, such a visit stays with it.
+//!
+//! Rails keeps: what `units::app_page` and `html::Visit` leave to it (signed out, other query
+//! keys, browsers, Billing on), an id that is not plain digits, a float in `analysis_results`
+//! (`units::resumes::attribute`).
 
 use axum::extract::Request;
 use axum::http::Method;
@@ -25,6 +32,7 @@ use super::super::app_page::{self, AppPage, Page};
 use super::super::html::assets::ViteTag;
 use super::super::html::{self, Visit};
 use super::super::resumes::{self, Kind};
+use crate::effects::posthog::{Analytics, RequestFacts};
 use crate::rails_session::{self, WardenUser, request_cookie};
 
 /// Kill switch: `RUST_ANYTHING_UNIT_CV_ANALYSIS_PAGES=original` leaves both pages to Rails.
@@ -52,6 +60,7 @@ pub struct Analysis {
 
 struct Read {
     visit: Visit,
+    analytics: Analytics,
     user: WardenUser,
     id: Option<i64>,
     base_url: String,
@@ -78,6 +87,7 @@ impl Analysis {
     async fn answer(&self, page: &AppPage, read: Read) -> Option<Response> {
         let Read {
             mut visit,
+            analytics,
             user,
             id,
             base_url,
@@ -97,6 +107,11 @@ impl Analysis {
                 .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
                 .ok()?;
             let title = views.text(visit.locale, "cv_analysis.page_title").ok()?;
+            analytics.track(
+                viewer.user.id,
+                "cv_analysis_page_viewed",
+                serde_json::json!({}),
+            );
             let page_parts = Page {
                 route: "CvAnalysesController#new",
                 title,
@@ -132,6 +147,15 @@ impl Analysis {
                 None => Json::Null,
             };
             let results = resumes::attribute(Kind::Json, results).ok()?;
+            // `analysis_results&.dig("overall_score") || 0`.
+            let overall_score = match results.get("overall_score") {
+                None | Some(Json::Null | Json::Bool(false)) => Json::from(0),
+                Some(score) => score.clone(),
+            };
+            let tracked = serde_json::json!({
+                "analysis_id": id,
+                "overall_score": overall_score,
+            });
             let text = |value: Option<String>| Json::String(value.unwrap_or_default());
             let language = language.filter(|l| !app_page::blank(l));
             let analysis = minijinja::context! {
@@ -160,6 +184,7 @@ impl Analysis {
             } else {
                 "تحليل سيرتك الذاتية"
             };
+            analytics.track(viewer.user.id, "cv_analysis_results_viewed", tracked);
             (
                 content,
                 "CvAnalysesController#show",
@@ -209,7 +234,9 @@ fn read(page: &AppPage, req: &Request) -> Option<Read> {
     if req.method() != Method::GET && req.method() != Method::HEAD {
         return None;
     }
-    if request_cookie(req.headers(), "analytics_consent").is_some_and(|v| v == "granted") {
+    let consent =
+        request_cookie(req.headers(), "analytics_consent").is_some_and(|v| v == "granted");
+    if consent && !super::super::not_found::no_original() {
         return None;
     }
     let path = req.uri().path();
@@ -218,12 +245,30 @@ fn read(page: &AppPage, req: &Request) -> Option<Read> {
         Some(rest) => Some(app_page::plain_id(rest.strip_prefix('/')?)?),
         None => return None,
     };
-    let (visit, user) = Visit::read_signed_in(req, page.site.keys())?;
+    // With no Rails, also a session holding a flash (`verify_otp`'s, or `not_found`'s redirect
+    // here): neither view reads `flash`, so it stays in the session for the next page.
+    let (visit, user, _flash) = Visit::read_signed_in_flashed(req, page.site.keys(), &[])?;
+    let base_url = html::base_url(req.headers())?;
+    let analytics = Analytics::read(&RequestFacts {
+        headers: req.headers(),
+        method: req.method().as_str(),
+        path: req.uri().path(),
+        query: req.uri().query(),
+        base_url: &base_url,
+        peer: req
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|info| info.0.ip()),
+    });
+    if analytics.unknown() {
+        return None;
+    }
     Some(Read {
         visit,
+        analytics,
         user,
         id,
-        base_url: html::base_url(req.headers())?,
+        base_url,
         fullpath: app_page::original_fullpath(req.uri()),
     })
 }

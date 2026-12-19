@@ -12,8 +12,14 @@
 //!
 //! Rails answers, before anything is counted: a preview of a résumé with draft data (Rails saves
 //! the draft into the résumé first, `ResumeDraftSync`), a HEAD, a filename that is not ASCII
-//! (`I18n.transliterate`), and anything `cv_pdf` does not draw as Prawn would (text
-//! `PdfText.sanitize` changes, dates only `Date.parse` reads, ...).
+//! while Rails is behind the front door (with no Rails, `SEERA_ORIGINAL=none`, Rust answers it,
+//! the filename transliterated as Rails does), and anything `cv_pdf` does not draw as Prawn would
+//! (text `PdfText.sanitize` changes, dates only `Date.parse` reads, ...).
+//!
+//! The non-ASCII filename stays with Rails because the replay's `pdf-resume-special-filename`
+//! (rust/inputs/resume_pdf.jsonl) compares the PDF byte for byte, and Rust's bytes are never
+//! Prawn's (see below): the same pages and text, but another object layout, font subset and
+//! compression.
 //!
 //! What differs from Rails by design: the PDF's bytes (and so `ETag` and `Content-Length`); its
 //! pages, text, positions, font and colours are Prawn's (rust/fixtures/pdf-render-cross-check).
@@ -99,7 +105,7 @@ impl ResumePdf {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
         let mut saved = match load::saved_resume(self.db.pool(), user.id, id).await {
             Ok(saved) => saved,
             Err(load::LoadError::NotFound) => {
@@ -144,6 +150,9 @@ impl ResumePdf {
                 .or(saved.title.as_deref())
                 .unwrap_or("resume")
         );
+        if !answers_filename(&filename, super::not_found::no_original()) {
+            return None;
+        }
         let disposition =
             content_disposition(if preview { "inline" } else { "attachment" }, &filename)?;
 
@@ -220,11 +229,23 @@ fn route(path: &str) -> Option<i64> {
     plain.then(|| id.parse().ok()).flatten()
 }
 
-/// `ActionDispatch::Http::ContentDisposition.format(disposition:, filename:)` for an ASCII
-/// filename (Rails transliterates any other with I18n's tables: left to Rails).
+/// Whether Rust sends a PDF under this filename: an ASCII one always; another only with no Rails
+/// behind the front door (`no_original`), where nothing else could.
+fn answers_filename(filename: &str, no_original: bool) -> bool {
+    filename.is_ascii() || no_original
+}
+
+/// `ActionDispatch::Http::ContentDisposition.format(disposition:, filename:)`. Its ASCII
+/// `filename=` is `I18n.transliterate(filename)`: each non-ASCII character as I18n's table spells
+/// it, else `?`. `Option` for the callers' `?`: every filename has one.
 pub fn content_disposition(disposition: &str, filename: &str) -> Option<String> {
-    if !filename.is_ascii() {
-        return None;
+    let mut transliterated = String::with_capacity(filename.len());
+    for c in filename.chars() {
+        if c.is_ascii() {
+            transliterated.push(c);
+        } else {
+            transliterated.push_str(transliterate(c));
+        }
     }
     let escape = |text: &str, keep: &dyn Fn(u8) -> bool| -> String {
         text.bytes()
@@ -239,12 +260,216 @@ pub fn content_disposition(disposition: &str, filename: &str) -> Option<String> 
     };
     let token = |b: u8| b.is_ascii_alphanumeric() || b"!#$+.^_`|~-".contains(&b);
     // TRADITIONAL_ESCAPED_CHAR keeps spaces; RFC_5987_ESCAPED_CHAR keeps `&`.
-    let ascii = escape(filename, &|b| b == b' ' || token(b));
+    let ascii = escape(&transliterated, &|b| b == b' ' || token(b));
     let utf8 = escape(filename, &|b| b == b'&' || token(b));
     Some(format!(
         "{disposition}; filename=\"{ascii}\"; filename*=UTF-8''{utf8}"
     ))
 }
+
+/// `I18n::Backend::Transliterator::HashTransliterator`'s replacement of a non-ASCII character
+/// (the app sets no `i18n.transliterate.rule`).
+fn transliterate(c: char) -> &'static str {
+    APPROXIMATIONS
+        .binary_search_by_key(&c, |(key, _)| *key)
+        .map_or("?", |at| APPROXIMATIONS[at].1)
+}
+
+/// `I18n::Backend::Transliterator::HashTransliterator::DEFAULT_APPROXIMATIONS` (i18n 1.14.8, as
+/// Gemfile.lock pins it), by code point.
+const APPROXIMATIONS: [(char, &str); 191] = [
+    ('\u{c0}', "A"),
+    ('\u{c1}', "A"),
+    ('\u{c2}', "A"),
+    ('\u{c3}', "A"),
+    ('\u{c4}', "A"),
+    ('\u{c5}', "A"),
+    ('\u{c6}', "AE"),
+    ('\u{c7}', "C"),
+    ('\u{c8}', "E"),
+    ('\u{c9}', "E"),
+    ('\u{ca}', "E"),
+    ('\u{cb}', "E"),
+    ('\u{cc}', "I"),
+    ('\u{cd}', "I"),
+    ('\u{ce}', "I"),
+    ('\u{cf}', "I"),
+    ('\u{d0}', "D"),
+    ('\u{d1}', "N"),
+    ('\u{d2}', "O"),
+    ('\u{d3}', "O"),
+    ('\u{d4}', "O"),
+    ('\u{d5}', "O"),
+    ('\u{d6}', "O"),
+    ('\u{d7}', "x"),
+    ('\u{d8}', "O"),
+    ('\u{d9}', "U"),
+    ('\u{da}', "U"),
+    ('\u{db}', "U"),
+    ('\u{dc}', "U"),
+    ('\u{dd}', "Y"),
+    ('\u{de}', "Th"),
+    ('\u{df}', "ss"),
+    ('\u{e0}', "a"),
+    ('\u{e1}', "a"),
+    ('\u{e2}', "a"),
+    ('\u{e3}', "a"),
+    ('\u{e4}', "a"),
+    ('\u{e5}', "a"),
+    ('\u{e6}', "ae"),
+    ('\u{e7}', "c"),
+    ('\u{e8}', "e"),
+    ('\u{e9}', "e"),
+    ('\u{ea}', "e"),
+    ('\u{eb}', "e"),
+    ('\u{ec}', "i"),
+    ('\u{ed}', "i"),
+    ('\u{ee}', "i"),
+    ('\u{ef}', "i"),
+    ('\u{f0}', "d"),
+    ('\u{f1}', "n"),
+    ('\u{f2}', "o"),
+    ('\u{f3}', "o"),
+    ('\u{f4}', "o"),
+    ('\u{f5}', "o"),
+    ('\u{f6}', "o"),
+    ('\u{f8}', "o"),
+    ('\u{f9}', "u"),
+    ('\u{fa}', "u"),
+    ('\u{fb}', "u"),
+    ('\u{fc}', "u"),
+    ('\u{fd}', "y"),
+    ('\u{fe}', "th"),
+    ('\u{ff}', "y"),
+    ('\u{100}', "A"),
+    ('\u{101}', "a"),
+    ('\u{102}', "A"),
+    ('\u{103}', "a"),
+    ('\u{104}', "A"),
+    ('\u{105}', "a"),
+    ('\u{106}', "C"),
+    ('\u{107}', "c"),
+    ('\u{108}', "C"),
+    ('\u{109}', "c"),
+    ('\u{10a}', "C"),
+    ('\u{10b}', "c"),
+    ('\u{10c}', "C"),
+    ('\u{10d}', "c"),
+    ('\u{10e}', "D"),
+    ('\u{10f}', "d"),
+    ('\u{110}', "D"),
+    ('\u{111}', "d"),
+    ('\u{112}', "E"),
+    ('\u{113}', "e"),
+    ('\u{114}', "E"),
+    ('\u{115}', "e"),
+    ('\u{116}', "E"),
+    ('\u{117}', "e"),
+    ('\u{118}', "E"),
+    ('\u{119}', "e"),
+    ('\u{11a}', "E"),
+    ('\u{11b}', "e"),
+    ('\u{11c}', "G"),
+    ('\u{11d}', "g"),
+    ('\u{11e}', "G"),
+    ('\u{11f}', "g"),
+    ('\u{120}', "G"),
+    ('\u{121}', "g"),
+    ('\u{122}', "G"),
+    ('\u{123}', "g"),
+    ('\u{124}', "H"),
+    ('\u{125}', "h"),
+    ('\u{126}', "H"),
+    ('\u{127}', "h"),
+    ('\u{128}', "I"),
+    ('\u{129}', "i"),
+    ('\u{12a}', "I"),
+    ('\u{12b}', "i"),
+    ('\u{12c}', "I"),
+    ('\u{12d}', "i"),
+    ('\u{12e}', "I"),
+    ('\u{12f}', "i"),
+    ('\u{130}', "I"),
+    ('\u{131}', "i"),
+    ('\u{132}', "IJ"),
+    ('\u{133}', "ij"),
+    ('\u{134}', "J"),
+    ('\u{135}', "j"),
+    ('\u{136}', "K"),
+    ('\u{137}', "k"),
+    ('\u{138}', "k"),
+    ('\u{139}', "L"),
+    ('\u{13a}', "l"),
+    ('\u{13b}', "L"),
+    ('\u{13c}', "l"),
+    ('\u{13d}', "L"),
+    ('\u{13e}', "l"),
+    ('\u{13f}', "L"),
+    ('\u{140}', "l"),
+    ('\u{141}', "L"),
+    ('\u{142}', "l"),
+    ('\u{143}', "N"),
+    ('\u{144}', "n"),
+    ('\u{145}', "N"),
+    ('\u{146}', "n"),
+    ('\u{147}', "N"),
+    ('\u{148}', "n"),
+    ('\u{149}', "'n"),
+    ('\u{14a}', "NG"),
+    ('\u{14b}', "ng"),
+    ('\u{14c}', "O"),
+    ('\u{14d}', "o"),
+    ('\u{14e}', "O"),
+    ('\u{14f}', "o"),
+    ('\u{150}', "O"),
+    ('\u{151}', "o"),
+    ('\u{152}', "OE"),
+    ('\u{153}', "oe"),
+    ('\u{154}', "R"),
+    ('\u{155}', "r"),
+    ('\u{156}', "R"),
+    ('\u{157}', "r"),
+    ('\u{158}', "R"),
+    ('\u{159}', "r"),
+    ('\u{15a}', "S"),
+    ('\u{15b}', "s"),
+    ('\u{15c}', "S"),
+    ('\u{15d}', "s"),
+    ('\u{15e}', "S"),
+    ('\u{15f}', "s"),
+    ('\u{160}', "S"),
+    ('\u{161}', "s"),
+    ('\u{162}', "T"),
+    ('\u{163}', "t"),
+    ('\u{164}', "T"),
+    ('\u{165}', "t"),
+    ('\u{166}', "T"),
+    ('\u{167}', "t"),
+    ('\u{168}', "U"),
+    ('\u{169}', "u"),
+    ('\u{16a}', "U"),
+    ('\u{16b}', "u"),
+    ('\u{16c}', "U"),
+    ('\u{16d}', "u"),
+    ('\u{16e}', "U"),
+    ('\u{16f}', "u"),
+    ('\u{170}', "U"),
+    ('\u{171}', "u"),
+    ('\u{172}', "U"),
+    ('\u{173}', "u"),
+    ('\u{174}', "W"),
+    ('\u{175}', "w"),
+    ('\u{176}', "Y"),
+    ('\u{177}', "y"),
+    ('\u{178}', "Y"),
+    ('\u{179}', "Z"),
+    ('\u{17a}', "z"),
+    ('\u{17b}', "Z"),
+    ('\u{17c}', "z"),
+    ('\u{17d}', "Z"),
+    ('\u{17e}', "z"),
+    ('\u{1e9e}', "SS"),
+];
 
 #[cfg(test)]
 mod tests {
@@ -260,7 +485,25 @@ mod tests {
             content_disposition("inline", "A&B \"q\"/x_CV.pdf").unwrap(),
             "inline; filename=\"A%26B %22q%22%2Fx_CV.pdf\"; filename*=UTF-8''A&B%20%22q%22%2Fx_CV.pdf"
         );
-        assert_eq!(content_disposition("inline", "José_CV.pdf"), None);
+        assert_eq!(
+            content_disposition("inline", "José Æble_CV.pdf").unwrap(),
+            "inline; filename=\"Jose AEble_CV.pdf\"; filename*=UTF-8''Jos%C3%A9%20%C3%86ble_CV.pdf"
+        );
+        assert_eq!(transliterate('\u{1e9e}'), "SS");
+        assert_eq!(transliterate('\u{24f}'), "?");
+        assert_eq!(
+            content_disposition("inline", "سارة_CV.pdf").unwrap(),
+            "inline; filename=\"%3F%3F%3F%3F_CV.pdf\"; \
+             filename*=UTF-8''%D8%B3%D8%A7%D8%B1%D8%A9_CV.pdf"
+        );
+    }
+
+    #[test]
+    fn leaves_non_ascii_filenames_to_rails_while_rails_is_there() {
+        assert!(answers_filename("Sara Al-Ahmad_CV.pdf", false));
+        assert!(!answers_filename("José Müller-Øberg_CV.pdf", false));
+        assert!(answers_filename("José Müller-Øberg_CV.pdf", true));
+        assert!(answers_filename("سارة_CV.pdf", true));
     }
 
     #[test]

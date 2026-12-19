@@ -143,7 +143,11 @@ pub async fn serve(
             .ok()
             .flatten();
         if let Some(user) = user
-            && write.visit.sign_in(&user.locale).is_some()
+            && write
+                .visit
+                .sign_in_as(user.id, &user.locale)
+                .await
+                .is_some()
             && let Some(notice) = account
                 .site
                 .views

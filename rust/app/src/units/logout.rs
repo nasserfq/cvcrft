@@ -9,9 +9,14 @@
 //! `forget_me!` writes nothing while `remember_created_at` is nil), then `redirect_to
 //! root_path(signed_out: "true")`.
 //!
-//! Rails keeps: signed-out, stale, flashed or remember-me sessions (`authenticate_user!`'s
-//! redirect, Devise's cookie), a user with `remember_created_at` set (`forget_me!` saves the
-//! user), a locale Rails would save on the user, any body key but
+//! With no Rails (`SEERA_ORIGINAL=none`): a session signed in by the remember-me cookie
+//! (`crate::remember`), a user with `remember_created_at` set (`forget_me!`: the column cleared
+//! with `updated_at`, and the cookie deleted when the request sent it), a flash, and a locale
+//! saved on the user (`Visit::sign_in_as`).
+//!
+//! Rails keeps, while it is behind the front door: signed-out, stale, flashed or remember-me
+//! sessions (`authenticate_user!`'s redirect, Devise's cookie), a user with `remember_created_at`
+//! set, a locale Rails would save on the user, any body key but
 //! `_method` and `authenticity_token`, other content types, bodies over 4 KB or of unknown
 //! length, `X-HTTP-Method-Override`, XHR and browsers `allow_browser` refuses.
 
@@ -88,18 +93,38 @@ impl Logout {
         warden: WardenUser,
         location: &str,
         analytics: &Analytics,
+        remember_cookie_sent: bool,
     ) -> Option<Response> {
         let user = self
             .user(warden.id, &warden.salt)
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
             .ok()??;
-        if !user.forgotten {
+        // `forget_me!` saves the user when `remember_created_at` is set (with no Rails, here).
+        if !user.forgotten && !super::not_found::no_original() {
             return None;
         }
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(warden.id, &user.locale).await?;
         analytics.track(warden.id, "user_logged_out", serde_json::json!({}));
+        if !user.forgotten {
+            // `remember_created_at = nil` (`expire_all_remember_me_on_sign_out`), then
+            // `save(validate: false)`: no callbacks on User, `updated_at` touched.
+            sqlx::query(
+                "UPDATE \"users\" SET \"remember_created_at\" = NULL, \"updated_at\" = $1::timestamp \
+                 WHERE \"users\".\"id\" = $2",
+            )
+            .bind(super::writes::Stamp::now().column())
+            .bind(warden.id)
+            .execute(html::writer())
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: forget_me!: {why}"))
+            .ok()?;
+        }
         visit.sign_out();
+        if remember_cookie_sent {
+            // Devise's `forget_cookies`: `cookies.delete(remember_key)`.
+            visit.forget_remember_cookie();
+        }
         visit.redirect(&self.site, location)
     }
 
@@ -140,7 +165,15 @@ pub async fn serve(
     };
     let req = Request::from_parts(parts, Body::from(body.clone()));
     if let Some((visit, warden, location, analytics)) = logout.read(&req, &body)
-        && let Some(response) = logout.answer(visit, warden, &location, &analytics).await
+        && let Some(response) = logout
+            .answer(
+                visit,
+                warden,
+                &location,
+                &analytics,
+                req.extensions().get::<crate::remember::Sent>().is_some(),
+            )
+            .await
     {
         return response;
     }

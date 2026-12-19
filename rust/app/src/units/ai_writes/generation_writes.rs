@@ -1,5 +1,5 @@
 //! CvGenerationsController's other writes on one generation (packs/ai_tools), for a user
-//! `AiWrites` serves (billing off, no coupon), each behind its own kill switch:
+//! `AiWrites` serves, each behind its own kill switch:
 //!
 //! - `RUST_ANYTHING_UNIT_CV_GENERATION_DRAFTS`:
 //!   - `save_draft` (`POST /cv_generations/:id/save_draft`): `set_cv_generation`, the form's six
@@ -12,19 +12,21 @@
 //!     `require_saved_resume`, `refuse_when_ai_busy` (no rate limit), the job description checked
 //!     with the model's rule when the row `can_be_resumed?`, then
 //!     `CvGenerationService#resume_draft`: the conditional `draft -> processing`, `update_columns`
-//!     of the job description and `draft_options` as `metadata`, `UsageGate.allow!` (a free use,
-//!     or `reset_to_draft` and the `job_credits_used` refusal), `CvGeneratorJob` pushed with the
-//!     metadata and `force_pdf_regeneration`, `cv_generation_id`; a failed push resets the row to
-//!     its draft and raises (Rails' 500). The four answers of the action, HTML and JSON.
+//!     of the job description and `draft_options` as `metadata`, `UsageGate.allow!` under
+//!     `draft:<id>:<uuid>` (a free use, or a credit whose key is merged into `metadata`; blocked:
+//!     `reset_to_draft` and the `job_credits_used` refusal, with `credits_upsell` for JSON),
+//!     `CvGeneratorJob` pushed with the metadata and `force_pdf_regeneration`,
+//!     `cv_generation_id`; a failed push resets the row to its draft, refunds the credit and
+//!     raises (Rails' 500). The four answers of the action, HTML and JSON.
 //! - `RUST_ANYTHING_UNIT_CV_GENERATION_DESTROY`: `destroy` (`DELETE /cv_generations/:id`, or a
 //!   form's `POST` with `_method=delete`): `cancel!` when the row is `processing` (the conditional
-//!   flip; its refund only when `metadata` names an `overage_key`, which goes to Rails), the row
+//!   flip, then `refund_overage` by `metadata["overage_key"]` when it flipped), the row
 //!   deleted (the model has no dependents and no callbacks), the redirect to the résumés with
 //!   `ux_i18n2.cv_generations.deleted`, or 204 for JSON.
 //!
-//! Rails keeps, decided before the first write: another user's generation or none (its 404), a
-//! charged run (`overage_key`) on destroy, parameters that are not plain text, `draft_data` or
-//! `metadata` Rust would not read or print back as Ruby does, and what `AiWrites` and
+//! Rails keeps, decided before the first write: another user's generation or none (its 404),
+//! parameters that are not plain text, `draft_data` or `metadata` Rust would not read or print
+//! back as Ruby does, and what `AiWrites` and
 //! `units::writes` leave to it. A free use is never given back (docs/state-machines.md).
 //!
 //! Wired as a layer in front of the router (`wire`): it takes only these methods and paths, and
@@ -40,11 +42,13 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
+use super::charge::{self, Charge, Payer};
+use super::generations::refund_overage;
 use super::generations::{
     Generation, find, html_error, is_blank_json, job_description_error, json_column, plain_decimal,
     push, read_metadata, server_error,
 };
-use super::{AiWrites, Refusal, Usage, consume, ruby_to_i};
+use super::{AiWrites, Refusal, Usage, ruby_to_i};
 use crate::effects::pg::timestamp;
 use crate::original::Original;
 use crate::units::html::{Format, Visit};
@@ -169,7 +173,7 @@ async fn answer(State(unit): State<Arc<GenerationWrites>>, req: Request, next: N
             let ai = &unit.ai;
             let answer = match action {
                 Action::SaveDraft(id) => save_draft(ai, write, user.id, id).await,
-                Action::ResumeDraft(id) => resume_draft(ai, write, &headers, user.id, id).await,
+                Action::ResumeDraft(id) => resume_draft(ai, write, &headers, &user.payer, id).await,
                 Action::Destroy(id) => destroy(ai, write, user.id, id).await,
             };
             if let Some(response) = answer {
@@ -222,32 +226,33 @@ async fn destroy(ai: &AiWrites, write: Write, user_id: i64, id: i64) -> Option<R
         .await
         .map_err(|why| log(DESTROY_SWITCH, why))
         .ok()??;
-    // `cancel!` refunds a charged run through the credit ledger: Rails.
-    if generation.status == "processing" && charged(&generation) {
-        return None;
-    }
     let Write {
         visit, base_url, ..
     } = write;
     let deleted = async {
         if generation.status == "processing" {
-            // `cancel!`: the conditional flip (then `reload`, and no refund without a key).
-            sqlx::query(
+            // `cancel!`: the conditional flip, then `reload` and `refund_overage` when it flipped.
+            let cancelled = sqlx::query(
                 "UPDATE \"cv_generations\" SET \"status\" = 'cancelled', \"updated_at\" = $1::timestamp \
                  WHERE \"cv_generations\".\"id\" = $2 AND \"cv_generations\".\"status\" = 'processing'",
             )
             .bind(timestamp(SystemTime::now()))
             .bind(id)
             .execute(pool)
-            .await?;
+            .await
+            .map_err(|e| e.to_string())?;
+            if cancelled.rows_affected() == 1 {
+                refund_overage(pool, user_id, id).await?;
+            }
         }
         // `destroy`: its own transaction, no dependents, no callbacks.
-        let mut tx = pool.begin().await?;
+        let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
         sqlx::query("DELETE FROM \"cv_generations\" WHERE \"cv_generations\".\"id\" = $1")
             .bind(id)
             .execute(&mut *tx)
-            .await?;
-        tx.commit().await
+            .await
+            .map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())
     }
     .await;
     if let Err(why) = deleted {
@@ -270,15 +275,6 @@ async fn destroy(ai: &AiWrites, write: Write, user_id: i64, id: i64) -> Option<R
             )
         }
     }
-}
-
-/// `metadata["overage_key"].presence`: the run was paid with a credit.
-fn charged(generation: &Generation) -> bool {
-    generation
-        .metadata
-        .as_ref()
-        .and_then(|m| m.get("overage_key"))
-        .is_some_and(|key| !is_blank_json(key))
 }
 
 // save_draft
@@ -556,9 +552,10 @@ async fn resume_draft(
     ai: &AiWrites,
     write: Write,
     headers: &HeaderMap,
-    user_id: i64,
+    payer: &Payer,
     id: i64,
 ) -> Option<Response> {
+    let user_id = payer.id;
     let pool = ai.db.primary();
     let found = find_draft(pool, user_id, id)
         .await
@@ -626,7 +623,7 @@ async fn resume_draft(
     let resumed = match service_resume_draft(
         ai,
         &found,
-        user_id,
+        payer,
         resume_id,
         job_description,
         options,
@@ -640,11 +637,12 @@ async fn resume_draft(
     match (resumed, visit.format) {
         (Resumed::Blocked, Format::Json) => {
             let error = text(ai, &visit, "ux_i18n2.cv_generations.job_credits_used")?;
-            ai.json(
-                visit,
-                &json!({ "success": false, "error": error, "limit_reached": true }),
-                StatusCode::TOO_MANY_REQUESTS,
-            )
+            let mut body = Map::new();
+            body.insert("success".into(), json!(false));
+            body.insert("error".into(), Json::String(error));
+            body.insert("limit_reached".into(), json!(true));
+            body.extend(payer.upsell(|| text(ai, &visit, "ux_credits.get_credits"))?);
+            ai.json(visit, &Json::Object(body), StatusCode::TOO_MANY_REQUESTS)
         }
         (Resumed::Blocked, _) => {
             let alert = text(ai, &visit, "ux_i18n2.cv_generations.job_credits_used")?;
@@ -717,13 +715,14 @@ async fn resume_draft(
 async fn service_resume_draft(
     ai: &AiWrites,
     found: &Draft,
-    user_id: i64,
+    payer: &Payer,
     resume_id: i64,
     job_description: Option<String>,
     options: Map<String, Json>,
     trace: &super::Trace,
 ) -> Result<Resumed, String> {
     let pool = ai.db.primary();
+    let user_id = payer.id;
     let id = found.id;
     let claimed = sqlx::query(
         "UPDATE \"cv_generations\" SET \"status\" = 'processing', \"is_draft\" = FALSE, \
@@ -767,9 +766,15 @@ async fn service_resume_draft(
         reset().await;
         return Err(format!("resuming {id}: {why}"));
     }
-    match consume(pool, user_id, Usage::JobBasedGeneration).await {
-        Ok(true) => {}
-        Ok(false) => {
+    // The controller's block: `charge_generation("draft:<id>:<uuid>")`, and a credit's key merged
+    // into `metadata` (`update_columns`) so a final failure refunds it.
+    let usage = Usage::JobBasedGeneration;
+    let charge_key = format!("draft:{id}:{}", charge::uuid());
+    let mut metadata = options;
+    let credit = match charge::allow(pool, payer, usage, &charge_key, ai.signup_bonus).await {
+        Ok(Charge::Free) => false,
+        Ok(Charge::Credit { .. }) => true,
+        Ok(Charge::Blocked) => {
             reset().await;
             return Ok(Resumed::Blocked);
         }
@@ -777,8 +782,28 @@ async fn service_resume_draft(
             reset().await;
             return Err(format!("charging {id}: {why}"));
         }
+    };
+    // The action's `rescue`: `refund_generation(charge, charge_key)` after `reset_to_draft`.
+    let refund = || async {
+        if credit && let Err(why) = charge::refund(pool, user_id, usage, &charge_key).await {
+            log(DRAFTS_SWITCH, format!("refunding {charge_key}: {why}"));
+        }
+    };
+    if credit {
+        metadata.insert("overage_key".into(), Json::String(charge_key.clone()));
+        let written = sqlx::query(
+            "UPDATE \"cv_generations\" SET \"metadata\" = $1::json WHERE \"cv_generations\".\"id\" = $2",
+        )
+        .bind(json_column(&Json::Object(metadata.clone())))
+        .bind(id)
+        .execute(pool)
+        .await;
+        if let Err(why) = written {
+            reset().await;
+            refund().await;
+            return Err(format!("resuming {id}: {why}"));
+        }
     }
-    let mut metadata = options;
     metadata.insert("force_pdf_regeneration".into(), Json::Bool(true));
     metadata.insert("cv_generation_id".into(), json!(id));
     let args = vec![
@@ -789,6 +814,7 @@ async fn service_resume_draft(
     ];
     if let Err(why) = push(ai, args, trace).await {
         reset().await;
+        refund().await;
         return Err(format!("pushing {id}: {why}"));
     }
     Ok(Resumed::Queued)

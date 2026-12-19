@@ -237,7 +237,7 @@ impl ResumeEdit {
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
         let flags = self.flags_for(&user.email)?;
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
         let row = sqlx::query_scalar::<_, String>(RESUME_SQL)
             .bind(user.id)
             .bind(id)

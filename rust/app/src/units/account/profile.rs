@@ -210,7 +210,10 @@ async fn answer(
     if (coach_on || jobs_on) && !super::super::not_found::no_original() {
         return None;
     }
-    visit.sign_in(&user.locale)?;
+    visit.sign_in_as(user.id, &user.locale).await?;
+    // The page's forms print tokens from here on (`form_authenticity_token` makes the session's
+    // token when it has none, as after a remember-me sign-in).
+    visit.print_tokens()?;
     let pool = account.db.pool();
     let (name, email, member_since) =
         sqlx::query_as::<_, (Option<String>, String, String)>(USER_SQL)
@@ -379,7 +382,6 @@ async fn answer(
 
     // The view reads `flash`: `commit_flash` drops what the request loaded.
     visit.sweep_flash();
-    visit.print_tokens()?;
     let coupon_token = visit.form_token("/profile/redeem_coupon", "post")?;
     let delete_token = visit.form_token(PATH, "delete")?;
     let content = views

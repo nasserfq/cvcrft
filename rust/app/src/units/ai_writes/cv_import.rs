@@ -6,18 +6,17 @@
 //! the action: the file (`application/pdf`, at most 10 MB) read by `CvPdfImportService` (Rust's
 //! `pdf_reader`, the gem's text to the byte); an Arabic CV is refused (422); the `cv_imports` row
 //! saved (`pending`, the text encrypted, the language, the file's name); `UsageGate.allow!` under
-//! the import's `charge_key` (no ledger entry for it, then `consume!(:document_ai)`: the user's row
-//! locked, the counter up by one), or with no free use left (billing off) the row destroyed and the
-//! limit answered (429); `CvImportJob` pushed with the import's id; the JSON.
+//! the import's `charge_key` (`charge::allow`: the ledger key, a free use, then credits while
+//! billing is on), or blocked: the row destroyed and the limit answered (429, with
+//! `credits_upsell`); `CvImportJob` pushed with the import's id (and the charge key when a credit
+//! paid); the JSON.
 //!
 //! Rails keeps: a PDF `pdf_reader` leaves to it (any construct it does not read as the gem does,
 //! a file the service calls corrupted), a file of another type, over 10 MB or not sent as
-//! `multipart::parse` reads it, a user with an `overage:document_ai:<id>:cv_import:` ledger entry
-//! (a past credit charge: the key of a new import can then only be new, so `allow!` never finds
-//! one and never refunds), and whatever `AiWrites` and `units::writes` leave to it.
+//! `multipart::parse` reads it, and whatever `AiWrites` and `units::writes` leave to it.
 //!
 //! A write that fails after the row is saved is answered as the action's `rescue` does
-//! (`CvImport.fail_active!` with Rust's error text, 500 JSON).
+//! (`CvImport.fail_active!` with Rust's error text and its refund, 500 JSON).
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -25,10 +24,11 @@ use std::time::{Duration, SystemTime};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use serde_json::{Value as Json, json};
+use serde_json::{Map, Value as Json, json};
 
+use super::charge::{self, Charge};
 use super::uploads::{MAX_PDF, Uploads, pdf_file};
-use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume};
+use super::{AiWrites, Refusal, Throttle, Trace, Usage};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
@@ -42,7 +42,8 @@ pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CV_IMPORT";
 pub const PATH: &str = "/cv-import";
 
 /// The texts the action prints, checked at start.
-pub(super) const TEXTS: [&str; 4] = [
+pub(super) const TEXTS: [&str; 5] = [
+    "ux_credits.get_credits",
     "ux_i18n2.cv_imports.analyzing",
     "ux_i18n2.cv_imports.arabic_content",
     "ux_i18n2.cv_imports.limit_reached",
@@ -111,19 +112,6 @@ async fn create(
     let user = ai.user(&mut write, SWITCH).await?;
     let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;
     let pool = ai.db.primary();
-    let charged_before: Option<i32> = sqlx::query_scalar(
-        "SELECT 1 FROM \"credit_ledger_entries\" WHERE \"user_id\" = $1 \
-         AND starts_with(\"idempotency_key\", $2) LIMIT 1",
-    )
-    .bind(user.id)
-    .bind(format!("overage:document_ai:{}:cv_import:", user.id))
-    .fetch_optional(pool)
-    .await
-    .map_err(|why| eprintln!("front door: {SWITCH}: reading the ledger: {why}"))
-    .ok()?;
-    if charged_before.is_some() {
-        return None;
-    }
     let busy = ai.busy("default", SystemTime::now(), SWITCH).await?;
     let visit = match ai
         .gate(write.visit, &refusal, &THROTTLE, user.id, &busy, SWITCH)
@@ -152,27 +140,38 @@ async fn create(
         Err(why) => return unexpected(ai, visit, &why),
     };
     let charge_key = format!("cv_import:{id}");
-    let args = match allow(pool, user.id, &charge_key).await {
+    let args = match charge::allow(
+        pool,
+        &user.payer,
+        Usage::DocumentAi,
+        &charge_key,
+        ai.signup_bonus,
+    )
+    .await
+    {
         Ok(Charge::Free) => vec![json!(id)],
-        // Unreachable: no `cv_import` charge for the user, checked before the row existed.
-        Ok(Charge::Credit) => vec![json!(id), json!(charge_key)],
+        Ok(Charge::Credit { .. }) => vec![json!(id), json!(charge_key)],
         Ok(Charge::Blocked) => {
             if let Err(why) = destroy(pool, id).await {
-                return failed(ai, visit, id, &why).await;
+                return failed(ai, visit, user.id, id, &why).await;
             }
             let error = ai
                 .site
                 .views
                 .text(visit.locale, "ux_i18n2.cv_imports.limit_reached")
                 .ok()?;
-            // `credits_upsell` is empty while billing is off.
-            return ai.json(
-                visit,
-                &json!({ "success": false, "error": error, "limit_reached": true }),
-                StatusCode::TOO_MANY_REQUESTS,
+            let mut body = Map::new();
+            body.insert("success".into(), json!(false));
+            body.insert("error".into(), Json::String(error));
+            body.insert("limit_reached".into(), json!(true));
+            let locale = visit.locale;
+            body.extend(
+                user.payer
+                    .upsell(|| ai.site.views.text(locale, "ux_credits.get_credits").ok())?,
             );
+            return ai.json(visit, &Json::Object(body), StatusCode::TOO_MANY_REQUESTS);
         }
-        Err(why) => return failed(ai, visit, id, &why).await,
+        Err(why) => return failed(ai, visit, user.id, id, &why).await,
     };
     let options = sidekiq_options();
     let job = NativeJob {
@@ -185,7 +184,7 @@ async fn create(
         .push(job.queue(), &job.payload(trace.clone(), SystemTime::now()))
         .await
     {
-        return failed(ai, visit, id, &why).await;
+        return failed(ai, visit, user.id, id, &why).await;
     }
     let message = ai
         .site
@@ -202,36 +201,6 @@ async fn create(
         }),
         StatusCode::OK,
     )
-}
-
-/// What `UsageGate.allow!` returned, for a user with billing off.
-enum Charge {
-    Free,
-    Credit,
-    Blocked,
-}
-
-/// `Billing::UsageGate.allow!(user, :document_ai, key:)` with billing off: the ledger entry for
-/// the key (`:credit`; none can exist: the import is new and the user has no `cv_import` charge,
-/// checked before), then a free use or `:blocked`.
-async fn allow(pool: &sqlx::PgPool, user_id: i64, key: &str) -> Result<Charge, String> {
-    let ledger_key = format!("overage:document_ai:{user_id}:{key}");
-    let charged: Option<i32> = sqlx::query_scalar(
-        "SELECT 1 AS one FROM \"credit_ledger_entries\" \
-         WHERE \"credit_ledger_entries\".\"idempotency_key\" = $1 LIMIT 1",
-    )
-    .bind(&ledger_key)
-    .fetch_optional(pool)
-    .await
-    .map_err(|e| e.to_string())?;
-    if charged.is_some() {
-        return Ok(Charge::Credit);
-    }
-    Ok(if consume(pool, user_id, Usage::DocumentAi).await? {
-        Charge::Free
-    } else {
-        Charge::Blocked
-    })
 }
 
 /// `CvImport.new(...).save`: the row as the model makes it.
@@ -268,9 +237,11 @@ async fn destroy(pool: &sqlx::PgPool, id: i64) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// The action's last `rescue` once the row is saved: `CvImport.fail_active!(id, message)` (no
-/// charge to refund: the use was free or not taken), then the 500 JSON.
-async fn failed(ai: &AiWrites, visit: Visit, id: i64, why: &str) -> Option<Response> {
+/// The action's last `rescue` once the row is saved: `CvImport.fail_active!(id, message)` (the
+/// conditional `update_all`, then `refund_charge!` when it changed the row: the credit charged
+/// under `cv_import:<id>`, if any, given back), then the 500 JSON.
+async fn failed(ai: &AiWrites, visit: Visit, user_id: i64, id: i64, why: &str) -> Option<Response> {
+    let pool = ai.db.primary();
     let result = sqlx::query(
         "UPDATE \"cv_imports\" SET \"status\" = 'failed', \"error_message\" = $1, \
          \"updated_at\" = $2::timestamp WHERE \"cv_imports\".\"id\" = $3 \
@@ -279,10 +250,17 @@ async fn failed(ai: &AiWrites, visit: Visit, id: i64, why: &str) -> Option<Respo
     .bind(why)
     .bind(timestamp(SystemTime::now()))
     .bind(id)
-    .execute(ai.db.primary())
+    .execute(pool)
     .await;
-    if let Err(failed) = result {
-        eprintln!("front door: {SWITCH}: failing import {id}: {failed}");
+    match result {
+        Err(failed) => eprintln!("front door: {SWITCH}: failing import {id}: {failed}"),
+        Ok(done) if done.rows_affected() == 1 => {
+            let key = format!("cv_import:{id}");
+            if let Err(failed) = charge::refund(pool, user_id, Usage::DocumentAi, &key).await {
+                eprintln!("front door: {SWITCH}: refunding import {id}: {failed}");
+            }
+        }
+        Ok(_) => {}
     }
     unexpected(ai, visit, why)
 }

@@ -95,7 +95,7 @@ impl ResumeDrafts {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        write.visit.sign_in(&user.locale)?;
+        write.visit.sign_in_as(user.id, &user.locale).await?;
         match action {
             Action::ResumeDraft => self.resume_draft(write, user.id, id).await,
             Action::SaveDraft => self.save_draft(write, user.id, id).await,

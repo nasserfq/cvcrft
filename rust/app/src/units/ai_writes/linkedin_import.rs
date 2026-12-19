@@ -6,17 +6,13 @@
 //! In Rails' order: `rate_limit_per_user` `linkedin-import` (5 a minute), `refuse_when_ai_busy`,
 //! then the action: no `pdf_file` is `Please upload a LinkedIn PDF file` (422 JSON, or the alert
 //! and a redirect to the page); `UsageGate.available?(:document_ai)` (billing off: a free use
-//! left), else the limit (429 JSON, or the redirect); the file read by `LinkedinPdfParserService`
-//! (Rust's `pdf_reader`, the gem's text to the byte); the `linkedin_imports` row saved
-//! (`pending`, the text encrypted, the file's name); `UsageGate.allow!` under the import's
-//! `charge_key` (no ledger entry for it, then `consume!(:document_ai)`: the user's row locked, the
-//! counter up by one), or with no free use left the row destroyed and the limit answered;
-//! `LinkedinImportJob` pushed with the import's id; the JSON, or a redirect to its status page.
-//!
-//! The paid path stays with Rails: a user Billing is on for (credits, `credits_upsell`, the
-//! ledger) goes there before anything is written (`AiWrites::user`), as does a user with an
-//! `overage:document_ai:<id>:linkedin_import:` ledger entry (a past credit charge). So past the
-//! free allowance a LinkedIn import is still charged, by Rails (docs/state-machines.md).
+//! left, or billing on and the balance covers the cost), else the limit (429 JSON with
+//! `credits_upsell`, or the redirect); the file read by `LinkedinPdfParserService` (Rust's
+//! `pdf_reader`, the gem's text to the byte); the `linkedin_imports` row saved (`pending`, the
+//! text encrypted, the file's name); `UsageGate.allow!` under the import's `charge_key`
+//! (`charge::allow`: the ledger key, a free use, then credits while billing is on), or blocked: the
+//! row destroyed and the limit answered; `LinkedinImportJob` pushed with the import's id (and the
+//! charge key when a credit paid); the JSON, or a redirect to its status page.
 //!
 //! Rails also keeps: a PDF `pdf_reader` leaves to it (any construct it does not read as the gem
 //! does, a file the gem refuses, whose message Rails prints), a PDF with no text (Ruby encrypts
@@ -25,7 +21,7 @@
 //! `units::writes` leave to it.
 //!
 //! A write that fails after the row is saved is answered as the action's `rescue` does
-//! (`LinkedinImport.fail_active!` with Rust's error text, nothing to refund: the use was free),
+//! (`LinkedinImport.fail_active!` with Rust's error text and its refund),
 //! then the exception's 500 (public/500.html, or PublicExceptions' JSON).
 
 use std::sync::Arc;
@@ -37,8 +33,9 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
+use super::charge::{self, Charge, Payer};
 use super::uploads::{MAX_PDF, Uploads, pdf_file};
-use super::{AiWrites, Refusal, Throttle, Trace, Usage, consume, remaining};
+use super::{AiWrites, Refusal, Throttle, Trace, Usage};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::headers;
@@ -132,19 +129,6 @@ async fn create(
     let user = ai.user(&mut write, SWITCH).await?;
     let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;
     let pool = ai.db.primary();
-    let charged_before: Option<i32> = sqlx::query_scalar(
-        "SELECT 1 FROM \"credit_ledger_entries\" WHERE \"user_id\" = $1 \
-         AND starts_with(\"idempotency_key\", $2) LIMIT 1",
-    )
-    .bind(user.id)
-    .bind(format!("overage:document_ai:{}:linkedin_import:", user.id))
-    .fetch_optional(pool)
-    .await
-    .map_err(|why| eprintln!("front door: {SWITCH}: reading the ledger: {why}"))
-    .ok()?;
-    if charged_before.is_some() {
-        return None;
-    }
     let busy = ai.busy("default", SystemTime::now(), SWITCH).await?;
     let page = format!("{}{PATH}", write.base_url);
     let base_url = write.base_url.clone();
@@ -159,9 +143,9 @@ async fn create(
     let Some(pdf) = pdf else {
         return reject(ai, visit, &page, NO_FILE, StatusCode::UNPROCESSABLE_ENTITY);
     };
-    match remaining(pool, user.id, Usage::DocumentAi).await {
-        Ok(left) if left > 0 => {}
-        Ok(_) => return limit_reached(ai, visit, &page),
+    match charge::available(pool, &user.payer, Usage::DocumentAi, ai.signup_bonus).await {
+        Ok(true) => {}
+        Ok(false) => return limit_reached(ai, visit, &page, &user.payer),
         // Raised before the row: nothing to fail.
         Err(why) => return Some(server_error(ai, &visit, &why)),
     }
@@ -171,17 +155,24 @@ async fn create(
         Err(why) => return Some(server_error(ai, &visit, &why)),
     };
     let charge_key = format!("linkedin_import:{id}");
-    let args = match allow(pool, user.id, &charge_key).await {
+    let args = match charge::allow(
+        pool,
+        &user.payer,
+        Usage::DocumentAi,
+        &charge_key,
+        ai.signup_bonus,
+    )
+    .await
+    {
         Ok(Charge::Free) => vec![json!(id)],
-        // Unreachable: no `linkedin_import` charge for the user, checked before the row existed.
-        Ok(Charge::Credit) => vec![json!(id), json!(charge_key)],
+        Ok(Charge::Credit { .. }) => vec![json!(id), json!(charge_key)],
         Ok(Charge::Blocked) => {
             if let Err(why) = destroy(pool, id).await {
-                return Some(failed(ai, &visit, id, &why).await);
+                return Some(failed(ai, &visit, user.id, id, &why).await);
             }
-            return limit_reached(ai, visit, &page);
+            return limit_reached(ai, visit, &page, &user.payer);
         }
-        Err(why) => return Some(failed(ai, &visit, id, &why).await),
+        Err(why) => return Some(failed(ai, &visit, user.id, id, &why).await),
     };
     let options = sidekiq_options();
     let job = NativeJob {
@@ -194,7 +185,7 @@ async fn create(
         .push(job.queue(), &job.payload(trace.clone(), SystemTime::now()))
         .await
     {
-        return Some(failed(ai, &visit, id, &why).await);
+        return Some(failed(ai, &visit, user.id, id, &why).await);
     }
     match visit.format {
         Format::Json => ai.json(
@@ -247,10 +238,12 @@ fn reject(
     reject_with(ai, visit, page, message, status, Map::new())
 }
 
-/// `reject_limit`: `credits_upsell` is empty while billing is off.
-fn limit_reached(ai: &AiWrites, visit: Visit, page: &str) -> Option<Response> {
+/// `reject_limit`: `limit_reached` and `credits_upsell` (empty while billing is off).
+fn limit_reached(ai: &AiWrites, visit: Visit, page: &str, payer: &Payer) -> Option<Response> {
     let mut extra = Map::new();
     extra.insert("limit_reached".into(), json!(true));
+    let locale = visit.locale;
+    extra.extend(payer.upsell(|| ai.site.views.text(locale, "ux_credits.get_credits").ok())?);
     reject_with(
         ai,
         visit,
@@ -259,36 +252,6 @@ fn limit_reached(ai: &AiWrites, visit: Visit, page: &str) -> Option<Response> {
         StatusCode::TOO_MANY_REQUESTS,
         extra,
     )
-}
-
-/// What `UsageGate.allow!` returned, for a user with billing off.
-enum Charge {
-    Free,
-    Credit,
-    Blocked,
-}
-
-/// `Billing::UsageGate.allow!(user, :document_ai, key:)` with billing off: the ledger entry for
-/// the key (`:credit`; none can exist: the import is new and the user has no `linkedin_import`
-/// charge, checked before), then a free use or `:blocked`.
-async fn allow(pool: &sqlx::PgPool, user_id: i64, key: &str) -> Result<Charge, String> {
-    let ledger_key = format!("overage:document_ai:{user_id}:{key}");
-    let charged: Option<i32> = sqlx::query_scalar(
-        "SELECT 1 AS one FROM \"credit_ledger_entries\" \
-         WHERE \"credit_ledger_entries\".\"idempotency_key\" = $1 LIMIT 1",
-    )
-    .bind(&ledger_key)
-    .fetch_optional(pool)
-    .await
-    .map_err(|e| e.to_string())?;
-    if charged.is_some() {
-        return Ok(Charge::Credit);
-    }
-    Ok(if consume(pool, user_id, Usage::DocumentAi).await? {
-        Charge::Free
-    } else {
-        Charge::Blocked
-    })
 }
 
 /// `LinkedinImport.new(...).save`: the row as the model makes it (`parsed_data` defaults to `{}`).
@@ -325,8 +288,10 @@ async fn destroy(pool: &sqlx::PgPool, id: i64) -> Result<(), String> {
 }
 
 /// The action's last `rescue` once the row is saved: `LinkedinImport.fail_active!(id, message)`
-/// (its `refund_charge!` finds no ledger entry: the use was free), then the exception re-raised.
-async fn failed(ai: &AiWrites, visit: &Visit, id: i64, why: &str) -> Response {
+/// (then `refund_charge!`: the credit charged under `linkedin_import:<id>`, if any, given back), then
+/// the exception re-raised.
+async fn failed(ai: &AiWrites, visit: &Visit, user_id: i64, id: i64, why: &str) -> Response {
+    let pool = ai.db.primary();
     let result = sqlx::query(
         "UPDATE \"linkedin_imports\" SET \"status\" = 'failed', \"error_message\" = $1, \
          \"updated_at\" = $2::timestamp WHERE \"linkedin_imports\".\"id\" = $3 \
@@ -335,10 +300,18 @@ async fn failed(ai: &AiWrites, visit: &Visit, id: i64, why: &str) -> Response {
     .bind(why)
     .bind(timestamp(SystemTime::now()))
     .bind(id)
-    .execute(ai.db.primary())
+    .execute(pool)
     .await;
-    if let Err(failed) = result {
-        eprintln!("front door: {SWITCH}: failing import {id}: {failed}");
+    match result {
+        Err(failed) => eprintln!("front door: {SWITCH}: failing import {id}: {failed}"),
+        // `fail_active!` changed the row: `refund_charge!`.
+        Ok(done) if done.rows_affected() == 1 => {
+            let key = format!("linkedin_import:{id}");
+            if let Err(failed) = charge::refund(pool, user_id, Usage::DocumentAi, &key).await {
+                eprintln!("front door: {SWITCH}: refunding import {id}: {failed}");
+            }
+        }
+        Ok(_) => {}
     }
     server_error(ai, visit, why)
 }

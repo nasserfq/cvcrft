@@ -548,7 +548,7 @@ async fn answer(
         .await
         .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
         .ok()??;
-    visit.sign_in(&user.locale)?;
+    visit.sign_in_as(user.id, &user.locale).await?;
     let now = SystemTime::now();
     let document = document(
         account.db.pool(),

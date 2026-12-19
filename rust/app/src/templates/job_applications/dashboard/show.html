@@ -1,23 +1,57 @@
 {#
   packs/job_applications/app/views/job_applications/dashboard/show.html.erb for a signed-in user
-  Seera Apply is on for, in its first two states: no finished CV (no_cv), or preferences not
-  ready yet. Rust serves no flashed session, so neither notice prints; the ready state (the
-  tracker and the matches) stays with Rails.
+  Seera Apply is on for: no finished CV (no_cv), preferences not ready yet (ready false), or ready:
+  the tracker (_tracker), the shown matches' count and rows, and the preferences form folded away.
+  flash_alert and flash_notice are set only with no Rails behind the front door (a flashed session
+  stays with Rails otherwise); so is the ready state.
 #}
 
 <div dir="{{ dir }}" class="sr-page relative leading-relaxed">
   <div class="relative mx-auto max-w-[1040px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-6">
+{% if flash_alert %}
+      <p class="glass-soft sr-up m-0 rounded-2xl px-5 py-4 text-[15px]" style="color: var(--sr-warn)" role="alert">{{ flash_alert }}</p>
+{% endif %}
+{% if flash_notice %}
+      <p class="glass-soft sr-up m-0 rounded-2xl px-5 py-4 text-[15px]" style="color: var(--sr-ok)" role="status">{{ flash_notice }}</p>
+{% endif %}
 
     {% if no_cv %}
       <section class="glass sr-box sr-rv p-7 sm:p-10 flex flex-col items-start gap-6" data-testid="no-cv">
         <h1 class="m-0 font-semibold" style="font-size: clamp(26px, 4vw, 36px); line-height: 1.25; letter-spacing: -0.02em">{{ t('seera_apply.no_cv') }}</h1>
         {{ link_to(t('seera_apply.build_cv'), new_resume_path, {"class": "sr-btn sr-primary justify-center font-semibold text-[15px] cursor-pointer"}) }}
       </section>
-    {% else %}
+    {% elif not ready %}
       <section class="glass sr-rv p-7 sm:p-10 flex flex-col gap-6" data-testid="preferences">
         <h1 class="m-0 font-semibold" style="font-size: clamp(26px, 4vw, 36px); line-height: 1.25; letter-spacing: -0.02em">{{ t('seera_apply.title') }}</h1>
         {%+ include "job_applications/dashboard/_preferences.html" %}
       </section>
+    {% else %}
+      {{ "" }}{% include "job_applications/dashboard/_tracker.html" %}{{ "" }}
+
+      <section class="sr-rv pt-4" data-testid="count">
+        <h1 class="m-0 flex flex-wrap items-baseline gap-x-4 gap-y-1 font-semibold">
+          <span class="sr-mono" dir="ltr" style="font-size: clamp(40px, 6vw, 64px); line-height: 1; letter-spacing: -0.03em; color: var(--sr-main-text)" data-sr-count="{{ count }}">{{ count }}</span>
+          <span style="font-size: clamp(20px, 3vw, 28px); line-height: 1.3">{{ t('seera_apply.count') }}</span>
+        </h1>
+      </section>
+
+      {% if matches %}
+        <ul class="m-0 p-0 list-none flex flex-col gap-3" data-testid="matches">
+          {% for match in matches %}
+            {{ "" }}{% include "job_applications/dashboard/_match_row.html" %}{{ "" }}
+          {% endfor %}
+        </ul>
+      {% endif %}
+
+      <details class="glass sr-rv group">
+        <summary class="cursor-pointer list-none rounded-[24px] px-7 py-5 text-[16px] font-semibold flex items-center justify-between gap-4">
+          <span>{{ t('seera_apply.edit') }}</span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="transition-transform duration-500 group-open:rotate-180"><path d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="px-7 pb-7">
+          {%+ include "job_applications/dashboard/_preferences.html" %}
+        </div>
+      </details>
     {% endif %}
   </div>
 </div>

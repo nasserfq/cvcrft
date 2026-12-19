@@ -47,6 +47,17 @@ const NO_CACHE: &str = "no-cache";
 /// `locale`. Any other key, `format` and the route's own names included, goes to Rails.
 const HARMLESS_QUERY: [&str; 3] = ["gclid", "fbclid", "ref"];
 
+/// The writable pool for what `switch_locale` and Devise write on the user with no Rails behind
+/// the front door (`Visit::sign_in_as`, `forget_me!`): its own connections, opened on first use.
+pub fn writer() -> &'static sqlx::PgPool {
+    static WRITER: std::sync::OnceLock<sqlx::PgPool> = std::sync::OnceLock::new();
+    WRITER.get_or_init(rails_session::PgUsers::writer_from_env)
+}
+
+/// In a unit's `harmless` list: any plain query key is one the action reads nowhere (or reads
+/// through `Visit::param`), as for a provider's callback, which may add keys of its own.
+pub const ANY_QUERY_KEY: &str = "*";
+
 /// What every page unit loads at start.
 pub struct Site {
     pub views: Views,
@@ -179,6 +190,9 @@ enum Sessions {
     /// What `SignedIn` allows, with a `flash` (`Flash::from_session` checks it): only with no
     /// Rails behind the front door (`read_signed_in_flashed`).
     SignedInFlashed,
+    /// What `Social` allows, also with a Warden user and a flash (`social_signed_in`): only with
+    /// no Rails behind the front door (`read_social_form`, `read_social_callback`).
+    SocialSignedIn,
 }
 
 /// A flash the login page shows: `flash[:notice]` and `flash[:alert]` after
@@ -283,13 +297,11 @@ impl Visit {
     /// A form a signed-in user posts (`button_to ... method: :delete`): as `read_signed_in`, but a
     /// POST or DELETE whose body the unit has read and checked itself, with any `Accept` (the
     /// answer is a redirect).
+    ///
+    /// With no Rails, also on a session holding a flash, which stays (`flash_kept`).
     pub fn read_signed_in_form(req: &Request, keys: &Keys) -> Option<(Self, WardenUser)> {
-        let (mut visit, user) = Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Form)?;
-        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
-            Some(token) => Some(RealToken::decode(token.as_str()?)?),
-            None => None,
-        };
-        Some((visit, user?))
+        Self::read_signed_in_flashed_as(req, keys, &[], Accepts::Form)
+            .map(|(visit, user, _)| (visit, user))
     }
 
     /// A form a visitor who is not signed in posts (the login page's email and code forms): a
@@ -359,7 +371,8 @@ impl Visit {
         if req.method() != Method::POST {
             return None;
         }
-        let (mut visit, _) = Self::read_as(req, keys, Sessions::Social, &[], Accepts::Form)?;
+        let (mut visit, _) = Self::read_as(req, keys, Sessions::Social, &[], Accepts::Form)
+            .or_else(|| Self::read_social_signed_in(req, keys, &[], Accepts::Form))?;
         visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
             Some(token) => Some(RealToken::decode(token.as_str()?)?),
             None => None,
@@ -368,10 +381,46 @@ impl Visit {
     }
 
     /// A provider's callback (a GET with the query keys in `harmless`, which `param` reads), on a
-    /// session `Sessions::Social` allows. The CSRF token is left as it is.
+    /// session `Sessions::Social` allows, or with no Rails behind the front door one
+    /// `Sessions::SocialSignedIn` allows (`warden_user` names its user). The CSRF token is left
+    /// as it is.
+    ///
+    /// With no Rails, any other plain query key is taken too: OmniAuth's callback phase reads
+    /// `state`, `code` and the error keys, and the callback action reads no parameter, so a key a
+    /// provider adds that the unit does not list changes nothing.
     pub fn read_social_callback(req: &Request, keys: &Keys, harmless: &[&str]) -> Option<Self> {
-        let (visit, _) = Self::read_as(req, keys, Sessions::Social, harmless, Accepts::Return)?;
+        let mut listed = harmless.to_vec();
+        if super::not_found::no_original() {
+            listed.push(ANY_QUERY_KEY);
+        }
+        let harmless = listed.as_slice();
+        let (visit, _) = Self::read_as(req, keys, Sessions::Social, harmless, Accepts::Return)
+            .or_else(|| Self::read_social_signed_in(req, keys, harmless, Accepts::Return))?;
         Some(visit)
+    }
+
+    /// `Sessions::SocialSignedIn`, only with no Rails behind the front door.
+    fn read_social_signed_in(
+        req: &Request,
+        keys: &Keys,
+        harmless: &[&str],
+        accepts: Accepts,
+    ) -> Option<(Self, Option<WardenUser>)> {
+        if !super::not_found::no_original() {
+            return None;
+        }
+        Self::read_as(req, keys, Sessions::SocialSignedIn, harmless, accepts)
+    }
+
+    /// The Warden user the session names, still unchecked (`None` for none).
+    pub fn warden_user(&self) -> Option<WardenUser> {
+        WardenUser::from_session(&self.session)
+    }
+
+    /// Warden finding no user for the session's (`current_user` nil): the key leaves the session,
+    /// as `SessionSerializer#fetch` deletes it.
+    pub fn drop_warden_user(&mut self) {
+        self.session.shift_remove(WARDEN_USER_KEY);
     }
 
     /// `session[key] = value`.
@@ -396,7 +445,7 @@ impl Visit {
     /// request's token (rust/fixtures/otp_cross_check.rb checks it), so forms already on the page
     /// keep working.
     pub fn sign_in_user(&mut self, id: i64, encrypted_password: &str) {
-        self.session.retain(|key, _| !key.starts_with("devise."));
+        self.expire_data_after_sign_in();
         self.session.insert(
             WARDEN_USER_KEY.into(),
             WardenUser::to_value(id, encrypted_password),
@@ -404,6 +453,12 @@ impl Visit {
         if let Some(id) = self.session.get_mut("session_id") {
             *id = Json::String(rails_session::new_session_id());
         }
+    }
+
+    /// Devise's `expire_data_after_sign_in!`: keys starting with `devise.` leave the session. All
+    /// `sign_in(:user, user)` does when the session's user is that user already.
+    pub fn expire_data_after_sign_in(&mut self) {
+        self.session.retain(|key, _| !key.starts_with("devise."));
     }
 
     /// As `read_signed_in_with`, also for a session holding a flash of `notice` and `alert` texts
@@ -417,20 +472,50 @@ impl Visit {
         keys: &Keys,
         harmless: &[&str],
     ) -> Option<(Self, WardenUser, Flash)> {
-        if let Some((visit, user)) = Self::read_signed_in_with(req, keys, harmless) {
-            return Some((visit, user, Flash::default()));
-        }
-        if !super::not_found::no_original() {
-            return None;
-        }
-        let (mut visit, user) = Self::read_as(
-            req,
-            keys,
-            Sessions::SignedInFlashed,
-            harmless,
-            Accepts::Html,
-        )?;
-        let flash = Flash::from_session(visit.session.get("flash")?)?;
+        Self::read_signed_in_flashed_as(req, keys, harmless, Accepts::Html)
+    }
+
+    /// As `read_signed_in_json`, also for a session holding a flash with no Rails behind the
+    /// front door (`read_signed_in_flashed`): for an action that never reads `flash`, which
+    /// stays in the session.
+    pub fn read_signed_in_json_flashed(
+        req: &Request,
+        keys: &Keys,
+        json_path: bool,
+    ) -> Option<(Self, WardenUser, Flash)> {
+        Self::read_signed_in_flashed_as(req, keys, &[], Accepts::Json(json_path))
+    }
+
+    /// As `read_signed_in_form` (a POST or DELETE whose body the unit reads and checks itself),
+    /// also for a session holding a flash with no Rails behind the front door. The visit only,
+    /// as `otp::Posted` reads it (`warden_user` names the user).
+    pub fn read_signed_in_form_flashed(req: &Request, keys: &Keys) -> Option<Self> {
+        Self::read_signed_in_flashed_as(req, keys, &[], Accepts::Form).map(|(visit, ..)| visit)
+    }
+
+    /// `SignedIn`, else (with no Rails) `SignedInFlashed`, as `accepts` reads the request; the
+    /// session's CSRF token decoded and left as it is.
+    ///
+    /// `flash_kept`: an action that never touches `flash` leaves what the session holds as it is
+    /// (`commit_flash` only writes a flash the request loaded), so the readers whose actions never
+    /// read it take such a session too and keep the flash for the page that prints it.
+    fn read_signed_in_flashed_as(
+        req: &Request,
+        keys: &Keys,
+        harmless: &[&str],
+        accepts: Accepts,
+    ) -> Option<(Self, WardenUser, Flash)> {
+        let (mut visit, user, flash) =
+            match Self::read_as(req, keys, Sessions::SignedIn, harmless, accepts) {
+                Some((visit, user)) => (visit, user, Flash::default()),
+                None if super::not_found::no_original() => {
+                    let (visit, user) =
+                        Self::read_as(req, keys, Sessions::SignedInFlashed, harmless, accepts)?;
+                    let flash = Flash::from_session(visit.session.get("flash")?)?;
+                    (visit, user, flash)
+                }
+                None => return None,
+            };
         visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
             Some(token) => Some(RealToken::decode(token.as_str()?)?),
             None => None,
@@ -454,51 +539,51 @@ impl Visit {
 
     /// As `read_signed_in`, also taking the query keys in `harmless`, which the unit's action and
     /// view read nowhere (the edit page's `step`).
+    ///
+    /// With no Rails, also on a session holding a flash, which stays (`flash_kept`): for the
+    /// actions whose views never read `flash` (the callers that print it use
+    /// `read_signed_in_flashed`).
     pub fn read_signed_in_with(
         req: &Request,
         keys: &Keys,
         harmless: &[&str],
     ) -> Option<(Self, WardenUser)> {
-        let (mut visit, user) =
-            Self::read_as(req, keys, Sessions::SignedIn, harmless, Accepts::Html)?;
-        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
-            Some(token) => Some(RealToken::decode(token.as_str()?)?),
-            None => None,
-        };
-        Some((visit, user?))
+        Self::read_signed_in_flashed_as(req, keys, harmless, Accepts::Html)
+            .map(|(visit, user, _)| (visit, user))
     }
 
     /// A signed-in visit to a JSON endpoint (`render json:`), with the format Rails negotiates:
     /// `json_path` when the route's path ended in `.json` (`params[:format]`, `Accept` unread),
     /// else from `Accept` (`json_accept`). The session's CSRF token is left as it is: a JSON
     /// answer prints none. `None` when Rails should answer, as `read_signed_in`.
+    ///
+    /// With no Rails, also on a session holding a flash, which stays (`flash_kept`): a JSON
+    /// answer never reads it.
     pub fn read_signed_in_json(
         req: &Request,
         keys: &Keys,
         json_path: bool,
     ) -> Option<(Self, WardenUser)> {
-        let (mut visit, user) =
-            Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Json(json_path))?;
-        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
-            Some(token) => Some(RealToken::decode(token.as_str()?)?),
-            None => None,
-        };
-        Some((visit, user?))
+        Self::read_signed_in_flashed_as(req, keys, &[], Accepts::Json(json_path))
+            .map(|(visit, user, _)| (visit, user))
     }
 
     /// A JSON endpoint anyone may call, which renders JSON whatever the format (no `respond_to`):
     /// a session `read` would serve (`None` user), or one `read_signed_in_json` would (its Warden
     /// user, still unchecked). The CSRF token is left as it is.
     pub fn read_any_json(req: &Request, keys: &Keys) -> Option<(Self, Option<WardenUser>)> {
-        let (mut visit, user) =
-            Self::read_as(req, keys, Sessions::Anonymous, &[], Accepts::Json(false)).or_else(
-                || Self::read_as(req, keys, Sessions::SignedIn, &[], Accepts::Json(false)),
-            )?;
-        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
-            Some(token) => Some(RealToken::decode(token.as_str()?)?),
-            None => None,
-        };
-        Some((visit, user))
+        if let Some((mut visit, user)) =
+            Self::read_as(req, keys, Sessions::Anonymous, &[], Accepts::Json(false))
+        {
+            visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+                Some(token) => Some(RealToken::decode(token.as_str()?)?),
+                None => None,
+            };
+            return Some((visit, user));
+        }
+        let (visit, user, _) =
+            Self::read_signed_in_flashed_as(req, keys, &[], Accepts::Json(false))?;
+        Some((visit, Some(user)))
     }
 
     /// LocalesController#update for a valid `locale`: `switch_locale` reads the route's
@@ -521,24 +606,18 @@ impl Visit {
 
     /// As `read_signed_in_write`, for a route whose path may end in `.json`: `json_path` when it
     /// did (`params[:format]`: JSON whatever the `Accept`, no `Vary`).
+    ///
+    /// With no Rails, also on a session holding a flash, which stays (`flash_kept`) unless the
+    /// answer sets its own (`set_flash` replaces it, as `redirect_to ..., notice:` does).
     pub fn read_signed_in_write_to(
         req: &Request,
         keys: &Keys,
         json_path: bool,
     ) -> Option<(Self, WardenUser)> {
-        let (mut visit, user) = Self::read_as(
-            req,
-            keys,
-            Sessions::SignedIn,
-            &[],
-            Accepts::Write(json_path),
-        )?;
+        let (mut visit, user, _) =
+            Self::read_signed_in_flashed_as(req, keys, &[], Accepts::Write(json_path))?;
         visit.html_first();
-        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
-            Some(token) => Some(RealToken::decode(token.as_str()?)?),
-            None => None,
-        };
-        Some((visit, user?))
+        Some((visit, user))
     }
 
     /// `respond_to` with `format.html` listed first: `*/*` (`Format::Any`) is answered as HTML.
@@ -640,18 +719,14 @@ impl Visit {
                 }
             }
         };
-        let user = match sessions {
-            Sessions::Anonymous if anonymous(&session) => None,
-            Sessions::Flashed if flashed(&session) => None,
-            Sessions::Social if social(&session) => None,
-            Sessions::SignedIn if signed_in(&session) => {
-                Some(WardenUser::from_session(&session).ok_or("session")?)
+        let user = match session_user(&session, sessions) {
+            Ok(user) => user,
+            // With no Rails, keys no action of this request reads are left as they are (Rails
+            // ignores them), instead of a hand-off nothing would answer.
+            Err(why) if super::not_found::no_original() => {
+                session_user(&read_keys(&session, sessions), sessions).map_err(|_| why)?
             }
-            Sessions::AdminFlashed if admin_flashed(&session) => None,
-            Sessions::SignedInFlashed if signed_in_flashed(&session) => {
-                Some(WardenUser::from_session(&session).ok_or("session")?)
-            }
-            _ => return Err(session_why(&session)),
+            Err(why) => return Err(why),
         };
         let cookie_locale = cookies.get("locale").cloned().flatten();
         // `blank?` also counts Unicode spaces: a non-ASCII cookie leaves the question open.
@@ -731,6 +806,80 @@ impl Visit {
         Some(())
     }
 
+    /// `switch_locale` for the signed-in user `id` whose saved locale is `user_locale`, as
+    /// `sign_in` settles it. With no Rails behind the front door (`SEERA_ORIGINAL=none`) also when
+    /// Rails saves the locale on the user: `current_user.update_column(:locale, locale)` (no
+    /// callbacks, no `updated_at`) is made here, before the action, as `switch_locale` makes it.
+    /// `None` when Rails should answer (or that write failed: Rails' 500).
+    ///
+    /// The units call it after the forgery check (`writes::Write` is only made once it passed),
+    /// so a forged write cannot change the saved locale.
+    pub async fn sign_in_as(&mut self, id: i64, user_locale: &str) -> Option<()> {
+        if !super::not_found::no_original() {
+            return self.sign_in(user_locale);
+        }
+        let Some(locale) = self.sign_in_saving(user_locale) else {
+            return Some(());
+        };
+        sqlx::query("UPDATE \"users\" SET \"locale\" = $1 WHERE \"users\".\"id\" = $2")
+            .bind(locale)
+            .bind(id)
+            .execute(writer())
+            .await
+            .map_err(|why| eprintln!("front door: saving the user's locale: {why}"))
+            .ok()?;
+        Some(())
+    }
+
+    /// `switch_locale` for a signed-in user whose saved locale is `user_locale`, as `sign_in`
+    /// settles it, also when Rails saves the locale on the user: the locale
+    /// `current_user.update_column(:locale, locale)` writes then, `None` when the saved one stands.
+    pub fn sign_in_saving(&mut self, user_locale: &str) -> Option<&'static str> {
+        let locale = locale_for(
+            self.param_locale.as_deref(),
+            self.cookie_locale.as_deref(),
+            Some(user_locale),
+        );
+        self.locale = locale;
+        self.set_locale = set_locale_cookie(
+            self.cookie_locale.as_deref(),
+            self.param_locale.as_deref(),
+            locale,
+            true,
+            self.now,
+        );
+        (user_locale != locale).then_some(locale)
+    }
+
+    /// `switch_locale` for a session that names a Warden user, with no Rails behind the front
+    /// door (the units that also serve a visitor who is not signed in): the user found with its
+    /// salt settles the locale (`sign_in_saving`), and the locale is saved on the user as
+    /// `current_user.update_column(:locale, ...)` does (no callbacks, no `updated_at`) when it
+    /// changed; a user Warden cannot find leaves the session (`drop_warden_user`), and the visit
+    /// goes on signed out. A database failure is `Err` (the action raises: Rails' 500).
+    pub async fn settle_session_user(
+        &mut self,
+        users: &rails_session::PgUsers,
+        writer: &sqlx::PgPool,
+    ) -> Result<(), sqlx::Error> {
+        let Some(warden) = self.warden_user() else {
+            return Ok(());
+        };
+        match users.session_user(&warden).await? {
+            Some(user) => {
+                if let Some(locale) = self.sign_in_saving(&user.locale) {
+                    sqlx::query("UPDATE \"users\" SET \"locale\" = $1 WHERE \"users\".\"id\" = $2")
+                        .bind(locale)
+                        .bind(user.id)
+                        .execute(writer)
+                        .await?;
+                }
+            }
+            None => self.drop_warden_user(),
+        }
+        Ok(())
+    }
+
     /// The language of Rails' error pages (lib/localized_public_exceptions.rb): the `locale`
     /// parameter, else the cookie, else Arabic. The user's saved locale plays no part. Admin pages
     /// read no query here; the one that can 404 (show) takes none.
@@ -740,6 +889,12 @@ impl Visit {
             self.cookie_locale.as_deref(),
             None,
         )
+    }
+
+    /// Devise's `forget_cookies` on `sign_out`: `cookies.delete(:remember_user_token)`.
+    pub fn forget_remember_cookie(&mut self) {
+        self.extra_cookies
+            .push(crate::remember::DELETE_COOKIE.to_string());
     }
 
     /// `request.head?`.
@@ -1267,10 +1422,20 @@ fn signed_in_flashed(session: &Map<String, Json>) -> bool {
 /// it is), and what the request phase stores: `omniauth.params` (a hash), `omniauth.origin` and
 /// `omniauth.state` (strings; Apple's `omniauth.nonce` too), `social_privacy_consent` (`true` or `false`) and `social_return_to`
 /// (a string). No flash, no Warden user.
+///
+/// `social_return_to` may also be null: `before_request_phase` stores `return_to.presence`, nil
+/// for a blank one. With no Rails behind the front door, the keys OmniAuth and the callback keep
+/// may hold any value: the callback reads each as Rails does whatever it holds (`== true` for the
+/// consent, a state or nonce that is not a string never matches, `safe_return_to` takes only a
+/// string, the rest are dropped).
 fn social(session: &Map<String, Json>) -> bool {
+    let any_value = super::not_found::no_original();
     session.iter().all(|(key, value)| match key.as_str() {
-        "user_return_to" | "omniauth.origin" | "omniauth.state" | "omniauth.nonce"
-        | "social_return_to" => value.is_string(),
+        key if any_value && SOCIAL_KEYS.contains(&key) => true,
+        "social_return_to" => value.is_string() || value.is_null(),
+        "user_return_to" | "omniauth.origin" | "omniauth.state" | "omniauth.nonce" => {
+            value.is_string()
+        }
         "omniauth.params" => value.is_object(),
         "social_privacy_consent" => value.is_boolean(),
         _ => plain_session_entry(key, value),
@@ -1328,6 +1493,75 @@ fn plain_session_entry(key: &str, value: &Json) -> bool {
             .is_some_and(|t| RealToken::decode(t).is_some()),
         _ => false,
     }
+}
+
+/// The Warden user of a session of the kind `sessions` (`None` for a kind without one), or why
+/// the session is not of that kind.
+fn session_user(
+    session: &Map<String, Json>,
+    sessions: Sessions,
+) -> Result<Option<WardenUser>, Why> {
+    match sessions {
+        Sessions::Anonymous if anonymous(session) => Ok(None),
+        Sessions::Flashed if flashed(session) => Ok(None),
+        Sessions::Social if social(session) => Ok(None),
+        Sessions::SocialSignedIn if social_signed_in(session) => {
+            Ok(WardenUser::from_session(session))
+        }
+        Sessions::SignedIn if signed_in(session) => {
+            Ok(Some(WardenUser::from_session(session).ok_or("session")?))
+        }
+        Sessions::AdminFlashed if admin_flashed(session) => Ok(None),
+        Sessions::SignedInFlashed if signed_in_flashed(session) => {
+            Ok(Some(WardenUser::from_session(session).ok_or("session")?))
+        }
+        _ => Err(session_why(session)),
+    }
+}
+
+/// The keys of the session a request of the kind `sessions` reads: the cookie store's
+/// `session_id`, the CSRF token, Warden's user, the flash and `user_return_to`, and for a social
+/// sign-in what OmniAuth and `before_request_phase` keep. Any other key (one an abandoned social
+/// sign-in left on a page, or one no action reads) is one Rails ignores for this request.
+fn read_keys(session: &Map<String, Json>, sessions: Sessions) -> Map<String, Json> {
+    let social = matches!(sessions, Sessions::Social | Sessions::SocialSignedIn);
+    session
+        .iter()
+        .filter(|(key, _)| {
+            matches!(
+                key.as_str(),
+                "session_id" | CSRF_SESSION_KEY | WARDEN_USER_KEY | "flash" | "user_return_to"
+            ) || (social && SOCIAL_KEYS.contains(&key.as_str()))
+        })
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}
+
+/// What OmniAuth (`omniauth.*`) and `before_request_phase` (`social_*`) keep between a social
+/// sign-in's request phase and its callback.
+const SOCIAL_KEYS: [&str; 6] = [
+    "omniauth.origin",
+    "omniauth.state",
+    "omniauth.nonce",
+    "omniauth.params",
+    "social_return_to",
+    "social_privacy_consent",
+];
+
+/// A social sign-in's session with no Rails behind the front door: what `social` allows, also
+/// with a Warden user (well formed) and a flash. OmniAuth's middleware reads neither; the
+/// callback action replaces the flash (`redirect_to ..., notice:` or `alert:`) and settles the
+/// user (`switch_locale`'s `current_user`, Devise's `sign_in`).
+fn social_signed_in(session: &Map<String, Json>) -> bool {
+    let mut rest = session.clone();
+    rest.shift_remove("flash");
+    if rest.contains_key(WARDEN_USER_KEY) {
+        if WardenUser::from_session(&rest).is_none() {
+            return false;
+        }
+        rest.shift_remove(WARDEN_USER_KEY);
+    }
+    social(&rest)
 }
 
 /// Why a session no reader took goes to Rails, for the fallback log: a signed-in user, a flash, or
@@ -1587,11 +1821,18 @@ impl Query {
                 Some(value) => Some(String::from_utf8(headers::form_decode(value)?).ok()?),
                 None => None,
             };
-            if harmless.contains(&key.as_str()) {
+            // `ANY_QUERY_KEY`: every plain key (no brackets, which Rack nests, and not `format`).
+            let listed = harmless.contains(&key.as_str())
+                || (harmless.contains(&ANY_QUERY_KEY)
+                    && !key.is_empty()
+                    && key != "locale"
+                    && key != "format"
+                    && !key.contains(['[', ']']));
+            if listed {
                 params.push((key.clone(), value.clone()));
             }
             let harmless = HARMLESS_QUERY.contains(&key.as_str())
-                || harmless.contains(&key.as_str())
+                || listed
                 || key.strip_prefix("utm_").is_some_and(|rest| {
                     !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase())
                 });
@@ -1940,5 +2181,248 @@ mod tests {
             let user = bad.get("warden.user.user.key").is_some();
             assert_eq!(signed_in(bad.as_object().expect("a map")), user, "{bad}");
         }
+    }
+
+    const SECRET: &str = "visit-test-not-a-secret";
+    const SALT_HASH: &str = "$2a$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234";
+
+    fn with_session(method: Method, target: &str, session: &Json) -> Request {
+        let raw = Keys::derive(SECRET).write_encrypted(SESSION_COOKIE, session, None);
+        axum::http::Request::builder()
+            .method(method)
+            .uri(target)
+            .header(header::ACCEPT, "text/html")
+            .header(
+                header::COOKIE,
+                format!("{SESSION_COOKIE}={}", rails_session::escape(&raw)),
+            )
+            .body(Body::empty())
+            .expect("a request")
+    }
+
+    fn signed_in_session(extra: &[(&str, Json)]) -> Json {
+        let mut session = Map::new();
+        session.insert("session_id".into(), Json::String("abc123".into()));
+        session.insert(WARDEN_USER_KEY.into(), WardenUser::to_value(7, SALT_HASH));
+        for (key, value) in extra {
+            session.insert((*key).into(), value.clone());
+        }
+        Json::Object(session)
+    }
+
+    /// What an abandoned social sign-in leaves (`omniauth.state`, `social_return_to`) is a key no
+    /// page reads: Rails ignores it, and with no Rails Rust does too, keeping it in the session.
+    #[test]
+    fn keys_no_action_reads_are_left_alone_without_rails() {
+        let leftover = [
+            ("omniauth.state", Json::String("abc".into())),
+            ("social_return_to", Json::String("/resumes".into())),
+            ("something.else", serde_json::json!({"a": 1})),
+        ];
+        let mut anonymous_session = Map::new();
+        anonymous_session.insert("session_id".into(), Json::String("abc123".into()));
+        for (key, value) in &leftover {
+            anonymous_session.insert((*key).into(), value.clone());
+        }
+        assert!(session_user(&anonymous_session, Sessions::Anonymous).is_err());
+        let read = read_keys(&anonymous_session, Sessions::Anonymous);
+        assert_eq!(read.keys().collect::<Vec<_>>(), ["session_id"]);
+        assert_eq!(session_user(&read, Sessions::Anonymous), Ok(None));
+        // A social sign-in reads its own keys, still as `social` types them.
+        let read = read_keys(&anonymous_session, Sessions::Social);
+        assert!(read.contains_key("omniauth.state") && !read.contains_key("something.else"));
+        let mut bad = anonymous_session.clone();
+        bad.insert("social_return_to".into(), Json::Bool(true));
+        assert!(session_user(&read_keys(&bad, Sessions::Social), Sessions::Social).is_err());
+        // The keys a request reads are never set aside: a user or a flash still decides.
+        let signed = signed_in_session(&leftover);
+        let read = read_keys(signed.as_object().expect("a map"), Sessions::Anonymous);
+        assert!(session_user(&read, Sessions::Anonymous).is_err());
+        assert_eq!(
+            session_user(&read, Sessions::SignedIn).map(|user| user.map(|u| u.id)),
+            Ok(Some(7))
+        );
+
+        // Through the reader: Rails answers while it is there; with no Rails Rust reads the page
+        // and keeps the keys.
+        let req = with_session(Method::GET, "/resumes", &signed);
+        let keys = Keys::derive(SECRET);
+        assert!(Visit::read_signed_in(&req, &keys).is_none());
+        super::super::not_found::without_original_on_this_thread();
+        let (visit, user) = Visit::read_signed_in(&req, &keys).expect("read without Rails");
+        assert_eq!(user.id, 7);
+        assert!(visit.session.contains_key("omniauth.state"));
+        assert!(visit.session.contains_key("something.else"));
+    }
+
+    /// A callback on a signed-in session holding a flash: with no Rails only, and the user is
+    /// named for `switch_locale` and Devise's `sign_in`.
+    #[test]
+    fn social_sign_ins_take_signed_in_and_flashed_sessions_without_rails() {
+        let flash = serde_json::json!({"discard": [], "flashes": {"alert": "Expired"}});
+        let session = signed_in_session(&[
+            ("omniauth.state", Json::String("abc".into())),
+            ("omniauth.params", serde_json::json!({})),
+            ("social_privacy_consent", Json::Bool(true)),
+            ("flash", flash),
+        ]);
+        let map = session.as_object().expect("a map");
+        assert!(!social(map) && social_signed_in(map));
+        let mut malformed = map.clone();
+        malformed.insert(WARDEN_USER_KEY.into(), Json::String("7".into()));
+        assert!(!social_signed_in(&malformed));
+
+        let keys = Keys::derive(SECRET);
+        let target = "/users/auth/google_oauth2/callback?state=abc&code=xyz";
+        let req = with_session(Method::GET, target, &session);
+        assert!(Visit::read_social_callback(&req, &keys, &["state", "code"]).is_none());
+        super::super::not_found::without_original_on_this_thread();
+        let visit = Visit::read_social_callback(&req, &keys, &["state", "code"])
+            .expect("read without Rails");
+        assert_eq!(visit.warden_user().map(|user| user.id), Some(7));
+        assert_eq!(visit.session_string("omniauth.state"), Some("abc"));
+    }
+
+    /// `/resumes/:id.json` and the test login's post on a session holding a flash: with no Rails
+    /// only, the flash left in the session.
+    #[test]
+    fn reads_json_and_forms_on_a_flashed_session_without_rails() {
+        let flash = serde_json::json!({"discard": [], "flashes": {"notice": "Saved"}});
+        let session = signed_in_session(&[("flash", flash.clone())]);
+        let keys = Keys::derive(SECRET);
+        let json = with_session(Method::GET, "/resumes/5.json", &session);
+        let form = with_session(Method::POST, "/test-login", &session);
+        assert!(Visit::read_signed_in_json_flashed(&json, &keys, true).is_none());
+        assert!(Visit::read_signed_in_form_flashed(&form, &keys).is_none());
+        super::super::not_found::without_original_on_this_thread();
+        let (visit, user, read) =
+            Visit::read_signed_in_json_flashed(&json, &keys, true).expect("JSON without Rails");
+        assert_eq!((user.id, read.notice.as_deref()), (7, Some("Saved")));
+        assert_eq!(visit.session.get("flash"), Some(&flash));
+        let visit = Visit::read_signed_in_form_flashed(&form, &keys).expect("a form without Rails");
+        assert_eq!(visit.warden_user().map(|user| user.id), Some(7));
+        assert_eq!(visit.session.get("flash"), Some(&flash));
+    }
+
+    /// `switch_locale` for a signed-in user: the cookie wins and is saved on the user when it
+    /// differs (`update_column`); the user's own locale needs no write.
+    #[test]
+    fn settles_a_signed_in_locale_as_switch_locale() {
+        super::super::not_found::without_original_on_this_thread();
+        let keys = Keys::derive(SECRET);
+        let session = signed_in_session(&[]);
+        let mut req = with_session(Method::GET, "/test-login", &session);
+        let cookie = req.headers()[header::COOKIE]
+            .to_str()
+            .expect("text")
+            .to_string();
+        req.headers_mut().insert(
+            header::COOKIE,
+            HeaderValue::from_str(&format!("{cookie}; locale=en")).expect("a header"),
+        );
+        let (mut visit, ..) = Visit::read_signed_in_flashed(&req, &keys, &[]).expect("a visit");
+        assert_eq!(visit.sign_in_saving("ar"), Some("en"));
+        assert_eq!(visit.locale, "en");
+        assert_eq!(visit.sign_in_saving("en"), None);
+        visit.drop_warden_user();
+        assert!(visit.warden_user().is_none());
+    }
+
+    /// The JSON answers, the writes and the forms never read `flash`: with no Rails they take a
+    /// session holding one and leave it there for the page that prints it.
+    #[test]
+    fn keeps_a_flash_for_actions_that_never_read_it_without_rails() {
+        let flash = serde_json::json!({"discard": [], "flashes": {"alert": "Not found"}});
+        let session = signed_in_session(&[("flash", flash.clone())]);
+        let keys = Keys::derive(SECRET);
+        let json = with_session(Method::GET, "/cv-analysis/5/status.json", &session);
+        let write = with_session(Method::POST, "/cv-analysis", &session);
+        let page = with_session(Method::GET, "/resumes/5/experiences", &session);
+        assert!(Visit::read_signed_in_json(&json, &keys, true).is_none());
+        assert!(Visit::read_signed_in_write(&write, &keys).is_none());
+        assert!(Visit::read_signed_in_form(&write, &keys).is_none());
+        assert!(Visit::read_signed_in(&page, &keys).is_none());
+        assert!(Visit::read_any_json(&json, &keys).is_none());
+        super::super::not_found::without_original_on_this_thread();
+        let (visit, user) = Visit::read_signed_in_json(&json, &keys, true).expect("JSON");
+        assert_eq!((user.id, visit.session.get("flash")), (7, Some(&flash)));
+        let (mut visit, _) = Visit::read_signed_in_write(&write, &keys).expect("a write");
+        assert_eq!(visit.session.get("flash"), Some(&flash));
+        // `redirect_to ..., alert:` replaces what the request loaded.
+        visit.set_flash("alert", "Too big".into());
+        let written = visit.session_to_write().expect("a session");
+        assert_eq!(
+            written["flash"]["flashes"],
+            serde_json::json!({"alert": "Too big"})
+        );
+        let (visit, _) = Visit::read_signed_in_form(&write, &keys).expect("a form");
+        assert_eq!(visit.session.get("flash"), Some(&flash));
+        let (visit, _) = Visit::read_signed_in(&page, &keys).expect("a page");
+        assert_eq!(visit.session.get("flash"), Some(&flash));
+        let (_, user) = Visit::read_any_json(&json, &keys).expect("any JSON");
+        assert_eq!(user.map(|u| u.id), Some(7));
+    }
+
+    /// `before_request_phase` stores `return_to.presence`: a blank one is null, read as no path.
+    /// With no Rails the keys OmniAuth and the callback keep may hold any value (the callback
+    /// reads each as Rails does).
+    #[test]
+    fn social_sessions_as_rails_writes_them() {
+        let mut session = Map::new();
+        session.insert("session_id".into(), Json::String("abc123".into()));
+        session.insert("social_return_to".into(), Json::Null);
+        session.insert("omniauth.state".into(), Json::String("abc".into()));
+        assert!(social(&session));
+        session.insert("social_privacy_consent".into(), Json::String("1".into()));
+        session.insert("omniauth.state".into(), serde_json::json!(5));
+        assert!(!social(&session));
+        session.insert("user_return_to".into(), serde_json::json!(5));
+        super::super::not_found::without_original_on_this_thread();
+        // `user_return_to` is not OmniAuth's: still a string or nothing.
+        assert!(!social(&session));
+        session.shift_remove("user_return_to");
+        assert!(social(&session));
+    }
+
+    /// OmniAuth's callback reads `state`, `code` and the error keys, the action none: with no
+    /// Rails a key the provider adds is taken (and readable), a nested one is not.
+    #[test]
+    fn callbacks_take_any_plain_query_key_without_rails() {
+        let mut session = Map::new();
+        session.insert("session_id".into(), Json::String("abc123".into()));
+        session.insert("omniauth.state".into(), Json::String("abc".into()));
+        let session = Json::Object(session);
+        let keys = Keys::derive(SECRET);
+        let target = "/users/auth/google_oauth2/callback?state=abc&code=xyz&iss=g&new_key=1";
+        let req = with_session(Method::GET, target, &session);
+        let nested = with_session(Method::GET, &format!("{target}&a[b]=1"), &session);
+        let format = with_session(Method::GET, &format!("{target}&format=json"), &session);
+        assert!(Visit::read_social_callback(&req, &keys, &["state", "code"]).is_none());
+        super::super::not_found::without_original_on_this_thread();
+        let visit = Visit::read_social_callback(&req, &keys, &["state", "code"]).expect("read");
+        assert_eq!(visit.param("code"), Some(Some("xyz")));
+        assert_eq!(visit.param("new_key"), Some(Some("1")));
+        assert!(Visit::read_social_callback(&nested, &keys, &["state", "code"]).is_none());
+        assert!(Visit::read_social_callback(&format, &keys, &["state", "code"]).is_none());
+    }
+
+    /// With Rails behind the front door, `sign_in_as` is `sign_in`: a locale Rails would save on
+    /// the user stays with Rails.
+    #[tokio::test]
+    async fn sign_in_as_leaves_the_locale_write_to_rails() {
+        let keys = Keys::derive(SECRET);
+        let mut req = with_session(Method::GET, "/resumes", &signed_in_session(&[]));
+        let cookie = req.headers()[header::COOKIE]
+            .to_str()
+            .expect("text")
+            .to_string();
+        req.headers_mut().insert(
+            header::COOKIE,
+            HeaderValue::from_str(&format!("{cookie}; locale=en")).expect("a header"),
+        );
+        let (mut visit, _) = Visit::read_signed_in(&req, &keys).expect("a visit");
+        assert_eq!(visit.sign_in_as(7, "ar").await, None);
+        assert_eq!(visit.sign_in_as(7, "en").await, Some(()));
+        assert_eq!(visit.locale, "en");
     }
 }

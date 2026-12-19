@@ -94,7 +94,7 @@ impl LinkedinWrites {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        write.visit.sign_in(&user.locale)?;
+        write.visit.sign_in_as(user.id, &user.locale).await?;
         let pool = self.db.primary();
         let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT \"status\", \"original_filename\", \"parsed_data\"::text FROM \

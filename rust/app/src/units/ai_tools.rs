@@ -9,15 +9,17 @@
 //! `respond_to` decides which formats get JSON: `status` of an analysis for JSON and `*/*`
 //! (HTML redirects), `translation_status` for any (it renders JSON without `respond_to`),
 //! a generation's `status` and `stats` for JSON only (their HTML comes first, so `*/*` is the
-//! page), `count` for JSON and `*/*` (anything else is a 406). Anything else goes to Rails, as do
+//! page), `count` for JSON and `*/*` (anything else is a 406, which Rust answers for an HTML `Accept`
+//! only with no Rails behind it). Anything else goes to Rails, as do
 //! records that are not the user's (a redirect with a flash, or PublicExceptions' JSON 404), a
 //! float or deep nesting in a JSON value the answer prints, and two translations with the same
 //! job id and creation time (Postgres may order them either way).
 //!
 //! `translation_status` prints the user's remaining free translations (`UserUsageLimits`): Rust
-//! counts them as Rails does for a user with no coupon, and leaves a user who redeemed any coupon
-//! in config/coupons.yml (CouponRedemptionStore's Redis sets) to Rails, which adds the coupons'
-//! bonuses. A Redis error leaves the request to Rails too.
+//! counts them as Rails does, the bonuses of the coupons the user redeemed (config/coupons.yml,
+//! CouponRedemptionStore's Redis sets) added and `nil` for an unlimited coupon
+//! (`units::account::usage`). Only when Rust cannot read the coupons file as Psych does is a user
+//! who redeemed any coupon left to Rails. A Redis error leaves the request to Rails too.
 //!
 //! The POSTs that start AI work stay in Rails (rust/README.md, Imports and AI tools), and so do
 //! the background jobs that call the AI provider.
@@ -36,6 +38,8 @@ use super::html::{Format, Site, Visit};
 use super::json_api::{self, object};
 use crate::original::{self, Original};
 use crate::rails_session::{self, PgUsers};
+use crate::units::account::usage::Usage;
+use crate::units::buy::coupon::Registry;
 
 /// Kill switch: `RUST_ANYTHING_UNIT_AI_TOOLS=original` leaves these endpoints to Rails.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_AI_TOOLS";
@@ -215,14 +219,25 @@ fn coupon_codes(text: &str) -> Result<Vec<String>, String> {
 pub struct AiTools {
     site: Arc<Site>,
     db: PgUsers,
+    /// `CouponRegistry` and `CouponRedemptionStore`'s Redis, for `UserUsageLimits` with the
+    /// coupons' bonuses; `Err` when Rust cannot read the file as Psych does (then a user with a
+    /// redeemed coupon, `coupons`, goes to Rails).
+    registry: Result<Registry, String>,
+    coupon_redis: crate::effects::sidekiq::Redis,
     coupons: Coupons,
 }
 
 impl AiTools {
     pub fn load(root: &Path, site: Arc<Site>, db: PgUsers) -> Result<Self, String> {
+        let env = |name: &str| std::env::var(name).ok();
         Ok(Self {
             site,
             db,
+            registry: Registry::load(root, env("COUPONS_FILE").as_deref()),
+            coupon_redis: crate::effects::sidekiq::Redis::from_env_or(
+                env,
+                "redis://localhost:6379/1",
+            )?,
             coupons: Coupons::load(root, std::env::var("REDIS_URL").ok())?,
         })
     }
@@ -233,7 +248,13 @@ impl AiTools {
         endpoint: Endpoint,
     ) -> Option<Response> {
         let (mut visit, user) = read;
-        if !endpoint.renders_json(visit.format) {
+        // `count`'s `respond_to` has JSON alone: an HTML `Accept` raises `UnknownFormat` after
+        // `authenticate_user!`, Rails' 406 with no page (no public/406.html). Rust answers it only
+        // with no Rails behind the front door.
+        let not_acceptable = endpoint == Endpoint::GenerationCount
+            && visit.format == Format::Html
+            && super::not_found::no_original();
+        if !endpoint.renders_json(visit.format) && !not_acceptable {
             return None;
         }
         let user = self
@@ -242,10 +263,15 @@ impl AiTools {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
+        if not_acceptable {
+            return visit.head_status(&self.site, StatusCode::NOT_ACCEPTABLE);
+        }
         let answer = match &endpoint {
             Endpoint::AnalysisStatus(id) => self.analysis_status(user.id, *id).await,
-            Endpoint::TranslationStatus(job_id) => self.translation_status(user.id, job_id).await,
+            Endpoint::TranslationStatus(job_id) => {
+                self.translation_status(user.id, &user.email, job_id).await
+            }
             Endpoint::GenerationStatus(id) => self.generation_status(user.id, *id).await,
             Endpoint::GenerationCount => self.generation_count(user.id).await,
             Endpoint::GenerationStats => self.generation_stats(user.id, visit.locale).await,
@@ -319,7 +345,7 @@ impl AiTools {
     }
 
     /// Api::TranslationsController#translation_status.
-    async fn translation_status(&self, user_id: i64, job_id: &str) -> Answer {
+    async fn translation_status(&self, user_id: i64, email: &str, job_id: &str) -> Answer {
         let rows = sqlx::query_scalar::<_, String>(
             "SELECT row_to_json(t)::text FROM (SELECT id, status, arabic_text, english_text, \
              translation_quality, tokens_used, created_at, updated_at, metadata \
@@ -348,10 +374,22 @@ impl AiTools {
         {
             return Err("two translations with the same job id and created_at".into());
         }
-        if self.coupons.any_redeemed(user_id).await? {
-            return Ok(None);
-        }
-        let (remaining_summary, remaining_jobs) = self.remaining_translations(user_id).await?;
+        let (remaining_summary, remaining_jobs) = match &self.registry {
+            Ok(registry) => {
+                let usage =
+                    Usage::load(self.db.pool(), registry, &self.coupon_redis, user_id, email)
+                        .await?
+                        .ok_or("the user is gone")?;
+                (usage.remaining_summary(), usage.remaining_jobs())
+            }
+            Err(_) => {
+                if self.coupons.any_redeemed(user_id).await? {
+                    return Ok(None);
+                }
+                let (summary, jobs) = self.remaining_translations(user_id).await?;
+                (Some(summary), Some(jobs))
+            }
+        };
         translation_json(job_id, row, remaining_summary, remaining_jobs)
             .map(|body| Some((StatusCode::OK, body)))
     }
@@ -491,8 +529,8 @@ type Answer = Result<Option<(StatusCode, Json)>, String>;
 fn translation_json(
     job_id: &str,
     row: &Map<String, Json>,
-    remaining_summary: i64,
-    remaining_jobs: i64,
+    remaining_summary: Option<i64>,
+    remaining_jobs: Option<i64>,
 ) -> Result<Json, String> {
     let metadata = match json_api::field(row, "metadata")? {
         Json::Null => Map::new(),
@@ -555,6 +593,7 @@ fn translation_json(
         },
     );
     out.insert("resume_updated_at".into(), key("resume_updated_at")?);
+    // `nil` when unlimited.
     out.insert("remaining_summary".into(), remaining_summary.into());
     out.insert("remaining_jobs".into(), remaining_jobs.into());
     if let Some(text) = english_text.as_str().filter(|_| job_descriptions)
@@ -704,7 +743,7 @@ mod tests {
         )
         .expect("row");
         assert_eq!(
-            translation_json("j", &row, 4, 0).map(|j| rails_session::as_json_encode(&j)),
+            translation_json("j", &row, Some(4), Some(0)).map(|j| rails_session::as_json_encode(&j)),
             Ok(r#"{"id":1,"job_id":"j","status":"failed","arabic_text":"نص","english_text":"Translation failed: x","translation_quality":null,"tokens_used":null,"created_at":"2026-11-02T08:35:30.654Z","updated_at":"2026-11-02T08:35:30.000Z","skills_extracted":[],"translation_notes":"","job_descriptions":true,"job_indices":[1],"error_code":"timeout","resume_updated_at":null,"remaining_summary":4,"remaining_jobs":0,"jobs":[]}"#.to_string())
         );
     }

@@ -5,14 +5,16 @@
 //!
 //! Gems put their own files before the app's; no page these units render uses one of their keys,
 //! and a key missing here is an error, so the page goes to Rails instead of rendering differently.
-//! Psych reads YAML 1.1 and this parser YAML 1.2: a value the two might read differently (`yes`,
-//! `off`, `010`, a date, a merge key, anything not a string) is kept as `Unsure`, and asking for it
-//! is an error too.
+//! Psych reads YAML 1.1 and this parser YAML 1.2: a plain (unquoted) value the two might read
+//! differently (`yes`, `off`, `010`, a date, a merge key, anything not a string), a tagged one or an
+//! alias is kept as `Unsure`, and asking for it is an error too. A quoted scalar (`"on": "On"`) is a
+//! string to both.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use yaml_rust2::{Yaml, YamlLoader};
+use yaml_rust2::parser::{Event, MarkedEventReceiver, Parser};
+use yaml_rust2::scanner::{Marker, TScalarStyle};
 
 /// `config.i18n.available_locales`.
 pub const LOCALES: [&str; 2] = ["ar", "en"];
@@ -54,13 +56,12 @@ impl I18n {
         for path in files {
             let text =
                 std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let docs =
-                YamlLoader::load_from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            let docs = documents(&text).map_err(|e| format!("{}: {e}", path.display()))?;
             for doc in &docs {
-                if let Entry::Tree(tree) = entry(doc) {
-                    merge(&mut root, tree);
-                } else if !doc.is_null() {
-                    return Err(format!("{}: not a map of locales", path.display()));
+                match entry(doc) {
+                    Entry::Tree(tree) => merge(&mut root, tree),
+                    _ if doc.is_empty() => {}
+                    _ => return Err(format!("{}: not a map of locales", path.display())),
                 }
             }
         }
@@ -75,7 +76,7 @@ impl I18n {
     #[cfg(test)]
     pub fn from_yaml(yaml: &str) -> Self {
         let mut root = BTreeMap::new();
-        for doc in YamlLoader::load_from_str(yaml).expect("YAML") {
+        for doc in documents(yaml).expect("YAML") {
             if let Entry::Tree(tree) = entry(&doc) {
                 merge(&mut root, tree);
             }
@@ -179,18 +180,94 @@ fn merge(into: &mut BTreeMap<String, Entry>, from: BTreeMap<String, Entry>) {
     }
 }
 
-fn entry(yaml: &Yaml) -> Entry {
-    match yaml {
-        Yaml::String(text) if !yaml11_differs(text) => Entry::Text(text.clone()),
-        Yaml::Array(items) => Entry::List(items.iter().map(entry).collect()),
-        Yaml::Hash(map) => {
+/// A YAML node as the parser gave it, with how each scalar was written.
+#[derive(Debug)]
+enum Node {
+    /// The text, and whether it was plain (unquoted, untagged): only then may Psych read it as
+    /// something else. `None` for a tagged scalar.
+    Scalar(String, Option<bool>),
+    Seq(Vec<Node>),
+    /// The pairs, and a key still waiting for its value.
+    Map(Vec<(Node, Node)>, Option<Box<Node>>),
+    /// An alias, or a tagged collection.
+    Other,
+}
+
+impl Node {
+    fn is_empty(&self) -> bool {
+        matches!(self, Node::Scalar(text, Some(true)) if text.is_empty() || text == "~" || text == "null")
+    }
+}
+
+/// The parser's events, folded into one `Node` per document.
+#[derive(Default)]
+struct Builder {
+    stack: Vec<Node>,
+    docs: Vec<Node>,
+}
+
+impl Builder {
+    fn add(&mut self, node: Node) {
+        match self.stack.last_mut() {
+            None => self.docs.push(node),
+            Some(Node::Seq(items)) => items.push(node),
+            Some(Node::Map(pairs, pending)) => match pending.take() {
+                None => *pending = Some(Box::new(node)),
+                Some(key) => pairs.push((*key, node)),
+            },
+            Some(_) => {}
+        }
+    }
+}
+
+impl MarkedEventReceiver for Builder {
+    fn on_event(&mut self, event: Event, _mark: Marker) {
+        match event {
+            Event::Scalar(text, style, _, tag) => {
+                let plain = tag.is_none().then_some(style == TScalarStyle::Plain);
+                self.add(Node::Scalar(text, plain));
+            }
+            Event::SequenceStart(_, None) => self.stack.push(Node::Seq(Vec::new())),
+            Event::MappingStart(_, None) => self.stack.push(Node::Map(Vec::new(), None)),
+            Event::SequenceStart(_, Some(_)) | Event::MappingStart(_, Some(_)) => {
+                self.stack.push(Node::Other);
+            }
+            Event::SequenceEnd | Event::MappingEnd => {
+                if let Some(node) = self.stack.pop() {
+                    self.add(node);
+                }
+            }
+            Event::Alias(_) => self.add(Node::Other),
+            _ => {}
+        }
+    }
+}
+
+/// Every document of a YAML text.
+fn documents(text: &str) -> Result<Vec<Node>, String> {
+    let mut builder = Builder::default();
+    Parser::new_from_str(text)
+        .load(&mut builder, true)
+        .map_err(|e| e.to_string())?;
+    Ok(builder.docs)
+}
+
+fn entry(node: &Node) -> Entry {
+    match node {
+        Node::Scalar(text, Some(false)) => Entry::Text(text.clone()),
+        Node::Scalar(text, Some(true)) if !yaml11_differs(text) => Entry::Text(text.clone()),
+        Node::Seq(items) => Entry::List(items.iter().map(entry).collect()),
+        Node::Map(pairs, _) => {
             let mut tree = BTreeMap::new();
-            for (key, value) in map {
+            for (key, value) in pairs {
                 match key {
-                    Yaml::String(key) if key != "<<" && !yaml11_differs(key) => {
+                    Node::Scalar(key, Some(false)) => {
                         tree.insert(key.clone(), entry(value));
                     }
-                    Yaml::String(key) => {
+                    Node::Scalar(key, Some(true)) if key != "<<" && !yaml11_differs(key) => {
+                        tree.insert(key.clone(), entry(value));
+                    }
+                    Node::Scalar(key, _) => {
                         tree.insert(key.clone(), Entry::Unsure);
                     }
                     _ => {}
@@ -281,6 +358,16 @@ mod tests {
             i18n.translate("en", "g", &[]),
             Ok(Translation::List(vec!["x".into(), "z".into()]))
         );
+        // Quoted, Psych reads them as strings too.
+        let quoted = I18n::from_yaml(
+            "en:\n  s:\n    \"on\": \"On\"\n    'off': '010'\n    n: !ruby/sym x\n    m: &a x\n    k: *a\n",
+        );
+        assert_eq!(text(quoted.translate("en", "s.on", &[])), "On");
+        assert_eq!(text(quoted.translate("en", "s.off", &[])), "010");
+        assert_eq!(text(quoted.translate("en", "s.m", &[])), "x");
+        for key in ["s.n", "s.k"] {
+            assert!(quoted.translate("en", key, &[]).is_err(), "{key}");
+        }
         assert!(!yaml11_differs("Software Engineer"));
         assert!(!yaml11_differs("3D Artist"));
         assert!(yaml11_differs("1:20"));
@@ -290,6 +377,14 @@ mod tests {
     fn reads_the_apps_locale_files() {
         let i18n = I18n::load(Path::new(crate::original::ROOT)).expect("config/locales");
         assert_eq!(text(i18n.translate("ar", "nav.features", &[])), "المميزات");
+        assert_eq!(
+            text(i18n.translate("en", "seera_apply.apply.states.on", &[])),
+            "On"
+        );
+        assert_eq!(
+            text(i18n.translate("ar", "seera_apply.apply.states.off", &[])),
+            "متوقف"
+        );
         assert!(matches!(
             i18n.translate("en", "home_landing.hero_samples", &[]),
             Ok(Translation::List(_))

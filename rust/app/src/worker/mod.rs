@@ -30,7 +30,7 @@
 pub mod routing;
 
 mod analysis;
-mod apply;
+pub(crate) mod apply;
 mod bedrock;
 pub(crate) mod builder_pdf;
 mod coach;
