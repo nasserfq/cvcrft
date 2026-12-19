@@ -2,6 +2,10 @@
 //! its first two states and `GET /my-jobs/setup` (`ProfilesController#edit`), for a signed-in
 //! user, in the app layout (`units::app_page`).
 //!
+//! A session holding a flash stays with Rails; with no Rails (`SEERA_ORIGINAL=none`) Rust serves
+//! it too (`Visit::read_signed_in_flashed`): the dashboard prints and sweeps it, setup (whose view
+//! never reads `flash`) leaves it in the session.
+//!
 //! As the controllers: `authenticate_user!` (Rails keeps signed-out visits), `require_seera_apply!`
 //! (Seera Apply off for the user: Rails' 404 page), then the action.
 //! - The dashboard: no finished CV (`PublicApi.latest_complete` is nil), or preferences that are
@@ -94,6 +98,7 @@ impl MyJobs {
         &self,
         mut visit: Visit,
         user: WardenUser,
+        flash: html::Flash,
         base_url: String,
         fullpath: String,
     ) -> Option<Response> {
@@ -105,7 +110,8 @@ impl MyJobs {
         if visit.path == "/my-jobs/setup" {
             self.setup(visit, viewer, base_url, fullpath).await
         } else {
-            self.dashboard(visit, viewer, base_url, fullpath).await
+            self.dashboard(visit, viewer, flash, base_url, fullpath)
+                .await
         }
     }
 
@@ -120,8 +126,9 @@ impl MyJobs {
 
     async fn dashboard(
         &self,
-        visit: Visit,
+        mut visit: Visit,
         viewer: Viewer,
+        flash: html::Flash,
         base_url: String,
         fullpath: String,
     ) -> Option<Response> {
@@ -137,11 +144,15 @@ impl MyJobs {
             // `ready?`: the tracker and the matches.
             return None;
         }
+        // The view reads `flash`: `commit_flash` drops what the request loaded.
+        visit.sweep_flash();
         let views = &self.page.site.views;
         let content = views
             .render(
                 "job_applications/dashboard/show.html",
                 visit.context(minijinja::context! {
+                    flash_alert => flash.alert,
+                    flash_notice => flash.notice,
                     no_cv => no_cv,
                     titles => titles.join(", "),
                     cities => cities,
@@ -263,11 +274,13 @@ impl MyJobs {
 
 pub async fn serve(jobs: Arc<MyJobs>, State(original): State<Original>, req: Request) -> Response {
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    let read = Visit::read_signed_in(&req, jobs.page.site.keys());
+    // A flash (the writes' `redirect_to my_jobs_root_path, notice:`) only with no Rails behind the
+    // front door: the dashboard prints it, setup leaves it in the session.
+    let read = Visit::read_signed_in_flashed(&req, jobs.page.site.keys(), &[]);
     let base_url = html::base_url(req.headers());
-    if let (Some((visit, user)), Some(base_url)) = (read, base_url) {
+    if let (Some((visit, user, flash)), Some(base_url)) = (read, base_url) {
         let fullpath = app_page::original_fullpath(req.uri());
-        if let Some(response) = jobs.answer(visit, user, base_url, fullpath).await {
+        if let Some(response) = jobs.answer(visit, user, flash, base_url, fullpath).await {
             return response;
         }
     }
@@ -324,6 +337,47 @@ pub(super) fn ruby_string(source: &str, name: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The dashboard prints a redirect's alert, then its notice, as show.html.erb does (with no
+    /// Rails behind the front door; a flashed session stays with Rails otherwise).
+    #[test]
+    fn the_dashboard_prints_the_flash_as_the_view_does() {
+        let views = html::Site::for_tests("my-jobs-not-a-secret").views;
+        let render = |alert: Option<&str>, notice: Option<&str>| {
+            views
+                .render(
+                    "job_applications/dashboard/show.html",
+                    minijinja::context! {
+                        locale => "en",
+                        dir => "ltr",
+                        no_cv => true,
+                        flash_alert => alert,
+                        flash_notice => notice,
+                    },
+                )
+                .expect("the dashboard")
+        };
+        let plain = render(None, None);
+        assert!(!plain.contains("role=\"alert\"") && !plain.contains("role=\"status\""));
+        let page = render(Some("Pick <b>a city</b>"), Some("Saved"));
+        let alert = "<p class=\"glass-soft sr-up m-0 rounded-2xl px-5 py-4 text-[15px]\" \
+             style=\"color: var(--sr-warn)\" role=\"alert\">Pick &lt;b&gt;a city&lt;/b&gt;</p>";
+        let notice = "<p class=\"glass-soft sr-up m-0 rounded-2xl px-5 py-4 text-[15px]\" \
+             style=\"color: var(--sr-ok)\" role=\"status\">Saved</p>";
+        let (at_alert, at_notice) = (page.find(alert), page.find(notice));
+        assert!(at_alert.is_some() && at_notice.is_some(), "{page}");
+        assert!(at_alert < at_notice && at_notice < page.find("data-testid=\"no-cv\""));
+        // The same markup as the Rails view.
+        let erb = std::fs::read_to_string(
+            Path::new(crate::original::ROOT)
+                .join("packs/job_applications/app/views/job_applications/dashboard/show.html.erb"),
+        )
+        .expect("the view");
+        assert!(
+            erb.contains(&alert.replace("Pick &lt;b&gt;a city&lt;/b&gt;", "<%= flash[:alert] %>"))
+        );
+        assert!(erb.contains(&notice.replace("Saved", "<%= flash[:notice] %>")));
+    }
 
     #[test]
     fn reads_the_packs_constants() {

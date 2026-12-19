@@ -1,12 +1,19 @@
 {#
   packs/job_applications/app/views/job_applications/dashboard/show.html.erb for a signed-in user
   Seera Apply is on for, in its first two states: no finished CV (no_cv), or preferences not
-  ready yet. Rust serves no flashed session, so neither notice prints; the ready state (the
-  tracker and the matches) stays with Rails.
+  ready yet. flash_alert and flash_notice are set only with no Rails behind the front door (a
+  flashed session stays with Rails otherwise); the ready state (the tracker and the matches) stays
+  with Rails.
 #}
 
 <div dir="{{ dir }}" class="sr-page relative leading-relaxed">
   <div class="relative mx-auto max-w-[1040px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-6">
+{% if flash_alert %}
+      <p class="glass-soft sr-up m-0 rounded-2xl px-5 py-4 text-[15px]" style="color: var(--sr-warn)" role="alert">{{ flash_alert }}</p>
+{% endif %}
+{% if flash_notice %}
+      <p class="glass-soft sr-up m-0 rounded-2xl px-5 py-4 text-[15px]" style="color: var(--sr-ok)" role="status">{{ flash_notice }}</p>
+{% endif %}
 
     {% if no_cv %}
       <section class="glass sr-box sr-rv p-7 sm:p-10 flex flex-col items-start gap-6" data-testid="no-cv">

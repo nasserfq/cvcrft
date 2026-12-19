@@ -32,7 +32,18 @@ pub const MODE_ENV: &str = "SEERA_ORIGINAL";
 
 /// Whether the front door runs without Rails (`SEERA_ORIGINAL=none`).
 pub fn no_original() -> bool {
+    #[cfg(test)]
+    if tests::NO_ORIGINAL.with(std::cell::Cell::get) {
+        return true;
+    }
     std::env::var(MODE_ENV).is_ok_and(|mode| mode == "none")
+}
+
+/// Tests of what Rust answers with no Rails: `no_original()` is true on this thread (each test
+/// has its own; a `#[tokio::test]` runtime polls on it) without touching the environment.
+#[cfg(test)]
+pub fn without_original_on_this_thread() {
+    tests::NO_ORIGINAL.with(|on| on.set(true));
 }
 
 /// PublicExceptions' JSON for a 404 (`{ status:, error: }.to_json`).
@@ -130,6 +141,11 @@ fn locale(query: Option<&str>, headers: &HeaderMap) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        /// `without_original_on_this_thread`.
+        pub(super) static NO_ORIGINAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
 
     fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
         let mut out = HeaderMap::new();

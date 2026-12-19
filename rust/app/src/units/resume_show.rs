@@ -7,7 +7,9 @@
 //! Billing off for the user (the header's links), a host Rails prints as Rust does. Another user's
 //! résumé or none: Rails' 404 page for HTML; JSON's 404 is Rails' own JSON, so Rails answers it.
 //! With no Rails (`SEERA_ORIGINAL=none`) Rust answers those too: the header's links and credit
-//! chip (`billing::Ledger::header_balance`), and PublicExceptions' JSON 404.
+//! chip (`billing::Ledger::header_balance`), PublicExceptions' JSON 404, and a session holding a
+//! flash (`Visit::read_signed_in_json_flashed`: show never reads `flash`, which stays for the next
+//! page).
 //!
 //! The page as `show` renders it after `set_resume` (the English summary in place of the summary
 //! when present): the work experiences by `start_date`, the other sections in the association's
@@ -429,9 +431,11 @@ pub async fn serve(
 ) -> Response {
     if let Some((id, json_extension)) = route(req.uri().path()) {
         // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-        let read = Visit::read_signed_in_json(&req, show.site.keys(), json_extension);
+        // A flash only with no Rails behind the front door: neither the view nor the JSON reads
+        // it, so it stays in the session.
+        let read = Visit::read_signed_in_json_flashed(&req, show.site.keys(), json_extension);
         let base_url = html::base_url(req.headers());
-        if let (Some((mut visit, user)), Some(base_url)) = (read, base_url) {
+        if let (Some((mut visit, user, _)), Some(base_url)) = (read, base_url) {
             // `respond_to` lists `format.html` first: `*/*` is answered as HTML.
             visit.html_first();
             let fullpath = resume_edit::original_fullpath(req.uri());

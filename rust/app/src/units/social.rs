@@ -25,6 +25,7 @@ use crate::effects::pg::{Databases, timestamp};
 use crate::effects::posthog::Analytics;
 use crate::effects::sentry::{RequestTrace, Sentry};
 use crate::effects::sentry_report::{Reporter, RubyError, Scope};
+use crate::rails_session::PgUsers;
 
 /// What every social sign-in unit loads at start, besides its provider's settings.
 pub struct Core {
@@ -37,6 +38,10 @@ pub struct Core {
     pub privacy_policy_version: String,
     pub error_page: axum::body::Bytes,
     pub client: reqwest::Client,
+    /// The users `switch_locale` finds for a callback on a signed-in session: only with no Rails
+    /// behind the front door (`Visit::read_social_callback` refuses such a session otherwise),
+    /// which also turns on the callback's own failures (`callback_checks`).
+    pub users: Option<PgUsers>,
 }
 
 impl Core {
@@ -80,6 +85,7 @@ impl Core {
             privacy_policy_version,
             error_page: axum::body::Bytes::from(error_page),
             client,
+            users: super::not_found::no_original().then(PgUsers::from_env),
         })
     }
 
@@ -193,6 +199,100 @@ pub struct Plan<'a> {
     pub base: String,
     pub trace: RequestTrace<'a>,
     pub analytics: Analytics,
+    /// OmniAuth's `fail!` before the code is sent (`callback_checks`; only with no Rails behind
+    /// the front door): the callback goes to `fail_callback` instead of the provider.
+    pub failure: Option<Failure>,
+}
+
+/// What the provider adds to a callback it refuses (`error`, `error_reason`, `error_description`,
+/// `error_uri`), read by omniauth-oauth2's `callback_phase`.
+const ERROR_QUERY: [&str; 4] = ["error", "error_reason", "error_description", "error_uri"];
+
+/// `OmniAuth::Strategies::OAuth2::CallbackError`.
+const CALLBACK_ERROR: &str = "OmniAuth::Strategies::OAuth2::CallbackError";
+
+/// omniauth-oauth2's `callback_phase` up to the code's exchange, with no Rails behind the front
+/// door (Rails answers every one of these otherwise): the code, and the `fail!` the callback
+/// ends in instead of the exchange:
+/// - `params["state"].to_s.empty? || !secure_compare(params["state"], session.delete("omniauth.state"))`:
+///   `csrf_detected` (the stored state is deleted only when the parameter is not empty; a session
+///   with none raises `NoMethodError` in `secure_compare`, which `call!` turns into `fail!` too);
+/// - `params["error_reason"] || params["error"]`: that key, with a `CallbackError` of `error`,
+///   `error_description || error_reason` and `error_uri`;
+/// - no code: Rust does not send an empty code; the provider would refuse it, and oauth2's error
+///   is `fail!(:invalid_credentials)`.
+fn callback_checks(visit: &mut Visit) -> (String, Option<Failure>) {
+    let param = |name: &str| visit.param(name).flatten().map(str::to_string);
+    let state = param("state").unwrap_or_default();
+    let code = param("code").unwrap_or_default();
+    let (error, error_reason) = (param("error"), param("error_reason"));
+    let error_description = param("error_description");
+    let error_uri = param("error_uri");
+    if state.is_empty() {
+        let failure = Failure::new(
+            "csrf_detected",
+            CALLBACK_ERROR,
+            "csrf_detected | CSRF detected",
+        );
+        return (code, Some(failure));
+    }
+    match visit.take("omniauth.state") {
+        Some(Json::String(stored)) if oauth2_secure_compare(&state, &stored) => {}
+        Some(Json::String(_)) => {
+            let failure = Failure::new(
+                "csrf_detected",
+                CALLBACK_ERROR,
+                "csrf_detected | CSRF detected",
+            );
+            return (code, Some(failure));
+        }
+        _ => {
+            let failure = Failure::raised("NoMethodError", "undefined method `bytesize' for nil");
+            return (code, Some(failure));
+        }
+    }
+    if let Some(key) = error_reason.clone().or_else(|| error.clone()) {
+        let message = [error, error_description.or(error_reason), error_uri]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" | ");
+        return (code, Some(Failure::new(&key, CALLBACK_ERROR, message)));
+    }
+    if code.is_empty() {
+        let failure = Failure::new(
+            "invalid_credentials",
+            "OAuth2::Error",
+            "the callback brought no code (not sent to the provider)",
+        );
+        return (code, Some(failure));
+    }
+    (code, None)
+}
+
+/// A callback `callback_checks` failed: `callback_call` takes `omniauth.origin` and
+/// `omniauth.params`, then OmniAuth's `fail!` and the failure action, as after the exchange.
+pub async fn fail_callback(
+    core: &Core,
+    names: &Names,
+    plan: Plan<'_>,
+    headers: &HeaderMap,
+) -> Response {
+    let Plan {
+        mut visit,
+        base,
+        trace,
+        analytics,
+        failure,
+        ..
+    } = plan;
+    let request_id = visit.request_id();
+    let request_id = request_id.to_str().unwrap_or_default();
+    let scope = scope(names, &trace, &base, headers, request_id);
+    visit.take("omniauth.origin");
+    visit.take("omniauth.params");
+    let failure = failure.unwrap_or_else(|| Failure::new("unknown", CALLBACK_ERROR, "unknown"));
+    finish_callback(core, names, visit, &base, analytics, &scope, Err(failure)).await
 }
 
 /// The callback's checks every provider makes before the code is sent: the stored state
@@ -209,13 +309,22 @@ pub fn callback_plan<'a>(
     if req.uri().path() != callback_path {
         return None;
     }
-    let visit = Visit::read_social_callback(req, core.site.keys(), allowed_query)?;
-    let state = visit.param("state")??;
-    let code = visit.param("code")??;
-    let stored = visit.session_string("omniauth.state")?;
-    if code.is_empty() || !oauth2_secure_compare(state, stored) {
-        return None;
-    }
+    let (visit, code, failure) = if core.users.is_some() {
+        let query: Vec<&str> = allowed_query.iter().chain(&ERROR_QUERY).copied().collect();
+        let mut visit = Visit::read_social_callback(req, core.site.keys(), &query)?;
+        let (code, failure) = callback_checks(&mut visit);
+        (visit, code, failure)
+    } else {
+        let visit = Visit::read_social_callback(req, core.site.keys(), allowed_query)?;
+        let state = visit.param("state")??;
+        let code = visit.param("code")??;
+        let stored = visit.session_string("omniauth.state")?;
+        if code.is_empty() || !oauth2_secure_compare(state, stored) {
+            return None;
+        }
+        let code = code.to_string();
+        (visit, code, None)
+    };
     // `redirect_to safe_return_to(return_to)` must not raise once the provider has the code.
     if let Some(path) = visit.session_string("social_return_to")
         && safe_return_to(path).is_some()
@@ -240,11 +349,12 @@ pub fn callback_plan<'a>(
         return None;
     }
     Some(Plan {
-        code: code.to_string(),
+        code,
         visit,
         base,
         trace,
         analytics,
+        failure,
     })
 }
 
@@ -279,6 +389,19 @@ pub async fn finish_callback(
 ) -> Response {
     let switch = names.switch;
     let provider = names.provider;
+    // `switch_locale` around the action, for a session naming a user (only with no Rails).
+    if let Some(users) = &core.users
+        && let Err(why) = visit.settle_session_user(users, core.db.primary()).await
+    {
+        eprintln!("front door: {switch}: finding the signed-in user: {why}");
+        return html::public_exception(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &core.error_page,
+            false,
+            Some(visit.request_id()),
+            visit.started(),
+        );
+    }
     let auth = match auth {
         Ok(auth) => auth,
         Err(failure) => {
@@ -298,7 +421,11 @@ pub async fn finish_callback(
     match sign_in(core, provider, &auth, consent, visit.locale).await {
         SignIn::User(id, encrypted_password, created) => {
             eprintln!("front door: {switch}: User {id} signed in with {provider}");
-            visit.sign_in_user(id, &encrypted_password);
+            // Devise's `sign_in`: only `expire_data_after_sign_in!` for the user already in.
+            match visit.warden_user() {
+                Some(signed_in) if signed_in.id == id => visit.expire_data_after_sign_in(),
+                _ => visit.sign_in_user(id, &encrypted_password),
+            }
             // `identify_user` and `track_event("user_logged_in")`, in the background.
             analytics.identify_then_track(
                 core.db.primary().clone(),
@@ -1197,4 +1324,100 @@ pub fn display_name(auth: &Auth) -> Option<String> {
 /// `String#strip`: ASCII whitespace and NUL at both ends.
 pub fn ruby_strip(text: &str) -> &str {
     text.trim_matches(|c| matches!(c, '\0' | '\t' | '\n' | '\x0b' | '\x0c' | '\r' | ' '))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::Method;
+
+    use super::*;
+    use crate::rails_session::{Keys, SESSION_COOKIE};
+
+    const SECRET: &str = "social-test-not-a-secret";
+
+    /// The visit of a callback to `target` on a social sign-in's session holding `state`.
+    fn visit(target: &str, state: Option<&str>) -> Visit {
+        let mut session = Map::new();
+        session.insert("session_id".into(), Json::String("abc123".into()));
+        session.insert("omniauth.params".into(), Json::Object(Map::new()));
+        if let Some(state) = state {
+            session.insert("omniauth.state".into(), Json::String(state.into()));
+        }
+        let keys = Keys::derive(SECRET);
+        let raw = keys.write_encrypted(SESSION_COOKIE, &Json::Object(session), None);
+        let req = axum::http::Request::builder()
+            .method(Method::GET)
+            .uri(target)
+            .header(
+                header::COOKIE,
+                format!("{SESSION_COOKIE}={}", crate::rails_session::escape(&raw)),
+            )
+            .body(Body::empty())
+            .expect("a request");
+        let query: Vec<&str> = ["state", "code"]
+            .iter()
+            .chain(&ERROR_QUERY)
+            .copied()
+            .collect();
+        Visit::read_social_callback(&req, &keys, &query).expect("a callback")
+    }
+
+    fn checked(target: &str, state: Option<&str>) -> (String, Option<(String, String)>, Visit) {
+        let mut visit = visit(target, state);
+        let (code, failure) = callback_checks(&mut visit);
+        let failure = failure.map(|f| (f.key.clone(), f.line("google_oauth2")));
+        (code, failure, visit)
+    }
+
+    /// omniauth-oauth2's `callback_phase` before the exchange, as Rust answers it with no Rails.
+    #[test]
+    fn fails_callbacks_as_omniauth_oauth2() {
+        let path = "/users/auth/google_oauth2/callback";
+        // The right state and a code: the exchange, the stored state taken.
+        let (code, failure, visit) = checked(&format!("{path}?state=s1&code=c1"), Some("s1"));
+        assert_eq!((code.as_str(), failure), ("c1", None));
+        assert_eq!(visit.session_string("omniauth.state"), None);
+        // No state parameter: csrf_detected, the stored state left where it is.
+        let (_, failure, visit) = checked(&format!("{path}?code=c1"), Some("s1"));
+        assert_eq!(
+            failure.map(|f| f.1).as_deref(),
+            Some(
+                "(google_oauth2) Authentication failure! csrf_detected: \
+                 OmniAuth::Strategies::OAuth2::CallbackError, csrf_detected | CSRF detected"
+            )
+        );
+        assert_eq!(visit.session_string("omniauth.state"), Some("s1"));
+        // Another state: csrf_detected, the stored one deleted.
+        let (_, failure, visit) = checked(&format!("{path}?state=s2&code=c1"), Some("s1"));
+        assert_eq!(failure.map(|f| f.0).as_deref(), Some("csrf_detected"));
+        assert_eq!(visit.session_string("omniauth.state"), None);
+        // No stored state (a session that lost it): `secure_compare` raises, `call!` fails.
+        let (_, failure, _) = checked(&format!("{path}?state=s1&code=c1"), None);
+        assert_eq!(
+            failure.map(|f| f.0).as_deref(),
+            Some("undefined method `bytesize' for nil")
+        );
+        // The visitor said no at the provider.
+        let target = format!(
+            "{path}?state=s1&error=access_denied&error_description=The+user+denied&error_uri=https%3A%2F%2Fx"
+        );
+        let (_, failure, _) = checked(&target, Some("s1"));
+        assert_eq!(
+            failure.map(|f| f.1).as_deref(),
+            Some(
+                "(google_oauth2) Authentication failure! access_denied: \
+                 OmniAuth::Strategies::OAuth2::CallbackError, access_denied | The user denied | https://x"
+            )
+        );
+        // `error_reason` names the failure and stands in for a missing description.
+        let target = format!("{path}?state=s1&error=e&error_reason=user_denied");
+        let (_, failure, _) = checked(&target, Some("s1"));
+        let (key, line) = failure.expect("a failure");
+        assert_eq!(key, "user_denied");
+        assert!(line.ends_with("CallbackError, e | user_denied"), "{line}");
+        // No code: never sent to the provider.
+        let (_, failure, _) = checked(&format!("{path}?state=s1&code="), Some("s1"));
+        assert_eq!(failure.map(|f| f.0).as_deref(), Some("invalid_credentials"));
+    }
 }

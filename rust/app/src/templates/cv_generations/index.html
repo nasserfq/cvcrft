@@ -1,6 +1,6 @@
 {#
-  packs/ai_tools/app/views/cv_generations/index.html.erb (CvGenerationsController#index), without a
-  flash (shared/flash_alert prints nothing). generations: what units::ai_pages::generations reads
+  packs/ai_tools/app/views/cv_generations/index.html.erb (CvGenerationsController#index); flash_alert
+  (shared/flash_alert) only with no Rails behind the front door. generations: what units::ai_pages::generations reads
   of each, with its button_to tokens.
 #}
 {% set tk = "ux_i18n2.cv_generations.index" %}
@@ -24,7 +24,7 @@
 
 <div dir="{{ dir }}" data-controller="confirm-delete" class="sr-page relative overflow-clip leading-relaxed" style="color: var(--sr-ink); animation-name: sr-riseUp">
   <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-10">
-    {{ "" }}
+    {{ "" }}{% include "shared/_flash_alert.html" %}{{ "" }}
 
     <!-- Header -->
     <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-6">

@@ -893,8 +893,16 @@ With no Rails the units also answer what they would hand to it: the signed-in pa
 Coach, Seera Apply or Billing is on for (the header's links and credit chip), a signed-in session
 holding a flash (`Visit::read_signed_in_flashed`: the builder, the list, credits, profile, coach),
 `/login` for a signed-in visitor, a stale form token on the login and test-login forms, the
-résumé's JSON 404, and `profile_viewed` for a visitor who consented to analytics. CI job
-`docker_boot_no_ruby` runs e2e/live.mjs (all 15 steps) against this image.
+résumé's JSON 404, and `profile_viewed` for a visitor who consented to analytics. Also: a flash
+on `/my-jobs` (printed and swept), the `cv_generations` pages (shared/flash_alert) and
+`/resumes/:id` (left in the session); `/test-login` for a signed-in visitor (the form; on the
+right token Devise's `sign_in`, a no-op for the test user already in); session keys no action of
+the request reads, such as what an abandoned social sign-in leaves, kept and ignored as Rails
+ignores them; and social sign-in callbacks on a signed-in or flashed session (`switch_locale`
+from the session's user, Devise's `sign_in`) or that omniauth-oauth2 fails before the code is
+sent (`csrf_detected` for a missing or wrong state, the provider's `error`, no code), which end
+in the failure action's redirect. CI job `docker_boot_no_ruby` runs e2e/live.mjs (all 15 steps)
+against this image.
 
 What still needs Rails, so answers 503 or waits in a Rails queue here: a request a unit hands to
 Rails (the cases each unit's comment lists; the 503 is logged as a fallback with `status=503`), a job the worker sends back to Rails (its

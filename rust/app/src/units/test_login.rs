@@ -19,6 +19,13 @@
 //!   user has none, Devise's `sign_in` on the session and the redirect to `/resumes/new`. No
 //!   analytics event: the page and the action track nothing, as in Rails.
 //!
+//! With no Rails (`SEERA_ORIGINAL=none`), a signed-in visitor (a flash in the session too, which
+//! neither action reads) gets what the controller gives anyone, which never asks who is signed in:
+//! `switch_locale` settles the locale from the session's user (`Visit::settle_session_user`), the
+//! form, and on the right token Devise's `sign_in`, which does nothing more than
+//! `expire_data_after_sign_in!` when the test user is the one signed in already, and otherwise
+//! puts the test user in the session (a new session id).
+//!
 //! Rails keeps signed-in visitors, sessions with a flash or a return path on the page, other query
 //! keys, an `Accept` the page would not answer as HTML, a body Rust does not read as Rack does, and
 //! an email `TestLogin.email` would read otherwise (not ASCII, not an address `find_or_create_by!`
@@ -45,6 +52,7 @@ use super::otp::{Posted, privacy_policy_version, read_body, valid_email};
 use crate::effects::pg::{Databases, timestamp};
 use crate::effects::solid_cache::{self, namespaced};
 use crate::original::{self, Original};
+use crate::rails_session::{PgUsers, WardenUser};
 
 /// Kill switch: `RUST_ANYTHING_UNIT_TEST_LOGIN=original` leaves `/test-login` to Rails.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_TEST_LOGIN";
@@ -101,6 +109,9 @@ pub struct TestLogin {
     forgery_page: Bytes,
     /// `TestLogin.enabled?`: when false every request is `head :not_found`.
     enabled: bool,
+    /// The users `switch_locale` finds for a signed-in visitor: only with no Rails behind the
+    /// front door (Rails answers signed-in visitors otherwise).
+    users: Option<PgUsers>,
 }
 
 /// Why the test login is off (`TestLogin.enabled?` false): not a port problem. `load` then gives
@@ -137,6 +148,7 @@ impl TestLogin {
                 error_page: Bytes::new(),
                 forgery_page: Bytes::new(),
                 enabled: false,
+                users: None,
             });
         }
         if !valid_email(&email) {
@@ -165,6 +177,7 @@ impl TestLogin {
             error_page: Bytes::from(error_page),
             forgery_page: Bytes::from(forgery_page),
             enabled: true,
+            users: super::not_found::no_original().then(PgUsers::from_env),
         })
     }
 
@@ -205,7 +218,17 @@ impl TestLogin {
             &FIELDS,
             &self.site,
             Visit::read_anonymous_form,
-        )?;
+        )
+        .or_else(|| {
+            Posted::forgery(
+                req,
+                body,
+                PATH,
+                &FIELDS,
+                &self.site,
+                Visit::read_signed_in_form_flashed,
+            )
+        })?;
         visit.render_html_from_form(req.headers())?;
         Some(html::public_exception(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -233,22 +256,53 @@ impl TestLogin {
         visit.head_status(&self.site, StatusCode::NOT_FOUND)
     }
 
-    /// `show`: the form, for a visitor `Visit::read` serves.
-    fn show(&self, req: &Request) -> Option<Response> {
-        let visit = Visit::read(req, self.site.keys())?;
+    /// The visit `show` answers: one `Visit::read` serves, or with no Rails a signed-in one
+    /// (read before any `await`: the request's body is not `Sync`).
+    fn read_show(&self, req: &Request) -> Option<Visit> {
+        Visit::read(req, self.site.keys())
+            .or_else(|| self.read_signed_in(req).map(|(visit, ..)| visit))
+    }
+
+    /// `show`: the form.
+    async fn show(&self, mut visit: Visit) -> Option<Response> {
+        if visit.warden_user().is_some() {
+            if let Err(response) = self.settle(&mut visit).await {
+                return Some(response);
+            }
+            visit.print_tokens()?;
+        }
         self.form(visit, None, StatusCode::OK)
+    }
+
+    /// A signed-in visitor's page (a flash in the session too), only with no Rails behind the
+    /// front door.
+    fn read_signed_in(&self, req: &Request) -> Option<(Visit, WardenUser, html::Flash)> {
+        self.users.as_ref()?;
+        Visit::read_signed_in_flashed(req, self.site.keys(), &[])
+    }
+
+    /// `switch_locale` for a session naming a user (`Visit::settle_session_user`): `Err` is the
+    /// 500 page a database failure gives.
+    async fn settle(&self, visit: &mut Visit) -> Result<(), Response> {
+        let Some(users) = &self.users else {
+            return Ok(());
+        };
+        visit
+            .settle_session_user(users, self.db.primary())
+            .await
+            .map_err(|why| {
+                eprintln!("front door: {SWITCH}: finding the signed-in user: {why}");
+                self.server_error(visit)
+            })
     }
 
     /// What `create` needs, read before anything is written. `None`: Rails answers.
     fn plan(&self, req: &Request, body: &[u8]) -> Option<Plan> {
-        let posted = Posted::read_with(
-            req,
-            body,
-            PATH,
-            &FIELDS,
-            &self.site,
-            Visit::read_anonymous_form,
-        )?;
+        let read = |reader| Posted::read_with(req, body, PATH, &FIELDS, &self.site, reader);
+        let posted = read(Visit::read_anonymous_form).or_else(|| {
+            self.users.as_ref()?;
+            read(Visit::read_signed_in_form_flashed)
+        })?;
         let given = posted.param("token").unwrap_or("").to_string();
         let key = namespaced(
             RAILS_ENV,
@@ -280,6 +334,10 @@ impl TestLogin {
             given,
             key,
         } = plan;
+        // `switch_locale` runs around the action, before the rate limit.
+        if let Err(response) = self.settle(&mut visit).await {
+            return Some(response);
+        }
         let count = self
             .count(&key)
             .await
@@ -296,7 +354,11 @@ impl TestLogin {
         }
         match self.sign_up(visit.locale).await {
             Ok((id, encrypted_password)) => {
-                visit.sign_in_user(id, &encrypted_password);
+                // `sign_in`: nothing but `expire_data_after_sign_in!` for the user already in.
+                match visit.warden_user() {
+                    Some(signed_in) if signed_in.id == id => visit.expire_data_after_sign_in(),
+                    _ => visit.sign_in_user(id, &encrypted_password),
+                }
                 eprintln!("front door: {SWITCH}: [test-login] signed in test user id={id}");
                 let mut response =
                     visit.redirect(&self.site, &format!("{base}{NEW_RESUME_PATH}"))?;
@@ -434,10 +496,12 @@ pub async fn serve(
         }
         return original::fallback("test_login", "declined", State(original), req).await;
     }
-    match unit.show(&req) {
-        Some(response) => response,
-        None => original::fallback("test_login", "declined", State(original), req).await,
+    if let Some(visit) = unit.read_show(&req)
+        && let Some(response) = unit.show(visit).await
+    {
+        return response;
     }
+    original::fallback("test_login", "declined", State(original), req).await
 }
 
 /// `head :not_found` for a request `Visit::read` does not read, with no Rails behind the front
@@ -502,6 +566,61 @@ mod tests {
         assert!(!on.valid_token(&token[..31]));
         assert!(!on.valid_token(&format!("{token} ")));
         assert!(!on.valid_token("0123456789ABCDEF0123456789abcdef"));
+    }
+
+    /// A signed-in visitor (a flash too): Rails' while it is there; with no Rails the form, and a
+    /// stale form's post gets public/422.html as for anyone.
+    #[tokio::test]
+    async fn serves_signed_in_visitors_without_rails() {
+        let secret = "test-login-not-a-secret";
+        let keys = crate::rails_session::Keys::derive(secret);
+        let session = serde_json::json!({
+            "session_id": "abc123",
+            "_csrf_token": crate::rails_session::generate_csrf_token(),
+            "warden.user.user.key": [[7], "$2a$12$abcdefghijklmnopqrstuu"],
+            "flash": {"discard": [], "flashes": {"notice": "Signed in"}},
+        });
+        let raw = keys.write_encrypted("_cvcraft_session", &session, None);
+        let cookie = format!("_cvcraft_session={}", crate::rails_session::escape(&raw));
+        let request = |method: axum::http::Method| {
+            let post = method == axum::http::Method::POST;
+            let mut builder = axum::http::Request::builder()
+                .method(method)
+                .uri(PATH)
+                .header(header::COOKIE, cookie.as_str())
+                .header(header::HOST, "localhost")
+                .header(header::ACCEPT, "text/html");
+            if post {
+                builder = builder
+                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                    .header(header::ORIGIN, "http://localhost");
+            }
+            builder.body(axum::body::Body::empty()).expect("a request")
+        };
+        let body = b"authenticity_token=stale&token=x";
+        let with_rails = unit(&"x".repeat(32), "tester@example.com").expect("on");
+        assert!(
+            with_rails
+                .read_show(&request(axum::http::Method::GET))
+                .is_none()
+        );
+        assert!(
+            with_rails
+                .forgery(&request(axum::http::Method::POST), body)
+                .is_none()
+        );
+
+        super::super::not_found::without_original_on_this_thread();
+        let unit = unit(&"x".repeat(32), "tester@example.com").expect("on");
+        let visit = unit
+            .read_show(&request(axum::http::Method::GET))
+            .expect("the form for a signed-in visitor");
+        assert_eq!(visit.warden_user().map(|user| user.id), Some(7));
+        let response = unit
+            .forgery(&request(axum::http::Method::POST), body)
+            .expect("the forgery check's page");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
     }
 
     /// The Rails lines the unit copies: change them together.

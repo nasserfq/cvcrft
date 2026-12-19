@@ -158,6 +158,9 @@ pub async fn serve_callback(
     if let Some(plan) =
         super::social::callback_plan(&linkedin, &req, CALLBACK_PATH, &CALLBACK_QUERY)
     {
+        if plan.failure.is_some() {
+            return super::social::fail_callback(&linkedin, &NAMES, plan, req.headers()).await;
+        }
         return callback(&linkedin, plan, req.headers()).await;
     }
     original::fallback("linkedin", "declined", State(original), req).await
@@ -170,6 +173,7 @@ async fn callback(linkedin: &Linkedin, plan: Plan<'_>, headers: &HeaderMap) -> R
         base,
         trace,
         analytics,
+        ..
     } = plan;
     let request_id = visit.request_id();
     let request_id = request_id.to_str().unwrap_or_default();

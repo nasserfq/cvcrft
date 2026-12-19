@@ -197,6 +197,9 @@ pub async fn serve_callback(
     req: Request,
 ) -> Response {
     if let Some(plan) = callback_plan(&google, &req) {
+        if plan.failure.is_some() {
+            return super::social::fail_callback(&google, &NAMES, plan, req.headers()).await;
+        }
         return callback(&google, plan, req.headers()).await;
     }
     original::fallback("google", "declined", State(original), req).await
@@ -214,6 +217,7 @@ async fn callback(google: &Google, plan: Plan<'_>, headers: &HeaderMap) -> Respo
         base,
         trace,
         analytics,
+        ..
     } = plan;
     let request_id = visit.request_id();
     let request_id = request_id.to_str().unwrap_or_default();

@@ -1,12 +1,13 @@
 {#
-  packs/ai_tools/app/views/cv_generations/new.html.erb (CvGenerationsController#new), without a flash;
+  packs/ai_tools/app/views/cv_generations/new.html.erb (CvGenerationsController#new); flash_alert
+  (shared/flash_alert) only with no Rails behind the front door;
   its content_for :head is cv_generations/_new_head.html.
 #}
 {% set muted = "color: rgb(var(--sr-ink-rgb) / 0.7)" %}
 
 <div dir="{{ dir }}" class="sr-page relative overflow-clip leading-relaxed" style="color: var(--sr-ink); animation-name: sr-riseUp">
   <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
-    {{ "" }}
+    {{ "" }}{% include "shared/_flash_alert.html" %}{{ "" }}
 
     <!-- Header -->
     <header class="flex flex-col items-center text-center gap-5">
