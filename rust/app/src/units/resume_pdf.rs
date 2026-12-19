@@ -11,8 +11,15 @@
 //! `"#{complete_name || title || 'resume'}_CV.pdf"`.
 //!
 //! Rails answers, before anything is counted: a preview of a résumé with draft data (Rails saves
-//! the draft into the résumé first, `ResumeDraftSync`), a HEAD, and anything `cv_pdf` does not
-//! draw as Prawn would (text `PdfText.sanitize` changes, dates only `Date.parse` reads, ...).
+//! the draft into the résumé first, `ResumeDraftSync`), a HEAD, a filename that is not ASCII
+//! while Rails is behind the front door (with no Rails, `SEERA_ORIGINAL=none`, Rust answers it,
+//! the filename transliterated as Rails does), and anything `cv_pdf` does not draw as Prawn would
+//! (text `PdfText.sanitize` changes, dates only `Date.parse` reads, ...).
+//!
+//! The non-ASCII filename stays with Rails because the replay's `pdf-resume-special-filename`
+//! (rust/inputs/resume_pdf.jsonl) compares the PDF byte for byte, and Rust's bytes are never
+//! Prawn's (see below): the same pages and text, but another object layout, font subset and
+//! compression.
 //!
 //! What differs from Rails by design: the PDF's bytes (and so `ETag` and `Content-Length`); its
 //! pages, text, positions, font and colours are Prawn's (rust/fixtures/pdf-render-cross-check).
@@ -143,6 +150,9 @@ impl ResumePdf {
                 .or(saved.title.as_deref())
                 .unwrap_or("resume")
         );
+        if !answers_filename(&filename, super::not_found::no_original()) {
+            return None;
+        }
         let disposition =
             content_disposition(if preview { "inline" } else { "attachment" }, &filename)?;
 
@@ -217,6 +227,12 @@ fn route(path: &str) -> Option<i64> {
         && id.bytes().all(|b| b.is_ascii_digit())
         && !id.starts_with('0');
     plain.then(|| id.parse().ok()).flatten()
+}
+
+/// Whether Rust sends a PDF under this filename: an ASCII one always; another only with no Rails
+/// behind the front door (`no_original`), where nothing else could.
+fn answers_filename(filename: &str, no_original: bool) -> bool {
+    filename.is_ascii() || no_original
 }
 
 /// `ActionDispatch::Http::ContentDisposition.format(disposition:, filename:)`. Its ASCII
@@ -480,6 +496,14 @@ mod tests {
             "inline; filename=\"%3F%3F%3F%3F_CV.pdf\"; \
              filename*=UTF-8''%D8%B3%D8%A7%D8%B1%D8%A9_CV.pdf"
         );
+    }
+
+    #[test]
+    fn leaves_non_ascii_filenames_to_rails_while_rails_is_there() {
+        assert!(answers_filename("Sara Al-Ahmad_CV.pdf", false));
+        assert!(!answers_filename("José Müller-Øberg_CV.pdf", false));
+        assert!(answers_filename("José Müller-Øberg_CV.pdf", true));
+        assert!(answers_filename("سارة_CV.pdf", true));
     }
 
     #[test]
