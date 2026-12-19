@@ -193,7 +193,7 @@ fn blank_or_within(value: Option<&str>, min: usize, max: usize) -> bool {
 }
 
 /// Ruby's `/\d{4}-\d{2}/` anywhere in the text (`\d` is ASCII).
-fn has_year_month(text: &str) -> bool {
+pub(crate) fn has_year_month(text: &str) -> bool {
     text.as_bytes().windows(7).any(|w| {
         w[..4].iter().all(u8::is_ascii_digit)
             && w[4] == b'-'

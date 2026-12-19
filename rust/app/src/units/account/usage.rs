@@ -49,7 +49,8 @@ type CountsRow = (i32, i32, i32, i32, i64, i64, i64, i64);
 
 /// `redeemed_coupons`: the registry's coupons the user redeemed (`SISMEMBER
 /// coupon:redemptions:<code> <id>`, one each, in the registry's order) and that are allowed for
-/// them. `Err` for an email Rust cannot digest as Ruby does (not ASCII) or Redis failing.
+/// them. `Err` for an email that is not ASCII while Rails is behind the front door (with no Rails,
+/// `coupon::digest` upper-cases it as Ruby does), or Redis failing.
 pub async fn redeemed<'a>(
     registry: &'a Registry,
     redis: &Redis,
@@ -60,7 +61,7 @@ pub async fn redeemed<'a>(
     if coupons.is_empty() {
         return Ok(Vec::new());
     }
-    if !email.is_ascii() {
+    if !email.is_ascii() && !crate::units::not_found::no_original() {
         return Err("an email that is not ASCII".into());
     }
     let member = user_id.to_string();

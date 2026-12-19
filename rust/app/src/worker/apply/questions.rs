@@ -2,12 +2,24 @@
 //! browser starts, as Greenhouse's Job Board API, Ashby's GraphQL, Lever's HTML and Workable's
 //! form JSON give them. A non-2xx answer or a body that is not JSON raises `QuestionsError`.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
 use serde_json::{Value, json};
 
 use super::Apply;
-use super::text::{self, re};
+use super::text;
 use crate::worker::Failure;
+
+/// Regexes used inside loops, compiled once (clippy's regex-in-loop).
+static ASHBY_EEO: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)eeo|voluntary|demographic|diversity").expect("regex"));
+static REQUIRED_MARK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[✱*]").expect("regex"));
+static SELECT_PROMPT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\Aselect\b").expect("regex"));
+static LEVER_EEO: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)eeo|voluntary|diversity").expect("regex"));
 
 /// A question hash: `{"id", "label", "type", "options", "required", "section"}`.
 pub type Question = serde_json::Map<String, Value>;
@@ -223,8 +235,7 @@ pub fn ashby_questions(data: &Value) -> Vec<Question> {
     let sections = text::array(&data["data"]["jobPosting"]["applicationForm"]["sections"]);
     let mut out = Vec::new();
     for section in sections {
-        let eeo = re!(r"(?i)eeo|voluntary|demographic|diversity")
-            .is_match(&text::to_s(&section["title"]));
+        let eeo = ASHBY_EEO.is_match(&text::to_s(&section["title"]));
         for entry in text::array(&section["fieldEntries"]) {
             let field = &entry["field"];
             if !field.is_object() || !text::value_present(&field["path"]) {
@@ -321,7 +332,7 @@ pub fn lever_questions(html: &str) -> Vec<Question> {
             .or_else(|| node.select(&sel("label")).next())
             .unwrap_or(node);
         let label_text: String = label_node.text().collect();
-        let label = re!(r"[✱*]").replace_all(&label_text, " ").into_owned();
+        let label = REQUIRED_MARK.replace_all(&label_text, " ").into_owned();
         let required = node.select(&sel(".required")).next().is_some()
             || inputs.iter().any(|i| i.value().attr("required").is_some());
         let tag = input.value().name();
@@ -342,7 +353,7 @@ pub fn lever_questions(html: &str) -> Vec<Question> {
             input
                 .select(&sel("option"))
                 .map(|o| text::squish(&o.text().collect::<String>()))
-                .filter(|t| !text::blank(t) && !re!(r"(?i)\Aselect\b").is_match(t))
+                .filter(|t| !text::blank(t) && !SELECT_PROMPT.is_match(t))
                 .map(Value::from)
                 .collect()
         } else if matches!(input_type, "radio" | "checkbox") {
@@ -417,7 +428,7 @@ pub fn workable_questions(data: &Value) -> Vec<Question> {
     };
     let mut out = Vec::new();
     for section in sections {
-        let eeo = re!(r"(?i)eeo|voluntary|diversity").is_match(&text::to_s(&section["name"]));
+        let eeo = LEVER_EEO.is_match(&text::to_s(&section["name"]));
         for field in text::array(&section["fields"]) {
             let Some(mut kind) = types(&text::to_s(&field["type"])) else {
                 continue;

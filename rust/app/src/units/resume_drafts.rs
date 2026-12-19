@@ -9,12 +9,16 @@
 //!   when the row is newer than `base_updated_at`, or runs `Resume#save_draft` (`update!`): the
 //!   model's validations ported (`writes::resume_valid`; a résumé they refuse goes to Rails, which
 //!   answers 422), then `draft_data` (only when its value changed) and `updated_at` written as
-//!   Active Record writes them, in one transaction.
+//!   Active Record writes them, in one transaction. With no Rails, Rust gives the `rescue`'s answer
+//!   itself for a résumé the validations refuse (`RecordInvalid`'s full messages) and for one that
+//!   is not the user's (`RecordNotFound`): 422 JSON with the exception's text, or the redirect to
+//!   the list with the alert.
 //! - `resume_draft`: no write; a draft's step from `draft_data` (text, a whole number, or none),
 //!   the redirect to the builder or the JSON.
 //!
 //! Another user's résumé or none: Rails' 404 page for HTML (`resume_draft`); JSON, and any
-//! `save_draft` (its `rescue` answers 422 with the exception's text), go to Rails. HTML answers are
+//! `save_draft` (its `rescue` answers 422 with the exception's text), go to Rails when there is
+//! one. HTML answers are
 //! redirects with the flash in the session, as Rails leaves it for the next page.
 
 use std::path::Path;
@@ -27,6 +31,8 @@ use serde_json::{Map, Value as Json};
 use sqlx::PgPool;
 
 use super::html::{self, Format, Site};
+use super::not_found::no_original;
+use super::resume_errors::resume_errors;
 use super::resume_show::plain_id;
 use super::resumes::Kind;
 use super::writes::{self, Csrf, Stamp, Write};
@@ -202,6 +208,10 @@ impl ResumeDrafts {
             .ok()?;
         let outcome = save_locked(&mut tx, user_id, id, base, &draft, now).await;
         let outcome = match outcome {
+            Ok(Some(SaveDraft::Failed(error))) => {
+                let _ = tx.rollback().await;
+                return self.failed(write, &error);
+            }
             Ok(Some(outcome)) => outcome,
             Ok(None) => {
                 let _ = tx.rollback().await;
@@ -224,7 +234,7 @@ impl ResumeDrafts {
         } = write;
         let views = &self.site.views;
         match outcome {
-            Saved::Stale {
+            SaveDraft::Stale {
                 updated_at,
                 saved_at,
             } => {
@@ -235,7 +245,8 @@ impl ResumeDrafts {
                 }));
                 visit.respond_json_status(&self.site, body, StatusCode::CONFLICT)
             }
-            Saved::Saved => match visit.format {
+            SaveDraft::Failed(_) => None,
+            SaveDraft::Saved => match visit.format {
                 Format::Html | Format::Any => {
                     let text = views
                         .text(visit.locale, "ux_i18n.resumes.draft_saved_flash")
@@ -259,15 +270,51 @@ impl ResumeDrafts {
             },
         }
     }
+
+    /// `save_draft`'s `rescue => e`, when there is no Rails: 422 JSON with the exception's text,
+    /// or a redirect to the list with the alert.
+    fn failed(&self, write: Write, error: &str) -> Option<Response> {
+        let Write {
+            mut visit,
+            base_url,
+            ..
+        } = write;
+        let views = &self.site.views;
+        match visit.format {
+            Format::Html | Format::Any => {
+                let text = views
+                    .text(visit.locale, "ux_i18n.resumes.draft_save_failed_flash")
+                    .ok()?;
+                visit.set_flash("alert", text);
+                visit.redirect(&self.site, &format!("{base_url}/resumes"))
+            }
+            Format::Json => {
+                let error = views
+                    .text_with(
+                        visit.locale,
+                        "ux_i18n.resumes.draft_save_failed",
+                        &[("error", error.to_string())],
+                    )
+                    .ok()?;
+                let body = rails_session::as_json_encode(&serde_json::json!({
+                    "success": false,
+                    "error": error,
+                }));
+                visit.respond_json_status(&self.site, body, StatusCode::UNPROCESSABLE_ENTITY)
+            }
+        }
+    }
 }
 
-enum Saved {
+enum SaveDraft {
     /// 409: the row's `updated_at` and the stored draft's `saved_at`.
     Stale {
         updated_at: Stamp,
         saved_at: Json,
     },
     Saved,
+    /// No Rails: the exception `save_draft` rescues, as its `message`.
+    Failed(String),
 }
 
 /// Under the row's lock: the staleness check, the validations, the write. `Ok(None)` when Rails
@@ -279,7 +326,7 @@ async fn save_locked(
     base: Option<Stamp>,
     draft: &Map<String, Json>,
     now: Stamp,
-) -> Result<Option<Saved>, String> {
+) -> Result<Option<SaveDraft>, String> {
     let row = sqlx::query_scalar::<_, String>(LOCK_SQL)
         .bind(user_id)
         .bind(id)
@@ -287,7 +334,12 @@ async fn save_locked(
         .await
         .map_err(|e| e.to_string())?;
     let Some(row) = row else {
-        return Ok(None);
+        // `current_user.resumes.find(params[:id])`'s `RecordNotFound`.
+        return Ok(no_original().then(|| {
+            SaveDraft::Failed(format!(
+                "Couldn't find Resume with 'id'={id} [WHERE \"resumes\".\"user_id\" = $1]"
+            ))
+        }));
     };
     let Json::Object(row) = serde_json::from_str::<Json>(&row).map_err(|e| e.to_string())? else {
         return Err("a row that is not an object".into());
@@ -313,13 +365,24 @@ async fn save_locked(
             Some(Json::Object(fields)) => fields.get("saved_at").cloned().unwrap_or(Json::Null),
             Some(_) => return Ok(None),
         };
-        return Ok(Some(Saved::Stale {
+        return Ok(Some(SaveDraft::Stale {
             updated_at,
             saved_at,
         }));
     }
-    if writes::resume_valid(&row) != Some(true) {
-        return Ok(None);
+    match writes::resume_valid(&row) {
+        Some(true) => {}
+        // `update!`'s `RecordInvalid`: only the résumé's own validations run (no section is
+        // loaded, so autosave validates none).
+        Some(false) if no_original() => {
+            let messages = resume_errors(&row, false, &[], "")
+                .and_then(|errors| errors.full_messages())
+                .filter(|messages| !messages.is_empty());
+            return Ok(messages.map(|messages| {
+                SaveDraft::Failed(format!("Validation failed: {}", messages.join(", ")))
+            }));
+        }
+        _ => return Ok(None),
     }
     let new = Json::Object(draft.clone());
     let changed = stored.as_ref() != Some(&new);
@@ -343,7 +406,7 @@ async fn save_locked(
         .await
     };
     result.map_err(|e| e.to_string())?;
-    Ok(Some(Saved::Saved))
+    Ok(Some(SaveDraft::Saved))
 }
 
 /// `save_draft`'s hash, as `draft_data` holds it once cast: each field's text or nil, the two

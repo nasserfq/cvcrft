@@ -138,7 +138,7 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `RUST_ANYTHING_UNIT_AI_GENERATE`) makes these transitions for every signed-in user, charging
   through `rust/app/src/units/ai_writes/charge.rs` (`UsageGate.allow!`/`refund!` with the same
   keys, rows and row locks; coupons' bonuses and `unlimited` counted): new → processing (JSON
-  `create`: `available?`, then `allow!` under a new UUID, the row with its `metadata` as the `json`
+  or HTML `create`, the same writes either way: `available?`, then `allow!` under a new UUID, the row with its `metadata` as the `json`
   column stores it and `overage_key` when a credit paid, `CvGeneratorJob`; a failed insert or push
   resets to failed and refunds), failed → processing (`retry`: the same conditional UPDATE,
   `allow!` under `retry:<id>:<uuid>` or back to failed, `metadata` without the old `overage_key`
@@ -304,6 +304,11 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 | open a draft | `resume_draft` → redirect to edit; it stays a draft (`can_be_resumed?` is `draft?`) |
 | coach → finished | `ResumeBuilder::PublicApi.create_from_draft` (one transaction) |
 
+- With no Rails (`SEERA_ORIGINAL=none`) the Rust front door runs `ResumeDraftDeduplicator` itself before
+  the résumé list and `new` (`rust/app/src/units/draft_dedup.rs`): each doomed draft destroyed as
+  `destroy` does, in its own transaction; a group with an `updated_at` tie or a doomed draft that has a
+  translation or a CV generation is left alone (503). Its `save_draft` answers the `rescue`'s 422 for
+  `RecordNotFound` and `RecordInvalid`, writing nothing. No status, nothing charged.
 - `save_draft` never turns a finished resume back into a draft. Saving renders no PDF; PDFs are drawn
   on request by `Api::TranslationsController#export_pdf` → `CvBuilderPdfJob#perform` (inline).
 - `GET /resumes/:id/generate_pdf` draws the saved résumé's PDF (`ResumePdfService`): no row is written,
@@ -348,8 +353,16 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   `COACH_FREE_MESSAGES`, else `Credits.spend!` under `coach_message:<message id>`; blocked rolls
   the message back, 402), then `Coach::TurnJob` pushed as `perform_later` pushes it. It also makes a scratch chat, rejects a proposal (`proposals - [proposal]`
   under the lock, no broadcast) and answers `accept`/`reject` of a missing proposal and the
-  `send_to_seera` redirects that make no résumé. An import and `accept` of a proposal
-  stay in Rails. A change to `message`, `turn_running?`, `charge!`, `settle_proposal`,
+  `send_to_seera` redirects that make no résumé. It also makes an import chat (`path=import`): the
+  same rate limit, `AiCircuit.busy?` and daily cap before anything is written, then in one
+  transaction the chat with its draft, the user's message and `Coach.charge!` under
+  `coach_message:<message id>` (blocked rolls both back, 402), then `TurnJob`; a PDF Rust cannot
+  read goes to Rails before any of it. `accept` of a found proposal runs `Coach::Draft.rewrite`
+  under the chat lock and writes `draft` and `proposals` (`proposals` only when the rewrite is
+  refused, 422), and broadcasts the new draft when it changed. `send_to_seera` that must make the
+  résumé runs `create_from_draft` (with `ResumeDraftSync`) under the chat lock in the same
+  transaction that stores `coach_chats.resume_id`; nothing is charged. A change to `create`,
+  `message`, `turn_running?`, `charge!`, `settle_proposal`, `Coach::Draft`, `PublicApi`,
   the job's arguments or queue must change it too, or set the switch to `original`.
 - `TurnJob` can run in the Rust worker (`rust/app/src/worker/coach.rs`, switch
   `RUST_ANYTHING_JOB_COACH_TURN_JOB`, only with `SEERA_RUST_WORKER=on`): the same end of a turn

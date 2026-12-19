@@ -2,8 +2,10 @@
 //! application/json`) and #new (`GET /resumes/new`), for a signed-in user.
 //!
 //! Both first run `ResumeDraftDeduplicator.call(current_user)`, which deletes all but one of each
-//! group of look-alike drafts. With none or one draft it has nothing to group: Rust serves only
-//! those users, and a user with two drafts or more goes to Rails.
+//! group of look-alike drafts. With Rails behind the front door, Rust serves only users with none
+//! or one draft (nothing to group), and a user with two drafts or more goes to Rails. With no
+//! Rails, `units::draft_dedup` runs it, and `new` looks for the starter draft as
+//! `find_empty_starter_draft` does among all the drafts left.
 //!
 //! - index: `current_user.resumes.not_drafts.recent`, each `as_json(only: [...], methods:
 //!   [:pdf_url])` merged with `is_cv_builder: true` (no `set_resume`: the summary as stored). The
@@ -54,6 +56,19 @@ const DRAFTS_SQL: &str = "SELECT r.\"id\", r.\"draft_data\"::text, r.\"professio
      OR EXISTS (SELECT 1 FROM \"certifications\" WHERE \"resume_id\" = r.\"id\") \
      OR EXISTS (SELECT 1 FROM \"languages\" WHERE \"resume_id\" = r.\"id\") \
      FROM \"resumes\" r WHERE r.\"user_id\" = $1 AND r.\"is_draft\" = TRUE LIMIT 2";
+
+/// `current_user.resumes.drafts.order(updated_at: :desc)` (`find_empty_starter_draft`), after the
+/// deduplicator ran (`units::draft_dedup`, with no Rails): `DRAFTS_SQL`'s columns and `updated_at`.
+const ORDERED_DRAFTS_SQL: &str = "SELECT r.\"id\", r.\"draft_data\"::text, \
+     r.\"professional_summary\", r.\"professional_summary_english\", \
+     EXISTS (SELECT 1 FROM \"work_experiences\" WHERE \"resume_id\" = r.\"id\") \
+     OR EXISTS (SELECT 1 FROM \"educations\" WHERE \"resume_id\" = r.\"id\") \
+     OR EXISTS (SELECT 1 FROM \"skills\" WHERE \"resume_id\" = r.\"id\") \
+     OR EXISTS (SELECT 1 FROM \"certifications\" WHERE \"resume_id\" = r.\"id\") \
+     OR EXISTS (SELECT 1 FROM \"languages\" WHERE \"resume_id\" = r.\"id\"), \
+     to_char(r.\"updated_at\", 'YYYY-MM-DD HH24:MI:SS.US') \
+     FROM \"resumes\" r WHERE r.\"user_id\" = $1 AND r.\"is_draft\" = TRUE \
+     ORDER BY r.\"updated_at\" DESC";
 
 /// `current_user.resumes.not_drafts.recent`, with the columns the JSON prints, in `only` order.
 const LIST_SQL: &str = "SELECT row_to_json(r)::text FROM (SELECT \"id\", \"complete_name\", \
@@ -144,15 +159,28 @@ impl ResumeIndex {
             None
         };
         visit.sign_in_as(user.id, &user.locale).await?;
-        let drafts = sqlx::query_as::<_, Draft>(DRAFTS_SQL)
-            .bind(user.id)
-            .fetch_all(self.db.pool())
-            .await
-            .map_err(|why| eprintln!("front door: {SWITCH}: reading the drafts: {why}"))
-            .ok()?;
-        if drafts.len() > 1 {
-            return None;
-        }
+        let starter = if super::not_found::no_original() {
+            super::draft_dedup::call(&self.writer, user.id, SWITCH).await?;
+            if new {
+                self.empty_starter(user.id).await?
+            } else {
+                None
+            }
+        } else {
+            let drafts = sqlx::query_as::<_, Draft>(DRAFTS_SQL)
+                .bind(user.id)
+                .fetch_all(self.db.pool())
+                .await
+                .map_err(|why| eprintln!("front door: {SWITCH}: reading the drafts: {why}"))
+                .ok()?;
+            if drafts.len() > 1 {
+                return None;
+            }
+            match drafts.first() {
+                Some(draft) => empty_starter_step(draft)?.map(|step| (draft.0, step)),
+                None => None,
+            }
+        };
         if !new {
             let rows = sqlx::query_scalar::<_, String>(LIST_SQL)
                 .bind(user.id)
@@ -165,16 +193,58 @@ impl ResumeIndex {
                 .ok()?;
             return visit.respond_json(&self.site, body);
         }
-        if let Some(draft) = drafts.first()
-            && let Some(step) = empty_starter_step(draft)?
-        {
-            let location = format!("{base_url}/resumes/{}/edit?step={step}", draft.0);
+        if let Some((id, step)) = starter {
+            let location = format!("{base_url}/resumes/{id}/edit?step={step}");
             return visit.redirect(&self.site, &location);
         }
         let header = self.edit.header(flags?, user.id).await?;
         let page = (header, flash_alert);
         self.create(visit, user.id, user.email, page, base_url, fullpath)
             .await
+    }
+
+    /// `find_empty_starter_draft`: the most recently updated draft that is an
+    /// `empty_starter_draft?`, with its step. `None` when Rails should answer (a draft Rust cannot
+    /// read as Ruby would, or two updated at the same instant before the one found).
+    async fn empty_starter(&self, user_id: i64) -> Option<Option<(i64, i64)>> {
+        let rows = sqlx::query_as::<
+            _,
+            (
+                i64,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                bool,
+                String,
+            ),
+        >(ORDERED_DRAFTS_SQL)
+        .bind(user_id)
+        .fetch_all(&self.writer)
+        .await
+        .map_err(|why| eprintln!("front door: {SWITCH}: reading the drafts: {why}"))
+        .ok()?;
+        let mut seen: Vec<&str> = Vec::new();
+        for (id, data, summary, english, has_rows, updated) in &rows {
+            if seen.contains(&updated.as_str()) {
+                return None;
+            }
+            seen.push(updated);
+            let draft: Draft = (
+                *id,
+                data.clone(),
+                summary.clone(),
+                english.clone(),
+                *has_rows,
+            );
+            if let Some(step) = empty_starter_step(&draft)? {
+                // Another draft updated at this same instant would come first as often.
+                if rows.iter().filter(|row| &row.5 == updated).count() > 1 {
+                    return None;
+                }
+                return Some(Some((*id, step)));
+            }
+        }
+        Some(None)
     }
 
     /// `new`'s draft, and the page for it.
@@ -235,11 +305,11 @@ impl ResumeIndex {
 }
 
 /// A draft: id, `draft_data` as stored, the two summaries, whether any section has a row.
-type Draft = (i64, Option<String>, Option<String>, Option<String>, bool);
+pub(super) type Draft = (i64, Option<String>, Option<String>, Option<String>, bool);
 
 /// The draft's step when it is an `empty_starter_draft?`, `Some(None)` when it is not, `None`
 /// when Rust cannot tell as Ruby would.
-fn empty_starter_step(draft: &Draft) -> Option<Option<i64>> {
+pub(super) fn empty_starter_step(draft: &Draft) -> Option<Option<i64>> {
     let (_, data, summary, english, has_rows) = draft;
     // A `json` column: `ActiveSupport::JSON.decode` of its text (nil when absent).
     let data = match data {
@@ -270,7 +340,7 @@ fn empty_starter_step(draft: &Draft) -> Option<Option<i64>> {
 
 /// `Resume#current_draft_step`: `(draft_data&.dig("current_step") || draft_data&.dig("step") ||
 /// 1).to_i`. `None` for a value Rust does not convert as Ruby would (or Ruby raises on).
-fn current_draft_step(data: &Json) -> Option<i64> {
+pub(super) fn current_draft_step(data: &Json) -> Option<i64> {
     let fields = match data {
         Json::Null => return Some(1),
         Json::Object(fields) => fields,

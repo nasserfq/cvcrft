@@ -564,7 +564,7 @@ impl Run<'_> {
                 return Err(failure.into());
             }
         };
-        let draft = self.clean(&parsed(&answer)?);
+        let draft = self.prompts.clean(&parsed(&answer)?);
         self.ai.circuit_after(Ok(())).await?;
         Ok(draft)
     }
@@ -750,7 +750,7 @@ impl Run<'_> {
         };
         let mut tx = self.jobs.db.begin().await.map_err(Failure::pg)?;
         let draft = self.lock(&mut tx).await?;
-        let merged = match self.merge(&draft, section, &value) {
+        let merged = match self.prompts.merge(&draft, section, &value) {
             Ok(merged) => merged,
             Err(Invalid(message)) => {
                 tx.rollback().await.map_err(Failure::pg)?;
@@ -814,8 +814,9 @@ impl Run<'_> {
                 .map_err(|e| Failure::new("JSON::ParserError", e.to_string()))?
         };
         let checked = self
+            .prompts
             .rewrite(&draft, section, index, &value)
-            .and_then(|()| self.rewritable(&draft, section, index));
+            .and_then(|()| self.prompts.rewritable(&draft, section, index));
         let before = match checked {
             Ok(before) => before,
             Err(Invalid(message)) => {
@@ -1084,11 +1085,18 @@ impl Run<'_> {
         }
         Ok(parts.join("\n\n"))
     }
+}
 
+impl CoachPrompts {
     // --- Coach::Draft ---
 
     /// `Draft.merge(draft, section, value)`.
-    fn merge(&self, draft: &Value, section: &Value, value: &Value) -> Result<Value, Invalid> {
+    pub(crate) fn merge(
+        &self,
+        draft: &Value,
+        section: &Value,
+        value: &Value,
+    ) -> Result<Value, Invalid> {
         let Value::Object(draft) = draft else {
             return Err(Invalid("the draft is not a hash".into()));
         };
@@ -1099,10 +1107,10 @@ impl Run<'_> {
                 let Value::Object(value) = value else {
                     return Err(Invalid(format!(
                         "header must be a JSON object with {}",
-                        self.prompts.header.join(", ")
+                        self.header.join(", ")
                     )));
                 };
-                for key in &self.prompts.header {
+                for key in &self.header {
                     if let Some(v) = value.get(key) {
                         merged.insert(key.clone(), v.clone());
                     }
@@ -1116,7 +1124,7 @@ impl Run<'_> {
                     _ => return Err(Invalid(format!("{name} must be a non-empty string"))),
                 }
             }
-            _ if section.is_string() && self.prompts.required.contains_key(name) => {
+            _ if section.is_string() && self.required.contains_key(name) => {
                 let Value::Array(entries) = value else {
                     return Err(Invalid(format!(
                         "{name} must be a JSON array of objects (the whole list)"
@@ -1132,7 +1140,7 @@ impl Run<'_> {
                 return Err(Invalid(format!(
                     "unknown section {}; use one of {}",
                     ruby_inspect(section),
-                    self.prompts.sections.join(", ")
+                    self.sections.join(", ")
                 )));
             }
         }
@@ -1140,13 +1148,17 @@ impl Run<'_> {
     }
 
     /// `Draft.entry(section, entry, index)`.
-    fn entry(&self, section: &str, entry: &Value, index: usize) -> Result<Value, Invalid> {
+    pub(crate) fn entry(
+        &self,
+        section: &str,
+        entry: &Value,
+        index: usize,
+    ) -> Result<Value, Invalid> {
         let Value::Object(entry) = entry else {
             return Err(Invalid(format!("{section}[{index}] must be a JSON object")));
         };
         let missing: Vec<String> = self
-            .prompts
-            .list(&self.prompts.required, section)
+            .list(&self.required, section)
             .into_iter()
             .filter(|k| entry.get(k).is_none_or(blank))
             .collect();
@@ -1166,7 +1178,7 @@ impl Run<'_> {
             }
         }
         let mut out = Map::new();
-        for key in self.prompts.list(&self.prompts.fields, section) {
+        for key in self.list(&self.fields, section) {
             if let Some(v) = entry.get(&key) {
                 out.insert(key, v.clone());
             }
@@ -1175,14 +1187,14 @@ impl Run<'_> {
     }
 
     /// `Draft.clean(raw)`: whatever passes `merge`, the rest dropped.
-    fn clean(&self, raw: &Value) -> Value {
+    pub(crate) fn clean(&self, raw: &Value) -> Value {
         let empty = Map::new();
         let raw = raw.as_object().unwrap_or(&empty);
         let mut draft = Value::Object(Map::new());
-        for section in &self.prompts.sections {
+        for section in &self.sections {
             let value = if section == "header" {
                 let mut header = Map::new();
-                for key in &self.prompts.header {
+                for key in &self.header {
                     if let Some(v) = raw.get(key).filter(|v| !blank(v)) {
                         header.insert(key.clone(), v.clone());
                     }
@@ -1211,7 +1223,7 @@ impl Run<'_> {
     }
 
     /// `Draft.rewritable(draft, section, index)`.
-    fn rewritable(
+    pub(crate) fn rewritable(
         &self,
         draft: &Value,
         section: &Value,
@@ -1241,8 +1253,38 @@ impl Run<'_> {
         Ok(entries[i].get(field).cloned().unwrap_or(Value::Null))
     }
 
+    /// `Draft.rewrite(draft, section, index, value)`: the new draft. `Ok(Err(..))` for
+    /// `Draft::Invalid`; `Err(())` where Ruby would raise something else (an entry that is not a
+    /// hash, a section that is not a list).
+    pub(crate) fn rewrite_draft(
+        &self,
+        draft: &Value,
+        section: &Value,
+        index: Option<i64>,
+        value: &Value,
+    ) -> Result<Result<Value, Invalid>, ()> {
+        if let Err(invalid) = self.rewritable(draft, section, index) {
+            return Ok(Err(invalid));
+        }
+        let Some(field) = rewritable_field(section) else {
+            return Ok(self.merge(draft, section, value));
+        };
+        let name = section.as_str().unwrap_or_default();
+        let Some(Value::Array(mut entries)) = draft.get(name).cloned() else {
+            return Err(());
+        };
+        let i = usize::try_from(index.unwrap_or_default()).map_err(|_| ())?;
+        match entries.get_mut(i) {
+            Some(Value::Object(entry)) => {
+                entry.insert(field.to_string(), value.clone());
+            }
+            _ => return Err(()),
+        }
+        Ok(self.merge(draft, section, &Value::Array(entries)))
+    }
+
     /// `Draft.rewrite(draft, section, index, value)`, for its checks only.
-    fn rewrite(
+    pub(crate) fn rewrite(
         &self,
         draft: &Value,
         section: &Value,
@@ -1276,7 +1318,7 @@ type Judgment = (String, Vec<(String, f64)>);
 
 /// `Coach::Draft::Invalid`'s message.
 #[derive(Debug)]
-struct Invalid(String);
+pub(crate) struct Invalid(pub(crate) String);
 
 fn ended_failure(e: Ended) -> Failure {
     match e {

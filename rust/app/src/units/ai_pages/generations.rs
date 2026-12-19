@@ -426,7 +426,7 @@ fn read(page: &AppPage, req: &Request) -> Option<Read> {
     let update = method == Method::PATCH || method == Method::PUT;
     let (action, harmless): (Action, &[&str]) = match (rest, segments.as_slice()) {
         ("", _) if get => (Action::Index, &["resume_id"]),
-        (_, ["new"]) if get => (Action::New, &["template", "job_title"]),
+        (_, ["new"]) if get => (Action::New, &["template", "job_title", "cv_generation_id"]),
         (_, [id]) if get => (Action::Show(app_page::plain_id(id)?), &[]),
         (_, [id, "edit"]) if get => {
             app_page::plain_id(id)?;

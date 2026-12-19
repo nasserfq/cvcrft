@@ -104,9 +104,32 @@ impl Coach {
         visit.print_tokens()?;
         let page = (base_url, fullpath, flash_alert);
         match chat {
-            None => self.index(visit, viewer, page).await,
+            None => {
+                self.index(visit, viewer, page, "Coach::ChatsController#index")
+                    .await
+            }
             Some(id) => self.show(visit, viewer, id, page).await,
         }
+    }
+
+    /// `create`'s `import_failed`: `flash.now[:alert] = message`, then `render :index, status:`
+    /// for the user `write` signed in (`units::ai_writes::coach`).
+    pub async fn import_failed(
+        &self,
+        mut visit: Visit,
+        user: &rails_session::WardenUser,
+        alert: String,
+        status: axum::http::StatusCode,
+        base_url: String,
+    ) -> Option<Response> {
+        let viewer = self.page.viewer(SWITCH, &mut visit, user).await?;
+        visit.print_tokens()?;
+        let page = (base_url, "/coach/chats".to_string(), Some(alert));
+        let mut response = self
+            .index(visit, viewer, page, "Coach::ChatsController#create")
+            .await?;
+        *response.status_mut() = status;
+        Some(response)
     }
 
     async fn index(
@@ -114,6 +137,7 @@ impl Coach {
         visit: Visit,
         viewer: Viewer,
         (base_url, fullpath, flash_alert): (String, String, Option<String>),
+        route: &'static str,
     ) -> Option<Response> {
         let rows: Vec<ResumeRow> = sqlx::query_as(RESUMES_SQL)
             .bind(viewer.user.id)
@@ -150,7 +174,7 @@ impl Coach {
             .ok()?;
         let title = views.text(visit.locale, "coach.title").ok()?;
         let page = Page {
-            route: "Coach::ChatsController#index",
+            route,
             title,
             content,
             base_url,

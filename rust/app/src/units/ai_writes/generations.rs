@@ -21,7 +21,12 @@
 //! - `regenerate` (`generations/inline.rs` for the run): the redirects where no AI runs, and the
 //!   run in the request with a free use or a credit, refunded when it fails.
 //!
-//! Rails keeps: an HTML `create` (its redirects and the `new` page) and `resume_draft`
+//!   An HTML `create` gets the same checks with `format.html`'s answers: the redirects with their
+//!   flash (`need_resume_for_job` to `/resumes/new`, the limits to `/cv_generations`, a missing
+//!   résumé or a refused job description to `/cv_generations/new`, the queued notice to
+//!   `new?cv_generation_id=`), and Rails' 500 page where the action raises.
+//!
+//! Rails keeps: `resume_draft`
 //! (`generation_writes`), another user's generation or résumé (404), `metadata` Rust would not
 //! print back as Active Support does (floats outside plain decimals), parameters Rails reads
 //! differently, and what `AiWrites` and `units::writes` leave to it.
@@ -53,7 +58,8 @@ pub const SWITCH: &str = "RUST_ANYTHING_UNIT_AI_GENERATE";
 pub const PATHS: [&str; 2] = ["/cv_generations", "/cv_generations/{id}/{action}"];
 
 /// The texts the actions print, checked at start.
-pub(super) const TEXTS: [&str; 6] = [
+pub(super) const TEXTS: [&str; 7] = [
+    "resume.need_resume_for_job",
     "ux_i18n2.cv_generations.need_resume_first",
     "ux_i18n2.cv_generations.show.processing_title",
     "ux_i18n2.cv_generations.overall_limit_reached",
@@ -349,10 +355,32 @@ async fn create(
     trace: &Trace,
 ) -> Option<Response> {
     let user_id = payer.id;
-    // Only the JSON answers: an HTML create redirects or renders `new`.
-    if write.visit.format != Format::Json {
-        return None;
-    }
+    let html = write.visit.format != Format::Json;
+    let base_url = write.base_url.clone();
+    // `respond_to`: the JSON, or for HTML the redirect with its flash.
+    let reply =
+        |mut visit: Visit, body: Json, status: StatusCode, to: (&'static str, &str, String)| {
+            if !html {
+                return ai.json(visit, &body, status);
+            }
+            let (name, path, text) = to;
+            visit.set_flash(name, text);
+            visit.redirect(&ai.site, &format!("{base_url}{path}"))
+        };
+    // An exception: Rails' 500 page for HTML, PublicExceptions' JSON 500 otherwise.
+    let failed = |visit: Visit, why: &str| {
+        if !html {
+            return server_error(ai, visit, why);
+        }
+        eprintln!("front door: {SWITCH}: {why}");
+        Some(crate::units::html::public_exception(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &ai.error_page,
+            false,
+            Some(visit.request_id()),
+            visit.started(),
+        ))
+    };
     let params = params(&write)?;
     let pool = ai.db.primary();
     let read = async {
@@ -411,13 +439,19 @@ async fn create(
             .ok()
     };
     if !has_resume {
-        return ai.json(
+        let alert = if html {
+            text("resume.need_resume_for_job", None)?
+        } else {
+            String::new()
+        };
+        return reply(
             visit,
-            &json!({
+            json!({
                 "error": text("ux_i18n2.cv_generations.need_resume_first", None)?,
                 "redirect_url": "/resumes/new",
             }),
             StatusCode::UNPROCESSABLE_ENTITY,
+            ("alert", "/resumes/new", alert),
         );
     }
     let completed: i64 = match sqlx::query_scalar(
@@ -430,16 +464,18 @@ async fn create(
     .await
     {
         Ok(count) => count,
-        Err(why) => return server_error(ai, visit, &why.to_string()),
+        Err(why) => return failed(visit, &why.to_string()),
     };
     if completed >= MAX_CV_GENERATIONS {
-        return ai.json(
+        let error = text(
+            "ux_i18n2.cv_generations.overall_limit_reached",
+            Some(MAX_CV_GENERATIONS),
+        )?;
+        return reply(
             visit,
-            &json!({
-                "error": text("ux_i18n2.cv_generations.overall_limit_reached", Some(MAX_CV_GENERATIONS))?,
-                "limit_reached": true,
-            }),
+            json!({ "error": error, "limit_reached": true }),
             StatusCode::UNPROCESSABLE_ENTITY,
+            ("alert", "/cv_generations", error.clone()),
         );
     }
     let usage = Usage::JobBasedGeneration;
@@ -447,50 +483,59 @@ async fn create(
     match charge::available(pool, payer, usage, ai.signup_bonus).await {
         Ok(true) => {}
         Ok(false) => {
+            let error = text_with(
+                "ux_i18n2.cv_generations.job_credits_used_with_max",
+                &payer.max_text(usage),
+            )?;
             let mut body = Map::new();
-            body.insert(
-                "error".into(),
-                Json::String(text_with(
-                    "ux_i18n2.cv_generations.job_credits_used_with_max",
-                    &payer.max_text(usage),
-                )?),
-            );
+            body.insert("error".into(), Json::String(error.clone()));
             body.insert("limit_reached".into(), json!(true));
             body.insert("remaining".into(), json!(0));
             body.extend(upsell()?);
-            return ai.json(visit, &Json::Object(body), StatusCode::TOO_MANY_REQUESTS);
+            return reply(
+                visit,
+                Json::Object(body),
+                StatusCode::TOO_MANY_REQUESTS,
+                ("alert", "/cv_generations", error),
+            );
         }
-        Err(why) => return server_error(ai, visit, &why),
+        Err(why) => return failed(visit, &why),
     }
     let Some(resume_id) = params.resume_id else {
-        return ai.json(
+        let error = text("cv_generation.choose_resume", None)?;
+        return reply(
             visit,
-            &json!({ "error": text("cv_generation.choose_resume", None)? }),
+            json!({ "error": error }),
             StatusCode::UNPROCESSABLE_ENTITY,
+            ("alert", "/cv_generations/new", error.clone()),
         );
     };
     if let Some(error) = job_description_error(&params.job_description) {
-        return ai.json(
+        return reply(
             visit,
-            &json!({ "error": error }),
+            json!({ "error": error }),
             StatusCode::UNPROCESSABLE_ENTITY,
+            ("alert", "/cv_generations/new", error.to_string()),
         );
     }
     let charge_key = charge::uuid();
     let charged = match charge::allow(pool, payer, usage, &charge_key, ai.signup_bonus).await {
         Ok(Charge::Blocked) => {
+            let error = text("ux_i18n2.cv_generations.job_credits_used", None)?;
             let mut body = Map::new();
-            body.insert(
-                "error".into(),
-                Json::String(text("ux_i18n2.cv_generations.job_credits_used", None)?),
-            );
+            body.insert("error".into(), Json::String(error.clone()));
             body.insert("limit_reached".into(), json!(true));
             body.insert("remaining".into(), json!(0));
             body.extend(upsell()?);
-            return ai.json(visit, &Json::Object(body), StatusCode::TOO_MANY_REQUESTS);
+            return reply(
+                visit,
+                Json::Object(body),
+                StatusCode::TOO_MANY_REQUESTS,
+                ("alert", "/cv_generations", error),
+            );
         }
         Ok(charged) => charged,
-        Err(why) => return server_error(ai, visit, &why),
+        Err(why) => return failed(visit, &why),
     };
     // `overage_key(charge, charge_key)`: the key when a credit paid, so a final failure refunds.
     let overage_key = matches!(charged, Charge::Credit { .. }).then(|| charge_key.clone());
@@ -540,7 +585,7 @@ async fn create(
         Ok(id) => id,
         Err(why) => {
             refund().await;
-            return server_error(ai, visit, &why.to_string());
+            return failed(visit, &why.to_string());
         }
     };
     options.insert("cv_generation_id".into(), json!(id));
@@ -556,13 +601,20 @@ async fn create(
             eprintln!("front door: {SWITCH}: failing generation {id}: {failed}");
         }
         refund().await;
-        return server_error(ai, visit, &why);
+        return failed(visit, &why);
     }
     let path = format!("/cv_generations/new?cv_generation_id={id}");
-    ai.json(
+    reply(
         visit,
-        &json!({ "redirect_url": path, "cv_generation_id": id }),
+        json!({ "redirect_url": path, "cv_generation_id": id }),
         StatusCode::CREATED,
+        (
+            "notice",
+            &path,
+            "CV generation job has been queued successfully! The results will appear below when \
+             ready."
+                .into(),
+        ),
     )
 }
 

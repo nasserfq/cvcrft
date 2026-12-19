@@ -137,14 +137,14 @@ impl ResumeWrites {
     }
 }
 
-enum Destroyed {
+pub(super) enum Destroyed {
     Yes,
     NotFound,
     /// Something only Rails' callbacks handle: roll back and let Rails answer.
     Rails,
 }
 
-async fn destroy_locked(
+pub(super) async fn destroy_locked(
     tx: &mut sqlx::PgConnection,
     user_id: i64,
     id: i64,
