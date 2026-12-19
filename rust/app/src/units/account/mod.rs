@@ -98,9 +98,9 @@ impl Account {
         })
     }
 
-    /// `Billing.enabled_for?(user)`: `None` when Rust cannot tell (`Flag::off_for`).
+    /// `Billing.enabled_for?(user)`: `None` when Rust cannot tell (`Flag::on`).
     pub fn billing_on(&self, email: &str) -> Option<bool> {
-        self.flags[2].off_for(email).map(|off| !off)
+        self.flags[2].on(email)
     }
 }
 

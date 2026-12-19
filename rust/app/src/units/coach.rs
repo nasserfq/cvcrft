@@ -87,6 +87,7 @@ impl Coach {
         &self,
         mut visit: Visit,
         user: rails_session::WardenUser,
+        flash_alert: Option<String>,
         base_url: String,
         fullpath: String,
     ) -> Option<Response> {
@@ -98,10 +99,13 @@ impl Coach {
         if !viewer.coach {
             return Some(self.page.not_found(&visit));
         }
+        // Both views read `flash[:alert]`: `commit_flash` drops what the request loaded.
+        visit.sweep_flash();
         visit.print_tokens()?;
+        let page = (base_url, fullpath, flash_alert);
         match chat {
-            None => self.index(visit, viewer, base_url, fullpath).await,
-            Some(id) => self.show(visit, viewer, id, base_url, fullpath).await,
+            None => self.index(visit, viewer, page).await,
+            Some(id) => self.show(visit, viewer, id, page).await,
         }
     }
 
@@ -109,8 +113,7 @@ impl Coach {
         &self,
         visit: Visit,
         viewer: Viewer,
-        base_url: String,
-        fullpath: String,
+        (base_url, fullpath, flash_alert): (String, String, Option<String>),
     ) -> Option<Response> {
         let rows: Vec<ResumeRow> = sqlx::query_as(RESUMES_SQL)
             .bind(viewer.user.id)
@@ -140,6 +143,7 @@ impl Coach {
                         .then(|| Value::from_safe_string(options.join("\n"))),
                     scratch_token => visit.form_token("/coach/chats", "post"),
                     import_token => visit.form_token("/coach/chats", "post"),
+                    flash_alert => flash_alert,
                 }),
             )
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
@@ -161,8 +165,7 @@ impl Coach {
         visit: Visit,
         viewer: Viewer,
         id: i64,
-        base_url: String,
-        fullpath: String,
+        (base_url, fullpath, flash_alert): (String, String, Option<String>),
     ) -> Option<Response> {
         let db = self.page.db.pool();
         let chat: Option<(String, String)> = sqlx::query_as(CHAT_SQL)
@@ -231,6 +234,7 @@ impl Coach {
                     send_to_seera_path => send_to_seera_path,
                     chat_root => Value::from_safe_string(chat_root),
                     coach_chat_tag => Value::from_safe_string(self.coach_chat.html.clone()),
+                    flash_alert => flash_alert,
                 }),
             )
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
@@ -250,11 +254,14 @@ impl Coach {
 
 pub async fn serve(coach: Arc<Coach>, State(original): State<Original>, req: Request) -> Response {
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    let read = Visit::read_signed_in(&req, coach.page.site.keys());
+    let read = Visit::read_signed_in_flashed(&req, coach.page.site.keys(), &[]);
     let base_url = html::base_url(req.headers());
-    if let (Some((visit, user)), Some(base_url)) = (read, base_url) {
+    if let (Some((visit, user, flash)), Some(base_url)) = (read, base_url) {
         let fullpath = app_page::original_fullpath(req.uri());
-        if let Some(response) = coach.answer(visit, user, base_url, fullpath).await {
+        if let Some(response) = coach
+            .answer(visit, user, flash.alert, base_url, fullpath)
+            .await
+        {
             return response;
         }
     }

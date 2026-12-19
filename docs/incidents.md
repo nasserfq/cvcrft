@@ -11,6 +11,12 @@ repeat. Copy the template.
 - Prevention: the change that stops it happening again (PR link).
 ```
 
+## 2026-12-19: sign-in answered 503 on the image without Ruby
+- Impact: with `SEERA_ORIGINAL=none` deployed, the live E2E's `POST /test-login` got 503 (as would OTP sign-in); rolled back to the Ruby image.
+- Cause: requests Rust handed to Rails had no Rails to go to: an IPv6 edge address in `X-Forwarded-For` (`request.remote_ip`), the test account's feature flags (header links, credit chip), the builder's JSON-text draft lists in the PDF, the JSON 404, and the flash `verify_otp` leaves.
+- Fix: the front door answers each of them without Rails (see the PR "Image without Ruby: sign-in and the signed-in pages answer without Rails").
+- Prevention: CI's `docker_boot_no_ruby` runs e2e/live.mjs (all 15 steps) against the Ruby-free container, through an HTTPS proxy with an IPv6 edge address, and fails on any 503 hand-off.
+
 ## 2026-10-29: job CV generation failed on Bedrock (RUBY-RAILS-6)
 - Impact: "generate CV for a job" failed for everyone after the switch to Nova Lite.
 - Cause: a `max_tokens` above Nova Lite's 10,000 output limit.

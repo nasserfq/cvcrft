@@ -889,9 +889,15 @@ logged and ignored):
 | `... sidekiq ...` (the worker role) | `seera worker`, with the cron |
 | anything else | as given |
 
+With no Rails the units also answer what they would hand to it: the signed-in pages for a user
+Coach, Seera Apply or Billing is on for (the header's links and credit chip), a signed-in session
+holding a flash (`Visit::read_signed_in_flashed`: the builder, the list, credits, profile, coach),
+`/login` for a signed-in visitor, a stale form token on the login and test-login forms, the
+résumé's JSON 404, and `profile_viewed` for a visitor who consented to analytics. CI job
+`docker_boot_no_ruby` runs e2e/live.mjs (all 15 steps) against this image.
+
 What still needs Rails, so answers 503 or waits in a Rails queue here: a request a unit hands to
-Rails (signed-out visits to signed-in pages, the HTML `/resumes` page, `/test-login` without its
-settings, ...; the 503 is logged as a fallback with `status=503`), a job the worker sends back to Rails (its
+Rails (the cases each unit's comment lists; the 503 is logged as a fallback with `status=503`), a job the worker sends back to Rails (its
 switch `original`, a class not ported such as the email load tests, arguments it does not read), a
 Rails migration in db/migrate that has not run (`seera migrate` stops), and rewriting the baselines
 (`bin/seera-baseline`). CI job `docker_boot_no_ruby` builds this image and boots both roles.

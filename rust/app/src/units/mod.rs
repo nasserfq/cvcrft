@@ -496,8 +496,9 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     let mut index = None;
     if on(resume_index::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
+        let ledger = ledger.clone().ok();
         match site().and_then(|site| {
-            resume_index::ResumeIndex::load(root, site, db.clone(), writer.clone(), &vars)
+            resume_index::ResumeIndex::load(root, site, db.clone(), writer.clone(), ledger, &vars)
         }) {
             Ok(loaded) => index = Some(Arc::new(loaded)),
             Err(why) => eprintln!("front door: {} off: {why}", resume_index::SWITCH),

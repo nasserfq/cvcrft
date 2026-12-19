@@ -1,6 +1,6 @@
 {#
-  packs/billing/app/views/credits/index.html.erb, for a visit with no flash (a flashed session
-  stays with Rails). From units/credits: balance (`number_with_delimiter`), balance_count
+  packs/billing/app/views/credits/index.html.erb. flash_notice and flash_alert are set only with
+  no Rails behind the front door (a flashed session stays with Rails otherwise). From units/credits: balance (`number_with_delimiter`), balance_count
   (`@balance.to_i`), packs (each pack's id, credits, per_credit, price, delay, purchase_token),
   entries (each entry's reason text, created_at, amount and whether positive), signup_bonus.
 #}
@@ -8,6 +8,11 @@
 <div dir="{{ dir }}" class="sr-page relative leading-relaxed">
   <div class="relative mx-auto max-w-[1040px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
 
+{% for text, color in [[flash_notice, 'var(--sr-ok)'], [flash_alert, 'var(--sr-warn)']] %}
+{% if text %}
+        <p class="glass-soft sr-up m-0 rounded-2xl px-5 py-4 text-[15px]" style="color: {{ color }}; border-color: color-mix(in srgb, {{ color }} 35%, transparent)">{{ text }}</p>
+{% endif %}
+{% endfor %}
 
     <!-- Balance -->
     <section class="glass sr-box sr-rv p-7 sm:p-10 flex flex-wrap items-center justify-between gap-8">

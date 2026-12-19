@@ -24,6 +24,9 @@
 //! an email `TestLogin.email` would read otherwise (not ASCII, not an address `find_or_create_by!`
 //! would save): the unit stays off then. Everything that could send a request to Rails is decided
 //! before the rate limit's write. The token is never logged.
+//!
+//! With no Rails (`SEERA_ORIGINAL=none`), a post the forgery check refuses (a stale form, another
+//! origin) gets what `ActionController::InvalidAuthenticityToken` gets, public/422.html.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -94,6 +97,8 @@ pub struct TestLogin {
     privacy_policy_version: String,
     /// public/500.html, what Rails sends when the action raises.
     error_page: Bytes,
+    /// public/422.html, what Rails sends when the forgery check fails.
+    forgery_page: Bytes,
     /// `TestLogin.enabled?`: when false every request is `head :not_found`.
     enabled: bool,
 }
@@ -130,6 +135,7 @@ impl TestLogin {
                 email: String::new(),
                 privacy_policy_version: String::new(),
                 error_page: Bytes::new(),
+                forgery_page: Bytes::new(),
                 enabled: false,
             });
         }
@@ -144,8 +150,12 @@ impl TestLogin {
                 site.views.text(locale, key)?;
             }
         }
-        let path = root.join("public/500.html");
-        let error_page = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let read = |name: &str| {
+            let path = root.join(name);
+            std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+        };
+        let error_page = read("public/500.html")?;
+        let forgery_page = read("public/422.html")?;
         Ok(Self {
             site,
             db,
@@ -153,6 +163,7 @@ impl TestLogin {
             email,
             privacy_policy_version: privacy_policy_version(root)?,
             error_page: Bytes::from(error_page),
+            forgery_page: Bytes::from(forgery_page),
             enabled: true,
         })
     }
@@ -177,6 +188,32 @@ impl TestLogin {
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
             .ok()?;
         visit.respond_page_status(&self.site, body, NO_STORE, status)
+    }
+
+    /// `ActionController::InvalidAuthenticityToken`, not rescued here, with no Rails behind the
+    /// front door: ShowExceptions' public/422.html for an HTML request (no cookies: the error
+    /// skips the session and the locale). `None` for a post that passes the check, or one Rust
+    /// does not read.
+    fn forgery(&self, req: &Request, body: &[u8]) -> Option<Response> {
+        if !super::not_found::no_original() {
+            return None;
+        }
+        let (mut visit, _) = Posted::forgery(
+            req,
+            body,
+            PATH,
+            &FIELDS,
+            &self.site,
+            Visit::read_anonymous_form,
+        )?;
+        visit.render_html_from_form(req.headers())?;
+        Some(html::public_exception(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &self.forgery_page,
+            false,
+            Some(visit.request_id()),
+            visit.started(),
+        ))
     }
 
     fn server_error(&self, visit: &Visit) -> Response {
@@ -385,11 +422,15 @@ pub async fn serve(
             Ok(read) => read,
             Err(response) => return response,
         };
-        let plan = body.and_then(|body| unit.plan(&req, &body));
-        if let Some(plan) = plan
-            && let Some(response) = unit.create(plan).await
-        {
-            return response;
+        if let Some(body) = body {
+            if let Some(plan) = unit.plan(&req, &body)
+                && let Some(response) = unit.create(plan).await
+            {
+                return response;
+            }
+            if let Some(response) = unit.forgery(&req, &body) {
+                return response;
+            }
         }
         return original::fallback("test_login", "declined", State(original), req).await;
     }

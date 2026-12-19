@@ -176,6 +176,9 @@ enum Sessions {
     /// A social sign-in under way: what `Flashed` allows but no flash, and what OmniAuth and
     /// `before_request_phase` keep between the request phase and the callback (`social`).
     Social,
+    /// What `SignedIn` allows, with a `flash` (`Flash::from_session` checks it): only with no
+    /// Rails behind the front door (`read_signed_in_flashed`).
+    SignedInFlashed,
 }
 
 /// A flash the login page shows: `flash[:notice]` and `flash[:alert]` after
@@ -403,6 +406,44 @@ impl Visit {
         }
     }
 
+    /// As `read_signed_in_with`, also for a session holding a flash of `notice` and `alert` texts
+    /// (the one `verify_otp` leaves before its redirect, `redirect_to ..., alert:`) when there is
+    /// no Rails behind the front door (`SEERA_ORIGINAL=none`). The flash is returned and left in
+    /// the session, as Rails leaves it for an action that never reads `flash`: a page whose view
+    /// reads it calls `sweep_flash` (`commit_flash` drops what the request loaded), a redirect
+    /// with `flash.keep` leaves it.
+    pub fn read_signed_in_flashed(
+        req: &Request,
+        keys: &Keys,
+        harmless: &[&str],
+    ) -> Option<(Self, WardenUser, Flash)> {
+        if let Some((visit, user)) = Self::read_signed_in_with(req, keys, harmless) {
+            return Some((visit, user, Flash::default()));
+        }
+        if !super::not_found::no_original() {
+            return None;
+        }
+        let (mut visit, user) = Self::read_as(
+            req,
+            keys,
+            Sessions::SignedInFlashed,
+            harmless,
+            Accepts::Html,
+        )?;
+        let flash = Flash::from_session(visit.session.get("flash")?)?;
+        visit.real_token = match visit.session.get(CSRF_SESSION_KEY) {
+            Some(token) => Some(RealToken::decode(token.as_str()?)?),
+            None => None,
+        };
+        Some((visit, user?, flash))
+    }
+
+    /// `commit_flash` after a view read `flash`: what the request loaded is dropped from the
+    /// session (a flash this answer sets is still written).
+    pub fn sweep_flash(&mut self) {
+        self.session.shift_remove("flash");
+    }
+
     /// A signed-in visit and the user its session names, still unchecked: the user must be found
     /// (`rails_session::PgUsers::session_user`) and the locale settled with `sign_in` before
     /// answering. `None` when Rails should answer: no user in the session, a flash or any other
@@ -607,6 +648,9 @@ impl Visit {
                 Some(WardenUser::from_session(&session).ok_or("session")?)
             }
             Sessions::AdminFlashed if admin_flashed(&session) => None,
+            Sessions::SignedInFlashed if signed_in_flashed(&session) => {
+                Some(WardenUser::from_session(&session).ok_or("session")?)
+            }
             _ => return Err(session_why(&session)),
         };
         let cookie_locale = cookies.get("locale").cloned().flatten();
@@ -731,6 +775,12 @@ impl Visit {
     /// The session's CSRF token, if it holds one (for `rails_session::verified_request`).
     pub fn real_token(&self) -> Option<&RealToken> {
         self.real_token.as_ref()
+    }
+
+    /// An answer given before `switch_locale` runs (a `rescue_from` for the forgery check, which
+    /// runs first): no `locale` cookie.
+    pub fn without_locale_cookie(&mut self) {
+        self.set_locale = None;
     }
 
     /// `flash[name] = text` (`redirect_to ..., notice:`): the session the answer writes carries it,
@@ -1207,6 +1257,12 @@ fn signed_in(session: &Map<String, Json>) -> bool {
         })
 }
 
+/// A signed-in session with a flash: `signed_in` once the flash is set aside.
+fn signed_in_flashed(session: &Map<String, Json>) -> bool {
+    let mut rest = session.clone();
+    rest.shift_remove("flash").is_some() && signed_in(&rest)
+}
+
 /// A session a social sign-in may go on with: what `anonymous` allows, a `user_return_to` (kept as
 /// it is), and what the request phase stores: `omniauth.params` (a hash), `omniauth.origin` and
 /// `omniauth.state` (strings; Apple's `omniauth.nonce` too), `social_privacy_consent` (`true` or `false`) and `social_return_to`
@@ -1638,6 +1694,39 @@ fn set_locale_cookie(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The session `verify_otp` leaves: a Warden user and the "signed in" notice.
+    #[test]
+    fn reads_a_signed_in_session_with_a_flash_apart() {
+        let mut session = Map::new();
+        session.insert("session_id".into(), Json::String("abc123".into()));
+        session.insert(
+            WARDEN_USER_KEY.into(),
+            WardenUser::to_value(
+                7,
+                "$2a$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234",
+            ),
+        );
+        assert!(signed_in(&session) && !signed_in_flashed(&session));
+        let flash = serde_json::json!({"discard": [], "flashes": {"notice": "Signed in"}});
+        session.insert("flash".into(), flash.clone());
+        assert!(!signed_in(&session) && signed_in_flashed(&session));
+        assert_eq!(
+            Flash::from_session(&flash),
+            Some(Flash {
+                notice: Some("Signed in".into()),
+                alert: None
+            })
+        );
+        // Anything else beside the flash still goes to Rails.
+        session.insert("other".into(), Json::Bool(true));
+        assert!(!signed_in_flashed(&session));
+        // A flash without a user is the login page's, not a signed-in one.
+        let mut anonymous = Map::new();
+        anonymous.insert("session_id".into(), Json::String("abc123".into()));
+        anonymous.insert("flash".into(), flash);
+        assert!(!signed_in_flashed(&anonymous));
+    }
 
     fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
         let mut headers = HeaderMap::new();

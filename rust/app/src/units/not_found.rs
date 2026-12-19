@@ -59,24 +59,7 @@ pub async fn serve(pages: Option<Arc<NotFoundPages>>, req: Request) -> Response 
         .or_else(|| HeaderValue::from_str(&uuid::Uuid::new_v4().to_string()).ok());
     let head = req.method() == axum::http::Method::HEAD;
     if json_format(req.uri().path(), headers) {
-        let mut response = Response::new(if head {
-            Body::empty()
-        } else {
-            Body::from(JSON_BODY)
-        });
-        *response.status_mut() = StatusCode::NOT_FOUND;
-        let out = response.headers_mut();
-        out.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/json; charset=utf-8"),
-        );
-        out.insert(header::CONTENT_LENGTH, HeaderValue::from(JSON_BODY.len()));
-        out.insert(header::STRICT_TRANSPORT_SECURITY, headers::HSTS);
-        if let Some(id) = request_id {
-            out.insert("x-request-id", id);
-        }
-        out.insert("x-runtime", headers::runtime(started));
-        return response;
+        return json_not_found(head, request_id, started);
     }
     let locale = locale(req.uri().query(), headers);
     match pages {
@@ -87,6 +70,30 @@ pub async fn serve(pages: Option<Arc<NotFoundPages>>, req: Request) -> Response 
             response
         }
     }
+}
+
+/// PublicExceptions' JSON 404 (a `RecordNotFound` or `RoutingError` for a JSON request), as
+/// ShowExceptions sends it: no session or locale cookie (the error skips their middleware), HSTS,
+/// the request id and runtime.
+pub fn json_not_found(head: bool, request_id: Option<HeaderValue>, started: Instant) -> Response {
+    let mut response = Response::new(if head {
+        Body::empty()
+    } else {
+        Body::from(JSON_BODY)
+    });
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    let out = response.headers_mut();
+    out.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json; charset=utf-8"),
+    );
+    out.insert(header::CONTENT_LENGTH, HeaderValue::from(JSON_BODY.len()));
+    out.insert(header::STRICT_TRANSPORT_SECURITY, headers::HSTS);
+    if let Some(id) = request_id {
+        out.insert("x-request-id", id);
+    }
+    out.insert("x-runtime", headers::runtime(started));
+    response
 }
 
 /// `request.formats.first` is JSON: the path's `.json`, or exactly `application/json` asked for.

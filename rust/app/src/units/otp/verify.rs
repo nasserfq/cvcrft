@@ -72,11 +72,15 @@ pub async fn serve(otp: Arc<Otp>, State(original): State<Original>, req: Request
         Ok(read) => read,
         Err(response) => return response,
     };
-    if let Some(body) = body
-        && let Some(plan) = plan(&otp, &req, &body)
-        && let Some(response) = answer(&otp, plan).await
-    {
-        return response;
+    if let Some(body) = body {
+        if let Some(plan) = plan(&otp, &req, &body)
+            && let Some(response) = answer(&otp, plan).await
+        {
+            return response;
+        }
+        if let Some(response) = otp.page_expired(&req, &body, PATH, &FIELDS) {
+            return response;
+        }
     }
     original::fallback("otp/verify", "declined", State(original), req).await
 }

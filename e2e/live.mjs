@@ -2,6 +2,8 @@
 // Run by .github/workflows/e2e.yml (Actions > E2E > Run workflow), or locally:
 //   cd e2e && npm install --no-package-lock && npx playwright install chromium
 //   TEST_LOGIN_TOKEN=... node live.mjs
+// Against a local server: put https-proxy.mjs in front of it and set
+// E2E_BASE_URL=https://localhost:8443 E2E_IGNORE_HTTPS_ERRORS=1.
 // Spends no credits and calls no AI: it only signs in, edits one draft field,
 // downloads its PDF, opens pages, deletes the draft it used and signs out.
 // Screenshots and summary.json/summary.md go to e2e/artifacts (or E2E_OUT).
@@ -78,7 +80,13 @@ async function main() {
   }
 
   const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM_PATH || undefined });
-  const context = await browser.newContext({ acceptDownloads: true, locale: "en-US", viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({
+    acceptDownloads: true,
+    locale: "en-US",
+    viewport: { width: 1280, height: 900 },
+    // A local run behind e2e/https-proxy.mjs, whose certificate is self-signed.
+    ignoreHTTPSErrors: process.env.E2E_IGNORE_HTTPS_ERRORS === "1",
+  });
   page = await context.newPage();
   page.setDefaultTimeout(30_000);
   let resumeId = null;
