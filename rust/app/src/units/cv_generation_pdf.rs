@@ -15,7 +15,7 @@
 //!
 //! Rails answers: a HEAD, a stale PDF (the redraw writes the row), metadata that is not a JSON
 //! object, `pdf_data` that is not strict Base64 once its line breaks are taken out (Ruby's
-//! decoder reads more), a filename that is not an ASCII string (`I18n.transliterate`).
+//! decoder reads more).
 
 use std::sync::Arc;
 
@@ -98,7 +98,7 @@ impl CvGenerationPdf {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
 
         if action == Action::PreviewResume {
             let found: Option<(i64,)> = sqlx::query_as(

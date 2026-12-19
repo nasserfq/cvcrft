@@ -143,7 +143,7 @@ impl ResumeIndex {
         } else {
             None
         };
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
         let drafts = sqlx::query_as::<_, Draft>(DRAFTS_SQL)
             .bind(user.id)
             .fetch_all(self.db.pool())

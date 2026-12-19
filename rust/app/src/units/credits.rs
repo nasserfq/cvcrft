@@ -96,7 +96,7 @@ impl Credits {
             .ok()??;
         let [coach, seera_apply, billing] = &self.flags;
         let billing_off = !billing.on(&user.email)?;
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
         if billing_off {
             return Some(html::not_found(
                 self.not_found.page(&visit),

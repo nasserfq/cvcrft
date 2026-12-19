@@ -50,6 +50,22 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/job_applications/dashboard/show.html"),
     ),
     (
+        "job_applications/dashboard/_tracker.html",
+        include_str!("../../templates/job_applications/dashboard/_tracker.html"),
+    ),
+    (
+        "job_applications/dashboard/_application_card.html",
+        include_str!("../../templates/job_applications/dashboard/_application_card.html"),
+    ),
+    (
+        "job_applications/dashboard/_question_field.html",
+        include_str!("../../templates/job_applications/dashboard/_question_field.html"),
+    ),
+    (
+        "job_applications/dashboard/_match_row.html",
+        include_str!("../../templates/job_applications/dashboard/_match_row.html"),
+    ),
+    (
         "job_applications/profiles/edit.html",
         include_str!("../../templates/job_applications/profiles/edit.html"),
     ),
@@ -411,7 +427,16 @@ impl Views {
         self.env
             .get_template(name)
             .and_then(|template| template.render(context))
-            .map_err(|e| format!("{name}: {e:#}"))
+            .map_err(|e| {
+                // An include's own error is the source: name it too.
+                let mut text = format!("{name}: {e:#}");
+                let mut source = std::error::Error::source(&e);
+                while let Some(inner) = source {
+                    text.push_str(&format!("\ncaused by: {inner}"));
+                    source = inner.source();
+                }
+                text
+            })
     }
 }
 

@@ -164,7 +164,7 @@ impl AiWrites {
             .await
             .map_err(|why| eprintln!("front door: {switch}: finding the user: {why}"))
             .ok()??;
-        write.visit.sign_in(&user.locale)?;
+        write.visit.sign_in_as(user.id, &user.locale).await?;
         if self.billing.off_for(&user.email) != Some(true) {
             return None;
         }

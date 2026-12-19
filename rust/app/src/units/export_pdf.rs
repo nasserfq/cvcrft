@@ -106,7 +106,7 @@ impl ExportPdf {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
         let base_url = html::base_url(headers)?;
         let back = redirect_back(headers, &base_url)?;
         // `params[:resume_id]`: the last one, nil for a key with no value.

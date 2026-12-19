@@ -253,7 +253,7 @@ impl Resumes {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
         let owned = self
             .owns(user.id, id)
             .await

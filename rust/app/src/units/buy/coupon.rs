@@ -472,7 +472,7 @@ async fn answer(
     if !user.email.is_ascii() {
         return None;
     }
-    write.visit.sign_in(&user.locale)?;
+    write.visit.sign_in_as(user.id, &user.locale).await?;
     let key = rate_limit_key("profiles", "coupon", user.id)?;
     let now = SystemTime::now();
     let code = ruby_strip(&code);

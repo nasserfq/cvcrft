@@ -141,7 +141,7 @@ impl ResumeShow {
                 return None;
             }
         }
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
         let row = sqlx::query_scalar::<_, String>(RESUME_SQL)
             .bind(user.id)
             .bind(id)

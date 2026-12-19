@@ -1,0 +1,94 @@
+{#
+  packs/job_applications/app/views/job_applications/dashboard/_application_card.html.erb for one
+  application, as units::my_jobs reads it: chip (text and tone, or none), chip_link (the no-credits
+  chip links to credits with Billing on), cv and proof (its documents), the button_to and form_with
+  tokens, answered (label and the answer as the view joins it), fields (the missing questions,
+  _question_field), sent_at (the date in JobApplications::TIME_ZONE), open_url, delay.
+#}
+{% set primary = "sr-btn sr-primary sr-sm justify-center gap-2 font-semibold cursor-pointer" %}
+{% set secondary = "sr-btn sr-outline sr-sm justify-center gap-2 cursor-pointer" %}
+{% set muted = "color: rgb(var(--sr-ink-rgb) / 0.7)" %}
+{% set status = application.status %}
+
+<li id="job_applications_application_{{ application.id }}" class="glass sr-rv p-5 sm:p-6 flex flex-col gap-4"
+    style="--sr-rd: {{ application.delay }}s" data-status="{{ status }}">
+  <div class="flex items-start justify-between gap-4">
+    <div class="flex flex-col gap-2 min-w-0">
+      <h3 class="m-0 text-[18px] sm:text-[20px] font-semibold leading-snug break-words">{{ application.title }}</h3>
+      <p class="m-0 inline-flex items-center gap-1.5 min-w-0 text-[14px]" style="{{ muted }}">
+        {{ seera_icon("solar:case-bold", width=16, class="shrink-0") }}
+        <span class="break-words">{{ application.employer }}</span>
+      </p>
+    </div>
+{% if application.chip_link %}
+      <a class="sr-st {{ application.chip.tone }} shrink-0 min-h-[44px] underline underline-offset-4" data-testid="status" href="/credits">{{ application.chip.text }}</a>
+{% elif application.chip %}
+      <span class="sr-st {{ application.chip.tone }} shrink-0 mt-1" data-testid="status">{{ application.chip.text }}</span>
+{% endif %}
+  </div>
+
+{% set cv_link %}{% if application.cv %}
+      <a class="{{ secondary }}" target="_blank" rel="noopener" data-testid="cv" href="/my-jobs/applications/{{ application.id }}/cv">
+        {{ seera_icon("solar:document-text-bold", width=18) }}
+        <span>{{ t('seera_apply.apply.cv') }}</span>
+</a>{% endif %}{% endset %}
+
+{% if status == "needs_approval" %}
+    <div class="flex flex-wrap gap-2">
+      <form data-turbo="false" class="button_to" method="post" action="/my-jobs/applications/{{ application.id }}/approve"><input type="hidden" name="_method" value="patch" autocomplete="off" /><button class="{{ primary }}" type="submit">
+        {{ seera_icon("solar:check-circle-bold", width=18) }}
+        <span>{{ t('seera_apply.apply.approve') }}</span>
+</button><input type="hidden" name="authenticity_token" value="{{ application.approve_token }}" autocomplete="off" /></form>      <form data-turbo="false" class="button_to" method="post" action="/my-jobs/applications/{{ application.id }}/skip"><input type="hidden" name="_method" value="patch" autocomplete="off" /><button class="{{ secondary }}" type="submit">{{ t('seera_apply.apply.skip') }}</button><input type="hidden" name="authenticity_token" value="{{ application.skip_token }}" autocomplete="off" /></form>
+      {{ cv_link }}
+    </div>
+{% if application.answered %}
+      <details class="group">
+        <summary class="sr-btn cursor-pointer list-none inline-flex items-center gap-2 min-h-[44px] text-[15px] font-semibold">
+          <span>{{ t('seera_apply.apply.answers') }}</span>
+          {{ seera_icon("solar:alt-arrow-left-linear", width=16, class="-rotate-90 transition-transform group-open:rotate-90") }}
+        </summary>
+        <dl class="m-0 mt-3 flex flex-col gap-3 text-[15px]">
+{% for answer in application.answered %}
+            <div class="flex flex-col gap-0.5">
+              <dt class="text-[13px]" style="{{ muted }}" dir="auto">{{ answer.label }}</dt>
+              <dd class="m-0 break-words" dir="auto">{{ answer.value }}</dd>
+            </div>
+{% endfor %}
+        </dl>
+      </details>
+{% endif %}
+{% elif status == "needs_answer" %}
+    <form id="answer_{{ application.id }}" class="flex flex-col gap-4" data-turbo="false" action="/my-jobs/applications/{{ application.id }}/answer" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off" /><input type="hidden" name="authenticity_token" value="{{ application.answer_token }}" autocomplete="off" />
+{% for question in application.fields %}
+        {{ "" }}{% include "job_applications/dashboard/_question_field.html" %}{{ "" }}
+{% endfor %}
+</form>    <div class="flex flex-wrap gap-2">
+      <button type="submit" form="answer_{{ application.id }}" class="{{ primary }}">{{ t('seera_apply.apply.send') }}</button>
+      <form data-turbo="false" class="button_to" method="post" action="/my-jobs/applications/{{ application.id }}/skip"><input type="hidden" name="_method" value="patch" autocomplete="off" /><button class="{{ secondary }}" type="submit">{{ t('seera_apply.apply.skip') }}</button><input type="hidden" name="authenticity_token" value="{{ application.skip_token }}" autocomplete="off" /></form>
+      {{ cv_link }}
+    </div>
+{% elif status == "sent" %}
+    <div class="flex flex-wrap items-center gap-3">
+{% if application.sent_at %}
+        <span class="sr-mono text-[14px]" dir="ltr" style="{{ muted }}" data-testid="sent-at">{{ application.sent_at }}</span>
+{% endif %}
+{% if application.proof %}
+        <a class="{{ secondary }}" target="_blank" rel="noopener" data-testid="proof" href="/my-jobs/applications/{{ application.id }}/proof">
+          {{ seera_icon("solar:shield-check-bold", width=18) }}
+          <span>{{ t('seera_apply.apply.proof') }}</span>
+</a>{% endif %}
+      {{ cv_link }}
+    </div>
+{% elif status == "failed_fallback" %}
+    <div class="flex flex-wrap gap-2">
+      <a class="{{ primary }}" target="_blank" rel="noopener noreferrer" data-testid="open-job" href="{{ application.open_url }}">
+        {{ seera_icon("solar:link-bold", width=18) }}
+        <span>{{ t('seera_apply.apply.open_job') }}</span>
+</a>      {{ cv_link }}
+    </div>
+{% elif status == "queued" %}
+{% if application.cv %}
+      <div class="flex flex-wrap gap-2">{{ cv_link }}</div>
+{% endif %}
+{% endif %}
+</li>

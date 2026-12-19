@@ -595,7 +595,7 @@ impl Viewer {
 
 /// Devise's `remember_me?(token, generated_at)` on the user's `rememberable_value` (its
 /// `authenticatable_salt`) and `remember_created_at` (seconds since the epoch).
-fn remember_me(
+pub(crate) fn remember_me(
     token: &RememberToken,
     salt: &str,
     remember_created_at: Option<f64>,

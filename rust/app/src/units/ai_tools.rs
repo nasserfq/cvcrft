@@ -242,7 +242,7 @@ impl AiTools {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
         let answer = match &endpoint {
             Endpoint::AnalysisStatus(id) => self.analysis_status(user.id, *id).await,
             Endpoint::TranslationStatus(job_id) => self.translation_status(user.id, job_id).await,

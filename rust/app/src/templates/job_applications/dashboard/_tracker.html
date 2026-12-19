@@ -1,0 +1,46 @@
+{#
+  packs/job_applications/app/views/job_applications/dashboard/_tracker.html.erb. profile is nil
+  (none saved) or { current } ("on", "paused" or "off": the state when consented?, else "off");
+  states are the three switch buttons with their button_to tokens; tab_counts the tabs in
+  DashboardController::TABS order; applications the cards (units::my_jobs).
+#}
+{% if not profile %}
+  <section class="glass sr-box sr-rv p-6 sm:p-8 flex flex-wrap items-center justify-between gap-5" data-testid="apply-setup">
+    <h2 class="m-0 text-[22px] sm:text-[26px] font-semibold leading-snug">{{ t('seera_apply.apply.title') }}</h2>
+    <a class="sr-btn sr-primary justify-center gap-2 font-semibold text-[15px] cursor-pointer" href="{{ my_jobs_setup_path }}">
+      {{ seera_icon("solar:magic-stick-3-bold", width=18) }}
+      <span>{{ t('seera_apply.setup.turn_on') }}</span>
+</a>  </section>
+{% else %}
+  <section class="glass sr-box sr-rv p-6 sm:p-8 flex flex-wrap items-center justify-between gap-5" data-testid="apply-switch">
+    <div class="flex items-center gap-3">
+      <h2 class="m-0 text-[22px] sm:text-[26px] font-semibold leading-snug">{{ t('seera_apply.apply.title') }}</h2>
+      <a class="sr-btn sr-ghost sr-sm gap-1.5" href="{{ my_jobs_setup_path }}">
+        {{ seera_icon("solar:pen-bold", width=16) }}
+        <span>{{ t('seera_apply.apply.edit') }}</span>
+</a>    </div>
+    <div class="sr-tabs" role="group" aria-label="{{ t('seera_apply.apply.title') }}">
+{% for state in states %}
+        <form data-turbo="false" class="button_to" method="post" action="/my-jobs/sending"><input type="hidden" name="_method" value="patch" autocomplete="off" /><button class="cursor-pointer{{ ' is-on' if state.name == profile.current else '' }}" aria-pressed="{{ 'true' if state.name == profile.current else 'false' }}" data-testid="state-{{ state.name }}" type="submit">
+          <span class="w-2 h-2 rounded-full" style="background: {{ state.dot }}" aria-hidden="true"></span>
+          <span>{{ t("seera_apply.apply.states." ~ state.name) }}</span>
+</button><input type="hidden" name="authenticity_token" value="{{ state.token }}" autocomplete="off" /><input type="hidden" name="state" value="{{ state.name }}" autocomplete="off" /></form>{% endfor %}
+    </div>
+  </section>
+
+  <nav class="sr-tabs self-start" aria-label="{{ t('seera_apply.apply.title') }}" data-testid="apply-tabs">
+{% for name, count in tab_counts %}
+      <a {% if name == tab %}aria-current="page" {% endif %}data-testid="tab-{{ name }}" href="/my-jobs?tab={{ name }}">
+        <span>{{ t("seera_apply.apply.tabs." ~ name) }}</span>
+        <span class="sr-ct" dir="ltr">{{ count }}</span>
+</a>{% endfor %}
+  </nav>
+
+{% if applications %}
+    <ul class="m-0 p-0 list-none flex flex-col gap-3" data-testid="applications">
+{% for application in applications %}
+        {{ "" }}{% include "job_applications/dashboard/_application_card.html" %}{{ "" }}
+{% endfor %}
+    </ul>
+{% endif %}
+{% endif %}

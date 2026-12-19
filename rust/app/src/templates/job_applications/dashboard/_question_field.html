@@ -1,0 +1,47 @@
+{#
+  packs/job_applications/app/views/job_applications/dashboard/_question_field.html.erb: one missing
+  question on a Needs answer card, as units::my_jobs reads it (id, name, dom, required, options as
+  [text, value], label, kind: choices, agree, file or field; for a field its tag: select,
+  textarea or input, and the input's type and dir). open_url is the application's.
+#}
+{% if question.kind == "choices" %}
+  <fieldset class="m-0 p-0 border-0 flex flex-col gap-2" data-question="{{ question.id }}">
+    <legend class="mb-2 text-[14px] font-semibold" dir="auto">{{ question.label }}</legend>
+    <div class="flex flex-wrap gap-2">
+{% for text, value in question.options %}
+        <label class="border border-line-2 bg-surface rounded-full min-h-[44px] px-4 flex items-center gap-2 cursor-pointer text-[15px] transition-colors duration-300 hover:border-action has-[:checked]:border-action has-[:checked]:bg-action/10">
+{% if question.type_name == "radio" %}
+            <input type="radio" name="{{ question.name }}" id="{{ question.dom }}_{{ loop.index0 }}" value="{{ value }}"{% if question.required %} required="required"{% endif %} class="w-4 h-4" />
+{% else %}
+            <input type="checkbox" name="{{ question.name }}[]" id="{{ question.dom }}_{{ loop.index0 }}" value="{{ value }}" class="w-4 h-4" />
+{% endif %}
+          <span dir="auto">{{ text }}</span>
+        </label>
+{% endfor %}
+    </div>
+  </fieldset>
+{% elif question.kind == "agree" %}
+  <label class="flex items-start gap-3 text-[15px] cursor-pointer" data-question="{{ question.id }}">
+    <input type="checkbox" name="{{ question.name }}" id="{{ question.dom }}" value="1"{% if question.required %} required="required"{% endif %} class="w-5 h-5 mt-0.5 shrink-0" />
+    <span dir="auto">{{ question.label }}</span>
+  </label>
+{% elif question.kind == "file" %}
+  <div class="flex flex-col gap-2 text-[14px]" data-question="{{ question.id }}">
+    <span class="font-semibold" dir="auto">{{ question.label }}</span>
+    <a class="sr-btn sr-outline sr-sm self-start gap-1.5" target="_blank" rel="noopener noreferrer" href="{{ application.open_url }}">
+      {{ seera_icon("solar:link-bold", width=16) }}
+      <span>{{ t('seera_apply.apply.open_job') }}</span>
+</a>  </div>
+{% else %}
+  <label class="flex flex-col gap-2 text-[14px]" for="{{ question.dom }}" data-question="{{ question.id }}">
+    <span class="font-semibold" dir="auto">{{ question.label }}</span>
+{% if question.tag == "select" %}
+      <select name="{{ question.name }}" id="{{ question.dom }}"{% if question.required %} required="required"{% endif %} class="sr-input text-[16px]"><option value="">{{ t('seera_apply.setup.choose') }}</option>{% for text, value in question.options %}<option value="{{ value }}">{{ text }}</option>{% if not loop.last %}{{ "\n" }}{% endif %}{% endfor %}</select>
+{% elif question.tag == "textarea" %}
+      <textarea name="{{ question.name }}" id="{{ question.dom }}"{% if question.required %} required="required"{% endif %} rows="4" maxlength="4000" class="sr-input text-[16px]">
+</textarea>
+{% else %}
+      <input type="{{ question.input_type }}" name="{{ question.name }}" id="{{ question.dom }}"{% if question.required %} required="required"{% endif %}{% if question.input_type != "number" %} maxlength="500"{% endif %}{% if question.dir %} dir="{{ question.dir }}"{% endif %} class="sr-input text-[16px]">
+{% endif %}
+  </label>
+{% endif %}

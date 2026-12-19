@@ -66,7 +66,7 @@ async fn answer(
         .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
         .ok()??;
     let billing = account.billing_on(&user.email)?;
-    visit.sign_in(&user.locale)?;
+    visit.sign_in_as(user.id, &user.locale).await?;
     let usage = Usage::load(
         account.db.pool(),
         &account.registry,

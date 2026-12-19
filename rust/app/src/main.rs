@@ -10,6 +10,7 @@ mod pdf_reader;
 // Read by the units that render pages (Phase 3 on); only its tests use it until then.
 #[allow(dead_code, unused_imports)]
 mod rails_session;
+mod remember;
 mod sign_in;
 mod units;
 mod worker;

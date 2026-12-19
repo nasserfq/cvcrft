@@ -255,7 +255,7 @@ impl Login {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
         let path = return_to.as_deref().and_then(safe_return_to).unwrap_or("/");
         visit.redirect(&self.site, &format!("{base}{path}"))
     }

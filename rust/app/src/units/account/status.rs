@@ -74,7 +74,7 @@ async fn answer(
                 .await
                 .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
                 .ok()??;
-            visit.sign_in(&user.locale)?;
+            visit.sign_in_as(user.id, &user.locale).await?;
             let created_at: String =
                 sqlx::query_scalar("SELECT to_json(created_at) #>> '{}' FROM users WHERE id = $1")
                     .bind(user.id)

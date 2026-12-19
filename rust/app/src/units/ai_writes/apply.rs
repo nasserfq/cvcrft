@@ -19,11 +19,20 @@
 //!   `SendJob.perform_later(id)`, `sidekiq_options retry: false`, queue `apply_browser`) or `skip!`
 //!   (`needs_approval`, `needs_answer` or `queued` -> `skipped`), each a conditional `update_all`;
 //!   the redirect with `approved`/`skipped`, or `stale` when the row had moved on.
+//! - `PATCH /my-jobs/applications/:id/answer`: the same rate limit and 404, `answer_params` (only
+//!   the ids in `missing`; a checkbox question with options takes a list, compacted, any other a
+//!   stripped text; a value of the other shape is dropped as `permit` drops it), then `answer!`:
+//!   nothing left or a row not `needs_answer` is `stale`; else the answers merged and either
+//!   `needs_answer` with what is still missing or `needs_approval`/`queued` (`approval_required`,
+//!   or fewer than `APPROVALS_REQUIRED` sent) in one conditional update, then `remember_answers`
+//!   (not files, not `Sensitive`, by `Profile.answer_key`) into the profile's `saved_answers`
+//!   under its lock, the last `MAX_SAVED_ANSWERS` kept; the redirect with `saved`.
 //!
 //! Rails keeps: what the models refuse (the preference's titles or cities, the profile's
 //! validations, a missing consent: Rails' 422 or alert), a `linkedin_url` Rust does not parse as
 //! `URI.parse` does (anything but a plain `https://host/path`), values that are not text, a NUL,
-//! `answer`, the documents, and whatever `AiWrites` and `units::writes` leave to it.
+//! answers sent as JSON or not as a hash, an application row the worker did not write as it does,
+//! and whatever `AiWrites` and `units::writes` leave to it.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -41,7 +50,7 @@ use crate::effects::solid_cache;
 use crate::original::{self, Original};
 use crate::units::app_page::plain_id;
 use crate::units::html::{self, Format, Visit};
-use crate::units::my_jobs::{ruby_string, ruby_words};
+use crate::units::my_jobs::{ruby_integer, ruby_string, ruby_words};
 use crate::units::resume_edit::Flag;
 use crate::units::writes::{self, Csrf, Write};
 
@@ -105,6 +114,10 @@ pub struct ApplyWrites {
     consent_version: String,
     cities: Vec<String>,
     not_found: html::NotFoundPages,
+    /// `JobApplications::APPROVALS_REQUIRED`.
+    approvals_required: i64,
+    /// `Profile::MAX_SAVED_ANSWERS`.
+    max_saved_answers: usize,
 }
 
 impl ApplyWrites {
@@ -130,6 +143,58 @@ impl ApplyWrites {
                 return Err(format!("profile.rb no longer reads {line:?}"));
             }
         }
+        // What `answer` ports (`units::ai_writes::apply::answer_application`).
+        let application =
+            read("packs/job_applications/app/models/job_applications/application.rb")?;
+        let controller = read(
+            "packs/job_applications/app/controllers/job_applications/applications_controller.rb",
+        )?;
+        for (source, file, line) in [
+            (
+                &application,
+                "application.rb",
+                "values = values.to_h.transform_keys(&:to_s).slice(*missing).compact_blank",
+            ),
+            (
+                &application,
+                "application.rb",
+                "approval = approval_required || approval_needed?",
+            ),
+            (
+                &application,
+                "application.rb",
+                "self.class.where(user_id:, status: \"sent\").count < APPROVALS_REQUIRED",
+            ),
+            (
+                &application,
+                "application.rb",
+                "next unless question && question[\"type\"] != \"file\" && !sensitive_label?(question[\"label\"].to_s)",
+            ),
+            (
+                &profile,
+                "profile.rb",
+                "[ key, value ] if key.present? && value.present?",
+            ),
+            (
+                &profile,
+                "profile.rb",
+                "merged = merged.to_a.last(MAX_SAVED_ANSWERS).to_h",
+            ),
+            (
+                &controller,
+                "applications_controller.rb",
+                "multi = question && question[\"type\"] == \"checkbox\" && Array(question[\"options\"]).any?",
+            ),
+            (
+                &controller,
+                "applications_controller.rb",
+                "values.transform_values { |value| value.is_a?(Array) ? value.compact_blank.presence : value.to_s.strip }",
+            ),
+        ] {
+            if !source.contains(line) {
+                return Err(format!("{file} no longer reads {line:?}"));
+            }
+        }
         for locale in ["ar", "en"] {
             for key in TEXTS {
                 ai.site.views.text(locale, key)?;
@@ -143,6 +208,9 @@ impl ApplyWrites {
             consent_version: ruby_string(&module, "CONSENT_VERSION")?,
             cities: ruby_words(&module, "CITIES")?,
             not_found,
+            approvals_required: i64::from(ruby_integer(&module, "APPROVALS_REQUIRED")?),
+            max_saved_answers: usize::try_from(ruby_integer(&profile, "MAX_SAVED_ANSWERS")?)
+                .map_err(|e| e.to_string())?,
             ai,
         })
     }
@@ -155,6 +223,7 @@ enum Action {
     Sending,
     Approve,
     Skip,
+    Answer,
 }
 
 fn route(path: &str) -> Option<(Action, Option<i64>)> {
@@ -170,6 +239,7 @@ fn route(path: &str) -> Option<(Action, Option<i64>)> {
     let action = match action {
         "approve" => Action::Approve,
         "skip" => Action::Skip,
+        "answer" => Action::Answer,
         _ => return None,
     };
     Some((action, Some(plain_id(id)?)))
@@ -225,6 +295,7 @@ async fn answer(
         (Action::Approve | Action::Skip, Some(id)) => {
             application(apply, write, user.id, id, action, &refusal, headers).await
         }
+        (Action::Answer, Some(id)) => answer_application(apply, write, user.id, id, &refusal).await,
         _ => None,
     }
 }
@@ -924,6 +995,324 @@ async fn application(
     redirect(apply, visit, &write.base_url, "/my-jobs", Some(flash))
 }
 
+// --- answer ---
+
+/// `params.fetch(:answers, {})` as a form sends it: `None` (Rails) for a JSON body or answers
+/// that are not a hash (`permit` would raise).
+fn answers_param(write: &Write) -> Option<Map<String, Json>> {
+    if write.json_body {
+        return None;
+    }
+    match write.params.get("answers") {
+        None => Some(Map::new()),
+        Some(Json::Object(answers)) => Some(answers.clone()),
+        Some(_) => None,
+    }
+}
+
+/// `Array(question["options"]).any?`.
+fn any_option(options: Option<&Json>) -> bool {
+    match options {
+        None | Some(Json::Null | Json::Bool(false)) => false,
+        Some(Json::Array(items)) => items
+            .iter()
+            .any(|item| !matches!(item, Json::Null | Json::Bool(false))),
+        Some(Json::Object(pairs)) => !pairs.is_empty(),
+        Some(_) => true,
+    }
+}
+
+/// `questions.find { |q| q["id"].to_s == id }`.
+fn question<'a>(questions: &'a [Json], id: &str) -> Option<&'a Json> {
+    questions
+        .iter()
+        .find(|q| crate::worker::apply::text::to_s(q.get("id").unwrap_or(&Json::Null)) == id)
+}
+
+/// `answer_params` then `answer!`'s `slice(*missing).compact_blank`: the values in `missing`'s
+/// order. A checkbox question with options takes a list (`id => []`), any other a scalar; a value
+/// of the other shape is not permitted and dropped. `None` (Rails) for what a form does not send.
+fn answer_values(
+    answers: &Map<String, Json>,
+    missing: &[String],
+    questions: &[Json],
+) -> Option<Vec<(String, Json)>> {
+    let mut values = Vec::new();
+    for id in missing {
+        let multi = question(questions, id).is_some_and(|q| {
+            q.get("type").and_then(Json::as_str) == Some("checkbox") && any_option(q.get("options"))
+        });
+        let value = match (answers.get(id), multi) {
+            (None, _) => continue,
+            (Some(Json::String(text)), false) => {
+                if text.contains('\0') {
+                    return None;
+                }
+                let text = crate::worker::apply::text::strip(text);
+                if writes::blank(Some(text)) {
+                    continue;
+                }
+                Json::String(text.to_string())
+            }
+            (Some(Json::Array(items)), true) => {
+                let mut kept = Vec::new();
+                for item in items {
+                    let Json::String(text) = item else {
+                        return None;
+                    };
+                    if !writes::blank(Some(text)) {
+                        kept.push(Json::String(text.clone()));
+                    }
+                }
+                if kept.is_empty() {
+                    continue;
+                }
+                Json::Array(kept)
+            }
+            (Some(Json::String(_) | Json::Array(_)), _) => continue,
+            (Some(_), _) => return None,
+        };
+        values.push((id.clone(), value));
+    }
+    Some(values)
+}
+
+/// `remember_answers(values)` up to `remember_answers!`'s `fresh`: by `answer_key(label)`, the
+/// questions that are not files and not `Sensitive`, in order (a key seen twice keeps its first
+/// place and its last value, as `to_h` does).
+fn fresh_answers(values: &[(String, Json)], questions: &[Json]) -> Vec<(String, Json)> {
+    use crate::worker::apply::text;
+    let mut fresh: Vec<(String, Json)> = Vec::new();
+    for (id, value) in values {
+        let Some(q) = question(questions, id) else {
+            continue;
+        };
+        let label = text::to_s(q.get("label").unwrap_or(&Json::Null));
+        if q.get("type").and_then(Json::as_str) == Some("file") || text::sensitive(&label) {
+            continue;
+        }
+        let key = text::answer_key(&label);
+        if text::blank(&key) {
+            continue;
+        }
+        match fresh.iter_mut().find(|(k, _)| *k == key) {
+            Some(slot) => slot.1 = value.clone(),
+            None => fresh.push((key, value.clone())),
+        }
+    }
+    fresh
+}
+
+/// `saved_answers.merge(fresh).to_a.last(max).to_h`, `saved` in the order Postgres keeps it.
+fn merge_saved(
+    saved: Vec<(String, Json)>,
+    fresh: Vec<(String, Json)>,
+    max: usize,
+) -> Map<String, Json> {
+    let mut merged = saved;
+    for (key, value) in fresh {
+        match merged.iter_mut().find(|(k, _)| *k == key) {
+            Some(slot) => slot.1 = value,
+            None => merged.push((key, value)),
+        }
+    }
+    let skip = merged.len().saturating_sub(max);
+    merged.into_iter().skip(skip).collect()
+}
+
+/// An application as `answer!` reads it: status, questions, answers, missing, approval_required.
+type AnswerRow = (String, String, String, String, bool);
+
+/// `PATCH /my-jobs/applications/:id/answer` (`ApplicationsController#answer`).
+async fn answer_application(
+    apply: &ApplyWrites,
+    write: Write,
+    user_id: i64,
+    id: i64,
+    refusal: &Refusal,
+) -> Option<Response> {
+    let ai = &apply.ai;
+    // Read before the counter: Rails would count the request, then raise.
+    let answers = answers_param(&write)?;
+    let visit = match ai
+        .gate(
+            write.visit,
+            refusal,
+            &APPLICATION_THROTTLE,
+            user_id,
+            &Busy::unread(),
+            SWITCH,
+        )
+        .await?
+    {
+        Ok(visit) => visit,
+        Err(refused) => return Some(refused),
+    };
+    let pool = ai.db.primary();
+    let found: Result<Option<AnswerRow>, _> = sqlx::query_as(
+        "SELECT \"status\", \"questions\"::text, \"answers\"::text, \"missing\"::text, \"approval_required\" \
+         FROM \"apply_applications\" WHERE \"apply_applications\".\"user_id\" = $1 \
+         AND \"apply_applications\".\"id\" = $2 LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await;
+    let (status, questions, old_answers, missing, approval_required) = match found {
+        Ok(Some(row)) => row,
+        Ok(None) if visit.format != Format::Json => {
+            return Some(html::not_found(
+                apply.not_found.page(&visit),
+                false,
+                Some(visit.request_id()),
+                visit.started(),
+            ));
+        }
+        Ok(None) => return None,
+        Err(why) => return Some(server_error(ai, &visit, &why.to_string())),
+    };
+    // Rows the worker writes: questions a list of hashes, answers a hash, missing a list of ids.
+    let parse = |text: &str| serde_json::from_str::<Json>(text).ok();
+    let (questions, old_answers, missing) =
+        (parse(&questions)?, parse(&old_answers)?, parse(&missing)?);
+    let Json::Array(questions) = questions else {
+        return None;
+    };
+    if !questions.iter().all(Json::is_object) {
+        return None;
+    }
+    let Json::Object(mut merged) = old_answers else {
+        return None;
+    };
+    let Json::Array(missing) = missing else {
+        return None;
+    };
+    let missing: Vec<String> = missing
+        .into_iter()
+        .map(|id| match id {
+            Json::String(id) => Some(id),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    let values = answer_values(&answers, &missing, &questions)?;
+    let moved = if values.is_empty() || status != "needs_answer" {
+        false
+    } else {
+        for (key, value) in &values {
+            merged.insert(key.clone(), value.clone());
+        }
+        let still_missing: Vec<&String> = missing
+            .iter()
+            .filter(|id| !values.iter().any(|(k, _)| k == *id))
+            .collect();
+        let now = timestamp(SystemTime::now());
+        let answers = Json::Object(merged).to_string();
+        let moved = if still_missing.is_empty() {
+            let approval = if approval_required {
+                Ok(true)
+            } else {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT COUNT(*) FROM \"apply_applications\" WHERE \
+                     \"apply_applications\".\"user_id\" = $1 AND \"apply_applications\".\"status\" = 'sent'",
+                )
+                .bind(user_id)
+                .fetch_one(pool)
+                .await
+                .map(|sent| sent < apply.approvals_required)
+            };
+            let approval = match approval {
+                Ok(approval) => approval,
+                Err(why) => return Some(server_error(ai, &visit, &why.to_string())),
+            };
+            sqlx::query(
+                "UPDATE \"apply_applications\" SET \"answers\" = $2::jsonb, \"missing\" = '[]'::jsonb, \
+                 \"approval_required\" = $3, \"status\" = $4, \"updated_at\" = $5::timestamp \
+                 WHERE \"apply_applications\".\"id\" = $1 AND \"apply_applications\".\"status\" = 'needs_answer'",
+            )
+            .bind(id)
+            .bind(&answers)
+            .bind(approval)
+            .bind(if approval { "needs_approval" } else { "queued" })
+            .bind(&now)
+            .execute(pool)
+            .await
+        } else {
+            sqlx::query(
+                "UPDATE \"apply_applications\" SET \"answers\" = $2::jsonb, \"missing\" = $3::jsonb, \
+                 \"status\" = 'needs_answer', \"updated_at\" = $4::timestamp \
+                 WHERE \"apply_applications\".\"id\" = $1 AND \"apply_applications\".\"status\" = 'needs_answer'",
+            )
+            .bind(id)
+            .bind(&answers)
+            .bind(json!(still_missing).to_string())
+            .bind(&now)
+            .execute(pool)
+            .await
+        };
+        match moved {
+            Ok(done) => done.rows_affected() == 1,
+            Err(why) => return Some(server_error(ai, &visit, &why.to_string())),
+        }
+    };
+    if moved {
+        let fresh = fresh_answers(&values, &questions);
+        if !fresh.is_empty()
+            && let Err(why) = remember_answers(pool, user_id, fresh, apply.max_saved_answers).await
+        {
+            return Some(server_error(ai, &visit, &why.to_string()));
+        }
+    }
+    let flash = if moved {
+        ("notice", "seera_apply.flash.saved")
+    } else {
+        ("alert", "seera_apply.flash.stale")
+    };
+    redirect(apply, visit, &write.base_url, "/my-jobs", Some(flash))
+}
+
+/// `Profile.find_by(user_id:)&.remember_answers!(by_label)`: under the row's lock, the merge kept
+/// to the last `MAX_SAVED_ANSWERS`, then `update_columns(saved_answers:, updated_at:)`.
+async fn remember_answers(
+    pool: &sqlx::PgPool,
+    user_id: i64,
+    fresh: Vec<(String, Json)>,
+    max: usize,
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let profile: Option<i64> = sqlx::query_scalar(
+        "SELECT \"id\" FROM \"apply_profiles\" WHERE \"apply_profiles\".\"user_id\" = $1 \
+         LIMIT 1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(profile) = profile else {
+        return tx.commit().await;
+    };
+    // `reload`: the hash in the order Postgres keeps its keys (`preserve_order`).
+    let saved: String = sqlx::query_scalar(
+        "SELECT \"saved_answers\"::text FROM \"apply_profiles\" WHERE \"apply_profiles\".\"id\" = $1",
+    )
+    .bind(profile)
+    .fetch_one(&mut *tx)
+    .await?;
+    let saved = match serde_json::from_str::<Json>(&saved) {
+        Ok(Json::Object(saved)) => saved.into_iter().collect(),
+        _ => return Err(sqlx::Error::Protocol("saved_answers is not a hash".into())),
+    };
+    let merged = merge_saved(saved, fresh, max);
+    sqlx::query(
+        "UPDATE \"apply_profiles\" SET \"saved_answers\" = $2::jsonb, \"updated_at\" = $3::timestamp \
+         WHERE \"apply_profiles\".\"id\" = $1",
+    )
+    .bind(profile)
+    .bind(Json::Object(merged).to_string())
+    .bind(timestamp(SystemTime::now()))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -935,8 +1324,91 @@ mod tests {
             route("/my-jobs/applications/5/approve"),
             Some((Action::Approve, Some(5)))
         );
-        assert_eq!(route("/my-jobs/applications/5/answer"), None);
+        assert_eq!(
+            route("/my-jobs/applications/5/answer"),
+            Some((Action::Answer, Some(5)))
+        );
+        assert_eq!(route("/my-jobs/applications/5/cv"), None);
         assert_eq!(route("/my-jobs/applications/x/skip"), None);
+    }
+
+    #[test]
+    fn answers_as_answer_params_and_answer_read_them() {
+        let questions = vec![
+            json!({ "id": "q1", "type": "text", "label": "City" }),
+            json!({ "id": 2, "type": "checkbox", "label": "Langs", "options": ["ar", "en"] }),
+            json!({ "id": "q3", "type": "checkbox", "label": "Agree", "options": [] }),
+            json!({ "id": "q4", "type": "text", "label": "Note" }),
+        ];
+        let missing: Vec<String> = ["q4", "2", "q1", "q3", "q9"].map(String::from).to_vec();
+        let answers = json!({
+            "q1": "  Riyadh \t",
+            "2": ["", "ar", " "],
+            "q3": "yes",
+            "q4": "   ",
+            "q9": ["a"],
+            "other": "dropped"
+        });
+        let values = answer_values(answers.as_object().unwrap(), &missing, &questions).unwrap();
+        assert_eq!(
+            values,
+            vec![
+                ("2".to_string(), json!(["ar"])),
+                ("q1".to_string(), json!("Riyadh")),
+                ("q3".to_string(), json!("yes")),
+            ]
+        );
+        // The other shape is not permitted: dropped. A hash would make Rails raise.
+        let shapes = json!({ "q1": ["x"], "2": "ar" });
+        assert_eq!(
+            answer_values(shapes.as_object().unwrap(), &missing, &questions),
+            Some(Vec::new())
+        );
+        let hash = json!({ "q1": { "a": "b" } });
+        assert_eq!(
+            answer_values(hash.as_object().unwrap(), &missing, &questions),
+            None
+        );
+        assert!(any_option(Some(&json!("x"))));
+        assert!(!any_option(Some(&json!([null, false]))));
+        assert!(!any_option(None));
+    }
+
+    #[test]
+    fn remembers_answers_as_the_profile_does() {
+        let questions = vec![
+            json!({ "id": "a", "type": "text", "label": "Current City?" }),
+            json!({ "id": "b", "type": "file", "label": "CV" }),
+            json!({ "id": "c", "type": "text", "label": "Your gender" }),
+            json!({ "id": "d", "type": "text", "label": "current  city" }),
+            json!({ "id": "e", "type": "text", "label": "..." }),
+        ];
+        let values: Vec<(String, Json)> = ["a", "b", "c", "d", "e"]
+            .iter()
+            .map(|id| (id.to_string(), json!(format!("v{id}"))))
+            .collect();
+        assert_eq!(
+            fresh_answers(&values, &questions),
+            vec![("current city".to_string(), json!("vd"))]
+        );
+        let saved = vec![
+            ("x".to_string(), json!("1")),
+            ("current city".to_string(), json!("old")),
+            ("y".to_string(), json!("2")),
+        ];
+        let fresh = vec![
+            ("current city".to_string(), json!("new")),
+            ("z".to_string(), json!("3")),
+        ];
+        let merged = merge_saved(saved, fresh, 3);
+        assert_eq!(
+            merged.into_iter().collect::<Vec<_>>(),
+            vec![
+                ("current city".to_string(), json!("new")),
+                ("y".to_string(), json!("2")),
+                ("z".to_string(), json!("3")),
+            ]
+        );
     }
 
     #[test]

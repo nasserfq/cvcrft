@@ -74,7 +74,7 @@ impl Payments {
         let Some(off) = self.buy.billing.off_for(&user.email) else {
             return Ok(None);
         };
-        if visit.sign_in(&user.locale).is_none() {
+        if visit.sign_in_as(user.id, &user.locale).await.is_none() {
             return Ok(None);
         }
         if off {

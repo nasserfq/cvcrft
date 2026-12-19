@@ -114,7 +114,7 @@ impl AppPage {
         let billing_on = self.billing.on(&user.email)?;
         let coach = self.coach.on(&user.email)?;
         let jobs = self.jobs.on(&user.email)?;
-        visit.sign_in(&user.locale)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
         // The layout's header asks for the balance after the view: nothing the view reads
         // depends on it.
         let credit_balance = match (billing_on, &self.ledger) {

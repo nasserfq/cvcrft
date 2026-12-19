@@ -15,6 +15,7 @@ pub mod ai_tools;
 pub mod ai_writes;
 pub mod app_page;
 pub mod apple;
+pub mod apply_dashboard;
 pub mod billing;
 pub mod buy;
 pub mod cable;
@@ -1031,5 +1032,23 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     }
     // A layer, so the routes behind it keep `/cv_generations/{id}` and its actions.
     router = ai_writes::generation_writes::wire(router, generation_writes, drafts_on, destroy_on);
+    // With no Rails, Devise's remember-me cookie is read before any unit (`crate::remember`).
+    if not_found::no_original() {
+        match site() {
+            Ok(site) => {
+                let remember = Arc::new(crate::remember::Remember::new(site.keys().clone(), db));
+                router = router.layer(axum::middleware::from_fn_with_state(
+                    remember,
+                    crate::remember::layer,
+                ));
+            }
+            Err(why) => eprintln!("front door: remember-me without Rails off: {why}"),
+        }
+    }
     router
+}
+
+/// Whether lib/trailing_slash_redirect.rb, the first Rack middleware, answers this request.
+pub fn trailing_slash_redirects(method: &axum::http::Method, uri: &axum::http::Uri) -> bool {
+    trailing_slash::location(method, uri).is_some()
 }

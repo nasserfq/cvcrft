@@ -901,8 +901,17 @@ the request reads, such as what an abandoned social sign-in leaves, kept and ign
 ignores them; and social sign-in callbacks on a signed-in or flashed session (`switch_locale`
 from the session's user, Devise's `sign_in`) or that omniauth-oauth2 fails before the code is
 sent (`csrf_detected` for a missing or wrong state, the provider's `error`, no code), which end
-in the failure action's redirect. CI job `docker_boot_no_ruby` runs e2e/live.mjs (all 15 steps)
-against this image.
+in the failure action's redirect. Then: Devise's remember-me cookie (`app/src/remember.rs`: a
+verified, unexpired `remember_user_token` for a user whose `remember_created_at` matches signs the
+request in as `Rememberable` does, a new session id and no CSRF token carried over; one that
+verifies but is expired, of the wrong shape or for no user is deleted as Devise deletes it; one that
+does not verify is ignored), and sign-out clearing `remember_created_at` (`forget_me!`); a saved
+user locale that differs from the cookie, written on the user as `switch_locale` does
+(`Visit::sign_in_as`); the social callbacks' `social_return_to` as Rails writes it (`nil`) and query
+keys a provider does not list; the `cv_analyses` pages with a flash; `/my-jobs` once the
+preferences are ready (the tracker and the matches, `units::apply_dashboard`); and Seera Apply's
+`answer`, `cv` and `proof`. CI job `docker_boot_no_ruby` runs e2e/live.mjs (all 15 steps) against
+this image.
 
 What still needs Rails, so answers 503 or waits in a Rails queue here: a request a unit hands to
 Rails (the cases each unit's comment lists; the 503 is logged as a fallback with `status=503`), a job the worker sends back to Rails (its
@@ -1061,7 +1070,8 @@ résumé edit page serves (see Résumé edit page), except that Coach and Seera 
 | the pack's flag off for the user: Rails' 404 page (`require_coach!`, `require_seera_apply!` raise `RoutingError`) | an email that is not ASCII (the flags compare `downcase`d emails) |
 | `GET /coach`: both ways to start, the résumé picker (`PublicApi.list`, newest first; `title.presence \|\| complete_name`, then `'—'`; the UTC date) | two résumés updated at the same microsecond (their order is the database's) |
 | `GET /coach/chats/:id`, one of the user's chats: the `#coach-chat-root` data (`messages`, `draft`, `proposals` as `to_json` prints them, `turn_running?` against the front door's clock), another's or none: the 404 page | a message Rust cannot decrypt (plain text saved before `encrypts :content`, which `support_unencrypted_data` still reads, or keys Rust does not derive), a float in a `jsonb` column, an id that is not plain digits |
-| `GET /my-jobs`: no finished CV, or preferences not `ready?` (the form, with the saved titles and cities) | ready preferences: the tracker, the matches and their tabs |
+| `GET /my-jobs`: no finished CV, or preferences not `ready?` (the form, with the saved titles and cities); with no Rails, ready preferences too (the tracker, the matches and their tabs) | ready preferences while Rails is behind the front door |
+| `GET /my-jobs/applications/:id/cv` and `/proof`: the document as `send_document` sends it, or the 404 page | an id that is not plain digits (with no Rails: the 404 page) |
 | `GET /my-jobs/setup`: the saved profile, or a new one with the newest finished CV's phone when it fits `PHONE_FORMAT` | a select value outside `VISA_STATUSES` or `NOTICE_PERIODS`, a phone with a NUL byte |
 
 Messages: `encrypts :content` is read with `rails_session::ArEncryption`

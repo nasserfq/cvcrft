@@ -418,8 +418,11 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   `RUST_ANYTHING_UNIT_MY_JOBS_WRITES`): the same rate limit, the same conditional `update_all`, and
   `SendJob` pushed (`retry: false`, queue `apply_browser`) only when `approve!` moved the row. It also
   writes the profile's consent and switch (`give_consent!`, `pause!`, `turn_off!`) as
-  `ProfilesController#update` and `#sending` do. `answer!` stays in Rails. A change to `transition!`,
-  these methods, `SendJob`'s options or the profile's validations must change it too.
+  `ProfilesController#update` and `#sending` do, and `answer!` (`needs_answer` → `needs_answer`,
+  `needs_approval` or `queued` in one conditional update, `approval_required` or fewer than
+  `APPROVALS_REQUIRED` sent; then the non-sensitive answers into `saved_answers` under the profile's
+  lock). It refuses to load when the lines it ports change. A change to `transition!`, these
+  methods, `SendJob`'s options or the profile's validations must change it too.
 - Auto-queued rows (from `finish_pack!` or `answer!`) wait for `DispatchJob`, which paces sends; only
   `approve!` enqueues `SendJob` at once.
 - Jobs: `PrepareJob` (`default`, AI retries as in "AI breaker", 3 attempts for other errors),

@@ -71,7 +71,7 @@ impl ResumeWrites {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        write.visit.sign_in(&user.locale)?;
+        write.visit.sign_in_as(user.id, &user.locale).await?;
         self.destroy(write, user.id, id).await
     }
 
