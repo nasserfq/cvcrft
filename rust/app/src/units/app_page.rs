@@ -4,7 +4,9 @@
 //!
 //! Who Rust serves is who `units::resumes` serves (`Visit::read_signed_in`, `PgUsers::session_user`,
 //! `Visit::sign_in`), and only a user Billing is off for: the header's credit chip
-//! (`header_credit_balance`) is not ported. Coach and JobApplications are read for the user as
+//! (`header_credit_balance`) is left to Rails. With no Rails (`SEERA_ORIGINAL=none`) Rust prints
+//! the chip too (`billing::Ledger::header_balance`, which may grant the signup bonus), and a flag
+//! `off_for` is unsure of is read with `Flag::on_for`. Coach and JobApplications are read for the user as
 //! `enabled_for?` reads them; the header prints their links, and each controller's
 //! `require_*!` answers Rails' 404 page when its own flag is off.
 
@@ -15,6 +17,7 @@ use axum::http::Uri;
 use axum::response::Response;
 use minijinja::Value;
 
+use super::billing::{self, Ledger};
 use super::html::assets::{self, Sentry, Vite, ViteTag};
 use super::html::views;
 use super::html::{self, Site, Visit};
@@ -30,6 +33,8 @@ pub struct AppPage {
     coach: Flag,
     jobs: Flag,
     billing: Flag,
+    /// The wallet, for the credit chip: loaded only with no Rails behind the front door.
+    ledger: Option<Ledger>,
     importmap: String,
     sentry: Option<Sentry>,
     vite: Vite,
@@ -42,6 +47,8 @@ pub struct Viewer {
     pub coach: bool,
     /// `JobApplications.enabled_for?(current_user)`.
     pub jobs: bool,
+    /// `header_credit_balance` through `number_with_delimiter`, when `Billing.enabled_for?`.
+    pub credit_balance: Option<String>,
 }
 
 /// One page's own parts, for the layout.
@@ -79,6 +86,9 @@ impl AppPage {
             coach: Flag::load(&var, "COACH"),
             jobs: Flag::load(&var, "SEERA_APPLY"),
             billing: Flag::load(&var, "BILLING"),
+            ledger: super::not_found::no_original()
+                .then(|| Ledger::from_env(var).ok())
+                .flatten(),
             importmap,
             sentry: Sentry::load(&vite, var)?,
             vite,
@@ -101,13 +111,31 @@ impl AppPage {
             .await
             .map_err(|why| eprintln!("front door: {unit}: finding the user: {why}"))
             .ok()??;
-        if self.billing.off_for(&user.email) != Some(true) {
-            return None;
-        }
-        let coach = !self.coach.off_for(&user.email)?;
-        let jobs = !self.jobs.off_for(&user.email)?;
+        let billing_on = self.billing.on(&user.email)?;
+        let coach = self.coach.on(&user.email)?;
+        let jobs = self.jobs.on(&user.email)?;
         visit.sign_in(&user.locale)?;
-        Some(Viewer { user, coach, jobs })
+        // The layout's header asks for the balance after the view: nothing the view reads
+        // depends on it.
+        let credit_balance = match (billing_on, &self.ledger) {
+            (false, _) => None,
+            (true, None) => return None,
+            (true, Some(ledger)) => Some(billing::delimit(i64::from(
+                ledger
+                    .header_balance(user.id)
+                    .await
+                    .map_err(|why| {
+                        eprintln!("front door: {unit}: balance of user {}: {why}", user.id)
+                    })
+                    .ok()??,
+            ))),
+        };
+        Some(Viewer {
+            user,
+            coach,
+            jobs,
+            credit_balance,
+        })
     }
 
     /// Rails' 404 page, as `html::not_found` sends it.
@@ -171,6 +199,7 @@ impl AppPage {
                     user_email => viewer.user.email,
                     coach_enabled => viewer.coach,
                     jobs_enabled => viewer.jobs,
+                    credit_balance => viewer.credit_balance,
                     logout_nav_token => visit.form_token("/auth/logout", "delete"),
                     logout_menu_token => visit.form_token("/auth/logout", "delete"),
                 }])),

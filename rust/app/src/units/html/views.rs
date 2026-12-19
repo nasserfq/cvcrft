@@ -162,6 +162,10 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/shared/_logo_mark.html"),
     ),
     (
+        "shared/_flash_alert.html",
+        include_str!("../../templates/shared/_flash_alert.html"),
+    ),
+    (
         "shared/_posthog.html",
         include_str!("../../templates/shared/_posthog.html"),
     ),
@@ -666,6 +670,25 @@ pub(super) fn asset_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// shared/_flash_alert prints a redirect's alert as the partial does, and nothing without one.
+    #[test]
+    fn prints_the_flash_alert_as_the_partial_does() {
+        let views = super::super::Site::for_tests("views-not-a-secret").views;
+        let render = |alert: Option<&str>| {
+            views
+                .render(
+                    "shared/_flash_alert.html",
+                    minijinja::context! { flash_alert => alert },
+                )
+                .expect("the partial")
+        };
+        assert_eq!(render(None), "");
+        let page = render(Some("<b>No credits</b>"));
+        assert!(page.starts_with("  <div role=\"alert\" class=\"glass-soft sr-up mb-6 "));
+        assert!(page.contains("<p class=\"m-0 text-[15px] leading-relaxed\">&lt;b&gt;No credits&lt;/b&gt;</p>\n  </div>\n"));
+        assert!(page.contains("<svg"));
+    }
 
     #[test]
     fn escapes_as_erb_does() {

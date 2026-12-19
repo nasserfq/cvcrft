@@ -6,6 +6,8 @@
 //! `users` with its salt, the locale Rails would not save on the user, Coach, Seera Apply and
 //! Billing off for the user (the header's links), a host Rails prints as Rust does. Another user's
 //! résumé or none: Rails' 404 page for HTML; JSON's 404 is Rails' own JSON, so Rails answers it.
+//! With no Rails (`SEERA_ORIGINAL=none`) Rust answers those too: the header's links and credit
+//! chip (`billing::Ledger::header_balance`), and PublicExceptions' JSON 404.
 //!
 //! The page as `show` renders it after `set_resume` (the English summary in place of the summary
 //! when present): the work experiences by `start_date`, the other sections in the association's
@@ -23,6 +25,7 @@ use axum::response::Response;
 use minijinja::Value;
 use serde_json::{Map, Value as Json};
 
+use super::billing::{self, Ledger};
 use super::html::{self, Format, Site, Visit, views};
 use super::resume_edit::{self, Flag};
 use super::resumes::{self, Kind};
@@ -70,6 +73,8 @@ pub struct ResumeShow {
     /// public/404.html, Rails' answer to `RecordNotFound`.
     not_found: html::NotFoundPages,
     flags: [Flag; 3],
+    /// The wallet, for the credit chip: loaded only with no Rails behind the front door.
+    ledger: Option<Ledger>,
     importmap: String,
     sentry: Option<html::assets::Sentry>,
     /// `AtsTemplatePdfService.template_catalog`: each style's key and name, in order.
@@ -98,6 +103,9 @@ impl ResumeShow {
                 Flag::load(&var, "SEERA_APPLY"),
                 Flag::load(&var, "BILLING"),
             ],
+            ledger: super::not_found::no_original()
+                .then(|| Ledger::from_env(var).ok())
+                .flatten(),
             importmap,
             sentry: html::assets::Sentry::load(&vite, var)?,
             templates: template_catalog(root)?,
@@ -119,11 +127,16 @@ impl ResumeShow {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
+        let mut flags = [false; 3];
         if visit.format == Format::Html {
-            for flag in &self.flags {
-                if flag.off_for(&user.email) != Some(true) {
-                    return None;
-                }
+            for (on, flag) in flags.iter_mut().zip(&self.flags) {
+                *on = flag.on(&user.email)?;
+            }
+            if flags.contains(&true) && !super::not_found::no_original() {
+                return None;
+            }
+            if flags[2] && self.ledger.is_none() {
+                return None;
             }
         }
         visit.sign_in(&user.locale)?;
@@ -135,15 +148,23 @@ impl ResumeShow {
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the résumé: {why}"))
             .ok()?;
         let Some(row) = row else {
-            // PublicExceptions answers a JSON request with JSON: Rails keeps it.
-            return (visit.format == Format::Html).then(|| {
-                html::not_found(
-                    self.not_found.page(&visit),
-                    visit.head(),
-                    Some(visit.request_id()),
-                    visit.started(),
-                )
-            });
+            // PublicExceptions answers a JSON request with JSON: Rails keeps it, unless there is
+            // no Rails (`SEERA_ORIGINAL=none`).
+            if visit.format == Format::Json {
+                return super::not_found::no_original().then(|| {
+                    super::not_found::json_not_found(
+                        visit.head(),
+                        Some(visit.request_id()),
+                        visit.started(),
+                    )
+                });
+            }
+            return Some(html::not_found(
+                self.not_found.page(&visit),
+                visit.head(),
+                Some(visit.request_id()),
+                visit.started(),
+            ));
         };
         let resume = resume_fields(&row)
             .map_err(|why| eprintln!("front door: {SWITCH}: résumé {id}: {why}"))
@@ -163,6 +184,19 @@ impl ResumeShow {
             .render("resumes/show.html", visit.context(page.context))
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
             .ok()?;
+        // The layout's header asks for the balance after the view has rendered.
+        let credit_balance = match (&self.ledger, flags[2]) {
+            (Some(ledger), true) => Some(billing::delimit(i64::from(
+                ledger
+                    .header_balance(user.id)
+                    .await
+                    .map_err(|why| {
+                        eprintln!("front door: {SWITCH}: balance of user {}: {why}", user.id)
+                    })
+                    .ok()??,
+            ))),
+            _ => None,
+        };
         let sentry = self.sentry.as_ref().map(|sentry| {
             minijinja::context! {
                 dsn => sentry.dsn.clone(),
@@ -185,6 +219,9 @@ impl ResumeShow {
                     sentry => sentry,
                     user_signed_in => true,
                     user_email => user.email,
+                    coach_enabled => flags[0],
+                    jobs_enabled => flags[1],
+                    credit_balance => credit_balance,
                     logout_nav_token => visit.form_token("/auth/logout", "delete"),
                     logout_menu_token => visit.form_token("/auth/logout", "delete"),
                 }),

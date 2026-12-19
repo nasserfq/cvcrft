@@ -7,7 +7,8 @@
 //! `Visit::sign_in`), plus:
 //! - a `step` query key, which the redirect from `new` adds and nothing on the server reads;
 //! - only a user Coach and JobApplications are off for (`*_ENABLED`, `*_TESTERS`, read at start):
-//!   the header's coach and jobs links stay with Rails. Billing may be on: the header's credit chip
+//!   the header's coach and jobs links stay with Rails; with no Rails (`SEERA_ORIGINAL=none`) Rust
+//!   prints them, as shared/_site_header does. Billing may be on: the header's credit chip
 //!   (`header_credit_balance`, `billing::Ledger::header_balance`, which may grant the signup bonus
 //!   once the résumé is found) and the form's `data-billing-enabled`;
 //! - a host Rails prints as Rust does (`html::base_url`, for `og:url` and `og:image`).
@@ -141,6 +142,25 @@ impl Flag {
         }
         test_user || testers.contains(&email)
     }
+
+    /// `enabled_for?(user)`: `None` (Rails answers) where `off_for` is unsure and Rails is behind
+    /// the front door; with no Rails (`SEERA_ORIGINAL=none`), `on_for`.
+    pub fn on(&self, email: &str) -> Option<bool> {
+        match self.off_for(email) {
+            Some(off) => Some(!off),
+            None if super::not_found::no_original() => Some(self.on_for(email)),
+            None => None,
+        }
+    }
+}
+
+/// What the app layout's header reads for the user: `Coach.enabled_for?`,
+/// `JobApplications.enabled_for?` and the credit chip (`header_credit_balance` through
+/// `number_with_delimiter`, when `Billing.enabled_for?`; the form's `data-billing-enabled` too).
+pub(super) struct Header {
+    pub coach: bool,
+    pub jobs: bool,
+    pub credit_balance: Option<String>,
 }
 
 /// What new.html.erb prints of the résumé: `@resume.to_json(only: [...])`, its
@@ -149,9 +169,11 @@ pub(super) struct Page {
     pub resume_json: String,
     pub updated_at_json: String,
     pub associations: Vec<Value>,
-    /// The header's credit chip (`header_credit_balance` through `number_with_delimiter`) when
-    /// billing is on for the user (the form's `data-billing-enabled` too); `None` when off.
-    pub credit_balance: Option<String>,
+    /// The header's links and credit chip.
+    pub header: Header,
+    /// `flash[:alert]`, which shared/flash_alert prints (a flashed session is read only with no
+    /// Rails behind the front door: `Visit::read_signed_in_flashed`).
+    pub flash_alert: Option<String>,
 }
 
 pub struct ResumeEdit {
@@ -203,6 +225,7 @@ impl ResumeEdit {
         &self,
         mut visit: Visit,
         user: WardenUser,
+        flash_alert: Option<String>,
         base_url: String,
         fullpath: String,
     ) -> Option<Response> {
@@ -213,16 +236,7 @@ impl ResumeEdit {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        let [coach, seera_apply, billing] = &self.flags;
-        if coach.off_for(&user.email) != Some(true)
-            || seera_apply.off_for(&user.email) != Some(true)
-        {
-            return None;
-        }
-        let billing_on = !billing.off_for(&user.email)?;
-        if billing_on && self.ledger.is_none() {
-            return None;
-        }
+        let flags = self.flags_for(&user.email)?;
         visit.sign_in(&user.locale)?;
         let row = sqlx::query_scalar::<_, String>(RESUME_SQL)
             .bind(user.id)
@@ -261,19 +275,7 @@ impl ResumeEdit {
             ]));
         }
         // The layout's header asks for the balance after the view has rendered.
-        let credit_balance = match (&self.ledger, billing_on) {
-            (Some(ledger), true) => Some(
-                ledger
-                    .header_balance(user.id)
-                    .await
-                    .map_err(|why| {
-                        eprintln!("front door: {SWITCH}: balance of user {}: {why}", user.id)
-                    })
-                    .ok()??,
-            ),
-            _ => None,
-        };
-
+        let header = self.header(flags, user.id).await?;
         self.render(
             visit,
             user.email,
@@ -281,7 +283,8 @@ impl ResumeEdit {
                 resume_json,
                 updated_at_json,
                 associations,
-                credit_balance: credit_balance.map(|b| billing::delimit(i64::from(b))),
+                header,
+                flash_alert,
             },
             base_url,
             fullpath,
@@ -289,11 +292,42 @@ impl ResumeEdit {
         )
     }
 
-    /// Whether every feature flag the page reads is off for this email (else Rails answers).
-    pub(super) fn flags_off_for(&self, email: &str) -> bool {
-        self.flags
-            .iter()
-            .all(|flag| flag.off_for(email) == Some(true))
+    /// Coach, Seera Apply and Billing for this email, `None` when Rails should answer: Coach or
+    /// Seera Apply on (the header's links; with no Rails, Rust prints them), a flag Rust cannot
+    /// read, or billing on without the ledger.
+    pub(super) fn flags_for(&self, email: &str) -> Option<[bool; 3]> {
+        let [coach, seera_apply, billing] = &self.flags;
+        let flags = [coach.on(email)?, seera_apply.on(email)?, billing.on(email)?];
+        if (flags[0] || flags[1]) && !super::not_found::no_original() {
+            return None;
+        }
+        if flags[2] && self.ledger.is_none() {
+            return None;
+        }
+        Some(flags)
+    }
+
+    /// The header for a user with these `flags_for`: the credit chip read (and the signup bonus
+    /// granted) when billing is on. `None` when the balance cannot be read.
+    pub(super) async fn header(&self, flags: [bool; 3], user_id: i64) -> Option<Header> {
+        let [coach, jobs, billing_on] = flags;
+        let credit_balance = match (&self.ledger, billing_on) {
+            (Some(ledger), true) => Some(
+                ledger
+                    .header_balance(user_id)
+                    .await
+                    .map_err(|why| {
+                        eprintln!("front door: {SWITCH}: balance of user {user_id}: {why}")
+                    })
+                    .ok()??,
+            ),
+            _ => None,
+        };
+        Some(Header {
+            coach,
+            jobs,
+            credit_balance: credit_balance.map(|b| billing::delimit(i64::from(b))),
+        })
     }
 
     /// new.html.erb in the app layout for `page`, as `route` (the action Sentry names) renders it.
@@ -310,8 +344,11 @@ impl ResumeEdit {
             resume_json,
             updated_at_json,
             associations,
-            credit_balance,
+            header,
+            flash_alert,
         } = page;
+        // The view reads `flash` (shared/flash_alert): `commit_flash` drops what it loaded.
+        visit.sweep_flash();
         visit.print_tokens()?;
         let views = &self.site.views;
         let title = views.text(visit.locale, "resume.new_title").ok()?;
@@ -319,11 +356,12 @@ impl ResumeEdit {
             .render(
                 "resumes/new.html",
                 visit.context(minijinja::context! {
-                    billing_enabled => credit_balance.is_some(),
+                    billing_enabled => header.credit_balance.is_some(),
                     resume_form_tag => Value::from_safe_string(self.resume_form.html.clone()),
                     resume_json => Value::from_safe_string(resume_json),
                     updated_at_json => Value::from_safe_string(updated_at_json),
                     associations => associations,
+                    flash_alert => flash_alert,
                 }),
             )
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
@@ -350,7 +388,9 @@ impl ResumeEdit {
                     sentry => sentry,
                     user_signed_in => true,
                     user_email => user_email,
-                    credit_balance => credit_balance,
+                    coach_enabled => header.coach,
+                    jobs_enabled => header.jobs,
+                    credit_balance => header.credit_balance,
                     logout_nav_token => visit.form_token("/auth/logout", "delete"),
                     logout_menu_token => visit.form_token("/auth/logout", "delete"),
                 }),
@@ -373,11 +413,14 @@ pub async fn serve(
     req: Request,
 ) -> Response {
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    let read = Visit::read_signed_in_with(&req, edit.site.keys(), &HARMLESS_QUERY);
+    let read = Visit::read_signed_in_flashed(&req, edit.site.keys(), &HARMLESS_QUERY);
     let base_url = html::base_url(req.headers());
-    if let (Some((visit, user)), Some(base_url)) = (read, base_url) {
+    if let (Some((visit, user, flash)), Some(base_url)) = (read, base_url) {
         let fullpath = original_fullpath(req.uri());
-        if let Some(response) = edit.answer(visit, user, base_url, fullpath).await {
+        if let Some(response) = edit
+            .answer(visit, user, flash.alert, base_url, fullpath)
+            .await
+        {
             return response;
         }
     }

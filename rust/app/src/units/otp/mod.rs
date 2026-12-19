@@ -40,8 +40,9 @@ const MAX_BODY: usize = 4096;
 const RAILS_ENV: &str = "production";
 
 /// The flash texts the two actions set, read at start for both locales.
-const TEXTS: [&str; 10] = [
+const TEXTS: [&str; 11] = [
     "ux_i18n.auth.too_many_attempts",
+    "ux_i18n.auth.page_expired",
     "ux_i18n.auth.code_recently_sent",
     "ux_i18n.auth.invalid_email",
     "pdpl_consent.required",
@@ -118,6 +119,32 @@ impl Otp {
         )
     }
 
+    /// AuthController's `rescue_from ActionController::InvalidAuthenticityToken` (a login page
+    /// left open, its form token stale), with no Rails behind the front door: the "page expired"
+    /// alert and `/login`, in `extract_locale`'s language, no locale cookie (`switch_locale` has
+    /// not run). `None` for a post that passes the check or that Rust does not read.
+    pub(crate) fn page_expired(
+        &self,
+        req: &Request,
+        body: &[u8],
+        path: &str,
+        fields: &[&'static str],
+    ) -> Option<Response> {
+        if !crate::units::not_found::no_original() {
+            return None;
+        }
+        let (mut visit, base) = Posted::forgery(
+            req,
+            body,
+            path,
+            fields,
+            &self.site,
+            Visit::read_anonymous_form,
+        )?;
+        visit.without_locale_cookie();
+        self.redirect(visit, &base, "alert", "ux_i18n.auth.page_expired", "/login")
+    }
+
     /// `flash[kind] = t(key)`, then `redirect_to` `path` on the request's host.
     fn redirect(
         &self,
@@ -146,6 +173,10 @@ pub(crate) fn privacy_policy_version(root: &Path) -> Result<String, String> {
         })
         .ok_or_else(|| format!("{}: no VERSION = \"...\"", path.display()))
 }
+
+/// Why `Posted::read_checked` does not read a post: the forgery check refuses it (the visit and
+/// `request.base_url`), or `None`, Rust does not read it as Rails does.
+type Refused = Option<Box<(Visit, String)>>;
 
 /// A POST of one of the login forms as Rails reads it, checked as far as Rails would before the
 /// action: the visit, the form's fields, the request's base URL and `request.remote_ip`.
@@ -181,6 +212,49 @@ impl Posted {
         site: &Site,
         read_visit: fn(&Request, &Keys) -> Option<Visit>,
     ) -> Option<Self> {
+        Self::read_checked(req, body, path, fields, site, read_visit).ok()
+    }
+
+    /// A post the forgery check refuses (`ActionController::InvalidAuthenticityToken`), as far as
+    /// Rust reads it as Rails does: the visit, its CSRF token made and stored when the session has
+    /// none (`real_csrf_token`, as the check does), and `request.base_url`. `None` for a post that
+    /// passes the check, or one Rust does not read.
+    pub(crate) fn forgery(
+        req: &Request,
+        body: &[u8],
+        path: &str,
+        fields: &[&'static str],
+        site: &Site,
+        read_visit: fn(&Request, &Keys) -> Option<Visit>,
+    ) -> Option<(Visit, String)> {
+        let (mut visit, base) = *Self::read_checked(req, body, path, fields, site, read_visit)
+            .err()
+            .flatten()?;
+        visit.print_tokens()?;
+        Some((visit, base))
+    }
+
+    /// `read_with`, telling a forgery (`Err(Some(..))`: the visit and base URL) from a post Rust
+    /// does not read (`Err(None)`).
+    fn read_checked(
+        req: &Request,
+        body: &[u8],
+        path: &str,
+        fields: &[&'static str],
+        site: &Site,
+        read_visit: fn(&Request, &Keys) -> Option<Visit>,
+    ) -> Result<Self, Refused> {
+        Self::read_steps(req, body, path, fields, site, read_visit).unwrap_or(Err(None))
+    }
+
+    fn read_steps(
+        req: &Request,
+        body: &[u8],
+        path: &str,
+        fields: &[&'static str],
+        site: &Site,
+        read_visit: fn(&Request, &Keys) -> Option<Visit>,
+    ) -> Option<Result<Self, Refused>> {
         let headers = req.headers();
         if req.uri().path() != path || headers.contains_key("x-http-method-override") {
             return None;
@@ -211,7 +285,7 @@ impl Posted {
         )
         .ok()?;
         if !verified {
-            return None;
+            return Some(Err(Some(Box::new((visit, base)))));
         }
         let peer = req
             .extensions()
@@ -226,13 +300,13 @@ impl Posted {
             base_url: &base,
             peer,
         });
-        Some(Self {
+        Some(Ok(Self {
             visit,
             form,
             base,
             remote_ip,
             analytics,
-        })
+        }))
     }
 
     /// `params[name]`: `None` when the form has no such field.

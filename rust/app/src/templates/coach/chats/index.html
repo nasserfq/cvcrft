@@ -1,6 +1,6 @@
 {#
-  packs/coach/app/views/coach/chats/index.html.erb for a signed-in user Coach is on for. Rust serves
-  no flashed session, so the alert prints nothing (the blank line stays). The paths are
+  packs/coach/app/views/coach/chats/index.html.erb for a signed-in user Coach is on for. flash_alert
+  is set only with no Rails behind the front door (Visit::read_signed_in_flashed). The paths are
   Coach::Chat::PATHS, unrolled: `(i * 0.08).round(2)` is 0.0 and 0.08. The import icon is not
   html_safe in the view, so it prints escaped, as Rails prints it. resume_options is
   ResumeBuilder::PublicApi.list (newest first) as `f.select` prints its options (none: no picker); scratch_token and
@@ -9,6 +9,9 @@
 
 <div dir="{{ dir }}" class="sr-page relative leading-relaxed">
   <div class="relative mx-auto max-w-[1040px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
+{% if flash_alert %}
+      <p class="glass-soft sr-up m-0 rounded-2xl px-5 py-4 text-[15px]" style="color: var(--sr-warn)" role="alert">{{ flash_alert }}</p>
+{% endif %}
 
     <section class="glass sr-box sr-rv p-7 sm:p-10 flex flex-col gap-3">
       <h1 class="m-0 font-semibold" style="font-size: clamp(30px, 4vw, 44px); line-height: 1.2; letter-spacing: -0.02em">{{ t('coach.title') }}</h1>

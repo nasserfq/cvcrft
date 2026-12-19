@@ -14,7 +14,8 @@
 //! (`linkedin_import_for_edit`: its own, or for a LinkedIn CV the user's newest completed one)
 //! or to itself.
 //!
-//! Rails keeps: what `units::app_page` and `html::Visit` leave to it (signed out, a flash, other
+//! Rails keeps: what `units::app_page` and `html::Visit` leave to it (signed out, a flash unless
+//! there is no Rails, `Visit::read_signed_in_flashed`, other
 //! query keys, browsers, Billing on), drafts the deduplicator could group, two rows of a list
 //! made at the same instant (their order is the database's), a CV with two LinkedIn imports, a
 //! `draft_data` that is not an object, a step that is not an integer, and a `saved_at` that is not
@@ -94,25 +95,33 @@ type GenerationRow = (
 
 /// The page, or Rails' answer when Rust leaves the request to it.
 pub async fn serve(page: &AppPage, req: Request, next: Next) -> Response {
-    if let Some((visit, user, base_url, fullpath)) = read(page, &req)
-        && let Some(response) = answer(page, visit, user, base_url, fullpath).await
+    if let Some((visit, user, flash_alert, base_url, fullpath)) = read(page, &req)
+        && let Some(response) = answer(page, visit, user, flash_alert, base_url, fullpath).await
     {
         return response;
     }
     next.run(req).await
 }
 
-fn read(
-    page: &AppPage,
-    req: &Request,
-) -> Option<(Visit, crate::rails_session::WardenUser, String, String)> {
+/// The visit, its user, `flash[:alert]` (a flashed session only with no Rails behind the front
+/// door), `request.base_url` and the full path.
+type Read = (
+    Visit,
+    crate::rails_session::WardenUser,
+    Option<String>,
+    String,
+    String,
+);
+
+fn read(page: &AppPage, req: &Request) -> Option<Read> {
     if req.method() != Method::GET && req.method() != Method::HEAD {
         return None;
     }
-    let (visit, user) = Visit::read_signed_in(req, page.site.keys())?;
+    let (visit, user, flash) = Visit::read_signed_in_flashed(req, page.site.keys(), &[])?;
     Some((
         visit,
         user,
+        flash.alert,
         html::base_url(req.headers())?,
         app_page::original_fullpath(req.uri()),
     ))
@@ -122,6 +131,7 @@ async fn answer(
     page: &AppPage,
     mut visit: Visit,
     user: crate::rails_session::WardenUser,
+    flash_alert: Option<String>,
     base_url: String,
     fullpath: String,
 ) -> Option<Response> {
@@ -294,6 +304,8 @@ async fn answer(
     .filter(|(_, _, size)| *size > 0)
     .map(|(key, label, size)| minijinja::context! { key, label, size })
     .collect();
+    // The view reads `flash` (shared/flash_alert): `commit_flash` drops what it loaded.
+    visit.sweep_flash();
     visit.print_tokens()?;
     let content = views
         .render(
@@ -305,6 +317,7 @@ async fn answer(
                 drafts,
                 resumes,
                 generations,
+                flash_alert,
             }),
         )
         .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))

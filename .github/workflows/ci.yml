@@ -375,6 +375,10 @@ jobs:
                -e AI_PROVIDER=bedrock -e AWS_REGION=us-east-1 -e AWS_ACCESS_KEY_ID=ci-only -e AWS_SECRET_ACCESS_KEY=ci-only
                -e AWS_SES_ACCESS_KEY_ID=ci-only -e AWS_SES_SECRET_ACCESS_KEY=ci-only -e AWS_SES_FROM_EMAIL=ci@example.invalid
                -e AWS_SES_REGION=us-east-1)
+          # The test login the E2E step below signs in with (the account is made on first sign-in).
+          token="ci-only-$(openssl rand -hex 24)"
+          echo "TEST_LOGIN_TOKEN=$token" >> "$GITHUB_ENV"
+          env+=(-e TEST_LOGIN_TOKEN="$token" -e TEST_USER_EMAIL=e2e@example.com)
           # The web role: the image's default command, as config/deploy.yml runs it.
           docker run -d --name web --network host "${env[@]}" -e HTTP_PORT=8080 seera:no-ruby
           for i in $(seq 1 90); do
@@ -422,6 +426,50 @@ jobs:
           docker logs worker 2>&1
           if docker logs web 2>&1 | grep -E 'front door: .* off:'; then exit 1; fi
           if docker logs worker 2>&1 | grep -E 'worker: .* off:'; then exit 1; fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install Playwright and Chromium
+        working-directory: e2e
+        run: |
+          npm install --no-package-lock --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      # e2e/live.mjs, the live site's check, against the container without Ruby: all 15 steps
+      # (sign in at /test-login, the builder, autosave, the PDF, credits, coach, profile, delete,
+      # sign out) must pass with no Rails behind the front door. e2e/https-proxy.mjs stands in for
+      # kamal-proxy: HTTPS (the forgery check compares the Origin with https://<host>) and an
+      # IPv6 edge address in X-Forwarded-For, as production receives it.
+      - name: E2E without Ruby
+        working-directory: e2e
+        shell: bash
+        run: |
+          set -euo pipefail
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/e2e-key.pem -out /tmp/e2e-cert.pem -days 1 -subj /CN=localhost 2> /dev/null
+          TLS_CERT=/tmp/e2e-cert.pem TLS_KEY=/tmp/e2e-key.pem LISTEN_PORT=8443 TARGET=http://127.0.0.1:8080 \
+            EDGE_ADDRESS=2a06:98c0:3600::103 node https-proxy.mjs > /tmp/https-proxy.log 2>&1 &
+          for i in $(seq 1 30); do curl -fksS -o /dev/null https://localhost:8443/up && break; sleep 1; done
+          status=0
+          E2E_BASE_URL=https://localhost:8443 E2E_IGNORE_HTTPS_ERRORS=1 node live.mjs || status=$?
+          # Nothing went to the missing Rails: no 503 hand-off on the way.
+          if docker logs web 2>&1 | grep -E 'front door: fallback .*status=503'; then status=1; fi
+          [ "$status" = 0 ] || { docker logs web 2>&1 | tail -200; cat /tmp/https-proxy.log; exit 1; }
+
+      - name: Upload the E2E screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-no-ruby
+          path: e2e/artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stop the web and worker roles
+        shell: bash
+        run: |
+          set -euo pipefail
           start=$(date +%s); docker stop web worker > /dev/null; echo "stopped in $(( $(date +%s) - start ))s"
           for name in web worker; do
             [ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" != 137 ] || { echo "$name killed, not stopped"; docker logs "$name"; exit 1; }

@@ -9,7 +9,8 @@
 //!   [:pdf_url])` merged with `is_cv_builder: true` (no `set_resume`: the summary as stored). The
 //!   HTML page stays with Rails.
 //! - new: the user's one draft, when it is an `empty_starter_draft?`, gets the redirect to the
-//!   builder at its step (`flash.keep` keeps nothing: Rust serves no session with a flash).
+//!   builder at its step (`flash.keep`: a flash, read only with no Rails behind the front door,
+//!   stays in the session as it came).
 //!   Otherwise a draft is created (`is_draft: true`, the email's local part as the name, the email,
 //!   the columns' defaults, `created_at` = `updated_at`) and new.html.erb rendered for it, as the
 //!   edit page renders (`units::resume_edit`), from the attributes in memory. The page is rendered
@@ -105,9 +106,10 @@ impl ResumeIndex {
         site: Arc<Site>,
         db: PgUsers,
         writer: PgPool,
+        ledger: Option<super::billing::Ledger>,
         vars: &[(String, String)],
     ) -> Result<Self, String> {
-        let edit = ResumeEdit::load(root, site.clone(), db.clone(), None, vars)?;
+        let edit = ResumeEdit::load(root, site.clone(), db.clone(), ledger, vars)?;
         Ok(Self {
             site,
             db,
@@ -121,6 +123,7 @@ impl ResumeIndex {
         mut visit: Visit,
         user: WardenUser,
         new: bool,
+        flash_alert: Option<String>,
         base_url: String,
         fullpath: String,
     ) -> Option<Response> {
@@ -130,9 +133,16 @@ impl ResumeIndex {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
-        if new && !self.edit.flags_off_for(&user.email) {
-            return None;
-        }
+        let flags = if new {
+            let flags = self.edit.flags_for(&user.email)?;
+            // Billing's credit chip on the new page: Rails' while it is behind the front door.
+            if flags[2] && !super::not_found::no_original() {
+                return None;
+            }
+            Some(flags)
+        } else {
+            None
+        };
         visit.sign_in(&user.locale)?;
         let drafts = sqlx::query_as::<_, Draft>(DRAFTS_SQL)
             .bind(user.id)
@@ -161,7 +171,9 @@ impl ResumeIndex {
             let location = format!("{base_url}/resumes/{}/edit?step={step}", draft.0);
             return visit.redirect(&self.site, &location);
         }
-        self.create(visit, user.id, user.email, base_url, fullpath)
+        let header = self.edit.header(flags?, user.id).await?;
+        let page = (header, flash_alert);
+        self.create(visit, user.id, user.email, page, base_url, fullpath)
             .await
     }
 
@@ -171,6 +183,7 @@ impl ResumeIndex {
         visit: Visit,
         user_id: i64,
         email: String,
+        (header, flash_alert): (resume_edit::Header, Option<String>),
         base_url: String,
         fullpath: String,
     ) -> Option<Response> {
@@ -196,7 +209,8 @@ impl ResumeIndex {
             resume_json: new_resume_json(id, &name, &email),
             updated_at_json: rails_session::as_json_encode(&Json::String(now.iso8601(6))),
             associations: Vec::new(),
-            credit_balance: None,
+            header,
+            flash_alert,
         };
         let response = self.edit.render(
             visit,
@@ -408,23 +422,29 @@ pub async fn serve(
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
     let read = match path {
         "/resumes/new" if req.method() == Method::GET => {
-            Visit::read_signed_in(&req, keys).map(|read| (true, read))
+            Visit::read_signed_in_flashed(&req, keys, &[])
+                .map(|(visit, user, flash)| (true, (visit, user), flash.alert))
         }
-        "/resumes" => Visit::read_signed_in_json(&req, keys, false).map(|read| (false, read)),
-        "/resumes.json" => Visit::read_signed_in_json(&req, keys, true).map(|read| (false, read)),
+        "/resumes" => Visit::read_signed_in_json(&req, keys, false).map(|read| (false, read, None)),
+        "/resumes.json" => {
+            Visit::read_signed_in_json(&req, keys, true).map(|read| (false, read, None))
+        }
         _ => return original::fallback("resume_index", "other-route", State(original), req).await,
     };
     // `respond_to` lists `format.html` first: `*/*` is the HTML list, which Rails answers.
-    let read = read.map(|(new, (mut visit, user))| {
+    let read = read.map(|(new, (mut visit, user), flash_alert)| {
         visit.html_first();
-        (new, (visit, user))
+        (new, (visit, user), flash_alert)
     });
     let base_url = html::base_url(req.headers());
-    if let (Some((new, (visit, user))), Some(base_url)) = (read, base_url)
+    if let (Some((new, (visit, user), flash_alert)), Some(base_url)) = (read, base_url)
         && (new || visit.format == Format::Json)
     {
         let fullpath = resume_edit::original_fullpath(req.uri());
-        if let Some(response) = index.answer(visit, user, new, base_url, fullpath).await {
+        if let Some(response) = index
+            .answer(visit, user, new, flash_alert, base_url, fullpath)
+            .await
+        {
             return response;
         }
     }

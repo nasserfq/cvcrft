@@ -1,6 +1,6 @@
 {#
-  packs/accounts/app/views/profiles/show.html.erb, for a visit with no flash (a flashed session
-  stays with Rails), with shared/_confirm_dialog.html.erb. From units/account/profile: initial,
+  packs/accounts/app/views/profiles/show.html.erb (flash_notice and flash_alert are set only with
+  no Rails behind the front door; a flashed session stays with Rails otherwise), with shared/_confirm_dialog.html.erb. From units/account/profile: initial,
   words (the display name's words), email, member_since (`created_at.strftime("%B %Y")`),
   billing_balance (set when billing is on), stats (the four counts), resumes and drafts (id, name,
   email, date, token), coupon_token, coupon_placeholder, credit_cards (title, icon, rows of label,
@@ -71,6 +71,22 @@
 </a>      </div>
     </header>
 
+{% if flash_notice or flash_alert %}
+      <div class="flex flex-col gap-3">
+{% if flash_notice %}
+          <div role="status" class="glass-soft sr-up flex items-start gap-3 rounded-2xl px-4 py-3.5" style="animation-delay: .55s; border-color: color-mix(in srgb, var(--sr-ok) 40%, transparent); background: color-mix(in srgb, var(--sr-ok) 10%, transparent)">
+            <span style="color: var(--sr-ok)">{{ svg("check", 20) }}</span>
+            <p class="m-0 text-[15px]">{{ flash_notice }}</p>
+          </div>
+{% endif %}
+{% if flash_alert %}
+          <div role="alert" class="glass-soft sr-up flex items-start gap-3 rounded-2xl px-4 py-3.5" style="animation-delay: .55s; border-color: color-mix(in srgb, var(--sr-warn) 45%, transparent); background: color-mix(in srgb, var(--sr-warn) 10%, transparent)">
+            <span style="color: var(--sr-warn)">{{ svg("warning", 20) }}</span>
+            <p class="m-0 text-[15px]">{{ flash_alert }}</p>
+          </div>
+{% endif %}
+      </div>
+{% endif %}
 
     <!-- Stats -->
     <div class="sr-up grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" style="animation-delay: .6s">

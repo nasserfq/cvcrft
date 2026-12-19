@@ -14,6 +14,8 @@
 //! links are not ported), HTML, browsers `allow_browser` lets through. Rails keeps visitors who
 //! gave analytics consent (`track_event("profile_viewed")` sends PostHog an event) and
 //! generations whose metadata is not a JSON object (Rails' `without_pdf_data` or `dig` fails).
+//! With no Rails (`SEERA_ORIGINAL=none`) Rust also prints the header's Coach and Seera Apply links
+//! and sends `profile_viewed` through `effects::posthog`.
 
 use std::sync::Arc;
 
@@ -24,6 +26,7 @@ use serde_json::Value as Json;
 
 use super::Account;
 use super::usage::Usage;
+use crate::effects::posthog::{Analytics, RequestFacts};
 use crate::original::{self, Original};
 use crate::rails_session::{WardenUser, request_cookie};
 use crate::units::billing;
@@ -78,24 +81,45 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
-    let read = Visit::read_signed_in(&req, account.site.keys());
+    let read = Visit::read_signed_in_flashed(&req, account.site.keys(), &[]);
     let base_url = html::base_url(req.headers());
     let consent =
         request_cookie(req.headers(), "analytics_consent").is_some_and(|v| v == "granted");
-    if !consent
-        && let (Some((visit, user)), Some(base_url)) = (read, base_url)
+    // With no Rails, `track_event("profile_viewed")` goes through `effects::posthog`.
+    let analytics = match (consent, &base_url) {
+        (false, _) => Some(Analytics::Off),
+        (true, Some(base_url)) if super::super::not_found::no_original() => {
+            let analytics = Analytics::read(&RequestFacts {
+                headers: req.headers(),
+                method: req.method().as_str(),
+                path: req.uri().path(),
+                query: req.uri().query(),
+                base_url,
+                peer: req
+                    .extensions()
+                    .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+                    .map(|info| info.0.ip()),
+            });
+            (!analytics.unknown()).then_some(analytics)
+        }
+        (true, _) => None,
+    };
+    if let (Some(analytics), Some((visit, user, flash)), Some(base_url)) =
+        (analytics, read, base_url)
         && let Some(response) = answer(
             &account,
             visit,
             user,
+            flash,
             base_url,
             original_fullpath(req.uri()),
+            &analytics,
         )
         .await
     {
         return response;
     }
-    original::proxy(State(original), req).await
+    original::fallback("profile", "declined", State(original), req).await
 }
 
 /// Ruby's `blank?` for a string: empty or only whitespace.
@@ -165,8 +189,10 @@ async fn answer(
     account: &Account,
     mut visit: Visit,
     user: WardenUser,
+    flash: html::Flash,
     base_url: String,
     fullpath: String,
+    analytics: &Analytics,
 ) -> Option<Response> {
     if visit.path != PATH {
         return None;
@@ -180,7 +206,8 @@ async fn answer(
         .ok()??;
     let [coach, seera_apply, _] = &account.flags;
     let billing_on = account.billing_on(&user.email)?;
-    if coach.off_for(&user.email) != Some(true) || seera_apply.off_for(&user.email) != Some(true) {
+    let (coach_on, jobs_on) = (coach.on(&user.email)?, seera_apply.on(&user.email)?);
+    if (coach_on || jobs_on) && !super::super::not_found::no_original() {
         return None;
     }
     visit.sign_in(&user.locale)?;
@@ -350,6 +377,8 @@ async fn answer(
         minijinja::context! { value => usage.translations, label => "profile.ai_translations", icon => "translate" },
     ];
 
+    // The view reads `flash`: `commit_flash` drops what the request loaded.
+    visit.sweep_flash();
     visit.print_tokens()?;
     let coupon_token = visit.form_token("/profile/redeem_coupon", "post")?;
     let delete_token = visit.form_token(PATH, "delete")?;
@@ -372,6 +401,8 @@ async fn answer(
                 credit_note => credit_note,
                 generations => generation_items,
                 delete_token => delete_token,
+                flash_notice => flash.notice,
+                flash_alert => flash.alert,
             }),
         )
         .map_err(|why| log("rendering", why))
@@ -399,6 +430,8 @@ async fn answer(
                 sentry => sentry,
                 user_signed_in => true,
                 user_email => user.email,
+                coach_enabled => coach_on,
+                jobs_enabled => jobs_on,
                 credit_balance => balance.map(|b| billing::delimit(i64::from(b))),
                 logout_nav_token => visit.form_token("/auth/logout", "delete"),
                 logout_menu_token => visit.form_token("/auth/logout", "delete"),
@@ -411,7 +444,18 @@ async fn answer(
         links.push(&sentry.monitoring.link);
     }
     let link = html::preload_links(&links);
-    visit.respond_with_links(&account.site, body, link)
+    let response = visit.respond_with_links(&account.site, body, link)?;
+    analytics.track(
+        user.id,
+        "profile_viewed",
+        serde_json::json!({
+            "total_resumes": resumes.len(),
+            "total_drafts": drafts.len(),
+            "total_cv_generations": generations_count,
+            "job_based_remaining": usage.remaining_job_based(),
+        }),
+    );
+    Some(response)
 }
 
 #[cfg(test)]

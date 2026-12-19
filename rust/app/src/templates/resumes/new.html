@@ -4,7 +4,7 @@
   title, body_class and ambient_scrolls are its content_for values, set by units/resume_edit for
   the layout. resume_json and each association's JSON come from units/resume_edit, encoded as
   `to_json` encodes them; resume_form_tag is `vite_javascript_tag 'entrypoints/resume_form.jsx'`.
-  shared/flash_alert prints nothing: Rust serves no flashed session.
+  shared/flash_alert prints flash_alert (only with no Rails behind the front door).
 #}
 {# The multi-step form grows long: the wrapper rises without sr-fadeUp's blur so it paints fast on phones. #}
 <div dir="{{ dir }}" class="sr-page relative overflow-clip leading-relaxed text-mist" style="animation-name: sr-riseUp">
@@ -16,7 +16,7 @@
         {%+ for word in words %}<span class="sr-w{{ ' text-primary' if loop.last and words | length > 1 else '' }}" style="--i: {{ loop.index0 }}">{{ word }} </span>{% endfor +%}
       </h1>
       <p class="sr-fade m-0 text-[17px] sm:text-[19px] font-light max-w-[60ch] text-mist/70" style="--sr-fd: .5s">{{ t('resume.new_description') }}</p>
-      <div class="w-full max-w-2xl text-start"></div>
+      <div class="w-full max-w-2xl text-start">{% include "shared/_flash_alert.html" %}</div>
     </header>
 
     <!-- Form Container: no transform here, so the form's fixed-position modals stay pinned to the viewport. -->

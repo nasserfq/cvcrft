@@ -8,6 +8,10 @@
 //! other query keys; remember-me; other methods; browsers `allow_browser` refuses) and any page
 //! that fails to render. Rust writes nothing but the cookies: the code itself is sent and checked
 //! by Rails (`send_otp`, `verify_otp`).
+//!
+//! With no Rails (`SEERA_ORIGINAL=none`), a signed-in visitor Warden finds gets
+//! `redirect_if_authenticated`'s redirect: `params[:return_to].presence ||
+//! session.delete(:user_return_to)` when `safe_return_to` takes it, else `/`.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -17,8 +21,10 @@ use axum::response::Response;
 use minijinja::Value;
 
 use super::html::views::html_escape;
-use super::html::{Site, Visit};
+use super::html::{self, Site, Visit};
+use super::otp::verify::safe_return_to;
 use crate::original::{self, Original};
+use crate::rails_session::PgUsers;
 
 /// Kill switch: `RUST_ANYTHING_UNIT_LOGIN=original` leaves `/login` to Rails.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_LOGIN";
@@ -69,6 +75,8 @@ pub struct Login {
     /// `SocialAuth.providers`: the providers whose variables are all set, read at start as Rails
     /// reads them at boot.
     providers: Vec<Provider>,
+    /// The users, for `redirect_if_authenticated`: only with no Rails behind the front door.
+    users: Option<PgUsers>,
 }
 
 impl Login {
@@ -93,7 +101,12 @@ impl Login {
                 providers.push(Provider { name, short, logo });
             }
         }
-        Ok(Self { site, providers })
+        let users = super::not_found::no_original().then(PgUsers::from_env);
+        Ok(Self {
+            site,
+            providers,
+            users,
+        })
     }
 
     /// The page, or `None` when Rails should answer.
@@ -178,9 +191,73 @@ pub fn render_for_fixtures(
 }
 
 pub async fn serve(login: Arc<Login>, State(original): State<Original>, req: Request) -> Response {
-    match login.answer(&req) {
-        Some(response) => response,
-        None => original::fallback("login", "declined", State(original), req).await,
+    if let Some(response) = login.answer(&req) {
+        return response;
+    }
+    if let Some(read) = login.read_signed_in(&req)
+        && let Some(response) = login.redirect_signed_in(read).await
+    {
+        return response;
+    }
+    original::fallback("login", "declined", State(original), req).await
+}
+
+impl Login {
+    /// A signed-in visitor (a flash in the session too: the redirect does not read it), with no
+    /// Rails behind the front door: the visit, its user, the return path `redirect_if_authenticated`
+    /// takes (`params[:return_to].presence || session.delete(:user_return_to)`) and
+    /// `request.base_url`.
+    fn read_signed_in(
+        &self,
+        req: &Request,
+    ) -> Option<(
+        Visit,
+        crate::rails_session::WardenUser,
+        Option<String>,
+        String,
+    )> {
+        self.users.as_ref()?;
+        if req.uri().path() != PATH {
+            return None;
+        }
+        let (mut visit, user, _) = Visit::read_signed_in_flashed(req, self.site.keys(), &PARAMS)?;
+        let param = visit
+            .param("return_to")
+            .flatten()
+            .filter(|text| !ruby_blank(text))
+            .map(str::to_string);
+        let return_to = match param {
+            Some(path) => Some(path),
+            None => match visit.take("user_return_to") {
+                None => None,
+                Some(serde_json::Value::String(path)) => Some(path),
+                Some(_) => return None,
+            },
+        };
+        Some((visit, user, return_to, html::base_url(req.headers())?))
+    }
+
+    /// `redirect_if_authenticated`, after `switch_locale`: `redirect_to safe_return_to(return_to)
+    /// || root_path`. `None` when Warden would not find the user (Rails would show the page).
+    async fn redirect_signed_in(
+        &self,
+        (mut visit, user, return_to, base): (
+            Visit,
+            crate::rails_session::WardenUser,
+            Option<String>,
+            String,
+        ),
+    ) -> Option<Response> {
+        let user = self
+            .users
+            .as_ref()?
+            .session_user(&user)
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
+            .ok()??;
+        visit.sign_in(&user.locale)?;
+        let path = return_to.as_deref().and_then(safe_return_to).unwrap_or("/");
+        visit.redirect(&self.site, &format!("{base}{path}"))
     }
 }
 

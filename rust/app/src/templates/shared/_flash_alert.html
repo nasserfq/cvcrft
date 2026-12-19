@@ -1,0 +1,11 @@
+{#
+  app/views/shared/_flash_alert.html.erb: a redirect's alert (flash_alert: flash[:alert] when
+  present). Set only with no Rails behind the front door (Visit::read_signed_in_flashed); empty
+  otherwise, as for a session without a flash.
+#}
+{% if flash_alert %}
+  <div role="alert" class="glass-soft sr-up mb-6 flex items-start gap-3 rounded-2xl px-4 py-3" style="border-color: color-mix(in srgb, var(--sr-warn) 40%, transparent); background: color-mix(in srgb, var(--sr-warn) 10%, transparent); color: var(--sr-ink)">
+    {{ seera_icon("solar:info-circle-linear", width=22, class="shrink-0", style="color: var(--sr-warn)") }}
+    <p class="m-0 text-[15px] leading-relaxed">{{ flash_alert }}</p>
+  </div>
+{% endif %}

@@ -232,14 +232,19 @@ fn skill_details(
 }
 
 /// The educations ResumePdfService falls back on when the résumé has none: the draft's
-/// `education` list, each entry's keys as the builder may name them.
+/// `education` list, each entry's keys as the builder may name them. `Array(raw_edu)` of anything
+/// but a list: one entry for a string (the builder saves its lists as JSON text), number or
+/// `true`, one per pair for an object (`Hash#to_a`); none of them a Hash, so each is empty.
 fn draft_educations(draft: &Json) -> Result<Vec<Education>, LoadError> {
     let list = match draft {
         Json::Null => return Ok(Vec::new()),
         Json::Object(fields) => match fields.get("education") {
             None | Some(Json::Null) | Some(Json::Bool(false)) => return Ok(Vec::new()),
             Some(Json::Array(items)) => items,
-            Some(_) => return Err(unsupported("a draft education that is not a list")),
+            Some(Json::Object(pairs)) => return Ok(vec![Education::default(); pairs.len()]),
+            Some(Json::String(_) | Json::Number(_) | Json::Bool(true)) => {
+                return Ok(vec![Education::default()]);
+            }
         },
         _ => return Err(unsupported("draft_data that is not an object")),
     };
@@ -274,6 +279,25 @@ fn draft_educations(draft: &Json) -> Result<Vec<Education>, LoadError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_draft_education_as_array_does() {
+        let count = |education: Json| {
+            draft_educations(&serde_json::json!({ "education": education }))
+                .map(|list| list.len())
+                .ok()
+        };
+        // The builder's autosave stores the list as JSON text: `Array(text)` is one entry.
+        assert_eq!(count(Json::String("[{\"degree\":\"\"}]".into())), Some(1));
+        assert_eq!(count(Json::String(String::new())), Some(1));
+        assert_eq!(count(serde_json::json!(3)), Some(1));
+        assert_eq!(count(Json::Bool(true)), Some(1));
+        assert_eq!(count(Json::Bool(false)), Some(0));
+        assert_eq!(count(serde_json::json!({"a": 1, "b": 2})), Some(2));
+        assert_eq!(count(serde_json::json!([{"degree": "BSc"}, "x"])), Some(2));
+        let entry = draft_educations(&serde_json::json!({"education": "[]"})).ok();
+        assert!(entry.is_some_and(|list| list[0].degree.is_none()));
+    }
 
     #[test]
     fn prints_skill_names_as_ruby() {

@@ -10,8 +10,8 @@
 //!
 //! Who Rust serves is who the résumé edit page serves (`units::resume_edit`): a readable signed-in
 //! session without a flash (the page prints `flash[:notice]` and `[:alert]`, which `complete` and
-//! `purchase` leave), the user's saved locale, Coach and Seera Apply off for the user (their header
-//! links are not ported), no query but the harmless keys, HTML, browsers `allow_browser` lets
+//! `purchase` leave; with no Rails, `SEERA_ORIGINAL=none`, Rust prints them too), the user's saved locale, Coach and Seera Apply off for the user (their header
+//! links are left to Rails; with no Rails, `SEERA_ORIGINAL=none`, Rust prints them), no query but the harmless keys, HTML, browsers `allow_browser` lets
 //! through. Signed-out visits get Rails' redirect to the login page.
 
 use std::path::Path;
@@ -81,6 +81,7 @@ impl Credits {
         &self,
         mut visit: Visit,
         user: WardenUser,
+        flash: html::Flash,
         base_url: String,
         fullpath: String,
     ) -> Option<Response> {
@@ -94,7 +95,7 @@ impl Credits {
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
         let [coach, seera_apply, billing] = &self.flags;
-        let billing_off = billing.off_for(&user.email)?;
+        let billing_off = !billing.on(&user.email)?;
         visit.sign_in(&user.locale)?;
         if billing_off {
             return Some(html::not_found(
@@ -104,9 +105,8 @@ impl Credits {
                 visit.started(),
             ));
         }
-        if coach.off_for(&user.email) != Some(true)
-            || seera_apply.off_for(&user.email) != Some(true)
-        {
+        let (coach_on, jobs_on) = (coach.on(&user.email)?, seera_apply.on(&user.email)?);
+        if (coach_on || jobs_on) && !super::not_found::no_original() {
             return None;
         }
         let balance = self
@@ -136,6 +136,8 @@ impl Credits {
             });
         }
 
+        // The view reads `flash`: `commit_flash` drops what the request loaded.
+        visit.sweep_flash();
         visit.print_tokens()?;
         let purchase_token = visit.form_token("/credits/purchase", "post")?;
         let packs: Vec<Value> = PACKS
@@ -162,6 +164,8 @@ impl Credits {
                     packs => packs,
                     entries => entries,
                     signup_bonus => self.ledger.signup_bonus,
+                    flash_notice => flash.notice,
+                    flash_alert => flash.alert,
                 }),
             )
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
@@ -188,6 +192,8 @@ impl Credits {
                     sentry => sentry,
                     user_signed_in => true,
                     user_email => user.email,
+                    coach_enabled => coach_on,
+                    jobs_enabled => jobs_on,
                     credit_balance => billing::delimit(i64::from(balance)),
                     logout_nav_token => visit.form_token("/auth/logout", "delete"),
                     logout_menu_token => visit.form_token("/auth/logout", "delete"),
@@ -209,11 +215,11 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
-    let read = Visit::read_signed_in(&req, credits.site.keys());
+    let read = Visit::read_signed_in_flashed(&req, credits.site.keys(), &[]);
     let base_url = html::base_url(req.headers());
-    if let (Some((visit, user)), Some(base_url)) = (read, base_url)
+    if let (Some((visit, user, flash)), Some(base_url)) = (read, base_url)
         && let Some(response) = credits
-            .answer(visit, user, base_url, original_fullpath(req.uri()))
+            .answer(visit, user, flash, base_url, original_fullpath(req.uri()))
             .await
     {
         return response;
