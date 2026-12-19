@@ -116,6 +116,8 @@ pub struct CoachWrites {
     encryption: ArEncryption,
     /// public/404.html, `RecordNotFound`'s page.
     not_found: html::NotFoundPages,
+    /// public/422.html, `RecordInvalid`'s page (`rescue_responses`: 422).
+    invalid: axum::body::Bytes,
     /// `Coach::Draft` (what `accept` rewrites with), `None` when the Ruby it follows changed:
     /// `accept` then goes to Rails.
     prompts: Option<CoachPrompts>,
@@ -146,6 +148,8 @@ impl CoachWrites {
             }
         }
         let not_found = html::NotFoundPages::load(root)?;
+        let path = root.join("public/422.html");
+        let invalid = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let free_messages = match env("COACH_FREE_MESSAGES") {
             None => DEFAULT_FREE_MESSAGES,
             Some(text) => {
@@ -162,8 +166,21 @@ impl CoachWrites {
             coach: Flag::load(&env, "COACH"),
             encryption: ArEncryption::from_env()?,
             not_found,
+            invalid: axum::body::Bytes::from(invalid),
             ai,
         })
+    }
+
+    /// `RecordInvalid` raised in the action: ShowExceptions' public/422.html.
+    fn invalid_page(&self, visit: &Visit, why: &str) -> Response {
+        eprintln!("front door: {SWITCH}: {why}");
+        html::public_exception(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &self.invalid,
+            false,
+            Some(visit.request_id()),
+            visit.started(),
+        )
     }
 
     fn not_found_page(&self, visit: &Visit) -> Response {
@@ -675,11 +692,7 @@ async fn import(
     };
     // `messages.create!`: a blank content raises `RecordInvalid`.
     if writes::blank(Some(&text)) {
-        return Some(server_error(
-            ai,
-            &visit,
-            "the PDF's text is blank (RecordInvalid)",
-        ));
+        return Some(coach.invalid_page(&visit, "the PDF's text is blank (RecordInvalid)"));
     }
     let stored = coach.encryption.encrypt(&text);
     let pay = Pay {
@@ -967,8 +980,8 @@ fn without(proposals: &str, id: &str) -> Option<Option<(Json, Vec<Json>)>> {
 /// `send_to_seera`: a blank draft redirects to the chat with the `empty` alert; otherwise, under
 /// the chat's row lock, the chat's résumé when it is still one of the user's, else a new one made
 /// from the draft (`PublicApi.create_from_draft`, `ai_writes::coach_resume`) and kept on the chat;
-/// then the redirect to it. A draft the model's validations refuse is Rails' 500 page (the
-/// transaction rolled back).
+/// then the redirect to it. A draft the model's validations refuse is Rails' 422 page
+/// (`RecordInvalid`; the transaction rolled back).
 async fn send_to_seera(
     coach: &CoachWrites,
     mut write: Write,
@@ -1043,8 +1056,7 @@ async fn send_to_seera(
             let location = format!("{}/resumes/{id}", write.base_url);
             write.visit.redirect(&ai.site, &location)
         }
-        Ok(coach_resume::Made::Invalid) => Some(server_error(
-            ai,
+        Ok(coach_resume::Made::Invalid) => Some(coach.invalid_page(
             &write.visit,
             &format!("chat {chat_id}: the draft's résumé is invalid (RecordInvalid)"),
         )),

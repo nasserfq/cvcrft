@@ -3,7 +3,7 @@
 //! validations), `ResumeDraftSync.sync!` (the header picked, every section row created with its
 //! model's validations, `skip_validations_for_pdf` on), then `update!(is_draft: false)`.
 //!
-//! [`create`] answers the résumé's id, `Made::Invalid` where Rails raises `RecordInvalid` (its 500
+//! [`create`] answers the résumé's id, `Made::Invalid` where Rails raises `RecordInvalid` (its 422
 //! page; nothing is written), or `Made::Rails` for a draft Rust does not read as Ruby would (a
 //! value that is not text where Active Record would cast it, a list item that is not text,
 //! responsibilities Rust cannot print as `Array#to_s` does): Rails then answers.

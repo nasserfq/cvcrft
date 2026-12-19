@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use axum::extract::{Request, State};
+use axum::http::StatusCode;
 use axum::response::Response;
 use minijinja::Value;
 use serde_json::{Map, Value as Json};
@@ -105,8 +106,13 @@ impl Coach {
         let page = (base_url, fullpath, flash_alert);
         match chat {
             None => {
-                self.index(visit, viewer, page, "Coach::ChatsController#index")
-                    .await
+                self.index(
+                    visit,
+                    viewer,
+                    page,
+                    ("Coach::ChatsController#index", StatusCode::OK),
+                )
+                .await
             }
             Some(id) => self.show(visit, viewer, id, page).await,
         }
@@ -119,17 +125,19 @@ impl Coach {
         mut visit: Visit,
         user: &rails_session::WardenUser,
         alert: String,
-        status: axum::http::StatusCode,
+        status: StatusCode,
         base_url: String,
     ) -> Option<Response> {
         let viewer = self.page.viewer(SWITCH, &mut visit, user).await?;
         visit.print_tokens()?;
         let page = (base_url, "/coach/chats".to_string(), Some(alert));
-        let mut response = self
-            .index(visit, viewer, page, "Coach::ChatsController#create")
-            .await?;
-        *response.status_mut() = status;
-        Some(response)
+        self.index(
+            visit,
+            viewer,
+            page,
+            ("Coach::ChatsController#create", status),
+        )
+        .await
     }
 
     async fn index(
@@ -137,7 +145,7 @@ impl Coach {
         visit: Visit,
         viewer: Viewer,
         (base_url, fullpath, flash_alert): (String, String, Option<String>),
-        route: &'static str,
+        (route, status): (&'static str, StatusCode),
     ) -> Option<Response> {
         let rows: Vec<ResumeRow> = sqlx::query_as(RESUMES_SQL)
             .bind(viewer.user.id)
@@ -181,7 +189,8 @@ impl Coach {
             fullpath,
             view_links: &[],
         };
-        self.page.respond(visit, viewer, page)
+        self.page
+            .respond_status(visit, viewer, page, minijinja::context! {}, status)
     }
 
     async fn show(

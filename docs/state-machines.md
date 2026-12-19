@@ -361,7 +361,8 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   under the chat lock and writes `draft` and `proposals` (`proposals` only when the rewrite is
   refused, 422), and broadcasts the new draft when it changed. `send_to_seera` that must make the
   résumé runs `create_from_draft` (with `ResumeDraftSync`) under the chat lock in the same
-  transaction that stores `coach_chats.resume_id`; nothing is charged. A change to `create`,
+  transaction that stores `coach_chats.resume_id`; nothing is charged. A draft the validations
+  refuse (`RecordInvalid`) rolls it all back and answers public/422.html, as Rails' `rescue_responses` do. A change to `create`,
   `message`, `turn_running?`, `charge!`, `settle_proposal`, `Coach::Draft`, `PublicApi`,
   the job's arguments or queue must change it too, or set the switch to `original`.
 - `TurnJob` can run in the Rust worker (`rust/app/src/worker/coach.rs`, switch
