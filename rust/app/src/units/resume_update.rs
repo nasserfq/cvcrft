@@ -13,7 +13,10 @@
 //! Both run after `set_resume` (update): a `present?` English summary is put in the summary, and
 //! saved with the rest when it differs. Rust serves a request only when Rails is sure to save:
 //! every model validation is ported (`Resume`, and each new section row's); anything they refuse
-//! (Rails answers 422 or renders the form), a value Rust does not cast as Active Record does, or a
+//! (Rails answers 422 or renders the form; with no Rails, a JSON request gets Rails' 422 `{ errors:
+//! }` from `units::resume_errors`, nothing written), a value Rust does not cast as Active Record
+//! does (with no Rails, integers and booleans are cast as a string column casts them, and what
+//! `permit` drops is dropped), or a
 //! `track_event` Rust cannot send (PostHog credentials it cannot read, for create and a draft's
 //! finish) goes to Rails, and nothing is written. Another user's résumé or none goes to Rails too.
 //!
@@ -35,6 +38,7 @@ use serde_json::{Map, Value as Json};
 use sqlx::PgPool;
 
 use super::html::{Format, Site};
+use super::resume_errors::{Errors, resume_errors};
 use super::resume_items::{self, Column};
 use super::resume_show;
 use super::resume_writes::ResumeWrites;
@@ -171,16 +175,16 @@ const NESTED: [Nested; 5] = [
 
 /// A cast value for a section row's column.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Cell {
+pub(crate) enum Cell {
     Text(Option<String>),
     Boolean(Option<bool>),
 }
 
 /// A new section row: its table's index in `NESTED` and its columns (unassigned ones absent).
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct NewRow {
-    section: usize,
-    cells: Vec<(&'static str, Cell)>,
+pub(crate) struct NewRow {
+    pub(crate) section: usize,
+    pub(crate) cells: Vec<(&'static str, Cell)>,
 }
 
 impl NewRow {
@@ -247,17 +251,27 @@ impl ResumeUpdate {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
             .ok()?;
-        let saved = save(&mut tx, user.id, action, finish, &params, now).await;
+        let json = write.visit.format == Format::Json;
+        let saved = save(&mut tx, user.id, action, json, finish, &params, now).await;
         let Saved {
             id,
             row,
             leading,
             created,
         } = match saved {
-            Ok(Some(saved)) => saved,
-            Ok(None) => {
+            Ok(Outcome::Saved(saved)) => saved,
+            Ok(Outcome::Rails) => {
                 let _ = tx.rollback().await;
                 return None;
+            }
+            Ok(Outcome::Invalid(errors)) => {
+                let _ = tx.rollback().await;
+                let body = rails_session::as_json_encode(&errors.as_json());
+                return write.visit.respond_json_status(
+                    &self.site,
+                    body,
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                );
             }
             Err(why) => {
                 eprintln!("front door: {SWITCH}: saving a résumé: {why}");
@@ -312,19 +326,40 @@ impl ResumeUpdate {
     }
 }
 
-/// The save, in the caller's transaction: `Ok(None)` when Rails should answer (the caller rolls
-/// back). Returns the résumé's id and its row as saved.
+/// What `save` did.
+enum Outcome {
+    Saved(Saved),
+    /// Rails should answer (the caller rolls back).
+    Rails,
+    /// `save` returned false: the errors, nothing written (the caller rolls back).
+    Invalid(Errors),
+}
+
+/// The model's errors, for a JSON answer with no Rails behind the front door (`{ errors: }`,
+/// 422); otherwise the request goes to Rails, which renders them.
+fn refused(errors: Errors, json: bool) -> Outcome {
+    if json && super::not_found::no_original() {
+        Outcome::Invalid(errors)
+    } else {
+        Outcome::Rails
+    }
+}
+
+/// The save, in the caller's transaction. Returns the résumé's id and its row as saved.
 async fn save(
     tx: &mut sqlx::PgConnection,
     user_id: i64,
     action: Action,
+    json: bool,
     finish: bool,
     params: &Params,
     now: Stamp,
-) -> Result<Option<Saved>, String> {
+) -> Result<Outcome, String> {
     let this_month = &now.iso8601(0)[..7];
-    if !params.rows.iter().all(|row| row_valid(row, this_month)) {
-        return Ok(None);
+    let rows_valid = params.rows.iter().all(|row| row_valid(row, this_month));
+    // Without the JSON errors to print, Rails answers before anything is read.
+    if !rows_valid && !(json && super::not_found::no_original()) {
+        return Ok(Outcome::Rails);
     }
     let mut leading = Vec::new();
     let mut created = action == Action::Create;
@@ -337,12 +372,23 @@ async fn save(
                 .await
                 .map_err(|e| e.to_string())?;
             if locked.is_none() {
-                return Ok(None);
+                return Ok(Outcome::Rails);
             }
             let row = read_row(tx, user_id, id).await?.ok_or("the locked row")?;
-            let Some(assigned) = assign(&row, params, finish) else {
-                return Ok(None);
+            let Some((assigned, attributes, english_before)) = assign(&row, params, finish) else {
+                return Ok(Outcome::Rails);
             };
+            let valid = writes::resume_valid(&attributes) == Some(true)
+                && !arabic(&assigned.fields, english_before.as_deref());
+            if !valid || !rows_valid {
+                let english_changed = assigned.fields[6].1 != english_before;
+                return Ok(
+                    match resume_errors(&attributes, english_changed, &params.rows, this_month) {
+                        Some(errors) if !errors.is_empty() => refused(errors, json),
+                        _ => Outcome::Rails,
+                    },
+                );
+            }
             if assigned.changed {
                 update_row(tx, id, &assigned, now).await?;
             }
@@ -372,8 +418,19 @@ async fn save(
                     value.clone().map_or(Json::Null, Json::String),
                 );
             }
-            if writes::resume_valid(&row) != Some(true) || arabic(&params.fields, None) {
-                return Ok(None);
+            if writes::resume_valid(&row) != Some(true)
+                || arabic(&params.fields, None)
+                || !rows_valid
+            {
+                let english_changed = params.fields.iter().any(|(name, value)| {
+                    *name == "professional_summary_english" && value.is_some()
+                });
+                return Ok(
+                    match resume_errors(&row, english_changed, &params.rows, this_month) {
+                        Some(errors) if !errors.is_empty() => refused(errors, json),
+                        _ => Outcome::Rails,
+                    },
+                );
             }
             insert_resume(tx, user_id, &params.fields, now).await?
         }
@@ -382,7 +439,7 @@ async fn save(
         insert_row(tx, id, row, now).await?;
     }
     let row = read_row(tx, user_id, id).await?.ok_or("the saved row")?;
-    Ok(Some(Saved {
+    Ok(Outcome::Saved(Saved {
         id,
         row,
         leading,
@@ -450,9 +507,13 @@ struct Assigned {
 }
 
 /// `set_resume`, then `assign_attributes(resume_params)` (and `is_draft = false` for
-/// `finish_resume`) on the stored row: `None` when the model would refuse it or Rust cannot read
-/// the row.
-fn assign(row: &str, params: &Params, finish: bool) -> Option<Assigned> {
+/// `finish_resume`) on the stored row: the assignment, the attributes the model validates, and
+/// the stored English summary. `None` when Rust cannot read the row.
+fn assign(
+    row: &str,
+    params: &Params,
+    finish: bool,
+) -> Option<(Assigned, Map<String, Json>, Option<String>)> {
     let Json::Object(mut stored) = serde_json::from_str::<Json>(row).ok()? else {
         return None;
     };
@@ -491,17 +552,15 @@ fn assign(row: &str, params: &Params, finish: bool) -> Option<Assigned> {
             value.clone().map_or(Json::Null, Json::String),
         );
     }
-    let english_before = before[6].1.as_deref();
-    if writes::resume_valid(&stored) != Some(true) || arabic(&after, english_before) {
-        return None;
-    }
-    Some(Assigned {
+    let english_before = before[6].1.clone();
+    let assigned = Assigned {
         fields: after,
         is_draft,
         was_draft,
         changed,
         from_english,
-    })
+    };
+    Some((assigned, stored, english_before))
 }
 
 /// The English summary's `format: { without: ArabicText::PATTERN }`, checked when it changed.
@@ -599,7 +658,7 @@ async fn insert_resume(
         .map_err(|e| e.to_string())
 }
 
-async fn insert_row(
+pub(crate) async fn insert_row(
     tx: &mut sqlx::PgConnection,
     resume_id: i64,
     row: &NewRow,
@@ -685,7 +744,9 @@ fn resume_params(params: &Map<String, Json>) -> Option<Params> {
     let mut out = Params::default();
     for (key, value) in given {
         if let Some(name) = RESUME_FIELDS.iter().find(|name| **name == key) {
-            out.fields.push((name, text_value(value)?));
+            if let Some(value) = permitted_text(value)? {
+                out.fields.push((name, value));
+            }
         } else if let Some(section) = NESTED.iter().position(|n| n.key == key) {
             for item in collection(value)? {
                 if let Some(row) = permit_row(section, item)? {
@@ -697,6 +758,24 @@ fn resume_params(params: &Map<String, Json>) -> Option<Params> {
     // Rails saves the sections in the model's order, each in the order given.
     out.rows.sort_by_key(|row| row.section);
     Some(out)
+}
+
+/// A scalar key's value as `permit` keeps it and a `string`/`text` column casts it: `Some(None)`
+/// when `permit` drops it (a list or a hash). With Rails behind the front door, only text or nil
+/// (what `text_value` takes); with no Rails also an integer (`to_s`) and `true`/`false` (`"t"`,
+/// `"f"`, as `ActiveModel::Type::String` casts them). `None` (Rails) for a float.
+fn permitted_text(value: &Json) -> Option<Option<Option<String>>> {
+    if !super::not_found::no_original() {
+        return text_value(value).map(Some);
+    }
+    match value {
+        Json::Array(_) | Json::Object(_) => Some(None),
+        Json::Number(n) if n.is_i64() || n.is_u64() => Some(Some(Some(n.to_string()))),
+        Json::Number(_) => None,
+        Json::Bool(true) => Some(Some(Some("t".into()))),
+        Json::Bool(false) => Some(Some(Some("f".into()))),
+        other => text_value(other).map(Some),
+    }
 }
 
 /// A permitted text value: text without NUL (Postgres refuses it), or nil.
@@ -745,9 +824,19 @@ fn permit_row(section: usize, given: &Map<String, Json>) -> Option<Option<NewRow
         let Some((name, cast)) = nested.fields.iter().find(|(name, _)| *name == key) else {
             continue;
         };
+        // With no Rails, what `permit` drops: a list or hash for a scalar key, a scalar for a
+        // `key: []`.
+        let dropped = super::not_found::no_original()
+            && match cast {
+                Cast::Text | Cast::Boolean => matches!(value, Json::Array(_) | Json::Object(_)),
+                Cast::JsonList | Cast::InspectList => !value.is_array(),
+            };
+        if dropped {
+            continue;
+        }
         all_blank &= ruby_blank(value);
         let cell = match cast {
-            Cast::Text => Cell::Text(text_value(value)?),
+            Cast::Text => Cell::Text(permitted_text(value)??),
             Cast::Boolean => Cell::Boolean(boolean(value)?),
             Cast::JsonList => Cell::Text(Some(serde_json::to_string(&text_list(value)?).ok()?)),
             Cast::InspectList => Cell::Text(Some(inspect(&text_list(value)?)?)),
@@ -775,7 +864,7 @@ fn text_list(value: &Json) -> Option<Vec<String>> {
 }
 
 /// `ActiveModel::Type::Boolean#cast`: `""` is nil, `FALSE_VALUES` false, anything else true.
-fn boolean(value: &Json) -> Option<Option<bool>> {
+pub(crate) fn boolean(value: &Json) -> Option<Option<bool>> {
     const FALSE_VALUES: [&str; 8] = ["0", "f", "F", "false", "FALSE", "off", "OFF", ""];
     match value {
         Json::Null => Some(None),
@@ -798,23 +887,32 @@ fn ruby_blank(value: &Json) -> bool {
     }
 }
 
-/// `Array#to_s` (`inspect`) of a list of text, for printable ASCII only (`None` otherwise: Ruby's
-/// escapes for the rest depend on the encoding): `"` and `\` escaped, `#` before `{`, `$` or `@`
-/// escaped, items joined with `", "`.
-fn inspect(items: &[String]) -> Option<String> {
+/// `Array#to_s` (`inspect`) of a list of UTF-8 text: `"` and `\` escaped, `#` before `{`, `$` or
+/// `@` escaped, printable characters as they are (outside ASCII only with no Rails), items joined
+/// with `", "`. `None` for a control or format character, which Ruby escapes in ways of its own.
+pub(crate) fn inspect(items: &[String]) -> Option<String> {
     let mut out = String::from("[");
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
         out.push('"');
-        let bytes = item.as_bytes();
-        for (j, &b) in bytes.iter().enumerate() {
-            match b {
-                b'"' => out.push_str("\\\""),
-                b'\\' => out.push_str("\\\\"),
-                b'#' if matches!(bytes.get(j + 1), Some(b'{' | b'$' | b'@')) => out.push_str("\\#"),
-                0x20..=0x7e => out.push(b as char),
+        let mut chars = item.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '#' if matches!(chars.peek(), Some('{' | '$' | '@')) => out.push_str("\\#"),
+                ' '..='~' => out.push(c),
+                // Printable text outside ASCII, with no Rails only (an unassigned code point Ruby
+                // would escape is the rare case this could print otherwise).
+                c if super::not_found::no_original()
+                    && !c.is_ascii()
+                    && !c.is_control()
+                    && !super::draft_dedup::format_character(c) =>
+                {
+                    out.push(c);
+                }
                 _ => return None,
             }
         }
@@ -948,6 +1046,12 @@ mod tests {
         );
         assert_eq!(list(&["caf\u{e9}"]), None);
         assert_eq!(list(&["a\nb"]), None);
+        crate::units::not_found::without_original_on_this_thread();
+        assert_eq!(
+            list(&["caf\u{e9}", "أ"]),
+            Some("[\"caf\u{e9}\", \"أ\"]".into())
+        );
+        assert_eq!(list(&["a\u{200f}b"]), None);
     }
 
     #[test]
@@ -1046,19 +1150,33 @@ mod tests {
         })
         .to_string();
         let none = Params::default();
-        let kept = assign(&row, &none, false).expect("valid");
+        let (kept, _, _) = assign(&row, &none, false).expect("valid");
         assert!(
             kept.changed,
             "set_resume puts the English summary in the summary"
         );
         assert_eq!(kept.fields[5].1.as_deref(), Some("Summary"));
         assert!(kept.is_draft);
-        let finished = assign(&row, &none, true).expect("valid");
+        let (finished, _, _) = assign(&row, &none, true).expect("valid");
         assert!(!finished.is_draft);
+        // What the model refuses: its errors, as `{ errors: }` prints them.
         let arabic = params(json!({"professional_summary_english": "ملخص"})).expect("read");
-        assert!(assign(&row, &arabic, false).is_none());
+        let (assigned, attributes, before) = assign(&row, &arabic, false).expect("read");
+        let changed = assigned.fields[6].1 != before;
+        let errors = resume_errors(&attributes, changed, &[], "2026-12").expect("typed");
+        assert_eq!(
+            errors.as_json(),
+            json!({"errors": {"professional_summary_english": [
+                "must be translated to English with AI"
+            ]}})
+        );
         let bad = params(json!({"email": "nope"})).expect("read");
-        assert!(assign(&row, &bad, false).is_none());
+        let (_, attributes, _) = assign(&row, &bad, false).expect("read");
+        let errors = resume_errors(&attributes, false, &[], "2026-12").expect("typed");
+        assert_eq!(
+            errors.as_json(),
+            json!({"errors": {"email": ["is invalid"]}})
+        );
     }
 
     #[test]

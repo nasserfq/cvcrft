@@ -6,7 +6,7 @@
 //! of each group of look-alike drafts. Every group's signature holds the draft's email
 //! (`to_s.strip.downcase`), so drafts whose emails all differ make no group: Rust serves only
 //! those users (emails in ASCII, as Ruby's `downcase` and Rust's agree there), and a user with
-//! two drafts under one email goes to Rails.
+//! two drafts under one email goes to Rails. With no Rails, `units::draft_dedup` runs it first.
 //!
 //! As the view reads them: a draft's step is `draft_data["current_step"] || 1`, its "last
 //! updated" `Time.parse(draft_data["saved_at"])` printed in the time's own offset (or
@@ -136,6 +136,9 @@ async fn answer(
     fullpath: String,
 ) -> Option<Response> {
     let viewer = page.viewer(SWITCH, &mut visit, &user).await?;
+    if super::super::not_found::no_original() {
+        super::super::draft_dedup::call(html::writer(), viewer.user.id, SWITCH).await?;
+    }
     let db = page.db.pool();
     let fail = |what: &str| {
         let what = what.to_string();
@@ -148,7 +151,7 @@ async fn answer(
         .await
         .map_err(fail("the drafts"))
         .ok()?;
-    if !distinct_emails(&draft_rows)? {
+    if !super::super::not_found::no_original() && !distinct_emails(&draft_rows)? {
         return None;
     }
     let resume_rows: Vec<ResumeRow> = sqlx::query_as(RESUMES_SQL)

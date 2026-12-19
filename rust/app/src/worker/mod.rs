@@ -33,7 +33,7 @@ mod analysis;
 pub(crate) mod apply;
 mod bedrock;
 pub(crate) mod builder_pdf;
-mod coach;
+pub(crate) mod coach;
 mod cron;
 mod email;
 pub(crate) mod generation;

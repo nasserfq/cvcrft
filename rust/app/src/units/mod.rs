@@ -22,6 +22,7 @@ pub mod cable;
 pub mod coach;
 pub mod credits;
 pub mod cv_generation_pdf;
+pub mod draft_dedup;
 pub mod export_pdf;
 pub mod google;
 pub mod home;
@@ -44,6 +45,7 @@ pub mod public_files;
 pub mod resume_ats;
 pub mod resume_drafts;
 pub mod resume_edit;
+pub mod resume_errors;
 pub mod resume_index;
 pub mod resume_items;
 pub mod resume_pdf;
@@ -691,11 +693,13 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", cable::SWITCH),
         }
     }
+    let mut coach_pages: Option<Arc<coach::Coach>> = None;
     if on(coach::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
         match site().and_then(|site| coach::Coach::load(root, site, db.clone(), &vars)) {
             Ok(coach) => {
                 let coach = Arc::new(coach);
+                coach_pages = Some(coach.clone());
                 for path in coach::PATHS {
                     let coach = coach.clone();
                     router =
@@ -790,7 +794,9 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     }
     // The coach's writes: the same rate limits and breaker, the chat's row lock, `Coach::TurnJob`.
     if let Some(writes) = ai_writes.clone().filter(|_| coach_writes_on) {
-        match ai_writes::coach::CoachWrites::load(root, writes, |name| std::env::var(name).ok()) {
+        match ai_writes::coach::CoachWrites::load(root, writes, coach_pages, |name| {
+            std::env::var(name).ok()
+        }) {
             Ok(coach) => {
                 let coach = Arc::new(coach);
                 for path in ai_writes::coach::PATHS {

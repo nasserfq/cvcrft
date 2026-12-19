@@ -143,7 +143,7 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | ATS optimization | `RUST_ANYTHING_UNIT_OPTIMIZE_ATS` | `ResumesController#optimize_ats` (`POST /resumes/:id/optimize_ats`) with `AtsOptimizationService`, which calls no AI. See CV generation writes |
 | PDF export | `RUST_ANYTHING_UNIT_EXPORT_PDF` | `Api::TranslationsController#export_pdf` (`GET /api/export_pdf`): the `pdf` rate limit and the whole action after it, the PDF drawn by `cv_pdf`. See CV generation writes |
 | AI translate | `RUST_ANYTHING_UNIT_AI_TRANSLATE` | `Api::TranslationsController#translate_professional_summary` and `#translate_job_descriptions` (`POST /api/translate_*`) for a signed-in user: the rate limit, the AI breaker and queue, the free use or a credit (`ai_writes/charge.rs`), the row and `AiTranslationJob` in Sidekiq. See AI requests |
-| AI generate | `RUST_ANYTHING_UNIT_AI_GENERATE` | `CvGenerationsController#create` (JSON, as the new page posts it), `#retry`, `#cancel` and `#regenerate` where no AI runs (`POST /cv_generations`, `/cv_generations/:id/retry`, `/cv_generations/:id/cancel`, `/cv_generations/:id/regenerate`) for a signed-in user: the rate limit, the AI breaker and queue, the free use or a credit (refunded on cancel and failures), the `cv_generations` row and `CvGeneratorJob` in Sidekiq; a `regenerate` with a free use or a credit left runs the job in the request as Rails does (`generations/inline.rs`, with Bedrock). See AI requests |
+| AI generate | `RUST_ANYTHING_UNIT_AI_GENERATE` | `CvGenerationsController#create` (JSON, as the new page posts it, and HTML: the redirect with Rails' notice or alert), `#retry`, `#cancel` and `#regenerate` where no AI runs (`POST /cv_generations`, `/cv_generations/:id/retry`, `/cv_generations/:id/cancel`, `/cv_generations/:id/regenerate`) for a signed-in user: the rate limit, the AI breaker and queue, the free use or a credit (refunded on cancel and failures), the `cv_generations` row and `CvGeneratorJob` in Sidekiq; a `regenerate` with a free use or a credit left runs the job in the request as Rails does (`generations/inline.rs`, with Bedrock). See AI requests |
 | Coupons | `RUST_ANYTHING_UNIT_REDEEM_COUPON` | `ProfilesController#redeem_coupon` (`POST /profile/redeem_coupon`) for a signed-in user: the rate limit, `CouponService.redeem` (config/coupons.yml, the Redis redemption set, the bonus grant), the flash and the redirect. See Buying |
 | Buy credits | `RUST_ANYTHING_UNIT_CREDITS_PURCHASE` | `CreditsController#purchase` (`POST /credits/purchase`): the rate limit, the pending purchase, Moyasar's invoice, the redirect to its checkout, over HTTPS (or plain `http://`). Off while `SENTRY_DSN` is set. See Buying and Buying over HTTPS |
 | Purchase complete | `RUST_ANYTHING_UNIT_CREDITS_COMPLETE` | `CreditsController#complete` (`GET /credits/complete`): `Checkout#settle!` (the invoice fetch, the grant, paid or failed) and the flash. Off as Buy credits. See Buying |
@@ -151,7 +151,7 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | CV import | `RUST_ANYTHING_UNIT_CV_IMPORT` | `CvImportsController#create` (`POST /cv-import`, the builder's import dialog) for a signed-in user: the rate limit, the AI breaker and queue, the PDF's text (`pdf_reader`), the encrypted `cv_imports` row, the free use or a credit (or the row destroyed at the limit) and `CvImportJob` in Sidekiq. See CV uploads |
 | CV analysis | `RUST_ANYTHING_UNIT_CV_ANALYSIS` | `CvAnalysesController#create` (`POST /cv-analysis` and `/cv-analysis.json`, JSON or the form's redirects) for the same users: the rate limit, the AI breaker and queue, the PDF's text, the free use, the encrypted `cv_analyses` row and `CvAnalysisJob`. See CV uploads |
 | Moyasar callback | `RUST_ANYTHING_UNIT_MOYASAR_CALLBACK` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`, Moyasar's redirect and webhook): the invoice ids, the purchase, `Checkout#settle!` (the invoice fetched with the secret key, the grant under the row lock, paid or failed), `head :ok`, 503 on Moyasar's error, Sentry and Rails' 500 otherwise. Off as Buy credits. See Billing |
-| LinkedIn pages | `RUST_ANYTHING_UNIT_LINKEDIN_PAGES` | `LinkedinImportsController#new` and `#show` (`GET /linkedin-import`, `/linkedin-import/:id`, `/linkedin-import/:id/edit`) for a signed-in user billing is off for, in the app layout. See LinkedIn import |
+| LinkedIn pages | `RUST_ANYTHING_UNIT_LINKEDIN_PAGES` | `LinkedinImportsController#new` and `#show` (`GET /linkedin-import`, `/linkedin-import/:id`, `/linkedin-import/:id/edit`) for a signed-in user billing is off for (with no Rails, `SEERA_ORIGINAL=none`, every signed-in user), in the app layout. See LinkedIn import |
 | LinkedIn import | `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT` | `LinkedinImportsController#create` (`POST /linkedin-import`, JSON or the form's redirects) for a signed-in user: the rate limit, the AI breaker and queue, `available?`, the PDF's text (`pdf_reader`), the encrypted `linkedin_imports` row, the free use or a credit (or the row destroyed at the limit) and `LinkedinImportJob` in Sidekiq. See LinkedIn import |
 | Action Cable | `RUST_ANYTHING_UNIT_CABLE` (off unless `rust`) | `/cable`: the WebSocket, `ApplicationCable::Connection` (the session's Warden user), `Coach::ChatChannel` and `ApplicationCable::Channel`, Solid Cable's rows streamed. Off by default: on only with `RUST_ANYTHING_UNIT_CABLE=rust`. See Action Cable |
 | Health check | `RUST_ANYTHING_UNIT_UP` | `ApplicationController#health_check` (`GET`/`HEAD /up`): `HealthProbe`'s Postgres `SELECT 1` and Redis `PING`, 200 or 503 with `status`, `checks`, `failing`, `timestamp`, `no-store`. Rails keeps a session or remember-me cookie, a body, `If-None-Match`, XHR. See Account |
@@ -363,7 +363,7 @@ Phase 3d: the first writes, `app/src/units/resume_drafts.rs` (`save_draft`, `res
 | a signed-in session as for the pages above; a body of `application/x-www-form-urlencoded` (Rack's nested keys) or a JSON object, or none; `_method` in a form's body (DELETE, PATCH, PUT) | a `locale` or `format` parameter, `X-HTTP-Method-Override`, a body Rust cannot read as Rack does |
 | `verified_request?`: an `Origin` that is none or `request.base_url`, and `authenticity_token` or `X-CSRF-Token` valid for the session's token, global or for the form's path and method | a request that fails it (422) |
 | a JSON request (`.json` is not served; `Accept: application/json` exactly) with no token or any `Origin`: ResumesController's `skip_before_action :verify_authenticity_token, only: [:create], if: -> { request.format.json? }` skips the check for every JSON request, since Rails merges `only` and `if` into one `unless` list that any condition fulfils | |
-| `save_draft` on a résumé of the user's that the model's validations accept, `base_updated_at` absent or `Time.iso8601`'s strict form | `new` (may create a résumé), another user's or none (its `rescue` answers 422), a résumé the validations refuse (422), a list or hash in a draft field, any other `base_updated_at` |
+| `save_draft` on a résumé of the user's that the model's validations accept, `base_updated_at` absent or `Time.iso8601`'s strict form; with no Rails also the `rescue`'s 422 (or the redirect with the alert) for another user's résumé or none (`RecordNotFound`'s text) and for one the validations refuse (`Validation failed: ` and the full messages) | `new` (may create a résumé), another user's or none and a résumé the validations refuse while Rails runs, a list or hash in a draft field, any other `base_updated_at` |
 | `resume_draft`: the redirect to the builder at the draft's step, or the JSON; not a draft: the redirect to `/resumes` with the alert, or JSON 422; none or another user's in HTML: the 404 page | the same in JSON (PublicExceptions) |
 | `destroy` of a résumé with no AI translations or generated CVs, with `resume_deleted` for analytics consent | one with them (their models have callbacks), `.json`, JSON for none or another user's |
 
@@ -414,7 +414,12 @@ token).
 
 Phase 3f: `app/src/units/resume_index.rs`. Both actions first run
 `ResumeDraftDeduplicator.call(current_user)`, which deletes look-alike drafts; with none or one
-draft it has nothing to group, so Rust serves only those users.
+draft it has nothing to group, so Rust serves only those users while Rails runs. With no Rails
+(`SEERA_ORIGINAL=none`) Rust runs the deduplicator itself (`units/draft_dedup.rs`: the same
+signature, the newest of each group kept, each doomed draft destroyed as `destroy` does in its own
+transaction), then serves the index and `new` (`find_empty_starter_draft`, the newest empty starter)
+for any number of drafts. It leaves a group to Rails (503 with none) when two drafts tie on
+`updated_at` or a doomed draft has a translation or a CV generation.
 
 | Rust serves | Rails keeps |
 | --- | --- |
@@ -437,9 +442,9 @@ row locked first.
 | Rust serves | Rails keeps |
 | --- | --- |
 | update in JSON (`finish_resume`): the stored section rows deleted, `resume_params` assigned after `set_resume`, `is_draft` false, then `as_json` with `updated_at` as `iso8601(6)` and the PDF links | a draft's finish or a create Rust cannot track (PostHog credentials it cannot read) |
-| update in HTML: the sections' rows added, the redirect to the résumé with `ux_i18n.resumes.updated` | anything the models refuse: Rails answers 422 (JSON) or renders the form, and Rust writes nothing |
+| update in HTML: the sections' rows added, the redirect to the résumé with `ux_i18n.resumes.updated` | anything the models refuse: Rails answers 422 (JSON) or renders the form, and Rust writes nothing. With no Rails, Rust answers the JSON 422 itself (`{errors: ...}` as `errors.as_json` prints it, `units/resume_errors.rs`); the HTML form with its errors stays unported |
 | create: the résumé (column defaults, `created_at` = `updated_at`) and its rows; 201 with `as_json` and the PDF links, or the redirect with `ux_i18n.resumes.created` | a JSON body without `resume` (ParamsWrapper wraps it), no `resume` hash or an empty one (400), another user's résumé or none |
-| `resume_params`: the seven text fields as text or nil; `*_attributes` as a list of hashes or a hash of digit keys (`fields_for`), each row's permitted keys only (`id` and `_destroy` are not: every row is new); `reject_if: :all_blank` | a permitted key holding a type Rust does not cast as Active Record does (text fields: a number, `true`), `responsibilities` with any byte outside printable ASCII |
+| `resume_params`: the seven text fields as text or nil; `*_attributes` as a list of hashes or a hash of digit keys (`fields_for`), each row's permitted keys only (`id` and `_destroy` are not: every row is new); `reject_if: :all_blank`. With no Rails also what `permit` drops (a list or hash in a scalar field, a scalar where a list goes), whole numbers and booleans cast as Active Record casts them to text, and `responsibilities` with printable non-ASCII text | while Rails runs: a permitted key holding a type Rust does not cast as Active Record does (text fields: a number, `true`), `responsibilities` with any byte outside printable ASCII; always: a float in a text field, a control or format character in `responsibilities` |
 
 Casts: `is_current` as `ActiveModel::Type::Boolean` (`""` nil, `FALSE_VALUES` false, else true),
 unassigned as the column default (`false` for experiences, nil for educations); `skill_names` as
@@ -1429,9 +1434,9 @@ transitions Rust makes.
 | Rust serves | Rails keeps |
 | --- | --- |
 | `POST /coach/chats/:id/message`: the rate limit, the breaker, the daily cap (429), the turn under the chat's `FOR UPDATE` (409 while one runs, `head 422` for blank or long text), the message encrypted, `Coach::TurnJob` on `coach`, `head 202` | `content` that is not text, a JSON request for a missing chat |
-| `POST /coach/chats` with `path=scratch`: the chat and its encrypted opening question with the two name fields, the redirect | `path=import` (a PDF and a model turn), any other `path` |
-| `reject` (every equal proposal removed, `head 200`), `accept`/`reject` of a missing proposal (`head 404`) | an `accept` that finds its proposal (`Coach::Draft.rewrite`, the broadcast) |
-| `send_to_seera`: a blank draft (the alert), a résumé still the user's (the redirect) | one that makes the résumé (`create_from_draft`) |
+| `POST /coach/chats` with `path=scratch`: the chat and its encrypted opening question with the two name fields, the redirect. `path=import`: a PDF's text (`pdf_reader`, the first 20000 characters) or a résumé of the user's (`resume_id`, `PublicApi.read` and `Coach::Draft.clean`), the rate limit and breaker, the daily cap, the chat with its draft and the user's message, `Coach.charge!`, `Coach::TurnJob`, the redirect; the refusals (not a PDF, too big, unreadable, the cap, no credits) as the index page with the alert and 422, 429 or 402 | any other `path`; a PDF `pdf_reader` cannot read (Rails may) |
+| `reject` (every equal proposal removed, `head 200`), `accept`/`reject` of a missing proposal (`head 404`); `accept` of a found one: `Coach::Draft.rewrite` (`worker/coach.rs`), the draft and proposals written and `{type: "draft"}` broadcast on `coach:<id>` when it changed, or `head 422` when the rewrite is refused | a draft Rust cannot rewrite as Ruby does |
+| `send_to_seera`: a blank draft (the alert), a résumé still the user's (the redirect), and one that makes the résumé (`PublicApi.create_from_draft` and `ResumeDraftSync`, `ai_writes/coach_resume.rs`, under the chat's lock; the chat's `resume_id` set) | a draft whose rows Rust does not write as Rails does |
 | `PATCH /my-jobs/preferences`: titles and cities as `preference_params` reads them; the row; `MatchJob` when changed and not busy | what the model refuses (an unknown city, a long title, more than ten) |
 | `PATCH /my-jobs/setup`: the six answers, the consent, `give_consent!` | what the model refuses, no consent, a `linkedin_url` that is not a plain `https://host/path` |
 | `PATCH /my-jobs/sending`, `approve` (`SendJob`, `retry: false`, `apply_browser`), `skip`, the `stale` alert | `answer`, the documents |
@@ -1994,3 +1999,11 @@ names no user it may sign in); an `Accept` or `format` with no template is
 `ActionController::UnknownFormat`'s 406 (PublicExceptions' JSON or XML, else empty); the SEO
 pages read `slug.json` as the format, unescape the slug, read `?job_slug=` on `/cv-templates/:slug`
 and give other methods the routing 404. With Rails behind the front door these still go to Rails.
+
+Other answers Rust gives only with no Rails, as Rails would, instead of the 503: the résumé list
+and `new` for users with several drafts (Rust runs `ResumeDraftDeduplicator`), the résumé
+JSON update/create's 422 with `errors` and the params `permit` drops or Active Record casts, the
+`save_draft` rescue's 422, the LinkedIn pages for billing users, a session flash with keys other
+than `notice`/`alert` (Rails' views read only those two; the others are dropped when the flash is
+swept), and coupon redemptions and usage for users whose email or code is not ASCII
+(`upcase` with Unicode's mapping).

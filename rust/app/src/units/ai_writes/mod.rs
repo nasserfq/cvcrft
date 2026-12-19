@@ -28,6 +28,7 @@
 pub mod apply;
 pub mod charge;
 pub mod coach;
+pub mod coach_resume;
 pub mod cv_analysis;
 pub mod cv_import;
 pub mod generation_writes;

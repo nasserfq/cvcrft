@@ -205,7 +205,10 @@ pub struct Flash {
 
 impl Flash {
     /// The session's `flash` as Rails 8.1 stores it (`{"discard": [...], "flashes": {...}}`),
-    /// or `None` when it holds anything but `notice` and `alert` texts.
+    /// or `None` when it holds anything but `notice` and `alert` texts. With no Rails behind the
+    /// front door, other keys (Devise's `timedout: true`) are taken too, whatever they hold: no
+    /// view reads them (they print `flash[:notice]` and `flash[:alert]` only), and they go or stay
+    /// with the rest, as `commit_flash` and `flash.keep` treat every key alike.
     fn from_session(value: &Json) -> Option<Self> {
         let value = value.as_object()?;
         if value.keys().any(|key| key != "discard" && key != "flashes") {
@@ -220,7 +223,11 @@ impl Flash {
                 .collect::<Option<Vec<_>>>()?,
         };
         let mut flash = Self::default();
+        let other_keys = super::not_found::no_original();
         for (key, text) in value.get("flashes")?.as_object()? {
+            if other_keys && key != "notice" && key != "alert" {
+                continue;
+            }
             let text = text.as_str()?.to_string();
             let kept = !discard.contains(&key.as_str());
             match key.as_str() {
@@ -1959,6 +1966,16 @@ mod tests {
                 alert: None
             })
         );
+        // With no Rails, other keys of any value are taken and set aside (Devise's `timedout`).
+        let timedout =
+            serde_json::json!({"discard": [], "flashes": {"alert": "Expired", "timedout": true}});
+        let expected = Flash {
+            notice: None,
+            alert: Some("Expired".into()),
+        };
+        assert_eq!(Flash::from_session(&timedout), None);
+        super::super::not_found::without_original_on_this_thread();
+        assert_eq!(Flash::from_session(&timedout), Some(expected));
         // Anything else beside the flash still goes to Rails.
         session.insert("other".into(), Json::Bool(true));
         assert!(!signed_in_flashed(&session));

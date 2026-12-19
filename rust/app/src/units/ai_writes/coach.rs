@@ -10,25 +10,26 @@
 //!   429 JSON), then under the
 //!   chat's row lock (`with_lock`) `turn_running?` (409 JSON), the message saved (`content` checked
 //!   as the model's validations do, else `head :unprocessable_entity`; encrypted as `encrypts
-//!   :content` stores it), `Coach.charge!` (`:free`: billing is off for every user Rust serves and
-//!   no coupon gives `unlimited_coach`), then `Coach::TurnJob.perform_later(chat id, message id)`
+//!   :content` stores it), `Coach.charge!` (`charge_message`; `:blocked` is 402), then `Coach::TurnJob.perform_later(chat id, message id)`
 //!   (`effects::sidekiq::Job`, queue `coach`) and `head :accepted`. Rails' worker runs the turn and
 //!   broadcasts its chunks over Action Cable; `/cable` stays with Rails.
 //! - `create` with `path=scratch`: the chat and its opening question (encrypted, with the two name
 //!   fields) in one transaction, then the redirect to the chat.
-//! - `reject`: under the chat's row lock, the proposal named (`params[:proposal_id].to_s` against
-//!   each `p["id"]`) removed with every equal one (`proposals - [proposal]`) and `updated_at`
-//!   written; the draft does not change, so nothing is broadcast; `head :ok`. None named:
-//!   `head :not_found`, for `accept` too.
-//! - `send_to_seera`: a blank draft redirects to the chat with the `empty` alert; a chat whose
-//!   `resume_id` is still one of the user's résumés redirects to it (no write).
+//! - `create` with `path=import` and a PDF: see [`import`].
+//! - `reject` and `accept`: under the chat's row lock, the proposal named (`params[:proposal_id]
+//!   .to_s` against each `p["id"]`) removed with every equal one (`proposals - [proposal]`) and
+//!   `updated_at` written; `accept` also rewrites the draft (`Coach::Draft.rewrite`, the worker's
+//!   `CoachPrompts`) and broadcasts it (`Coach.broadcast`, Solid Cable) when it changed, or answers
+//!   422 when the draft no longer takes it. None named: `head :not_found`.
+//! - `send_to_seera`: a blank draft redirects to the chat with the `empty` alert; otherwise the
+//!   chat's résumé when it is still one of the user's, else one made from the draft
+//!   (`PublicApi.create_from_draft`, `coach_resume`), then the redirect to it.
 //!
-//! Rails keeps: an import (`path=import` parses a PDF), a `path` the model refuses (422 page), an
-//! `accept` that finds its proposal (`Coach::Draft.rewrite` and the Action Cable broadcast of the
-//! new draft), a `send_to_seera` that makes the résumé (`PublicApi.create_from_draft`), `content`
-//! that is not text (Active Record casts it, with another encoding), a JSON request whose chat is
-//! missing (Rails' JSON 404), a chat whose `path` or `proposals` Rust does not read as Rails does,
-//! and whatever `AiWrites` and `units::writes` leave to it.
+//! Rails keeps: a `path` the model refuses
+//! (422 page), `content` that is not text (Active Record casts it, with another encoding), a JSON
+//! request whose chat is missing (Rails' JSON 404), a chat whose `path`, `draft` or `proposals`
+//! Rust does not read as Rails does, a draft `create_from_draft` would cast otherwise, and
+//! whatever `AiWrites` and `units::writes` leave to it.
 //!
 //! A push that fails after the message is saved is Rails' 500 page (`perform_later` raises; the
 //! message stays, and `turn_running?` keeps the chat busy until `TURN_TIMEOUT`, as in Rails).
@@ -43,15 +44,19 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value as Json, json};
 
 use super::charge::{self, Payer};
+use super::coach_resume;
 use super::{AiWrites, Busy, Refusal, Throttle};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::Job;
+use crate::effects::solid_cable;
 use crate::original::{self, Original};
+use crate::rails_session;
 use crate::rails_session::ArEncryption;
 use crate::units::app_page::plain_id;
 use crate::units::html::{self, Format, Visit};
 use crate::units::resume_edit::Flag;
-use crate::units::writes::{self, Csrf, Write};
+use crate::units::writes::{self, Csrf, Stamp, Write};
+use crate::worker::coach::CoachPrompts;
 
 /// Kill switch: `RUST_ANYTHING_UNIT_COACH_WRITES=original` leaves the coach's writes to Rails.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_COACH_WRITES";
@@ -60,7 +65,11 @@ pub const SWITCH: &str = "RUST_ANYTHING_UNIT_COACH_WRITES";
 pub const PATHS: [&str; 2] = ["/coach/chats", "/coach/chats/{id}/{action}"];
 
 /// The texts the actions print, checked at start for both locales.
-pub(super) const TEXTS: [&str; 8] = [
+pub(super) const TEXTS: [&str; 12] = [
+    "coach.import.not_pdf",
+    "coach.import.too_big",
+    "coach.import.unreadable",
+    "coach.import.review_seera",
     "coach.no_credits",
     "ux_credits.get_credits",
     "coach.first_question",
@@ -107,12 +116,21 @@ pub struct CoachWrites {
     encryption: ArEncryption,
     /// public/404.html, `RecordNotFound`'s page.
     not_found: html::NotFoundPages,
+    /// public/422.html, `RecordInvalid`'s page (`rescue_responses`: 422).
+    invalid: axum::body::Bytes,
+    /// `Coach::Draft` (what `accept` rewrites with), `None` when the Ruby it follows changed:
+    /// `accept` then goes to Rails.
+    prompts: Option<CoachPrompts>,
+    /// The coach's pages (`units::coach`), for `import_failed`'s index; `None` when that unit is
+    /// off: an import that fails goes to Rails then.
+    pages: Option<Arc<crate::units::coach::Coach>>,
 }
 
 impl CoachWrites {
     pub fn load(
         root: &Path,
         ai: Arc<AiWrites>,
+        pages: Option<Arc<crate::units::coach::Coach>>,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
         for locale in ["ar", "en"] {
@@ -124,24 +142,45 @@ impl CoachWrites {
                         ("limit", DAILY_LIMIT.to_string()),
                         ("free", "60".into()),
                         ("cost", "1".into()),
+                        ("title", "t".into()),
                     ],
                 )?;
             }
         }
         let not_found = html::NotFoundPages::load(root)?;
+        let path = root.join("public/422.html");
+        let invalid = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let free_messages = match env("COACH_FREE_MESSAGES") {
             None => DEFAULT_FREE_MESSAGES,
             Some(text) => {
                 super::ruby_to_i(&text).ok_or_else(|| format!("COACH_FREE_MESSAGES {text:?}"))?
             }
         };
+        let prompts = CoachPrompts::load(root, &env)
+            .map_err(|why| eprintln!("front door: {SWITCH}: accept stays with Rails: {why}"))
+            .ok();
         Ok(Self {
+            pages,
+            prompts,
             free_messages,
             coach: Flag::load(&env, "COACH"),
             encryption: ArEncryption::from_env()?,
             not_found,
+            invalid: axum::body::Bytes::from(invalid),
             ai,
         })
+    }
+
+    /// `RecordInvalid` raised in the action: ShowExceptions' public/422.html.
+    fn invalid_page(&self, visit: &Visit, why: &str) -> Response {
+        eprintln!("front door: {SWITCH}: {why}");
+        html::public_exception(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &self.invalid,
+            false,
+            Some(visit.request_id()),
+            visit.started(),
+        )
     }
 
     fn not_found_page(&self, visit: &Visit) -> Response {
@@ -188,7 +227,13 @@ pub async fn serve(
         return original::fallback("ai_writes/coach", "other-route", State(original), req).await;
     };
     let headers = req.headers().clone();
-    let (write, sent) = match writes::read(req, coach.ai.site.keys(), Csrf::Always).await {
+    // `create` takes the import's PDF (`multipart/form-data`).
+    let read = if action == Action::Create {
+        writes::read_upload(req, coach.ai.site.keys(), Csrf::Always, false).await
+    } else {
+        writes::read(req, coach.ai.site.keys(), Csrf::Always).await
+    };
+    let (write, sent) = match read {
         Ok(read) => read,
         Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
     };
@@ -222,11 +267,14 @@ async fn answer(
         return None;
     }
     let Some(chat_id) = chat else {
+        if write.params.get("path") == Some(&Json::String("import".into())) {
+            return import(coach, write, &user, headers).await;
+        }
         return create(coach, write, user.id, headers).await;
     };
     let pool = ai.db.primary();
-    let found: Option<(String, String, String, Option<i64>)> = sqlx::query_as(
-        "SELECT \"path\", \"draft\"::text, \"proposals\"::text, \"resume_id\" FROM \"coach_chats\" \
+    let found: Option<(String, String)> = sqlx::query_as(
+        "SELECT \"path\", \"draft\"::text FROM \"coach_chats\" \
          WHERE \"coach_chats\".\"user_id\" = $1 AND \"coach_chats\".\"id\" = $2 LIMIT 1",
     )
     .bind(user.id)
@@ -235,7 +283,7 @@ async fn answer(
     .await
     .map_err(|why| eprintln!("front door: {SWITCH}: finding chat {chat_id}: {why}"))
     .ok()?;
-    let Some((path, draft, _, resume_id)) = found else {
+    let Some((path, draft)) = found else {
         // `RecordNotFound`: the HTML 404 page, unless the request asked for JSON.
         if write.visit.format == Format::Json {
             return None;
@@ -248,9 +296,7 @@ async fn answer(
     match action {
         Action::Message => message(coach, write, &user.payer, chat_id, headers).await,
         Action::Accept | Action::Reject => settle(coach, write, chat_id, action).await,
-        Action::SendToSeera => {
-            send_to_seera(coach, write, user.id, chat_id, &draft, resume_id).await
-        }
+        Action::SendToSeera => send_to_seera(coach, write, user.id, chat_id, &draft).await,
         Action::Create => None,
     }
 }
@@ -508,6 +554,217 @@ async fn charge_message(
     Ok(spent.is_some())
 }
 
+/// What `start_import` starts from, read before the rate limit (nothing is written).
+enum Source {
+    /// `pdf_error` or the parse's rescue: the alert's key.
+    Refused(&'static str),
+    /// The PDF's `parse[:text].first(20_000)`, with an empty draft.
+    Pdf(String),
+    /// One of the user's résumés: `Draft.clean(PublicApi.read(...))` and the `review_seera` text.
+    Resume(Json, String),
+    /// `resume_id` names none of the user's résumés: `RecordNotFound`.
+    NotFound,
+}
+
+/// `POST /coach/chats` with `path=import` and a PDF (`start_import`): the rate limit and the
+/// coach queue's breaker, `Coach.daily_cap_reached?`, `pdf_error`, the PDF's text
+/// (`CvPdfImportService`, `pdf_reader::import_text`), then in one transaction the chat (`path:
+/// "import"`, an empty draft) and the text as the user's first message, `Coach.charge!`
+/// (`:blocked` rolls both back), then `Coach::TurnJob` and the redirect to the chat. A refusal
+/// is `import_failed`: the index page with the alert (`units::coach`). With a `resume_id`, the
+/// user's résumé (`coach_resume::read`, `Draft.clean`) is the draft and `review_seera` the message;
+/// another's or none is the 404 page.
+async fn import(
+    coach: &CoachWrites,
+    write: Write,
+    user: &super::Member,
+    headers: &axum::http::HeaderMap,
+) -> Option<Response> {
+    let ai = &coach.ai;
+    let pages = coach.pages.as_ref()?;
+    // `params[:resume_id].present?`.
+    let resume_id = match write.params.get("resume_id") {
+        None | Some(Json::Null) => None,
+        Some(Json::String(text)) if writes::blank(Some(text)) => None,
+        Some(Json::String(text)) => Some(text.clone()),
+        Some(_) => return None,
+    };
+    let source = match resume_id {
+        // `r["id"].to_s == params[:resume_id].to_s`: the id as Ruby prints it.
+        Some(text) => match plain_id(&text) {
+            None => Source::NotFound,
+            Some(id) => match coach_resume::read(ai.db.primary(), user.id, id).await {
+                Err(why) => {
+                    eprintln!("front door: {SWITCH}: reading résumé {id}: {why}");
+                    return None;
+                }
+                Ok(None) => Source::NotFound,
+                Ok(Some(Err(()))) => return None,
+                Ok(Some(Ok((title, raw)))) => {
+                    let draft = coach.prompts.as_ref()?.clean(&raw);
+                    let text = ai
+                        .site
+                        .views
+                        .text_with(
+                            write.visit.locale,
+                            "coach.import.review_seera",
+                            &[("title", title.unwrap_or_default())],
+                        )
+                        .ok()?;
+                    Source::Resume(draft, text)
+                }
+            },
+        },
+        None => match super::uploads::pdf_file(&write) {
+            Some(file) if file.content_type.as_deref() == Some("application/pdf") => {
+                if file.data.len() > super::uploads::MAX_PDF {
+                    Source::Refused("coach.import.too_big")
+                } else {
+                    match crate::pdf_reader::import_text(&file.data).ok()? {
+                        None => Source::Refused("coach.import.unreadable"),
+                        Some(parsed) => {
+                            Source::Pdf(parsed.text.chars().take(MAX_CONTENT).collect())
+                        }
+                    }
+                }
+            }
+            // A file of another type, a field of that name, or none.
+            _ => Source::Refused("coach.import.not_pdf"),
+        },
+    };
+    let trace = ai.trace(headers)?;
+    let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;
+    let busy = ai.busy(QUEUE, SystemTime::now(), SWITCH).await?;
+    let warden = write.user.clone();
+    let base_url = write.base_url.clone();
+    let chat_base = write.base_url.clone();
+    let visit = match ai
+        .gate(
+            write.visit,
+            &refusal,
+            &CHAT_THROTTLE,
+            user.id,
+            &busy,
+            SWITCH,
+        )
+        .await?
+    {
+        Ok(visit) => visit,
+        Err(refused) => return Some(refused),
+    };
+    // From here Rust answers whatever happens: the counter is written.
+    let views = &ai.site.views;
+    let locale = visit.locale;
+    let pool = ai.db.primary();
+    let now = SystemTime::now();
+    let today = if user.payer.unlimited_coach {
+        Ok(0)
+    } else {
+        daily_count(pool, user.id, now).await
+    };
+    let failed = |visit: Visit, alert: String, status: StatusCode| async move {
+        pages
+            .import_failed(visit, &warden, alert, status, base_url)
+            .await
+    };
+    match today {
+        Ok(count) if count >= DAILY_LIMIT => {
+            let alert = views
+                .text_with(
+                    locale,
+                    "coach.daily_cap",
+                    &[("limit", DAILY_LIMIT.to_string())],
+                )
+                .ok()?;
+            return failed(visit, alert, StatusCode::TOO_MANY_REQUESTS).await;
+        }
+        Ok(_) => {}
+        Err(why) => return Some(server_error(ai, &visit, &why)),
+    }
+    let (draft, text) = match source {
+        Source::Refused(key) => {
+            let alert = views.text(locale, key).ok()?;
+            return failed(visit, alert, StatusCode::UNPROCESSABLE_ENTITY).await;
+        }
+        Source::NotFound => return Some(coach.not_found_page(&visit)),
+        Source::Pdf(text) => (Json::Object(serde_json::Map::new()), text),
+        Source::Resume(draft, text) => (draft, text),
+    };
+    // `messages.create!`: a blank content raises `RecordInvalid`.
+    if writes::blank(Some(&text)) {
+        return Some(coach.invalid_page(&visit, "the PDF's text is blank (RecordInvalid)"));
+    }
+    let stored = coach.encryption.encrypt(&text);
+    let pay = Pay {
+        payer: &user.payer,
+        free_messages: coach.free_messages,
+        signup_bonus: ai.signup_bonus,
+    };
+    let started = async {
+        let created = timestamp(SystemTime::now());
+        let mut tx = pool.begin().await?;
+        let chat_id: i64 = sqlx::query_scalar(
+            "INSERT INTO \"coach_chats\" (\"user_id\", \"path\", \"draft\", \"created_at\", \
+             \"updated_at\", \"proposals\", \"resume_id\") VALUES ($1, 'import', $3::jsonb, \
+             $2::timestamp, $2::timestamp, '[]', NULL) RETURNING \"id\"",
+        )
+        .bind(user.id)
+        .bind(&created)
+        .bind(rails_session::as_json_encode(&draft))
+        .fetch_one(&mut *tx)
+        .await?;
+        let message_id: i64 = sqlx::query_scalar(
+            "INSERT INTO \"coach_messages\" (\"coach_chat_id\", \"role\", \"content\", \
+             \"created_at\", \"updated_at\", \"fields\") VALUES ($1, 'user', $2, $3::timestamp, \
+             $3::timestamp, '[]') RETURNING \"id\"",
+        )
+        .bind(chat_id)
+        .bind(&stored)
+        .bind(timestamp(SystemTime::now()))
+        .fetch_one(&mut *tx)
+        .await?;
+        if !charge_message(&mut tx, message_id, &pay).await? {
+            tx.rollback().await?;
+            return Ok(None);
+        }
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(Some((chat_id, message_id)))
+    }
+    .await;
+    let (chat_id, message_id) = match started {
+        Ok(Some(ids)) => ids,
+        Ok(None) => {
+            let alert = views
+                .text_with(
+                    locale,
+                    "coach.no_credits",
+                    &[
+                        ("free", coach.free_messages.to_string()),
+                        ("cost", charge::COACH_MESSAGE_COST.to_string()),
+                    ],
+                )
+                .ok()?;
+            return failed(visit, alert, StatusCode::PAYMENT_REQUIRED).await;
+        }
+        Err(why) => return Some(server_error(ai, &visit, &why.to_string())),
+    };
+    let job = Job {
+        class: "Coach::TurnJob",
+        queue: QUEUE,
+        arguments: vec![json!(chat_id), json!(message_id)],
+        locale,
+    };
+    if let Err(why) = ai
+        .redis
+        .push(QUEUE, &job.payload(trace, SystemTime::now()))
+        .await
+    {
+        return Some(server_error(ai, &visit, &why));
+    }
+    let location = format!("{chat_base}/coach/chats/{chat_id}");
+    visit.redirect(&ai.site, &location)
+}
+
 /// `POST /coach/chats` with `path=scratch`: the chat and its opening question, then its page.
 async fn create(
     coach: &CoachWrites,
@@ -579,8 +836,10 @@ async fn create(
     }
 }
 
-/// `accept` and `reject`'s `settle_proposal`, as far as Rust takes it: the proposal named, under the
-/// chat's row lock. `reject` drops it; `accept` of one that exists goes to Rails (before any write).
+/// `accept` and `reject`'s `settle_proposal`: the proposal named, under the chat's row lock.
+/// `reject` drops it; `accept` rewrites the draft with it (`Coach::Draft.rewrite`) and drops it,
+/// or, when the draft no longer takes it (`Draft::Invalid`), only drops it (422). A draft that
+/// changed is broadcast to the chat (`Coach.broadcast`, `type: "draft"`) after the commit.
 async fn settle(
     coach: &CoachWrites,
     write: Write,
@@ -595,16 +854,16 @@ async fn settle(
         .await
         .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
         .ok()?;
-    let proposals: String = sqlx::query_scalar(
-        "SELECT \"proposals\"::text FROM \"coach_chats\" WHERE \"coach_chats\".\"id\" = $1 LIMIT 1 \
-         FOR UPDATE",
+    let (proposals, draft): (String, String) = sqlx::query_as(
+        "SELECT \"proposals\"::text, \"draft\"::text FROM \"coach_chats\" \
+         WHERE \"coach_chats\".\"id\" = $1 LIMIT 1 FOR UPDATE",
     )
     .bind(chat_id)
     .fetch_one(&mut *tx)
     .await
     .map_err(|why| eprintln!("front door: {SWITCH}: locking chat {chat_id}: {why}"))
     .ok()?;
-    let remaining = match without(&proposals, &id)? {
+    let (proposal, remaining) = match without(&proposals, &id)? {
         None => {
             tx.commit()
                 .await
@@ -612,25 +871,74 @@ async fn settle(
                 .ok()?;
             return write.visit.head_status(&ai.site, StatusCode::NOT_FOUND);
         }
-        Some(_) if action == Action::Accept => return None,
-        Some(remaining) => remaining,
+        Some(found) => found,
     };
-    let updated = sqlx::query(
-        "UPDATE \"coach_chats\" SET \"proposals\" = $1::jsonb, \"updated_at\" = $2::timestamp \
-         WHERE \"coach_chats\".\"id\" = $3",
-    )
-    .bind(Json::Array(remaining).to_string())
-    .bind(timestamp(SystemTime::now()))
-    .bind(chat_id)
-    .execute(&mut *tx)
-    .await;
+    // `accept`: the new draft (`Ok`), or `Draft::Invalid` (`Err`).
+    let (rewritten, old) = if action == Action::Accept {
+        let prompts = coach.prompts.as_ref()?;
+        let old = crate::units::json_api::plain(serde_json::from_str::<Json>(&draft).ok()?).ok()?;
+        if !old.is_object() {
+            return None;
+        }
+        let index = proposal.get("index").and_then(Json::as_i64);
+        let section = proposal.get("section").unwrap_or(&Json::Null);
+        let after = proposal.get("after").unwrap_or(&Json::Null);
+        let rewritten = prompts.rewrite_draft(&old, section, index, after).ok()?;
+        (Some(rewritten.map_err(|_| ())), Some(old))
+    } else {
+        (None, None)
+    };
+    let now = timestamp(SystemTime::now());
+    let remaining = rails_session::as_json_encode(&Json::Array(remaining));
+    let updated = match &rewritten {
+        Some(Ok(new)) => {
+            sqlx::query(
+                "UPDATE \"coach_chats\" SET \"draft\" = $1::jsonb, \"proposals\" = $2::jsonb, \
+                 \"updated_at\" = $3::timestamp WHERE \"coach_chats\".\"id\" = $4",
+            )
+            .bind(rails_session::as_json_encode(new))
+            .bind(&remaining)
+            .bind(&now)
+            .bind(chat_id)
+            .execute(&mut *tx)
+            .await
+        }
+        _ => sqlx::query(
+            "UPDATE \"coach_chats\" SET \"proposals\" = $1::jsonb, \"updated_at\" = $2::timestamp \
+                 WHERE \"coach_chats\".\"id\" = $3",
+        )
+        .bind(&remaining)
+        .bind(&now)
+        .bind(chat_id)
+        .execute(&mut *tx)
+        .await,
+    };
     let committed = match updated {
         Ok(_) => tx.commit().await,
         Err(why) => Err(why),
     };
-    match committed {
-        Ok(()) => write.visit.head_status(&ai.site, StatusCode::OK),
-        Err(why) => Some(server_error(ai, &write.visit, &why.to_string())),
+    if let Err(why) = committed {
+        return Some(server_error(ai, &write.visit, &why.to_string()));
+    }
+    match (rewritten, old) {
+        (Some(Err(())), _) => write
+            .visit
+            .head_status(&ai.site, StatusCode::UNPROCESSABLE_ENTITY),
+        // `saved_change_to_draft?`: Hash equality, whatever the keys' order.
+        (Some(Ok(new)), Some(old)) if new != old => {
+            let payload = json!({ "type": "draft", "draft": new });
+            let sent = solid_cable::broadcast(
+                ai.db.cable(),
+                &format!("coach:{chat_id}"),
+                &rails_session::as_json_encode(&payload),
+            )
+            .await;
+            match sent {
+                Ok(()) => write.visit.head_status(&ai.site, StatusCode::OK),
+                Err(why) => Some(server_error(ai, &write.visit, &why.to_string())),
+            }
+        }
+        _ => write.visit.head_status(&ai.site, StatusCode::OK),
     }
 }
 
@@ -646,9 +954,9 @@ fn proposal_param(value: Option<&Json>) -> Option<String> {
 }
 
 /// `@chat.proposals.find { |p| p["id"] == id }`, then `proposals - [proposal]`: `Some(None)` when
-/// none is named, `Some(Some(remaining))` otherwise; `None` (Rails) when the column is not a list
+/// none is named, `Some(Some((proposal, remaining)))` otherwise; `None` (Rails) when the column is not a list
 /// of objects without floats (Ruby would index or compare them otherwise).
-fn without(proposals: &str, id: &str) -> Option<Option<Vec<Json>>> {
+fn without(proposals: &str, id: &str) -> Option<Option<(Json, Vec<Json>)>> {
     let parsed: Json = serde_json::from_str(proposals).ok()?;
     let Json::Array(list) =
         crate::units::resumes::attribute(crate::units::resumes::Kind::Json, parsed).ok()?
@@ -665,21 +973,25 @@ fn without(proposals: &str, id: &str) -> Option<Option<Vec<Json>>> {
     else {
         return Some(None);
     };
-    Some(Some(list.into_iter().filter(|p| *p != found).collect()))
+    let remaining = list.into_iter().filter(|p| *p != found).collect();
+    Some(Some((found, remaining)))
 }
 
-/// `send_to_seera` where no résumé is made: a blank draft, or the chat's résumé still the user's.
+/// `send_to_seera`: a blank draft redirects to the chat with the `empty` alert; otherwise, under
+/// the chat's row lock, the chat's résumé when it is still one of the user's, else a new one made
+/// from the draft (`PublicApi.create_from_draft`, `ai_writes::coach_resume`) and kept on the chat;
+/// then the redirect to it. A draft the model's validations refuse is Rails' 422 page
+/// (`RecordInvalid`; the transaction rolled back).
 async fn send_to_seera(
     coach: &CoachWrites,
     mut write: Write,
     user_id: i64,
     chat_id: i64,
     draft: &str,
-    resume_id: Option<i64>,
 ) -> Option<Response> {
     let ai = &coach.ai;
     let chat_url = format!("{}/coach/chats/{chat_id}", write.base_url);
-    match serde_json::from_str::<Json>(draft).ok()? {
+    let fields = match serde_json::from_str::<Json>(draft).ok()? {
         Json::Object(fields) if fields.is_empty() => {
             let alert = ai
                 .site
@@ -689,39 +1001,68 @@ async fn send_to_seera(
             write.visit.set_flash("alert", alert);
             return write.visit.redirect(&ai.site, &chat_url);
         }
-        Json::Object(_) => {}
+        Json::Object(fields) => fields,
         _ => return None,
-    }
-    let resume_id = resume_id?;
-    // `with_lock`, then `PublicApi.list(current_user).any?`: the user's résumé, or Rails makes one.
+    };
     let pool = ai.db.primary();
-    let mine = async {
+    let outcome = async {
         let mut tx = pool.begin().await?;
-        sqlx::query(
-            "SELECT 1 FROM \"coach_chats\" WHERE \"coach_chats\".\"id\" = $1 LIMIT 1 FOR UPDATE",
+        // `@chat.with_lock`: the row locked and read again.
+        let resume_id: Option<i64> = sqlx::query_scalar(
+            "SELECT \"resume_id\" FROM \"coach_chats\" WHERE \"coach_chats\".\"id\" = $1 \
+             LIMIT 1 FOR UPDATE",
         )
         .bind(chat_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        // `PublicApi.list(current_user).any? { |r| r["id"] == @chat.resume_id }`.
+        let mine = match resume_id {
+            Some(resume_id) => sqlx::query_scalar::<_, i64>(
+                "SELECT \"resumes\".\"id\" FROM \"resumes\" WHERE \"resumes\".\"user_id\" = $1 \
+                 AND \"resumes\".\"id\" = $2 LIMIT 1",
+            )
+            .bind(user_id)
+            .bind(resume_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some(),
+            None => false,
+        };
+        if mine {
+            tx.commit().await?;
+            return Ok(coach_resume::Made::Resume(resume_id.unwrap_or_default()));
+        }
+        let now = Stamp::now();
+        let made = coach_resume::create(&mut tx, user_id, &fields, now).await?;
+        let coach_resume::Made::Resume(id) = made else {
+            tx.rollback().await?;
+            return Ok(made);
+        };
+        sqlx::query(
+            "UPDATE \"coach_chats\" SET \"resume_id\" = $2, \"updated_at\" = $3::timestamp \
+             WHERE \"coach_chats\".\"id\" = $1",
+        )
+        .bind(chat_id)
+        .bind(id)
+        .bind(now.column())
         .execute(&mut *tx)
         .await?;
-        let mine: Option<i64> = sqlx::query_scalar(
-            "SELECT \"resumes\".\"id\" FROM \"resumes\" WHERE \"resumes\".\"user_id\" = $1 AND \
-             \"resumes\".\"id\" = $2 LIMIT 1",
-        )
-        .bind(user_id)
-        .bind(resume_id)
-        .fetch_optional(&mut *tx)
-        .await?;
         tx.commit().await?;
-        Ok::<_, sqlx::Error>(mine.is_some())
+        Ok::<_, sqlx::Error>(made)
     }
-    .await
-    .map_err(|why| eprintln!("front door: {SWITCH}: chat {chat_id}: {why}"))
-    .ok()?;
-    if !mine {
-        return None;
+    .await;
+    match outcome {
+        Ok(coach_resume::Made::Resume(id)) => {
+            let location = format!("{}/resumes/{id}", write.base_url);
+            write.visit.redirect(&ai.site, &location)
+        }
+        Ok(coach_resume::Made::Invalid) => Some(coach.invalid_page(
+            &write.visit,
+            &format!("chat {chat_id}: the draft's résumé is invalid (RecordInvalid)"),
+        )),
+        Ok(coach_resume::Made::Rails) => None,
+        Err(why) => Some(server_error(ai, &write.visit, &why.to_string())),
     }
-    let location = format!("{}/resumes/{resume_id}", write.base_url);
-    write.visit.redirect(&ai.site, &location)
 }
 
 /// An exception after the first write: Rails' 500 page.
@@ -766,7 +1107,13 @@ mod tests {
     #[test]
     fn removes_every_equal_proposal() {
         let list = r#"[{"id": "p1", "a": 1}, {"id": "p2"}, {"a": 1, "id": "p1"}]"#;
-        assert_eq!(without(list, "p1"), Some(Some(vec![json!({ "id": "p2" })])));
+        assert_eq!(
+            without(list, "p1"),
+            Some(Some((
+                json!({"id": "p1", "a": 1}),
+                vec![json!({ "id": "p2" })]
+            )))
+        );
         assert_eq!(without(list, "p9"), Some(None));
         // Ruby compares `7 == "7"` as false: an integer id is never named.
         assert_eq!(without(r#"[{"id": 7}]"#, "7"), Some(None));

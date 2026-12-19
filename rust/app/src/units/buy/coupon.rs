@@ -33,6 +33,7 @@ use crate::headers::civil_from_days;
 use crate::original::{self, Original};
 use crate::units::billing::{self, Recorded};
 use crate::units::html::Format;
+use crate::units::not_found::no_original;
 use crate::units::writes::{self, Csrf, Write};
 
 /// Kill switch: `RUST_ANYTHING_UNIT_REDEEM_COUPON=original` leaves the coupon form to Rails.
@@ -220,9 +221,10 @@ impl Registry {
     }
 }
 
-/// `CouponRegistry.digest(code)` for ASCII text: SHA-256 of `strip.upcase`, upper-case hex.
+/// `CouponRegistry.digest(code)`: SHA-256 of `strip.upcase`, upper-case hex. `String#upcase` is
+/// Unicode's full upper-case mapping with no context (`ß` is `SS`), as `str::to_uppercase`.
 pub fn digest(text: &str) -> String {
-    Sha256::digest(ruby_strip(text).to_ascii_uppercase().as_bytes())
+    Sha256::digest(ruby_strip(text).to_uppercase().as_bytes())
         .iter()
         .map(|b| format!("{b:02X}"))
         .collect()
@@ -458,7 +460,7 @@ async fn answer(
     // `params[:code].to_s`: a string, or nothing; a list or hash would print as Ruby's inspect.
     let code = match write.params.get("code") {
         None => String::new(),
-        Some(Json::String(code)) if code.is_ascii() => code.clone(),
+        Some(Json::String(code)) if code.is_ascii() || no_original() => code.clone(),
         Some(_) => return None,
     };
     let back = back_location(headers, &write.base_url)?;
@@ -468,8 +470,9 @@ async fn answer(
         .await
         .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
         .ok()??;
-    // The email's digest (`allowed_for?`) upper-cases it: ASCII only, where Ruby and Rust agree.
-    if !user.email.is_ascii() {
+    // The email's digest (`allowed_for?`) upper-cases it. With Rails behind the front door, ASCII
+    // only (where the two are sure to agree); with no Rails, `digest` as Ruby's `upcase`.
+    if !user.email.is_ascii() && !no_original() {
         return None;
     }
     write.visit.sign_in_as(user.id, &user.locale).await?;

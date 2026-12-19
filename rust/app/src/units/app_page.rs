@@ -13,7 +13,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::http::Uri;
+use axum::http::{StatusCode, Uri};
 use axum::response::Response;
 use minijinja::Value;
 
@@ -175,6 +175,19 @@ impl AppPage {
         page: Page<'_>,
         extra: Value,
     ) -> Option<Response> {
+        self.respond_status(visit, viewer, page, extra, StatusCode::OK)
+    }
+
+    /// As `respond_with`, rendered with `status:`: a status other than 200 gets Rails' `no-cache`
+    /// and no ETag (Rack::ETag digests a 200 or 201 only).
+    pub fn respond_status(
+        &self,
+        visit: Visit,
+        viewer: Viewer,
+        page: Page<'_>,
+        extra: Value,
+        status: StatusCode,
+    ) -> Option<Response> {
         let sentry = self.sentry.as_ref().map(|sentry| {
             minijinja::context! {
                 dsn => sentry.dsn.clone(),
@@ -212,7 +225,11 @@ impl AppPage {
             links.push(&sentry.monitoring.link);
         }
         let link = html::preload_links(&links);
-        visit.respond_with_links(&self.site, body, link)
+        if status == StatusCode::OK {
+            visit.respond_with_links(&self.site, body, link)
+        } else {
+            visit.respond_status_with_links(&self.site, body, link, status)
+        }
     }
 }
 
