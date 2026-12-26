@@ -9,22 +9,28 @@
 //! that fails to render. Rust writes nothing but the cookies: the code itself is sent and checked
 //! by Rails (`send_otp`, `verify_otp`).
 //!
-//! With no Rails (`SEERA_ORIGINAL=none`), a signed-in visitor Warden finds gets
-//! `redirect_if_authenticated`'s redirect: `params[:return_to].presence ||
-//! session.delete(:user_return_to)` when `safe_return_to` takes it, else `/`.
+//! With no Rails (`SEERA_ORIGINAL=none`), every `GET`/`HEAD /login` is answered as Rails answers
+//! it (`html::public::Door`): a query Rack cannot parse gets the 400 page, a refused browser the
+//! 406 page, other query keys and headers are read as Rails reads them; the session's user, else
+//! a remember-me cookie, is found as Warden finds it, and a signed-in visitor gets
+//! `redirect_if_authenticated`'s redirect (`params[:return_to].presence ||
+//! session.delete(:user_return_to)` when `safe_return_to` takes it, else `/`); an `Accept` with no
+//! HTML gets the 406 `UnknownFormat` answer; any flash is printed (`notice` and `alert`) and
+//! dropped. Another method gets the routing 404.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
+use axum::http::Method;
 use axum::response::Response;
 use minijinja::Value;
 
+use super::html::public::{Door, Entry};
 use super::html::views::html_escape;
-use super::html::{self, Site, Visit};
+use super::html::{self, Flash, Site, Visit, Why};
 use super::otp::verify::safe_return_to;
 use crate::original::{self, Original};
-use crate::rails_session::PgUsers;
 
 /// Kill switch: `RUST_ANYTHING_UNIT_LOGIN=original` leaves `/login` to Rails.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_LOGIN";
@@ -75,8 +81,8 @@ pub struct Login {
     /// `SocialAuth.providers`: the providers whose variables are all set, read at start as Rails
     /// reads them at boot.
     providers: Vec<Provider>,
-    /// The users, for `redirect_if_authenticated`: only with no Rails behind the front door.
-    users: Option<PgUsers>,
+    /// What Rails would answer, with no Rails behind the front door.
+    door: Option<Arc<Door>>,
 }
 
 impl Login {
@@ -101,24 +107,45 @@ impl Login {
                 providers.push(Provider { name, short, logo });
             }
         }
-        let users = super::not_found::no_original().then(PgUsers::from_env);
         Ok(Self {
             site,
             providers,
-            users,
+            door: None,
         })
     }
 
+    /// Answers what Rails would take when no Rails is behind the front door.
+    pub fn with_door(mut self, door: Option<Arc<Door>>) -> Self {
+        self.door = door;
+        self
+    }
+
     /// The page, or `None` when Rails should answer.
+    #[cfg(test)]
     pub fn answer(&self, req: &Request) -> Option<Response> {
+        self.answer_why(req).ok()
+    }
+
+    /// The page, or why Rails should answer (a fixed word for the fallback log).
+    pub fn answer_why(&self, req: &Request) -> Result<Response, Why> {
         if req.uri().path() != PATH {
-            return None;
+            return Err("route");
         }
-        let (visit, flash) = Visit::read_flashed(req, self.site.keys(), &PARAMS)?;
+        let (visit, flash) = Visit::read_flashed_why(req, self.site.keys(), &PARAMS)?;
         let param = |name| visit.param(name).flatten();
-        let return_to = param("return_to");
-        let email = param("email");
-        let otp_step = param("otp_sent") == Some("true");
+        let page = Page {
+            return_to: param("return_to"),
+            email: param("email"),
+            otp_step: param("otp_sent") == Some("true"),
+        };
+        let body = self.render(&visit, &flash, &page).ok_or("render")?;
+        visit
+            .respond(&self.site, body, CACHE_CONTROL, true)
+            .ok_or("render")
+    }
+
+    /// auth/login.html for `visit` (its CSRF tokens printed), or `None` when it fails to render.
+    fn render(&self, visit: &Visit, flash: &Flash, page: &Page<'_>) -> Option<String> {
         let mut social = Vec::new();
         for provider in &self.providers {
             let label = self.site.views.text(
@@ -131,13 +158,13 @@ impl Login {
             let action = format!("/users/auth/{}", provider.name);
             let token = visit.form_token(&action, "post")?;
             social.push(minijinja::context! {
-                form => Value::from_safe_string(social_button(&action, &provider.logo, &label, &token, return_to)),
+                form => Value::from_safe_string(social_button(&action, &provider.logo, &label, &token, page.return_to)),
             });
         }
         let context = visit.context(minijinja::context! {
-            otp_step => otp_step,
-            return_to => return_to,
-            email => email,
+            otp_step => page.otp_step,
+            return_to => page.return_to,
+            email => page.email,
             flash_notice => flash.notice.as_deref(),
             flash_alert => flash.alert.as_deref(),
             notice_present => flash.notice.as_deref().is_some_and(|text| !ruby_blank(text)),
@@ -146,14 +173,82 @@ impl Login {
             otp_form_token => visit.masked_token(),
             resend_form_token => visit.masked_token(),
         });
-        let body = self
-            .site
+        self.site
             .views
             .render("auth/login.html", context)
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
-            .ok()?;
-        visit.respond(&self.site, body, CACHE_CONTROL, true)
+            .ok()
     }
+
+    /// The page as Rails answers it whatever the request, with no Rails behind the front door.
+    async fn lenient(&self, door: &Door, req: Request) -> Response {
+        if req.method() != Method::GET && req.method() != Method::HEAD {
+            return door.no_route(req).await;
+        }
+        let base = html::base_url(req.headers());
+        let mut lenient = match door.read(&req) {
+            Entry::Answer(response) => return response,
+            Entry::Visit(lenient) => *lenient,
+        };
+        drop(req);
+        let viewer = match door.sign_in(&mut lenient).await {
+            Ok(viewer) => viewer,
+            Err(response) => return response,
+        };
+        let return_to = lenient.param("return_to").map(str::to_string);
+        let email = lenient.param("email").map(str::to_string);
+        let otp_step = lenient.param("otp_sent") == Some("true");
+        if viewer.is_some() {
+            // `redirect_if_authenticated`: `params[:return_to].presence ||
+            // session.delete(:user_return_to)`, through `safe_return_to`, else `root_path`.
+            let mut visit = lenient.visit;
+            let param = return_to.filter(|text| !ruby_blank(text));
+            let stored = match visit.take("user_return_to") {
+                Some(serde_json::Value::String(path)) => Some(path),
+                _ => None,
+            };
+            let path = param
+                .or(stored)
+                .as_deref()
+                .and_then(safe_return_to)
+                .unwrap_or("/")
+                .to_string();
+            let Some(base) = base else {
+                return door.fail(&visit, "no base URL for the redirect");
+            };
+            let (head, request_id, started) = (visit.head(), visit.request_id(), visit.started());
+            return visit
+                .redirect(&self.site, &format!("{base}{path}"))
+                .unwrap_or_else(|| {
+                    eprintln!("front door: {SWITCH}: the redirect could not be sent");
+                    door.server_error(head, request_id, started)
+                });
+        }
+        if let Some(response) = door.not_acceptable(&lenient) {
+            return response;
+        }
+        let mut visit = lenient.visit;
+        if let Err(response) = door.print_tokens(&mut visit) {
+            return response;
+        }
+        let flash = Flash::lenient(visit.take("flash").as_ref());
+        let page = Page {
+            return_to: return_to.as_deref(),
+            email: email.as_deref(),
+            otp_step,
+        };
+        match self.render(&visit, &flash, &page) {
+            Some(body) => door.respond(visit, body, CACHE_CONTROL, true),
+            None => door.fail(&visit, "the login page did not render"),
+        }
+    }
+}
+
+/// What the page reads from the query (`params[:return_to]`, `[:email]`, `[:otp_sent]`).
+struct Page<'a> {
+    return_to: Option<&'a str>,
+    email: Option<&'a str>,
+    otp_step: bool,
 }
 
 /// The login page Rust renders for `target` with `cookie`, for `rust/fixtures`: its `Set-Cookie`
@@ -191,73 +286,12 @@ pub fn render_for_fixtures(
 }
 
 pub async fn serve(login: Arc<Login>, State(original): State<Original>, req: Request) -> Response {
-    if let Some(response) = login.answer(&req) {
-        return response;
-    }
-    if let Some(read) = login.read_signed_in(&req)
-        && let Some(response) = login.redirect_signed_in(read).await
-    {
-        return response;
-    }
-    original::fallback("login", "declined", State(original), req).await
-}
-
-impl Login {
-    /// A signed-in visitor (a flash in the session too: the redirect does not read it), with no
-    /// Rails behind the front door: the visit, its user, the return path `redirect_if_authenticated`
-    /// takes (`params[:return_to].presence || session.delete(:user_return_to)`) and
-    /// `request.base_url`.
-    fn read_signed_in(
-        &self,
-        req: &Request,
-    ) -> Option<(
-        Visit,
-        crate::rails_session::WardenUser,
-        Option<String>,
-        String,
-    )> {
-        self.users.as_ref()?;
-        if req.uri().path() != PATH {
-            return None;
-        }
-        let (mut visit, user, _) = Visit::read_signed_in_flashed(req, self.site.keys(), &PARAMS)?;
-        let param = visit
-            .param("return_to")
-            .flatten()
-            .filter(|text| !ruby_blank(text))
-            .map(str::to_string);
-        let return_to = match param {
-            Some(path) => Some(path),
-            None => match visit.take("user_return_to") {
-                None => None,
-                Some(serde_json::Value::String(path)) => Some(path),
-                Some(_) => return None,
-            },
-        };
-        Some((visit, user, return_to, html::base_url(req.headers())?))
-    }
-
-    /// `redirect_if_authenticated`, after `switch_locale`: `redirect_to safe_return_to(return_to)
-    /// || root_path`. `None` when Warden would not find the user (Rails would show the page).
-    async fn redirect_signed_in(
-        &self,
-        (mut visit, user, return_to, base): (
-            Visit,
-            crate::rails_session::WardenUser,
-            Option<String>,
-            String,
-        ),
-    ) -> Option<Response> {
-        let user = self
-            .users
-            .as_ref()?
-            .session_user(&user)
-            .await
-            .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
-            .ok()??;
-        visit.sign_in_as(user.id, &user.locale).await?;
-        let path = return_to.as_deref().and_then(safe_return_to).unwrap_or("/");
-        visit.redirect(&self.site, &format!("{base}{path}"))
+    match login.answer_why(&req) {
+        Ok(response) => response,
+        Err(why) => match &login.door {
+            Some(door) => login.lenient(door, req).await,
+            None => original::declined("login", why, State(original), req).await,
+        },
     }
 }
 
@@ -479,6 +513,81 @@ mod tests {
         assert!(rails(Method::GET, "/login", Some("remember_user_token=x")));
         assert!(!rails(Method::GET, "/login?otp_sent=true&email", None));
         assert!(!rails(Method::HEAD, "/login", None));
+    }
+
+    #[test]
+    fn says_why_rails_should_answer() {
+        let unit = login(&[]);
+        let why = |method: Method, target: &str, cookie: Option<&str>| {
+            unit.answer_why(&request(method, target, cookie)).err()
+        };
+        assert_eq!(why(Method::POST, "/login", None), Some("method"));
+        assert_eq!(why(Method::GET, "/login?page=2", None), Some("query"));
+        assert_eq!(
+            why(Method::GET, "/login", Some("remember_user_token=x")),
+            Some("remember-me")
+        );
+        assert_eq!(why(Method::GET, "/other", None), Some("route"));
+        assert_eq!(why(Method::GET, "/login", None), None);
+    }
+
+    #[tokio::test]
+    async fn without_rails_answers_what_rails_would() {
+        let unit = login(&[]);
+        let door = Arc::new(Door::for_tests(unit.site.clone()));
+        let unit = Arc::new(unit.with_door(Some(door)));
+        let send = |req: Request| serve(unit.clone(), State(Original::none()), req);
+        let text = |response: Response| async move {
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("the body");
+            String::from_utf8(bytes.to_vec()).expect("UTF-8")
+        };
+        // Query keys the page does not read: the page, the rest read as given.
+        let response = send(request(
+            Method::GET,
+            "/login?page=2&return_to=%2Fresumes",
+            None,
+        ))
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], CACHE_CONTROL);
+        let page = text(response).await;
+        assert!(page.contains("action=\"/auth/send_otp\""));
+        assert!(page.contains("value=\"/resumes\""));
+        // A flash with Devise's `timedout`: the alert shown, the flash dropped.
+        let cookie = session_cookie(json!({
+            "session_id": "abc",
+            "flash": {"discard": [], "flashes": {"timedout": true, "alert": "Expired"}},
+        }));
+        let response = send(request(Method::GET, "/login", Some(&cookie))).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(!session_of(&response).contains_key("flash"));
+        assert!(text(response).await.contains(">Expired</p>"));
+        // A remember-me cookie that is not Devise's is ignored.
+        let response = send(request(
+            Method::GET,
+            "/login",
+            Some("remember_user_token=x"),
+        ))
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        // No HTML in `Accept`: `UnknownFormat`.
+        let response = send(
+            axum::http::Request::builder()
+                .uri("/login")
+                .header(header::ACCEPT, "application/json")
+                .body(Body::empty())
+                .expect("a request"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_ACCEPTABLE);
+        // Only `get "/login"` is routed.
+        let response = send(request(Method::POST, "/login", None)).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        // A query Rack cannot parse: public/400.html.
+        let response = send(request(Method::GET, "/login?a=%zz", None)).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 
     #[test]

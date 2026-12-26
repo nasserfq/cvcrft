@@ -138,16 +138,13 @@ fn route_for_log(req_path: &str, matched: Option<&str>) -> String {
 }
 
 /// One stdout line for a request Rails answered (`SEERA_LOG_FALLBACKS=on`): the method, the route
-/// (no query, no cookies, no ids), the unit and its reason (and for a decline, `why=`), and Rails'
+/// (no query, no cookies, no ids), the unit, its reason and `why=` (`fallback_words`), and Rails'
 /// status (503 with no Rails behind the front door).
 fn log_fallback(method: &str, route: &str, fallback: Option<Fallback>, status: Option<u16>) {
     if !logging_fallbacks() {
         return;
     }
-    let (unit, reason) = fallback.map_or(("-", "no-unit"), |f| (f.unit, f.reason));
-    let why = fallback
-        .and_then(|f| f.why)
-        .map_or_else(String::new, |why| format!(" why={why}"));
+    let (unit, reason, why) = fallback_words(fallback);
     let method = if method.bytes().all(|b| b.is_ascii_uppercase()) {
         method
     } else {
@@ -155,8 +152,17 @@ fn log_fallback(method: &str, route: &str, fallback: Option<Fallback>, status: O
     };
     let status = status.map_or_else(|| "none".to_string(), |s| s.to_string());
     println!(
-        "front door: fallback method={method} route={route} unit={unit} reason={reason}{why} status={status}"
+        "front door: fallback method={method} route={route} unit={unit} reason={reason} why={why} status={status}"
     );
+}
+
+/// The unit, reason and `why` a fallback line prints: every line has a `why`, the decline's own
+/// word, else the reason (`no-unit` for a path no unit routes).
+fn fallback_words(fallback: Option<Fallback>) -> (&'static str, &'static str, &'static str) {
+    match fallback {
+        None => ("-", "no-unit", "no-unit"),
+        Some(f) => (f.unit, f.reason, f.why.unwrap_or(f.reason)),
+    }
 }
 
 /// The original server, started on a free port of its own.
@@ -885,7 +891,27 @@ pub async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::route_for_log;
+    use super::{Fallback, fallback_words, route_for_log};
+
+    #[test]
+    fn every_fallback_line_has_a_why() {
+        assert_eq!(fallback_words(None), ("-", "no-unit", "no-unit"));
+        let decline = Fallback {
+            unit: "login",
+            reason: "declined",
+            why: Some("query"),
+        };
+        assert_eq!(
+            fallback_words(Some(decline)),
+            ("login", "declined", "query")
+        );
+        let other = Fallback {
+            unit: "cable",
+            reason: "no-user",
+            why: None,
+        };
+        assert_eq!(fallback_words(Some(other)), ("cable", "no-user", "no-user"));
+    }
 
     #[test]
     fn logs_routes_without_ids_or_tokens() {

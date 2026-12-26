@@ -506,12 +506,17 @@ impl Door {
     /// public/500.html, for an error Rails would raise (`why` goes to the log).
     pub fn fail(&self, visit: &Visit, why: &str) -> Response {
         eprintln!("front door: public page {}: {why}", visit.path);
+        self.server_error(visit.head, visit.request_id.clone(), visit.started)
+    }
+
+    /// public/500.html for a request whose visit is gone (it was sent and failed).
+    pub fn server_error(&self, head: bool, request_id: HeaderValue, started: Instant) -> Response {
         public_exception(
             StatusCode::INTERNAL_SERVER_ERROR,
             &self.server_error,
-            visit.head,
-            Some(visit.request_id.clone()),
-            visit.started,
+            head,
+            Some(request_id),
+            started,
         )
     }
 
