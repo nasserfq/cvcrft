@@ -11,9 +11,10 @@
 //! - `sidekiq_retry_in`: `AiCircuit.retry_delay(error)`, else Sidekiq's own.
 //! - `sidekiq_retries_exhausted`: `fail_unfinished!(error.message)` under the row lock.
 //!
-//! The prompts are read when the worker starts from the Ruby file under `SEERA_ROOT`. An
+//! The prompts are the Ruby file's, as ported (`crate::ported`). An
 //! `extracted_text` Rust cannot decrypt sends the job back to Rails before anything is written.
 
+#[cfg(test)]
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -27,10 +28,12 @@ use super::{Failure, Outcome};
 use crate::effects::pg::timestamp;
 use crate::units::writes;
 
+#[cfg(test)]
 const PATH: &str = "packs/ai_tools/app/jobs/cv_analysis_job.rb";
 const CHECK: &str =
     "Is the output a specific, accurate and useful analysis of the CV in the input?";
-/// The Ruby lines this file mirrors; a change to any keeps the job in Rails.
+/// The Ruby lines this file mirrors; `from_ruby` fails when any changed.
+#[cfg(test)]
 const MIRRORED: &[&str] = &[
     "sidekiq_options queue: :default, retry: 3",
     "sidekiq_retry_in { |_count, error| AiCircuit.retry_delay(error) }",
@@ -76,7 +79,31 @@ pub struct AnalysisPrompts {
 }
 
 impl AnalysisPrompts {
-    pub fn load(root: &Path) -> Result<Self, String> {
+    /// The prompts as ported (`crate::ported`).
+    pub fn load() -> Result<Self, String> {
+        const KEY: &str = "analysis_prompts";
+        Ok(Self {
+            system: crate::ported::field(KEY, "system")?,
+            scores: crate::ported::field(KEY, "scores")?,
+            details: crate::ported::field(KEY, "details")?,
+            user: crate::ported::field(KEY, "user")?,
+        })
+    }
+
+    /// What `crate::ported` stores.
+    #[cfg(test)]
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({
+            "system": self.system,
+            "scores": self.scores,
+            "details": self.details,
+            "user": self.user,
+        })
+    }
+
+    /// The prompts from the Ruby file Rails runs under `root`, for `crate::ported`.
+    #[cfg(test)]
+    pub fn from_ruby(root: &Path) -> Result<Self, String> {
         let path = root.join(PATH);
         let source =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -167,6 +194,7 @@ impl AnalysisPrompts {
 }
 
 /// The `<<~PROMPT` heredoc of the method `def_line` opens, after any lines of code before it.
+#[cfg(test)]
 fn heredoc_in(source: &str, def_line: &str) -> Result<String, String> {
     let start = source
         .find(def_line)
@@ -595,13 +623,9 @@ fn merge_parts(scores: &Value, details: &Value) -> Result<Map<String, Value>, Fa
 mod tests {
     use super::*;
 
-    fn root() -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-    }
-
     #[test]
     fn reads_the_prompts() {
-        let prompts = AnalysisPrompts::load(&root()).unwrap();
+        let prompts = AnalysisPrompts::load().unwrap();
         let system = prompts.system(Part::Scores, Some("ar"));
         assert!(system.starts_with("You are an expert CV/Resume analyst"));
         assert!(system.contains("IMPORTANT: Respond ONLY in Arabic. All text in your response must be in Arabic.\n\nYou must return a valid JSON object"));

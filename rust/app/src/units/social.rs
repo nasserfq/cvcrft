@@ -60,8 +60,8 @@ impl Core {
                 site.views.text(locale, key)?;
             }
         }
-        let agent = faraday_agent(root)?;
-        let privacy_policy_version = privacy_policy_version(root)?;
+        let agent = crate::ported::text("faraday_agent")?;
+        let privacy_policy_version = privacy_policy_version()?;
         let path = root.join("public/500.html");
         let error_page = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let sentry = Sentry::from_env(env)?;
@@ -601,8 +601,9 @@ impl Endpoint {
     }
 }
 
-/// `Faraday v<version>` from Gemfile.lock.
-pub fn faraday_agent(root: &std::path::Path) -> Result<String, String> {
+/// `Faraday v<version>` from Gemfile.lock under the Rails root, for `crate::ported`.
+#[cfg(test)]
+pub fn faraday_agent_from_ruby(root: &std::path::Path) -> Result<String, String> {
     let path = root.join("Gemfile.lock");
     let lock = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     lock.lines()

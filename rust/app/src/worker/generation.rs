@@ -7,8 +7,8 @@
 //!   `RecordNotFound`: both fail the row at once (`fail_processing!`, its refund) and are killed
 //!   (`sidekiq_retry_in` answers `:kill`, so `sidekiq_retries_exhausted` runs and the job goes to
 //!   the dead set).
-//! - `ResumeSnapshot#to_h` of the saved résumé, `PromptBuilder`'s prompts (the system prompt read
-//!   from the Ruby file when the worker starts, the user prompt built as the Ruby builds it for a
+//! - `ResumeSnapshot#to_h` of the saved résumé, `PromptBuilder`'s prompts (the system prompt as
+//!   ported, `crate::ported`, the user prompt built as the Ruby builds it for a
 //!   snapshot, `JSON.pretty_generate` as serde's pretty printer spells it), one
 //!   `AiModel.complete` with the options' `temperature`/`max_tokens` (0.7 and 10000 by default:
 //!   Nova Lite's limit) and the job's Jev question (a rejection asks `AI_STRONG_MODEL` once),
@@ -38,11 +38,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
 use serde_json::{Map, Value, json};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 
 use super::bedrock::{AiModel, Reply, ruby_to_f, ruby_to_i};
-use super::imports::{blank, heredoc, index, record_id, ruby_strip, truthy};
+#[cfg(test)]
+use super::imports::heredoc;
+use super::imports::{blank, index, record_id, ruby_strip, truthy};
 use super::jobs::Jobs;
 use super::sweeper::{json_object, present, truncate};
 use super::{Failure, Outcome};
@@ -51,8 +54,9 @@ use crate::cv_pdf::{self, Data, Fonts, Resume};
 use crate::effects::pg::timestamp;
 
 /// The Ruby files this port follows, with the SHA-256 of each as it was ported. Any change to
-/// one keeps the job in Rails until the port is checked against it and the digest updated
-/// (`cargo test` names the file that changed).
+/// one fails `cargo test` (naming the file) until the port is checked against it and the digest
+/// updated.
+#[cfg(test)]
 pub(super) const SOURCES: &[(&str, &str)] = &[
     (
         "packs/ai_tools/app/jobs/cv_generator_job.rb",
@@ -89,6 +93,7 @@ pub(super) const SOURCES: &[(&str, &str)] = &[
 ];
 
 /// `CvBuilderPdfJob`'s Ruby file, as it was ported (builder_pdf.rs).
+#[cfg(test)]
 pub(super) const SOURCE_BUILDER: (&str, &str) = (
     "packs/resume_builder/app/jobs/cv_builder_pdf_job.rb",
     "abd3ad5f2b94018104b5f42df074683d3616316f27e7bc40ccc56aefa7478fbf",
@@ -107,6 +112,7 @@ pub(super) const NON_RETRYABLE: &[&str] = &["ArgumentError", "ActiveRecord::Reco
 const NOT_ENGLISH: &str = "CvGenerator::EnglishSummary::NotEnglish";
 
 /// Each file of `sources` under `root` as it was ported (its digest), or why not.
+#[cfg(test)]
 pub(super) fn unchanged(root: &Path, sources: &[(&str, &str)]) -> Result<(), String> {
     for (path, digest) in sources {
         let bytes = std::fs::read(root.join(path)).map_err(|e| format!("{path}: {e}"))?;
@@ -118,7 +124,7 @@ pub(super) fn unchanged(root: &Path, sources: &[(&str, &str)]) -> Result<(), Str
     Ok(())
 }
 
-/// The prompts read from the Ruby files when the worker starts.
+/// `CvGenerator::PromptBuilder`'s system prompt and `EnglishSummary::SYSTEM_PROMPT`, as ported.
 #[derive(Debug)]
 pub struct GenerationPrompts {
     system: String,
@@ -126,8 +132,25 @@ pub struct GenerationPrompts {
 }
 
 impl GenerationPrompts {
-    /// `Err` when a Ruby file this port follows changed or is not there (the job stays in Rails).
-    pub fn load(root: &Path) -> Result<Self, String> {
+    /// The prompts as ported (`crate::ported`).
+    pub fn load() -> Result<Self, String> {
+        const KEY: &str = "generation_prompts";
+        Ok(Self {
+            system: crate::ported::field(KEY, "system")?,
+            english_summary: crate::ported::field(KEY, "english_summary")?,
+        })
+    }
+
+    /// What `crate::ported` stores.
+    #[cfg(test)]
+    pub fn to_json(&self) -> Value {
+        json!({"system": self.system, "english_summary": self.english_summary})
+    }
+
+    /// The prompts from the Ruby files under `root`, for `crate::ported`: `Err` when one changed
+    /// since it was ported or is not there.
+    #[cfg(test)]
+    pub fn from_ruby(root: &Path) -> Result<Self, String> {
         unchanged(root, SOURCES)?;
         let read = |path: &str| {
             std::fs::read_to_string(root.join(path)).map_err(|e| format!("{path}: {e}"))
@@ -152,6 +175,7 @@ impl GenerationPrompts {
 }
 
 /// `NAME = <<~PROMPT.freeze` ... `PROMPT`, dedented as Ruby does.
+#[cfg(test)]
 fn constant_heredoc(source: &str, line: &str) -> Result<String, String> {
     let start = source
         .find(line)
@@ -1142,7 +1166,7 @@ pub(crate) enum InlineEnd {
 
 impl Inline {
     /// `Err` (the free-use regenerate stays in Rails) when Rust cannot run the job as Rails
-    /// does: no Bedrock settings, a Ruby file changed since it was ported, no font.
+    /// does: no Bedrock settings, no font.
     pub(crate) fn load(
         root: &Path,
         env: &impl Fn(&str) -> Option<String>,
@@ -1150,7 +1174,7 @@ impl Inline {
     ) -> Result<Self, String> {
         Ok(Self {
             ai: AiModel::from_env(env, cache)?,
-            prompts: GenerationPrompts::load(root)?,
+            prompts: GenerationPrompts::load()?,
             fonts: Fonts::load(root)?,
             root: root.to_path_buf(),
         })
@@ -1447,7 +1471,7 @@ mod tests {
 
     #[test]
     fn reads_the_prompts() {
-        let prompts = GenerationPrompts::load(&root()).unwrap();
+        let prompts = GenerationPrompts::load().unwrap();
         assert_eq!(
             prompts.system,
             read("test/fixtures/files/cv_generator/system_prompt.txt")

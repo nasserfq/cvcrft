@@ -50,7 +50,7 @@ use crate::effects::solid_cache;
 use crate::original::{self, Original};
 use crate::units::app_page::plain_id;
 use crate::units::html::{self, Format, Visit};
-use crate::units::my_jobs::{ruby_integer, ruby_string, ruby_words};
+use crate::units::my_jobs::{constant_integer, constant_string, constant_words};
 use crate::units::resume_edit::Flag;
 use crate::units::writes::{self, Csrf, Write};
 
@@ -126,75 +126,6 @@ impl ApplyWrites {
         ai: Arc<AiWrites>,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
-        let read = |path: &str| {
-            let path = root.join(path);
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
-        };
-        let profile = read("packs/job_applications/app/models/job_applications/profile.rb")?;
-        let module = read("packs/job_applications/app/services/job_applications.rb")?;
-        // The parts of the model this unit ports: a change there must change it too.
-        for line in [
-            "PHONE_FORMAT = /\\A\\+?[0-9 ]{8,16}\\z/",
-            "STATES = %w[off on paused].freeze",
-            "validates :nationality, presence: true, length: { maximum: 60 }",
-            "validates :expected_salary_sar, numericality: { only_integer: true, greater_than: 0, less_than: 10_000_000 }, allow_nil: true",
-        ] {
-            if !profile.contains(line) {
-                return Err(format!("profile.rb no longer reads {line:?}"));
-            }
-        }
-        // What `answer` ports (`units::ai_writes::apply::answer_application`).
-        let application =
-            read("packs/job_applications/app/models/job_applications/application.rb")?;
-        let controller = read(
-            "packs/job_applications/app/controllers/job_applications/applications_controller.rb",
-        )?;
-        for (source, file, line) in [
-            (
-                &application,
-                "application.rb",
-                "values = values.to_h.transform_keys(&:to_s).slice(*missing).compact_blank",
-            ),
-            (
-                &application,
-                "application.rb",
-                "approval = approval_required || approval_needed?",
-            ),
-            (
-                &application,
-                "application.rb",
-                "self.class.where(user_id:, status: \"sent\").count < APPROVALS_REQUIRED",
-            ),
-            (
-                &application,
-                "application.rb",
-                "next unless question && question[\"type\"] != \"file\" && !sensitive_label?(question[\"label\"].to_s)",
-            ),
-            (
-                &profile,
-                "profile.rb",
-                "[ key, value ] if key.present? && value.present?",
-            ),
-            (
-                &profile,
-                "profile.rb",
-                "merged = merged.to_a.last(MAX_SAVED_ANSWERS).to_h",
-            ),
-            (
-                &controller,
-                "applications_controller.rb",
-                "multi = question && question[\"type\"] == \"checkbox\" && Array(question[\"options\"]).any?",
-            ),
-            (
-                &controller,
-                "applications_controller.rb",
-                "values.transform_values { |value| value.is_a?(Array) ? value.compact_blank.presence : value.to_s.strip }",
-            ),
-        ] {
-            if !source.contains(line) {
-                return Err(format!("{file} no longer reads {line:?}"));
-            }
-        }
         for locale in ["ar", "en"] {
             for key in TEXTS {
                 ai.site.views.text(locale, key)?;
@@ -203,13 +134,13 @@ impl ApplyWrites {
         let not_found = html::NotFoundPages::load(root)?;
         Ok(Self {
             jobs: Flag::load(&env, "SEERA_APPLY"),
-            visa_statuses: ruby_words(&profile, "VISA_STATUSES")?,
-            notice_periods: ruby_words(&profile, "NOTICE_PERIODS")?,
-            consent_version: ruby_string(&module, "CONSENT_VERSION")?,
-            cities: ruby_words(&module, "CITIES")?,
+            visa_statuses: constant_words("VISA_STATUSES")?,
+            notice_periods: constant_words("NOTICE_PERIODS")?,
+            consent_version: constant_string("CONSENT_VERSION")?,
+            cities: constant_words("CITIES")?,
             not_found,
-            approvals_required: i64::from(ruby_integer(&module, "APPROVALS_REQUIRED")?),
-            max_saved_answers: usize::try_from(ruby_integer(&profile, "MAX_SAVED_ANSWERS")?)
+            approvals_required: i64::from(constant_integer("APPROVALS_REQUIRED")?),
+            max_saved_answers: usize::try_from(constant_integer("MAX_SAVED_ANSWERS")?)
                 .map_err(|e| e.to_string())?,
             ai,
         })
@@ -1311,6 +1242,79 @@ async fn remember_answers(
     .execute(&mut *tx)
     .await?;
     tx.commit().await
+}
+
+/// The Ruby lines under `root` this unit ports (the profile's validations, `answer`'s steps): a
+/// change there must change the port too. For `crate::ported`.
+#[cfg(test)]
+pub fn mirrored_from_ruby(root: &Path) -> Result<(), String> {
+    let read = |path: &str| {
+        let path = root.join(path);
+        std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let profile = read("packs/job_applications/app/models/job_applications/profile.rb")?;
+    // The parts of the model this unit ports: a change there must change it too.
+    for line in [
+        "PHONE_FORMAT = /\\A\\+?[0-9 ]{8,16}\\z/",
+        "STATES = %w[off on paused].freeze",
+        "validates :nationality, presence: true, length: { maximum: 60 }",
+        "validates :expected_salary_sar, numericality: { only_integer: true, greater_than: 0, less_than: 10_000_000 }, allow_nil: true",
+    ] {
+        if !profile.contains(line) {
+            return Err(format!("profile.rb no longer reads {line:?}"));
+        }
+    }
+    // What `answer` ports (`units::ai_writes::apply::answer_application`).
+    let application = read("packs/job_applications/app/models/job_applications/application.rb")?;
+    let controller =
+        read("packs/job_applications/app/controllers/job_applications/applications_controller.rb")?;
+    for (source, file, line) in [
+        (
+            &application,
+            "application.rb",
+            "values = values.to_h.transform_keys(&:to_s).slice(*missing).compact_blank",
+        ),
+        (
+            &application,
+            "application.rb",
+            "approval = approval_required || approval_needed?",
+        ),
+        (
+            &application,
+            "application.rb",
+            "self.class.where(user_id:, status: \"sent\").count < APPROVALS_REQUIRED",
+        ),
+        (
+            &application,
+            "application.rb",
+            "next unless question && question[\"type\"] != \"file\" && !sensitive_label?(question[\"label\"].to_s)",
+        ),
+        (
+            &profile,
+            "profile.rb",
+            "[ key, value ] if key.present? && value.present?",
+        ),
+        (
+            &profile,
+            "profile.rb",
+            "merged = merged.to_a.last(MAX_SAVED_ANSWERS).to_h",
+        ),
+        (
+            &controller,
+            "applications_controller.rb",
+            "multi = question && question[\"type\"] == \"checkbox\" && Array(question[\"options\"]).any?",
+        ),
+        (
+            &controller,
+            "applications_controller.rb",
+            "values.transform_values { |value| value.is_a?(Array) ? value.compact_blank.presence : value.to_s.strip }",
+        ),
+    ] {
+        if !source.contains(line) {
+            return Err(format!("{file} no longer reads {line:?}"));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

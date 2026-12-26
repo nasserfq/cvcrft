@@ -16,8 +16,8 @@
 //!   lock with its holds, the PDPL disclosure, the submitter, the outcome, `charge!`), the email
 //!   submitter through SES `SendRawEmail` and the browser submitters in headless Chromium.
 //!
-//! Every Ruby file followed is pinned by SHA-256 (`SOURCES`): a changed one keeps these jobs in
-//! Rails and fails `cargo test`.
+//! Every Ruby file followed is pinned by SHA-256 (`SOURCES`): a changed one fails `cargo test`
+//! while the Rails app is in the repository.
 
 mod answers;
 pub mod browser;
@@ -42,7 +42,9 @@ use super::{Failure, Outcome, routing};
 use crate::effects::sentry_report::RubyError;
 use crate::headers::civil_from_days;
 
-/// The Ruby files this port follows, with the SHA-256 of each as it was ported.
+/// The Ruby files this port follows, with the SHA-256 of each as it was ported
+/// (`tests` checks them while the Rails app is in the repository).
+#[cfg(test)]
 pub const SOURCES: &[(&str, &str)] = &[
     (
         "app/services/dead_job_reporter.rb",
@@ -158,7 +160,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ),
     (
         "packs/job_applications/app/services/job_applications/employer_seeder.rb",
-        "0dd77df5acc37e61a691c1540af4a675eb4ce87a456e44dee0dd527edaf264da",
+        "9ee5d026415c2b7bb7dd5ef4fe5bcf5ce90f27600733bec743945174b44422bf",
     ),
     (
         "packs/job_applications/app/services/job_applications/fetchers.rb",
@@ -332,7 +334,6 @@ pub struct Apply {
 
 impl Apply {
     pub fn load(root: &Path, env: &impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        super::generation::unchanged(root, SOURCES)?;
         let list = |name: &str| -> Vec<String> {
             env(name)
                 .unwrap_or_default()

@@ -13,6 +13,7 @@
 //! `redirect_if_authenticated`'s redirect: `params[:return_to].presence ||
 //! session.delete(:user_return_to)` when `safe_return_to` takes it, else `/`.
 
+#[cfg(test)]
 use std::path::Path;
 use std::sync::Arc;
 
@@ -80,24 +81,16 @@ pub struct Login {
 }
 
 impl Login {
-    /// The social logos from packs/accounts/app/views/auth/_social_logo.html.erb under the Rails
-    /// root, and the providers `env_var` turns on.
-    pub fn load(
-        root: &Path,
-        site: Arc<Site>,
-        env_var: impl Fn(&str) -> Option<String>,
-    ) -> Result<Self, String> {
-        let path = root.join("packs/accounts/app/views/auth/_social_logo.html.erb");
-        let source =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    /// The social logos (`_social_logo.html.erb`, as ported: `crate::ported`) and the providers
+    /// `env_var` turns on.
+    pub fn load(site: Arc<Site>, env_var: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let mut providers = Vec::new();
         for (name, short, vars) in PROVIDERS {
             let on = vars
                 .iter()
                 .all(|var| env_var(var).is_some_and(|value| !ruby_blank(&value)));
             if on {
-                let logo = social_logo(&source, name)
-                    .ok_or_else(|| format!("{}: no mark for {name}", path.display()))?;
+                let logo = crate::ported::field("social_logos", name)?;
                 providers.push(Provider { name, short, logo });
             }
         }
@@ -164,12 +157,8 @@ pub fn render_for_fixtures(
     target: &str,
     cookie: &str,
 ) -> (Vec<String>, String) {
-    let login = Login::load(
-        Path::new(original::ROOT),
-        Arc::new(Site::for_tests(secret_key_base)),
-        |_| None,
-    )
-    .expect("the login unit");
+    let login =
+        Login::load(Arc::new(Site::for_tests(secret_key_base)), |_| None).expect("the login unit");
     let req = axum::http::Request::builder()
         .uri(target)
         .header(axum::http::header::COOKIE, cookie)
@@ -288,8 +277,26 @@ fn social_button(
     )
 }
 
+/// Each provider's logo from packs/accounts/app/views/auth/_social_logo.html.erb under the Rails
+/// root, for `crate::ported`.
+#[cfg(test)]
+pub fn social_logos_from_ruby(
+    root: &Path,
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let path = root.join("packs/accounts/app/views/auth/_social_logo.html.erb");
+    let source = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut logos = serde_json::Map::new();
+    for (name, _, _) in PROVIDERS {
+        let logo = social_logo(&source, name)
+            .ok_or_else(|| format!("{}: no mark for {name}", path.display()))?;
+        logos.insert(name.to_string(), logo.into());
+    }
+    Ok(logos)
+}
+
 /// The lines of `_social_logo.html.erb` between `<% when :name %>` and the next `<% when` or
 /// `<% end %>`, as the partial prints them (each `<% %>` line leaves nothing).
+#[cfg(test)]
 fn social_logo(source: &str, name: &str) -> Option<String> {
     let start = format!("<% when :{name} %>\n");
     let at = source.find(&start)? + start.len();
@@ -322,11 +329,9 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        Login::load(
-            Path::new(original::ROOT),
-            Arc::new(Site::for_tests(SECRET)),
-            |name| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()),
-        )
+        Login::load(Arc::new(Site::for_tests(SECRET)), |name| {
+            env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+        })
         .expect("the login unit")
     }
 

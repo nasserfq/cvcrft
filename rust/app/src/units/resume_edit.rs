@@ -202,7 +202,7 @@ impl ResumeEdit {
     ) -> Result<Self, String> {
         let var = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
         let not_found = html::NotFoundPages::load(root)?;
-        let importmap = assets::importmap_tags(root, &views::load_manifest(root)?)?;
+        let importmap = assets::importmap_tags(&views::load_manifest(root)?)?;
         let vite = Vite::load(root, vars)?;
         Ok(Self {
             site,

@@ -126,13 +126,14 @@ EXPOSE 80
 CMD ["./bin/thrust", "./bin/rails", "server"]
 
 
-# What the image without Ruby holds, gathered from the build stage: the files the front door and
-# the worker read at runtime under /rails (views, locales, config, the Ruby files the ported units
-# pin by SHA-256, db/rust_migrate, public/ with the built assets, vendor/fonts, Gemfile.lock), the
-# Chromium wrapper, and Thruster's Go binary from its platform gem (it needs no Ruby).
+# What the image without Ruby holds, gathered from the build stage: the data files the front door
+# and the worker read at runtime under /rails (config/ YAML, locales, icons and credentials,
+# db/rust_migrate, public/ with the built assets, vendor/fonts), the Chromium wrapper, and
+# Thruster's Go binary from its platform gem (it needs no Ruby). No app/, packs/, lib/ or
+# Gemfile.lock: what Rust took from the Ruby files is compiled in (rust/app/src/ported.json).
 FROM build AS no-ruby-files
 RUN mkdir -p /out/bin /out/log /out/storage /out/tmp/pids && \
-    cp -a app config db lib packs public vendor Gemfile.lock /out/ && \
+    cp -a config db public vendor /out/ && \
     rm -rf /out/vendor/bundle && \
     cp -a bin/chromium-clean /out/bin/ && \
     thrust=$(find "${BUNDLE_PATH}" -type f -name thrust -path '*/thruster-*/exe/*-linux*/thrust' | head -n 1) && \

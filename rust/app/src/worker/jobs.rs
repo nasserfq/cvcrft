@@ -42,13 +42,11 @@ pub struct Jobs {
     pub(super) root: PathBuf,
     /// The PDF font (`PdfFonts`), for `CvGeneratorJob` and `CvBuilderPdfJob`.
     pub(super) fonts: Result<Fonts, String>,
-    /// `CvGeneratorJob`'s prompts, from its Ruby files (which must be as ported).
+    /// `CvGeneratorJob`'s prompts, as ported (`crate::ported`).
     pub(super) generation_prompts: Result<GenerationPrompts, String>,
-    /// `CvBuilderPdfJob`'s Ruby file as ported.
-    pub(super) builder: Result<(), String>,
     /// Solid Cable's database, where `Coach::TurnJob` broadcasts.
     pub(super) cable: PgPool,
-    /// What `Coach::TurnJob` copies from its Ruby files (which must be as ported).
+    /// What `Coach::TurnJob` copies from its Ruby files (worker/coach/prompts.json).
     pub(super) coach_prompts: Result<CoachPrompts, String>,
     /// Solid Cache's database and `Rails.cache`'s namespace (`RAILS_ENV`), for `SloCheckJob`.
     pub(super) cache: PgPool,
@@ -89,16 +87,15 @@ impl Jobs {
             ses: Ses::from_credentials(root, &rails_env, env),
             ai: AiModel::from_env(env, cache.clone()),
             encryption,
-            cv_import: Import::Cv.load(root),
-            linkedin_import: Import::Linkedin.load(root),
-            translation_prompts: TranslationPrompts::load(root),
-            analysis_prompts: AnalysisPrompts::load(root),
+            cv_import: Import::Cv.load(),
+            linkedin_import: Import::Linkedin.load(),
+            translation_prompts: TranslationPrompts::load(),
+            analysis_prompts: AnalysisPrompts::load(),
             root: root.to_path_buf(),
             fonts: Fonts::load(root),
-            generation_prompts: GenerationPrompts::load(root),
-            builder: super::builder_pdf::load(root),
+            generation_prompts: GenerationPrompts::load(),
             cable,
-            coach_prompts: CoachPrompts::load(root, env),
+            coach_prompts: CoachPrompts::load(env),
             cache,
             cache_namespace: rails_env.clone(),
             redis,
@@ -145,10 +142,7 @@ impl Jobs {
                     .map(|_| ())
                     .map_err(Clone::clone)
             }
-            "CvBuilderPdfJob" => {
-                self.fonts.as_ref().map_err(Clone::clone)?;
-                self.builder.clone()
-            }
+            "CvBuilderPdfJob" => self.fonts.as_ref().map(|_| ()).map_err(Clone::clone),
             "Coach::TurnJob" => {
                 self.ai.as_ref().map_err(Clone::clone)?;
                 self.encryption.as_ref().map_err(Clone::clone)?;

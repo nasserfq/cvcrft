@@ -209,9 +209,7 @@ impl Jobs {
 
     /// `EmployerSeeder.call`: the skipped entries' lines.
     async fn seed_employers(&self, apply: &Apply) -> Result<Vec<String>, Failure> {
-        let path = apply
-            .root
-            .join("packs/job_applications/config/employers.yml");
+        let path = apply.root.join("config/employers.yml");
         let yaml = match std::fs::read_to_string(&path) {
             Ok(yaml) => yaml,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1049,9 +1047,7 @@ mod tests {
     #[test]
     fn reads_employers_yml() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let yaml =
-            std::fs::read_to_string(root.join("packs/job_applications/config/employers.yml"))
-                .unwrap();
+        let yaml = std::fs::read_to_string(root.join("config/employers.yml")).unwrap();
         let entries = seed_entries(&yaml).unwrap();
         assert!(entries.len() > 50);
         assert!(entries.iter().all(|e| invalid_reason(e).is_none()));

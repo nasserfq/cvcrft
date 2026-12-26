@@ -2,8 +2,8 @@
 //!
 //! - `perform(arabic_text, user_id, resume_id = nil, options = {})`: the row the controller saved
 //!   (`options["translation_id"]`, the user's), `pending` moved to `processing` by the conditional
-//!   update, a finished row left alone, one `AiModel.complete` with the job's prompts (read when
-//!   the worker starts from the Ruby file under `SEERA_ROOT`), `temperature`/`max_tokens` from the
+//!   update, a finished row left alone, one `AiModel.complete` with the job's prompts (the Ruby
+//!   file's, as ported: `crate::ported`), `temperature`/`max_tokens` from the
 //!   options and the job's Jev question; the reply shaped as `parse_openai_response` shapes it;
 //!   then in one transaction the résumé's English summary (professional summary translations of a
 //!   résumé) and the translation completed (`update!`, its validations).
@@ -19,6 +19,7 @@
 //! carry a `temperature`/`max_tokens` Ruby cannot convert, or when the résumé to update is gone or
 //! (not a draft) already invalid: those write paths are not ported.
 
+#[cfg(test)]
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::SystemTime;
@@ -28,7 +29,9 @@ use serde_json::{Map, Value, json};
 use sqlx::Row;
 
 use super::bedrock::{OPEN_ERROR, Reply, ruby_to_f, ruby_to_i};
-use super::imports::{blank, heredoc, index, record_id, ruby_strip, truthy};
+#[cfg(test)]
+use super::imports::heredoc;
+use super::imports::{blank, index, record_id, ruby_strip, truthy};
 use super::jobs::Jobs;
 use super::sweeper::{json_object, truncate};
 use super::{Failure, Outcome};
@@ -38,10 +41,12 @@ use crate::units::resume_update::has_arabic;
 use crate::units::writes::{self, Stamp};
 
 /// The job's Ruby file, under the Rails root.
+#[cfg(test)]
 const PATH: &str = "packs/ai_tools/app/jobs/ai_translation_job.rb";
 /// The `check:` question `call_azure_openai_api` asks Jev.
 const CHECK: &str = "Is the output an accurate, natural, professional English version of the CV text in the input, with nothing invented or left out?";
-/// The Ruby lines this file mirrors; a change to any keeps the job in Rails.
+/// The Ruby lines this file mirrors; `from_ruby` fails when any changed.
+#[cfg(test)]
 const MIRRORED: &[&str] = &[
     "sidekiq_options retry: 3, backtrace: true",
     "sidekiq_retry_in { |count, error| AiCircuit.retry_delay(error) || 5 * (count + 1) }",
@@ -80,9 +85,45 @@ pub struct TranslationPrompts {
 }
 
 impl TranslationPrompts {
-    /// Read when the worker starts from the Ruby file Rails runs: `Err` when it is not there, a
-    /// prompt is not a plain heredoc Rust reads, or a mirrored line changed.
-    pub fn load(root: &Path) -> Result<Self, String> {
+    /// The prompts as ported (`crate::ported`).
+    pub fn load() -> Result<Self, String> {
+        const KEY: &str = "translation_prompts";
+        let pair = |field: &str| -> Result<(String, String), String> {
+            match crate::ported::get(KEY)?
+                .get(field)
+                .and_then(|v| v.as_array())
+                .map(Vec::as_slice)
+            {
+                Some([a, b]) => match (a.as_str(), b.as_str()) {
+                    (Some(a), Some(b)) => Ok((a.to_string(), b.to_string())),
+                    _ => Err(format!("ported.json: {KEY}.{field} is not two texts")),
+                },
+                _ => Err(format!("ported.json: {KEY}.{field} is not two texts")),
+            }
+        };
+        Ok(Self {
+            summary_system: crate::ported::field(KEY, "summary_system")?,
+            jobs_system: crate::ported::field(KEY, "jobs_system")?,
+            summary_user: pair("summary_user")?,
+            jobs_user: pair("jobs_user")?,
+        })
+    }
+
+    /// What `crate::ported` stores.
+    #[cfg(test)]
+    pub fn to_json(&self) -> Value {
+        json!({
+            "summary_system": self.summary_system,
+            "jobs_system": self.jobs_system,
+            "summary_user": [self.summary_user.0, self.summary_user.1],
+            "jobs_user": [self.jobs_user.0, self.jobs_user.1],
+        })
+    }
+
+    /// The prompts from the Ruby file Rails runs, for `crate::ported`: `Err` when it is not
+    /// there, a prompt is not a plain heredoc Rust reads, or a mirrored line changed.
+    #[cfg(test)]
+    pub fn from_ruby(root: &Path) -> Result<Self, String> {
         let path = root.join(PATH);
         let source =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -892,10 +933,6 @@ fn quality(parsed: &Parsed) -> &'static str {
 mod tests {
     use super::*;
 
-    fn root() -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-    }
-
     fn reply(text: &str) -> Reply {
         Reply {
             content: Some(text.into()),
@@ -906,7 +943,7 @@ mod tests {
 
     #[test]
     fn reads_the_four_prompts() {
-        let prompts = TranslationPrompts::load(&root()).unwrap();
+        let prompts = TranslationPrompts::load().unwrap();
         assert!(prompts.summary_system.starts_with(
             "You are an AI assistant specialized in translating Arabic text to professional English for resumes and CVs. \nYour task is to:\n"
         ));

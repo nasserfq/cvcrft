@@ -218,7 +218,7 @@ impl Admin {
         let javascript = asset("administrate/application.js")?;
         let not_found = html::NotFoundPages::load(root)?;
         let email_load_test = if on.contains(&EMAIL_LOAD_TEST_SWITCH) {
-            match email_load_test::Page::load(root, &manifest, &var) {
+            match email_load_test::Page::load(&manifest, &var) {
                 Ok(page) => Some(page),
                 Err(why) => {
                     eprintln!("front door: {EMAIL_LOAD_TEST_SWITCH} off: {why}");

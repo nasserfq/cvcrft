@@ -3,8 +3,8 @@
 //! - `perform(import_id, overage_key = nil)`: the row by id (`find`: `RecordNotFound` raises), a
 //!   terminal row left alone, `mark_processing!` (`update!`: written only when the status changes,
 //!   after the model's validations), the `extracted_text` decrypted (`encrypts`), one
-//!   `AiModel.complete` with the job's prompts (read from the Ruby file this binary was built
-//!   with, `<<~PROMPT` heredocs, so the two never drift), temperature 0.3, 8000 tokens and the
+//!   `AiModel.complete` with the job's prompts (the Ruby file's `<<~PROMPT` heredocs, as ported:
+//!   `crate::ported`), temperature 0.3, 8000 tokens and the
 //!   job's Jev question; the reply's JSON (`AiModel.json_body`, `JSON.parse`) shaped as
 //!   `parse_openai_response` shapes it; then, under the row lock and unless it is terminal by
 //!   now, `mark_completed!` (status `completed`, `parsed_data`).
@@ -15,6 +15,7 @@
 //! An encrypted `extracted_text` Rust cannot read (plain text from before encryption, another
 //! key) sends the job back to Rails before anything is written.
 
+#[cfg(test)]
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::SystemTime;
@@ -81,6 +82,7 @@ impl Import {
     }
 
     /// The job's Ruby file, under the Rails root.
+    #[cfg(test)]
     fn path(self) -> &'static str {
         match self {
             Self::Cv => "packs/imports/app/jobs/cv_import_job.rb",
@@ -99,11 +101,29 @@ impl Import {
         }
     }
 
-    /// The job's two prompts, read when the worker starts from the Ruby file Rails runs (under
-    /// `root`, so the two never drift): `Err` when the file is not there, its prompts are not
-    /// plain heredocs Rust reads, or a line this file mirrors changed (the job then stays in
-    /// Rails).
-    pub fn load(self, root: &Path) -> Result<Prompts, String> {
+    /// The key of the job's prompts in `crate::ported`.
+    fn ported_key(self) -> &'static str {
+        match self {
+            Self::Cv => "cv_import_prompts",
+            Self::Linkedin => "linkedin_import_prompts",
+        }
+    }
+
+    /// The job's two prompts, as ported (`crate::ported`).
+    pub fn load(self) -> Result<Prompts, String> {
+        let key = self.ported_key();
+        Ok(Prompts {
+            system: crate::ported::field(key, "system")?,
+            user_before: crate::ported::field(key, "user_before")?,
+            user_after: crate::ported::field(key, "user_after")?,
+        })
+    }
+
+    /// The job's two prompts from the Ruby file Rails runs under `root`, for `crate::ported`:
+    /// `Err` when the file is not there, its prompts are not plain heredocs Rust reads, or a line
+    /// this file mirrors changed.
+    #[cfg(test)]
+    pub fn read_ruby(self, root: &Path) -> Result<Prompts, String> {
         let path = root.join(self.path());
         let source =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -118,6 +138,7 @@ impl Import {
 }
 
 /// The Ruby lines this file mirrors, in both jobs.
+#[cfg(test)]
 const MIRRORED: &[&str] = &[
     "sidekiq_options retry: 3, backtrace: true",
     "sidekiq_retry_in { |count, error| AiCircuit.retry_delay(error) || 10 * (count + 1) }",
@@ -135,6 +156,17 @@ pub struct Prompts {
 }
 
 impl Prompts {
+    /// What `crate::ported` stores.
+    #[cfg(test)]
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "system": self.system,
+            "user_before": self.user_before,
+            "user_after": self.user_after,
+        })
+    }
+
+    #[cfg(test)]
     fn read(source: &str) -> Result<Self, String> {
         let system = heredoc(source, "def build_system_prompt\n")?;
         let user = heredoc(source, "def build_user_prompt(extracted_text)\n")?;
@@ -162,6 +194,7 @@ impl Prompts {
 /// The `<<~PROMPT ... PROMPT` heredoc right after `def_line`, as Ruby reads it: the least indent
 /// of its non-blank lines taken off every line, each line ending in `\n`. `Err` for a backslash
 /// (an escape Ruby would read) or a shape this does not read.
+#[cfg(test)]
 pub(super) fn heredoc(source: &str, def_line: &str) -> Result<String, String> {
     let start = source
         .find(def_line)
@@ -718,7 +751,7 @@ mod tests {
     #[test]
     fn reads_both_jobs_prompts() {
         for kind in [Import::Cv, Import::Linkedin] {
-            let prompts = kind.load(&root()).unwrap();
+            let prompts = kind.load().unwrap();
             assert!(
                 prompts.system.starts_with("You are an expert"),
                 "{}",
@@ -729,7 +762,7 @@ mod tests {
             assert!(user.contains("---\nTEXT\n---\n"), "{user}");
             assert!(user.starts_with("Parse the following"));
         }
-        let linkedin = Import::Linkedin.load(&root()).unwrap();
+        let linkedin = Import::Linkedin.load().unwrap();
         assert!(
             linkedin
                 .system

@@ -1,0 +1,150 @@
+{
+  "privacy_policy_version": "2026-10-19",
+  "social_logos": {
+    "google_oauth2": "  <svg class=\"flex-none w-5 h-5\" width=\"20\" height=\"20\" viewBox=\"0 0 48 48\" aria-hidden=\"true\" focusable=\"false\">\n    <path fill=\"#EA4335\" d=\"M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z\"/>\n    <path fill=\"#4285F4\" d=\"M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z\"/>\n    <path fill=\"#FBBC05\" d=\"M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z\"/>\n    <path fill=\"#34A853\" d=\"M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z\"/>\n  </svg>\n",
+    "apple": "  <svg class=\"flex-none w-5 h-5\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">\n    <path fill=\"currentColor\" d=\"M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-3-.79-1.54.02-2.96.9-3.76 2.28-1.6 2.78-.41 6.9 1.15 9.16.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.78.74 2.99.72 1.24-.02 2.02-1.12 2.77-2.23.88-1.28 1.24-2.52 1.26-2.59-.03-.01-2.4-.92-2.41-3.68zM14.1 5.85c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.58.67-1.1 1.76-.96 2.8 1.02.08 2.06-.52 2.69-1.28z\"/>\n  </svg>\n",
+    "linkedin": "  <svg class=\"flex-none w-5 h-5\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">\n    <rect width=\"24\" height=\"24\" rx=\"4\" fill=\"#0A66C2\"/>\n    <path fill=\"#fff\" d=\"M7.12 9.38H4.5V19.5h2.62V9.38zM5.81 5.25a1.52 1.52 0 1 0 0 3.04 1.52 1.52 0 0 0 0-3.04zM19.5 13.95c0-2.73-.59-4.83-3.77-4.83-1.53 0-2.55.84-2.97 1.63h-.04V9.38H10.2V19.5h2.62v-5c0-1.32.25-2.6 1.89-2.6 1.61 0 1.63 1.51 1.63 2.69v4.91h2.62v-5.55z\"/>\n  </svg>\n"
+  },
+  "importmap_pins": [
+    [
+      "application",
+      "application.js"
+    ],
+    [
+      "@hotwired/stimulus",
+      "stimulus.min.js"
+    ],
+    [
+      "@hotwired/stimulus-loading",
+      "stimulus-loading.js"
+    ],
+    [
+      "controllers/application",
+      "controllers/application.js"
+    ],
+    [
+      "controllers/confirm_delete_controller",
+      "controllers/confirm_delete_controller.js"
+    ],
+    [
+      "controllers/hello_controller",
+      "controllers/hello_controller.js"
+    ],
+    [
+      "controllers",
+      "controllers/index.js"
+    ],
+    [
+      "controllers/submit_once_controller",
+      "controllers/submit_once_controller.js"
+    ]
+  ],
+  "stale_after_minutes": 30,
+  "regenerate_cost": 3,
+  "ats_templates": [
+    [
+      "original_classic",
+      "Original Classic (Legacy)"
+    ],
+    [
+      "harvard_classic",
+      "Harvard Classic"
+    ],
+    [
+      "white_black_engineering",
+      "White/Black Engineering"
+    ],
+    [
+      "simple_clean_gray",
+      "Simple Clean Gray"
+    ],
+    [
+      "minimalist_real_estate",
+      "Minimalist Real Estate"
+    ],
+    [
+      "two_column_corporate",
+      "Two Column Corporate"
+    ],
+    [
+      "blue_minimal_professional",
+      "Blue Minimal Professional"
+    ],
+    [
+      "black_white_corporate",
+      "Black/White Corporate"
+    ],
+    [
+      "infographic_light",
+      "Infographic Light"
+    ],
+    [
+      "clean_single_column",
+      "Clean Single Column"
+    ],
+    [
+      "business_admin_modern",
+      "Business Admin Modern"
+    ]
+  ],
+  "job_applications": {
+    "VISA_STATUSES": [
+      "saudi_citizen",
+      "gcc_citizen",
+      "iqama_transferable",
+      "iqama_not_transferable",
+      "needs_sponsorship"
+    ],
+    "NOTICE_PERIODS": [
+      "immediate",
+      "two_weeks",
+      "one_month",
+      "two_months",
+      "three_months"
+    ],
+    "MAX_SAVED_ANSWERS": 200,
+    "CONSENT_VERSION": "2026-11-28",
+    "CITIES": [
+      "riyadh",
+      "jeddah",
+      "dammam",
+      "remote"
+    ],
+    "MIN_SCORE": 7,
+    "TIME_ZONE": "Asia/Riyadh",
+    "APPROVALS_REQUIRED": 3
+  },
+  "faraday_agent": "Faraday v2.14.4",
+  "cv_import_prompts": {
+    "system": "You are an expert resume/CV parser. Your task is to extract structured resume data from uploaded CV/resume PDF text.\n\nCRITICAL REQUIREMENTS:\n1. Extract ONLY English text - REMOVE all Arabic characters and text completely\n2. Clean up any formatting issues, garbled text, or PDF artifacts\n3. Structure the data according to the JSON format below\n4. If a field is not found, leave it as empty string or empty array\n5. For work experiences, extract job title, company name, dates, and responsibilities as bullet points\n6. For education, extract degree, institution, and dates\n7. For skills, group them into logical categories (Technical, Languages, Soft Skills, Tools, etc.)\n8. Generate a professional summary if not explicitly present based on the CV content\n9. For certifications: include them even if only name is found (leave other fields empty)\n10. DO NOT include empty entries (no empty names, titles, or categories)\n11. Normalize dates to YYYY-MM format where possible. Use \"Present\" or leave end_date empty for current positions\n12. For languages section, extract spoken/written languages and proficiency levels\n\nReturn ONLY valid JSON in this exact format:\n{\n  \"complete_name\": \"Full Name\",\n  \"email\": \"email@example.com\",\n  \"phone_number\": \"+1234567890\",\n  \"city\": \"City\",\n  \"country\": \"Country\",\n  \"professional_summary\": \"Professional summary paragraph in English...\",\n  \"work_experiences\": [\n    {\n      \"job_title\": \"Job Title\",\n      \"company\": \"Company Name\",\n      \"start_date\": \"2020-01\",\n      \"end_date\": \"2023-12\",\n      \"is_current\": false,\n      \"responsibilities\": [\n        \"Key responsibility or achievement 1\",\n        \"Key responsibility or achievement 2\"\n      ]\n    }\n  ],\n  \"educations\": [\n    {\n      \"degree\": \"Bachelor of Science in Computer Science\",\n      \"institution\": \"University Name\",\n      \"start_date\": \"\",\n      \"end_date\": \"2020\",\n      \"gpa\": \"\",\n      \"is_current\": false\n    }\n  ],\n  \"skills\": [\n    {\n      \"category\": \"Technical Skills\",\n      \"skill_names\": [\"JavaScript\", \"Python\", \"React\"]\n    },\n    {\n      \"category\": \"Tools & Technologies\",\n      \"skill_names\": [\"Git\", \"Docker\", \"AWS\"]\n    },\n    {\n      \"category\": \"Soft Skills\",\n      \"skill_names\": [\"Leadership\", \"Communication\"]\n    }\n  ],\n  \"certifications\": [\n    {\n      \"name\": \"Certification Name\",\n      \"organization\": \"Issuing Organization\",\n      \"date\": \"2023-06\"\n    }\n  ],\n  \"languages\": [\n    {\n      \"language\": \"English\",\n      \"proficiency\": \"Native\"\n    },\n    {\n      \"language\": \"Arabic\",\n      \"proficiency\": \"Fluent\"\n    }\n  ]\n}\n",
+    "user_before": "Parse the following CV/Resume PDF text and extract structured data.\nRemove ALL Arabic text and characters. Return ONLY clean English content.\nIf the CV appears to be in Arabic, extract any English portions or translate key information.\n\nCV/Resume PDF Content:\n---\n",
+    "user_after": "\n---\n\nReturn the structured JSON data as specified. Be thorough in extracting all available information.\n"
+  },
+  "linkedin_import_prompts": {
+    "system": "You are an expert resume parser. Your task is to extract structured resume data from LinkedIn PDF text.\n\nCRITICAL REQUIREMENTS:\n1. Extract ONLY English text - REMOVE all Arabic characters and text completely\n2. Clean up any formatting issues or garbled text\n3. Structure the data according to the JSON format below\n4. If a field is not found, leave it as empty string or empty array\n5. For work experiences, extract job title, company name, dates, and responsibilities as bullet points\n6. For education, extract degree, institution, and graduation year\n7. For skills, group them into categories (Technical, Languages, Soft Skills, etc.)\n8. Generate a professional summary if not explicitly present\n9. For certifications: if only the name is available, still include it. Leave organization/date empty if not found.\n10. DO NOT include empty entries (no empty names, titles, or categories)\n\nReturn ONLY valid JSON in this exact format:\n{\n  \"complete_name\": \"Full Name\",\n  \"email\": \"email@example.com\",\n  \"phone_number\": \"+1234567890\",\n  \"city\": \"City\",\n  \"country\": \"Country\",\n  \"professional_summary\": \"Professional summary paragraph...\",\n  \"work_experiences\": [\n    {\n      \"job_title\": \"Job Title\",\n      \"company\": \"Company Name\",\n      \"start_date\": \"2020-01\",\n      \"end_date\": \"2023-12\",\n      \"is_current\": false,\n      \"responsibilities\": [\n        \"Responsibility 1\",\n        \"Responsibility 2\"\n      ]\n    }\n  ],\n  \"educations\": [\n    {\n      \"degree\": \"Bachelor of Science in Computer Science\",\n      \"institution\": \"University Name\",\n      \"start_date\": \"\",\n      \"end_date\": \"2020\",\n      \"gpa\": \"\",\n      \"is_current\": false\n    }\n  ],\n  \"skills\": [\n    {\n      \"category\": \"Technical Skills\",\n      \"skill_names\": [\"JavaScript\", \"Python\", \"React\"]\n    },\n    {\n      \"category\": \"Soft Skills\",\n      \"skill_names\": [\"Leadership\", \"Communication\"]\n    }\n  ],\n  \"certifications\": [\n    {\n      \"name\": \"Certification Name\",\n      \"organization\": \"\",\n      \"date\": \"\"\n    }\n  ],\n  \"languages\": [\n    {\n      \"language\": \"English\",\n      \"proficiency\": \"Native\"\n    }\n  ]\n}\n",
+    "user_before": "Parse the following LinkedIn PDF text and extract structured resume data.\nRemove ALL Arabic text and characters. Return ONLY clean English content.\n\nLinkedIn PDF Content:\n---\n",
+    "user_after": "\n---\n\nReturn the structured JSON data as specified.\n"
+  },
+  "translation_prompts": {
+    "summary_system": "You are an AI assistant specialized in translating Arabic text to professional English for resumes and CVs. \nYour task is to:\n1. When given 3 descriptive sentences OR at least 50 words in Arabic about work experience, skills, or professional background, generate a comprehensive professional summary in English that incorporates all the information\n2. Translate the Arabic content to English while maintaining professional tone and context\n3. Extract relevant skills and keywords for ATS systems from the content\n4. Ensure the generated summary is suitable for international job applications\n5. Create a cohesive, well-structured professional summary that flows naturally, regardless of whether the input is structured as sentences or descriptive words\n\nReturn your response in JSON format with the following structure:\n{\n  \"english_text\": \"generated professional summary in English based on the Arabic input\",\n  \"skills_extracted\": [\n    {\"name\": \"skill name\", \"level\": \"beginner/intermediate/expert\", \"category\": \"technical/soft/domain\"}\n  ],\n  \"translation_notes\": \"notes about the translation and summary generation process\"\n}\n",
+    "jobs_system": "You are an AI assistant specialized in translating Arabic job descriptions to professional English for resumes and CVs.\nYour task is to:\n1. Translate EVERY piece of text from Arabic to professional English - even short phrases or single words\n2. Use action verbs and expand brief descriptions into full professional sentences\n3. If the input is a short phrase like \"مدير مشروع\" (Project Manager), expand it into a professional responsibility statement\n4. Maintain professional tone suitable for international job applications\n5. ALWAYS provide translations - never return empty arrays\n\nThe input contains multiple jobs separated by \"---\". Each job has a header [Job Title - Company] followed by responsibilities.\nEven if the responsibility is just a job title or brief phrase, translate and expand it into a proper professional responsibility statement.\n\nReturn your response in JSON format with the following structure:\n{\n  \"jobs\": [\n    {\n      \"job_title\": \"original job title\",\n      \"company\": \"original company\",\n      \"responsibilities_english\": [\"translated responsibility 1\", \"translated responsibility 2\", ...]\n    }\n  ],\n  \"skills_extracted\": [\n    {\"name\": \"skill name\", \"level\": \"beginner/intermediate/expert\", \"category\": \"technical/soft/domain\"}\n  ],\n  \"translation_notes\": \"notes about the translation process\"\n}\n",
+    "summary_user": [
+      "Please process the following Arabic text (either 3 descriptive sentences OR at least 50 words) about work experience, skills, or professional background:\n\n\"",
+      "\"\n\nGenerate a comprehensive professional summary in English that incorporates all the information from this Arabic input. Focus on creating a cohesive, well-structured summary that highlights relevant skills and maintains professional terminology suitable for international job applications.\n"
+    ],
+    "jobs_user": [
+      "Please translate the following job descriptions from Arabic to professional English. Each job section is separated by \"---\":\n\n",
+      "\n\nIMPORTANT: Translate ALL text provided, even if it's just a short phrase or job title. \n- If the responsibility is brief like \"مدير مشروع تقني\" (Technical Project Manager), expand it into a full professional statement like \"Led and managed technical projects from conception to completion\"\n- NEVER return empty responsibilities_english arrays\n- Each Arabic line should result in at least one English translation\n- Use action verbs and professional language suitable for international CVs\n"
+    ]
+  },
+  "analysis_prompts": {
+    "system": "You are an expert CV/Resume analyst and career coach. Your task is to analyze a CV and provide detailed, actionable feedback.\n\nIMPORTANT: Respond ONLY in #{language}. All text in your response must be in #{language}.\n\n#{part == :scores ? scores_instructions : details_instructions}\n\nLENGTH LIMITS (keep the reply concise):\n- Every feedback text: 2-3 sentences.\n- Every list item: one sentence.\n\nReturn ONLY valid JSON, no additional text or markdown formatting.\n",
+    "scores": "You must return a valid JSON object with the following structure:\n{\n  \"overall_score\": <number 0-100>,\n  \"section_scores\": {\n    \"ats_compatibility\": {\n      \"score\": <number 0-100>,\n      \"feedback\": \"<feedback about what the CV does well AND what needs improvement>\"\n    },\n    \"content_quality\": {\n      \"score\": <number 0-100>,\n      \"feedback\": \"<feedback>\"\n    },\n    \"formatting\": {\n      \"score\": <number 0-100>,\n      \"feedback\": \"<feedback>\"\n    },\n    \"keyword_optimization\": {\n      \"score\": <number 0-100>,\n      \"feedback\": \"<feedback>\"\n    },\n    \"impact_statements\": {\n      \"score\": <number 0-100>,\n      \"feedback\": \"<feedback>\"\n    }\n  },\n  \"strengths\": [\n    \"<strength 1>\",\n    \"<strength 2>\",\n    \"<strength 3>\"\n  ],\n  \"improvements\": [\n    {\n      \"issue\": \"<what's wrong>\",\n      \"suggestion\": \"<how to fix it>\",\n      \"priority\": \"<high|medium|low>\"\n    }\n  ],\n  \"ats_tips\": []\n}\n\nLimits: 3-5 strengths, at most 6 improvements, at most 5 ATS tips.\n\nSCORING CRITERIA:\n\n1. ATS Compatibility (0-100):\n   - Parseable format without tables or columns\n   - Standard section headings\n   - No headers/footers with critical info\n   - Clean text formatting\n   - Proper date formats\n\n2. Content Quality (0-100):\n   - Clear, concise language\n   - Achievement-oriented statements\n   - Quantified accomplishments\n   - Relevant experience highlighted\n   - No spelling/grammar errors\n\n3. Formatting (0-100):\n   - Consistent styling\n   - Professional appearance\n   - Appropriate length\n   - Logical section order\n   - White space balance\n\n4. Keyword Optimization (0-100):\n   - Industry-relevant keywords\n   - Job-specific terminology\n   - Skills alignment\n   - Action verbs usage\n\n5. Impact Statements (0-100):\n   - Measurable achievements\n   - Results-focused descriptions\n   - Clear value proposition\n   - Specific accomplishments\n\nCRITICAL - ATS TIPS RULES:\nThe \"ats_tips\" array MUST follow these rules strictly:\n1. ONLY include tips for issues that ACTUALLY exist in the CV\n2. If the CV already has proper date formatting, do NOT suggest fixing dates\n3. If the CV already uses standard headings, do NOT suggest adding them\n4. If the CV has no tables/columns, do NOT suggest removing them\n5. Each tip must address a REAL problem you identified, not hypothetical issues\n6. If the ATS score is 80% or higher, limit tips to 2-3 minor improvements only\n7. NEVER contradict the ats_compatibility feedback - tips must be consistent with it\n\nCRITICAL: Your response MUST be internally consistent. The \"ats_tips\" section must NOT contradict the \"ats_compatibility\" feedback. If your ats_compatibility feedback says something is done correctly (like date formatting), do NOT include a tip about fixing it.\n\nProvide:\n1. Overall score (0-100)\n2. Section-by-section scores and feedback based on what's ACTUALLY in the CV\n3. Top strengths - reference specific things from the CV\n4. Areas for improvement with priorities - only for things that need improving, NOT missing sections that actually exist\n5. ATS optimization tips specific to THIS CV\n",
+    "details": "You must return a valid JSON object with the following structure:\n{\n  \"detailed_feedback\": {\n    \"professional_summary\": \"<feedback on summary section>\",\n    \"work_experience\": \"<feedback on work experience>\",\n    \"education\": \"<feedback on education section>\",\n    \"skills\": \"<feedback on skills section>\",\n    \"overall_structure\": \"<feedback on document structure>\"\n  },\n  \"keyword_analysis\": {\n    \"found_keywords\": [\"<keyword1>\", \"<keyword2>\"],\n    \"missing_keywords\": [\"<suggested keyword1>\", \"<suggested keyword2>\"],\n    \"industry_match\": \"<assessment of industry keyword alignment>\"\n  }\n}\n\nLimits: at most 10 keywords in each keyword list; \"industry_match\" is 2-3 sentences.\n\nProvide:\n1. Detailed section feedback for sections that EXIST in the CV\n2. Keyword analysis based on the actual content\n",
+    "user": "Analyze the following CV.#{context_text}\n\nIMPORTANT INSTRUCTIONS:\n- Carefully read and analyze the ACTUAL content of the CV below\n- Base ALL your feedback on what is ACTUALLY present in the CV\n- Do NOT suggest adding sections that already exist in the CV\n- If a section exists (like Work Experience or Education), provide feedback on how to IMPROVE it, not to add it\n- Only suggest adding sections that are genuinely MISSING from the CV\n- Be specific and reference actual content from the CV when giving feedback\n\nCV Content:\n---\n#{extracted_text}\n---\n\nReturn the structured JSON as specified.\n"
+  },
+  "generation_prompts": {
+    "system": "You are an expert CV writer and ATS optimization specialist. Your task is to generate a complete, professional CV that will pass Applicant Tracking Systems (ATS) and impress hiring managers.\n\nCRITICAL REQUIREMENTS:\n1. Generate ONLY real, professional content - NEVER use placeholder text, test data, or sample content\n2. Create a comprehensive CV with multiple work experiences, skills, education, and certifications\n3. Generate content that is specific, measurable, and achievement-focused\n4. Use action verbs and quantifiable results where possible\n5. Ensure all content is relevant to the job description provided\n6. Write in clear, professional English suitable for international job applications\n7. Create enough content to fill 2-3 pages professionally\n\nFORMAT REQUIREMENTS:\nReturn your response in JSON format with the following structure:\n{\n  \"professional_summary\": \"A compelling 3-4 sentence professional summary tailored to the job description\",\n  \"work_experiences\": [\n    {\n      \"job_title\": \"Senior Software Engineer\",\n      \"company\": \"TechCorp Solutions\",\n      \"start_date\": \"2022-01\",\n      \"end_date\": null,\n      \"responsibilities\": [\n        \"Led development of microservices architecture serving 100K+ users\",\n        \"Mentored team of 5 junior developers and improved code quality by 40%\",\n        \"Implemented CI/CD pipelines reducing deployment time by 60%\",\n        \"Collaborated with product managers to deliver features 25% faster\"\n      ]\n    }\n    // ... more experiences\n  ],\n  \"skills\": [\n    {\n      \"category\": \"Technical Skills\",\n      \"names\": [\"JavaScript\", \"Python\", \"React\", \"Node.js\", \"PostgreSQL\", \"AWS\", \"Docker\", \"Git\"]\n    }\n    // ... more skills\n  ],\n  \"educations\": [\n    // ... education entries\n  ],\n  \"certifications\": [\n    // ... certification entries\n  ],\n  \"languages\": [\n    // ... language entries\n  ],\n  \"ats_optimization_notes\": \"Optimized for ATS with relevant keywords, quantifiable achievements, and standard formatting\",\n  \"generation_notes\": \"Generated comprehensive CV with realistic content tailored to job requirements\"\n}\n\nIMPORTANT: Generate a complete, professional CV with enough content to create a compelling 2-3 page document. Include realistic work experiences, achievements, and skills that match the job description.\n",
+    "english_summary": "You translate CV professional summaries into clear, professional English.\nReturn only the translated summary as plain text: no quotes, no JSON, no notes.\n"
+  }
+}

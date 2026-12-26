@@ -105,22 +105,6 @@ const TABLES: [&str; 22] = [
     "user_identities",
 ];
 
-/// `PrivacyPolicy::VERSION`, read from app/models/privacy_policy.rb at start.
-pub fn privacy_policy_version(root: &std::path::Path) -> Result<String, String> {
-    let path = root.join("app/models/privacy_policy.rb");
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    text.lines()
-        .find_map(|line| {
-            let rest = line.trim().strip_prefix("VERSION = \"")?;
-            let version = rest.strip_suffix('"')?;
-            version
-                .bytes()
-                .all(|b| b.is_ascii_digit() || b == b'-')
-                .then(|| version.to_string())
-        })
-        .ok_or_else(|| format!("{}: no VERSION = \"...\"", path.display()))
-}
-
 /// Reads one user's rows as `attributes` prints them.
 pub struct Reader<'a> {
     pool: &'a PgPool,
@@ -629,13 +613,6 @@ mod tests {
             pretty(&doc),
             "{\n  \"a\": \"\\u0001\\u001f\u{7f}\u{2028}/<>&é😀\\b\\f\\n\\r\\t\\\"\\\\\",\n  \"b\": [],\n  \"c\": {},\n  \"d\": [\n    {\n      \"x\": null\n    }\n  ],\n  \"e\": [\n    1,\n    [\n      2\n    ]\n  ]\n}"
         );
-    }
-
-    #[test]
-    fn reads_the_privacy_policy_version() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let version = privacy_policy_version(root).expect("VERSION");
-        assert_eq!(version.len(), 10);
     }
 
     /// The Rails lines this unit copies: change them together.

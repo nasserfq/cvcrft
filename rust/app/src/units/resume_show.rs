@@ -94,7 +94,7 @@ impl ResumeShow {
     ) -> Result<Self, String> {
         let var = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
         let not_found = html::NotFoundPages::load(root)?;
-        let importmap = html::assets::importmap_tags(root, &views::load_manifest(root)?)?;
+        let importmap = html::assets::importmap_tags(&views::load_manifest(root)?)?;
         let vite = html::assets::Vite::load(root, vars)?;
         Ok(Self {
             site,
@@ -110,7 +110,7 @@ impl ResumeShow {
                 .flatten(),
             importmap,
             sentry: html::assets::Sentry::load(&vite, var)?,
-            templates: template_catalog(root)?,
+            templates: template_catalog()?,
         })
     }
 
@@ -640,8 +640,19 @@ fn strftime(xmlschema: &str, with_time: bool) -> Option<String> {
 
 /// `AtsTemplatePdfService.template_catalog`'s keys and names: the classes
 /// `AtsStylePresets::AtsStyleCatalog.styles` lists, in order, each from its own file
-/// (`def self.key = "..."`, `def self.display_name = "..."`). Anything else keeps the unit off.
-pub(crate) fn template_catalog(root: &Path) -> Result<Vec<(String, String)>, String> {
+/// (`def self.key = "..."`, `def self.display_name = "..."`), as ported (`crate::ported`).
+pub(crate) fn template_catalog() -> Result<Vec<(String, String)>, String> {
+    let styles = crate::ported::pairs("ats_templates")?;
+    if styles.is_empty() {
+        return Err("ported.json: no ATS templates".into());
+    }
+    Ok(styles)
+}
+
+/// The catalog from the style presets under the Rails root, for `crate::ported`. Anything else
+/// than the plain shapes it reads is an error.
+#[cfg(test)]
+pub(crate) fn template_catalog_from_ruby(root: &Path) -> Result<Vec<(String, String)>, String> {
     let dir = root.join("packs/resume_builder/app/services/ats_style_presets");
     let catalog_path = dir.join("ats_style_catalog.rb");
     let catalog = std::fs::read_to_string(&catalog_path)
@@ -680,6 +691,7 @@ pub(crate) fn template_catalog(root: &Path) -> Result<Vec<(String, String)>, Str
 }
 
 /// `ActiveSupport::Inflector.underscore` of a plain class name (`HarvardClassic`).
+#[cfg(test)]
 fn snake_case(class: &str) -> String {
     let mut out = String::new();
     for (i, c) in class.chars().enumerate() {
@@ -799,8 +811,7 @@ mod tests {
 
     #[test]
     fn reads_the_ats_templates_from_the_presets() {
-        let templates =
-            template_catalog(Path::new(crate::original::ROOT)).expect("the style presets");
+        let templates = template_catalog().expect("the style presets");
         assert_eq!(
             templates.first(),
             Some(&(
