@@ -316,7 +316,7 @@ pub(crate) struct Stats {
 impl Stats {
     pub(crate) fn success_rate(&self) -> Option<f64> {
         let finished = self.completed + self.failed;
-        (finished != 0).then(|| self.completed as f64 / finished as f64)
+        (finished != 0).then_some(self.completed as f64 / finished as f64)
     }
 }
 
