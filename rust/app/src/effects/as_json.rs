@@ -133,7 +133,7 @@ pub fn json_gem_float(f: f64) -> Option<String> {
     super::fpconv::json_gem_float(f)
 }
 
-/// Whether serde writes `f` as the JSON gem does (`0.7`, `1.0`; not `1e-5`, `0.00001` there).
+/// Whether serde writes `f` as the JSON gem does (`0.7`, `1.0`; not `1e-7`, `0.0000001` there).
 pub fn serde_spells_as_json_gem(f: f64) -> bool {
     json_gem_float(f).is_some_and(|gem| Value::from(f).to_string() == gem)
 }
@@ -164,7 +164,8 @@ mod tests {
             assert_eq!(json_gem_float(f).as_deref(), gem, "{f}");
         }
         assert!(serde_spells_as_json_gem(0.7));
-        assert!(!serde_spells_as_json_gem(1e-5));
+        assert!(!serde_spells_as_json_gem(1e-7));
+        assert!(!serde_spells_as_json_gem(0.0182834));
         assert_eq!(
             json_gem_generate(&serde_json::json!({"t": 1e-5, "s": "<a>", "n": [1, true]}))
                 .as_deref(),

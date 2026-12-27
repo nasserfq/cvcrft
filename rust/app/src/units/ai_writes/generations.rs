@@ -31,7 +31,8 @@
 //! print back as Active Support does (floats outside plain decimals), parameters Rails reads
 //! differently, and what `AiWrites` and `units::writes` leave to it. With no Rails
 //! (`SEERA_ORIGINAL=none`) Rust answers the 404s (after the rate limit, as Rails), a
-//! temperature `to_f` reads whole (`1e-5`, stored as the JSON gem spells it: `0.00001`) and a
+//! temperature `to_f` reads whole (`1e-5`; the column and the job's arguments written as the JSON
+//! gem spells floats, `effects::fpconv`) and a
 //! `regenerating_at` held as text (`to_i`).
 
 use std::sync::Arc;
@@ -257,7 +258,7 @@ fn params(write: &Write) -> Option<Params> {
         return None;
     }
     // `(temperature.presence || 0.7).to_f.clamp(0.0, 1.0)`, for plain decimals only; with no
-    // Rails, any float `to_f` reads whole (`1e-5`) that the JSON gem spells without an exponent.
+    // Rails, any float `to_f` reads whole (`1e-5`), written as the JSON gem spells it.
     let temperature = match text("temperature")? {
         Some(t) if !writes::blank(Some(&t)) => match plain_decimal(&t) {
             Some(t) => t.clamp(0.0, 1.0),
@@ -550,8 +551,8 @@ async fn create(
         options.insert("email".into(), Json::String(email));
     }
     options.insert("temperature".into(), json!(params.temperature));
-    // A temperature serde spells otherwise than the JSON gem (`0.00001`, where serde writes
-    // `1e-5`): the column written as the JSON gem writes it (`params` read it only then).
+    // A temperature serde spells otherwise than the JSON gem (`0.0000001`, where serde writes
+    // `1e-7`): the column written as the JSON gem writes it (`params` read it only then).
     let gem_column = !crate::effects::as_json::serde_spells_as_json_gem(params.temperature);
     options.insert("max_tokens".into(), json!(params.max_tokens));
     options.insert(
