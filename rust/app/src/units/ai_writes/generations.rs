@@ -895,6 +895,9 @@ enum Regeneration {
     /// Claimed, then `UsageGate.allow!` blocked (no free use left, no credit to pay with):
     /// released.
     Blocked,
+    /// No Rails and no model Rust can ask (`ai.inline` failed to load, e.g. `AI_PROVIDER` is not
+    /// bedrock): what Rails does when `CvGeneratorJob` raises before writing anything.
+    Unreachable(String),
 }
 
 /// `set_cv_generation` finding none of the user's for `retry` or `regenerate`: the rate limit
@@ -964,6 +967,9 @@ async fn regenerate(
         Regeneration::NoResume
     } else if !claimable(&generation.status, generation.metadata.as_ref(), unix_now())? {
         Regeneration::Claimed
+    } else if let (Err(why), true) = (&ai.inline, crate::units::not_found::no_original()) {
+        log(format!("regenerating {id}: the model is out of reach ({why})"));
+        Regeneration::Unreachable(why.clone())
     } else if charge::would_be_available(pool, payer, Usage::JobBasedGeneration, ai.signup_bonus)
         .await
         .map_err(log)
@@ -1000,6 +1006,40 @@ async fn regenerate(
             return visit.redirect(&ai.site, &format!("{base_url}/cv_generations/new"));
         }
         Regeneration::Claimed => "ux_i18n2.cv_generations.show.processing_title",
+        Regeneration::Unreachable(why) => match claim(pool, id, unix_now()).await {
+            Err(e) => {
+                log(format!("claiming {id}: {e}"));
+                return Some(html_error(ai, &visit));
+            }
+            Ok(false) => "ux_i18n2.cv_generations.show.processing_title",
+            Ok(true) => {
+                // `regenerate_pdf`: charged, the job raises, `refund_generation` gives a credit
+                // back (a free use stays used), the claim is released and the error shown.
+                let key = format!("regenerate:{id}:{}", charge::uuid());
+                let usage = Usage::JobBasedGeneration;
+                let charged = charge::allow(pool, payer, usage, &key, ai.signup_bonus).await;
+                let back = match &charged {
+                    Ok(Charge::Credit { .. }) => {
+                        charge::refund(pool, user_id, usage, &key).await.map(|_| ())
+                    }
+                    _ => Ok(()),
+                };
+                let released = release(pool, id).await;
+                match (charged, back, released) {
+                    (Ok(Charge::Blocked), Ok(()), Ok(())) => {
+                        "ux_i18n2.cv_generations.job_credits_used"
+                    }
+                    (Ok(_), Ok(()), Ok(())) => {
+                        visit.set_flash("alert", format!("Failed to regenerate PDF: {why}"));
+                        return visit.redirect(&ai.site, &show);
+                    }
+                    (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
+                        log(format!("regenerating {id}: {e}"));
+                        return Some(html_error(ai, &visit));
+                    }
+                }
+            }
+        },
         Regeneration::Blocked => match claim(pool, id, unix_now()).await {
             Err(why) => {
                 log(format!("claiming {id}: {why}"));

@@ -32,7 +32,8 @@ trap 'rm -f "$current"' EXIT
   echo "# rust/app-cases/http: the cases the front door alone answers as Rails did, then each"
   echo "# request it left to Rails (count, method, route, unit, why)."
   echo "passed $passed"
-  grep -oE 'front door: fallback method=[^ ]+ route=[^ ]+ unit=[^ ]+ reason=[^ ]+ why=[^ ]+' "$log" |
+  # No fallback line at all is the goal: grep finding nothing is not an error.
+  { grep -oE 'front door: fallback method=[^ ]+ route=[^ ]+ unit=[^ ]+ reason=[^ ]+ why=[^ ]+' "$log" || true; } |
     sed -E 's/^front door: fallback method=([^ ]+) route=([^ ]+) unit=([^ ]+) reason=[^ ]+ why=([^ ]+)$/\1 \2 \3 \4/' |
     LC_ALL=C sort | uniq -c | LC_ALL=C sort -k2
 } >"$current"
