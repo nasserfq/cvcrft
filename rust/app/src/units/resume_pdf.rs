@@ -11,10 +11,12 @@
 //! `"#{complete_name || title || 'resume'}_CV.pdf"`.
 //!
 //! Rails answers, before anything is counted: a preview of a résumé with draft data (Rails saves
-//! the draft into the résumé first, `ResumeDraftSync`), a HEAD, a filename that is not ASCII
+//! the draft into the résumé first, `ResumeDraftSync`), a HEAD of a résumé of one's own, a filename that is not ASCII
 //! while Rails is behind the front door (with no Rails, `SEERA_ORIGINAL=none`, Rust answers it,
 //! the filename transliterated as Rails does), and anything `cv_pdf` does not draw as Prawn would
-//! (text `PdfText.sanitize` changes, dates only `Date.parse` reads, ...).
+//! (text `PdfText.sanitize` changes, dates only `Date.parse` reads, ...). Past the limit already
+//! (read before drawing, as Rails counts first), Rust counts and refuses whatever the résumé holds.
+//! With no Rails, `cv_pdf` draws what `PdfText.sanitize` makes of the text (`cv_pdf::text`).
 //!
 //! The non-ASCII filename stays with Rails because the replay's `pdf-resume-special-filename`
 //! (rust/inputs/resume_pdf.jsonl) compares the PDF byte for byte, and Rust's bytes are never
@@ -95,9 +97,6 @@ impl ResumePdf {
         user: crate::rails_session::WardenUser,
         path: &str,
     ) -> Option<Response> {
-        if visit.head() {
-            return None;
-        }
         let id = route(path)?;
         let user = self
             .db
@@ -125,6 +124,11 @@ impl ResumePdf {
                 return None;
             }
         };
+        // A HEAD of one's own résumé: Rails draws and counts it, and its `Content-Length` is
+        // Prawn's.
+        if visit.head() {
+            return None;
+        }
         // `set_resume`: the English summary, when present, is the one drawn.
         if let Some(english) =
             cv_pdf::text::presence(saved.resume.professional_summary_english.as_deref())
@@ -156,31 +160,76 @@ impl ResumePdf {
         let disposition =
             content_disposition(if preview { "inline" } else { "attachment" }, &filename)?;
 
-        let fonts = self.fonts.clone();
-        let drawn = tokio::task::spawn_blocking(move || {
-            cv_pdf::render(&fonts, &key, &saved.resume, &saved.data)
-        })
-        .await
-        .ok()?;
-        let pdf = match drawn {
-            Ok(pdf) => pdf,
-            Err(why) => {
-                eprintln!("front door: {SWITCH}: résumé {id} left to Rails: {}", why.0);
-                return None;
+        let limit_key = namespaced(RAILS_ENV, &format!("rate-limit:resumes:pdf:{}", user.id))?;
+        // Already past the limit: Rails counts and refuses before drawing, so Rust does too, also
+        // for a résumé it would not draw.
+        let past = self
+            .peek(&limit_key, SystemTime::now())
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: rate limit: {why}"))
+            .ok()??
+            >= LIMIT;
+        let pdf = if past {
+            None
+        } else {
+            let fonts = self.fonts.clone();
+            let drawn = tokio::task::spawn_blocking(move || {
+                cv_pdf::render(&fonts, &key, &saved.resume, &saved.data)
+            })
+            .await
+            .ok()?;
+            match drawn {
+                Ok(pdf) => Some(pdf),
+                Err(why) => {
+                    eprintln!("front door: {SWITCH}: résumé {id} left to Rails: {}", why.0);
+                    return None;
+                }
             }
         };
 
-        let key = namespaced(RAILS_ENV, &format!("rate-limit:resumes:pdf:{}", user.id))?;
+        let key = limit_key;
         let count = self
             .count(&key, SystemTime::now())
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: rate limit: {why}"))
             .ok()??;
-        if count > LIMIT {
-            let text = self.site.views.text(visit.locale, RATE_LIMITED).ok()?;
-            return visit.render_plain_status(&self.site, text, StatusCode::TOO_MANY_REQUESTS);
+        match pdf {
+            Some(pdf) if count <= LIMIT => {
+                visit.send_data(&self.site, pdf, "application/pdf", &disposition)
+            }
+            _ => {
+                let text = self.site.views.text(visit.locale, RATE_LIMITED).ok()?;
+                visit.render_plain_status(&self.site, text, StatusCode::TOO_MANY_REQUESTS)
+            }
         }
-        visit.send_data(&self.site, pdf, "application/pdf", &disposition)
+    }
+
+    /// The count `rate_limit` would raise, read without writing: `Ok(Some(0))` for no entry or an
+    /// expired one, `Ok(None)` for one Rust does not read.
+    async fn peek(&self, key: &str, now: SystemTime) -> Result<Option<i64>, sqlx::Error> {
+        let row: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+            "SELECT \"solid_cache_entries\".\"key\", \"solid_cache_entries\".\"value\" \
+             FROM \"solid_cache_entries\" WHERE \"solid_cache_entries\".\"key_hash\" = $1",
+        )
+        .bind(solid_cache::key_hash(key))
+        .fetch_optional(&self.cache)
+        .await?;
+        let Some((_, value)) = row.filter(|(stored, _)| stored.as_slice() == key.as_bytes()) else {
+            return Ok(Some(0));
+        };
+        let now = now
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs_f64();
+        Ok(match solid_cache::load(&value) {
+            solid_cache::Stored::Count {
+                expires_at: Some(at),
+                ..
+            } if at <= now => Some(0),
+            solid_cache::Stored::Count { value, .. } => Some(value),
+            solid_cache::Stored::Missing => Some(0),
+            solid_cache::Stored::Unknown => None,
+        })
     }
 
     /// One `rate_limit` increment, in its own transaction. `Ok(None)` when the entry holds what
@@ -270,9 +319,18 @@ pub fn content_disposition(disposition: &str, filename: &str) -> Option<String> 
 /// `I18n::Backend::Transliterator::HashTransliterator`'s replacement of a non-ASCII character
 /// (the app sets no `i18n.transliterate.rule`).
 fn transliterate(c: char) -> &'static str {
+    match transliterate_or_nothing(c) {
+        "" => "?",
+        known => known,
+    }
+}
+
+/// `I18n.transliterate(char, replacement: "")` of a non-ASCII character: its approximation, or
+/// nothing.
+pub fn transliterate_or_nothing(c: char) -> &'static str {
     APPROXIMATIONS
         .binary_search_by_key(&c, |(key, _)| *key)
-        .map_or("?", |at| APPROXIMATIONS[at].1)
+        .map_or("", |at| APPROXIMATIONS[at].1)
 }
 
 /// `I18n::Backend::Transliterator::HashTransliterator::DEFAULT_APPROXIMATIONS` (i18n 1.14.8, as

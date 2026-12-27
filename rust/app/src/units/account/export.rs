@@ -238,7 +238,7 @@ fn cast(kind: &str, value: Json) -> Result<Json, String> {
         ("timestamp", Json::String(text)) => time_to_s(&text)
             .map(Json::String)
             .ok_or_else(|| format!("timestamp {text}")),
-        ("json" | "jsonb", value) => json_api::plain(value),
+        ("json" | "jsonb", value) => json_api::plain_integers(value),
         ("int4" | "int8", value @ Json::Number(_)) if value.is_i64() => Ok(value),
         ("bool", value @ Json::Bool(_)) => Ok(value),
         ("varchar" | "text", value @ Json::String(_)) => Ok(value),
@@ -256,9 +256,9 @@ fn serialized_json(value: Json) -> Result<Json, String> {
     match value {
         Json::Null => Ok(Json::Null),
         Json::String(text) if json_api::blank(&text) => Ok(Json::Null),
-        Json::String(text) => {
-            json_api::plain(serde_json::from_str(&text).map_err(|e| format!("not JSON: {e}"))?)
-        }
+        Json::String(text) => json_api::plain_integers(
+            serde_json::from_str(&text).map_err(|e| format!("not JSON: {e}"))?,
+        ),
         other => Err(format!("{other} for serialized text")),
     }
 }

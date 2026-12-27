@@ -308,7 +308,8 @@ fn picker_title<'a>(title: Option<&'a str>, name: Option<&'a str>) -> &'a str {
     present(title).or(present(name)).unwrap_or("—")
 }
 
-/// A `jsonb` column's text as Rails reads it (keys in jsonb's order), `None` with a float.
+/// A `jsonb` column's text as Rails reads it (keys in jsonb's order), `None` with an integer
+/// past `u64` (which serde reads as a float).
 fn jsonb(text: &str) -> Option<Json> {
     let value = serde_json::from_str::<Json>(text)
         .map_err(|why| eprintln!("front door: {SWITCH}: jsonb: {why}"))
@@ -347,12 +348,16 @@ mod tests {
     }
 
     #[test]
-    fn jsonb_in_its_own_order_without_floats() {
+    fn jsonb_in_its_own_order() {
         assert_eq!(
             jsonb(r#"{"n": 1, "type": "text", "label": "City"}"#).map(|v| v.to_string()),
             Some(r#"{"n":1,"type":"text","label":"City"}"#.to_string())
         );
-        assert_eq!(jsonb(r#"{"score": 0.5}"#), None);
+        assert_eq!(
+            jsonb(r#"{"score": 0.5}"#).map(|v| crate::rails_session::as_json_encode(&v)),
+            Some(r#"{"score":0.5}"#.to_string())
+        );
+        assert_eq!(jsonb("[123456789012345678901234567890]"), None);
         assert_eq!(jsonb("[]"), Some(Json::Array(vec![])));
     }
 

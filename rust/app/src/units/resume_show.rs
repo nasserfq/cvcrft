@@ -122,6 +122,7 @@ impl ResumeShow {
         id: i64,
         base_url: String,
         fullpath: String,
+        xml: bool,
     ) -> Option<Response> {
         let user = self
             .db
@@ -149,6 +150,22 @@ impl ResumeShow {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the résumé: {why}"))
             .ok()?;
+        if xml {
+            // PublicExceptions in XML: `RecordNotFound` from `set_resume`, else `respond_to`'s
+            // `UnknownFormat`.
+            let status = if row.is_some() {
+                axum::http::StatusCode::NOT_ACCEPTABLE
+            } else {
+                axum::http::StatusCode::NOT_FOUND
+            };
+            return Some(super::not_found::exception(
+                status,
+                super::not_found::ExceptionFormat::Xml,
+                visit.head(),
+                Some(visit.request_id()),
+                visit.started(),
+            ));
+        }
         let Some(row) = row else {
             // PublicExceptions answers a JSON request with JSON: Rails keeps it, unless there is
             // no Rails (`SEERA_ORIGINAL=none`).
@@ -429,22 +446,94 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
-    if let Some((id, json_extension)) = route(req.uri().path()) {
+    // With no Rails behind the front door: `?format=` read as the path's format, any other plain
+    // query key read as Rails reads it (show reads none), and `.xml` answered.
+    let no_original = super::not_found::no_original();
+    let (format_param, lenient) = if no_original {
+        match html::take_query_key(&req, "format") {
+            Some((value, rebuilt)) => (value, Some(rebuilt)),
+            None => (None, None),
+        }
+    } else {
+        (None, None)
+    };
+    let read_req = lenient.as_ref().unwrap_or(&req);
+    let routed = route_with(req.uri().path(), no_original).and_then(|(id, format)| {
+        match (format, format_param.as_deref()) {
+            (format, None) => Some((id, format)),
+            (ShowFormat::Html, Some("json")) => Some((id, ShowFormat::Json)),
+            (ShowFormat::Html, Some("xml")) => Some((id, ShowFormat::Xml)),
+            _ => None,
+        }
+    });
+    if let Some((id, format)) = routed {
+        let harmless: &[&str] = if no_original {
+            &[html::ANY_QUERY_KEY]
+        } else {
+            &[]
+        };
         // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
         // A flash only with no Rails behind the front door: neither the view nor the JSON reads
         // it, so it stays in the session.
-        let read = Visit::read_signed_in_json_flashed(&req, show.site.keys(), json_extension);
+        let read = Visit::read_signed_in_json_flashed_with(
+            read_req,
+            show.site.keys(),
+            format != ShowFormat::Html,
+            harmless,
+        );
         let base_url = html::base_url(req.headers());
         if let (Some((mut visit, user, _)), Some(base_url)) = (read, base_url) {
             // `respond_to` lists `format.html` first: `*/*` is answered as HTML.
             visit.html_first();
             let fullpath = resume_edit::original_fullpath(req.uri());
-            if let Some(response) = show.answer(visit, user, id, base_url, fullpath).await {
+            let xml = format == ShowFormat::Xml;
+            if let Some(response) = show.answer(visit, user, id, base_url, fullpath, xml).await {
                 return response;
             }
         }
     }
     original::fallback("resume_show", "declined", State(original), req).await
+}
+
+/// The format of `/resumes/:id(.:format)` show answers in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShowFormat {
+    Html,
+    Json,
+    /// `respond_to` has no XML: `ActionController::UnknownFormat`, after `set_resume`.
+    Xml,
+}
+
+/// `route`, and with no Rails behind the front door (`no_original`) also any segment Rails casts
+/// to an id (`record_id`) and the `.xml` format.
+fn route_with(path: &str, no_original: bool) -> Option<(i64, ShowFormat)> {
+    if !no_original {
+        return route(path).map(|(id, json)| {
+            (
+                id,
+                if json {
+                    ShowFormat::Json
+                } else {
+                    ShowFormat::Html
+                },
+            )
+        });
+    }
+    let rest = path.strip_prefix("/resumes/")?;
+    if rest.contains('/') {
+        return None;
+    }
+    let (id, format) = match rest.split_once('.') {
+        None => (rest, ShowFormat::Html),
+        Some((id, "json")) => (id, ShowFormat::Json),
+        Some((id, "xml")) => (id, ShowFormat::Xml),
+        Some(_) => return None,
+    };
+    // `new` is its own route.
+    if id.is_empty() || id == "new" {
+        return None;
+    }
+    record_id(id).map(|id| (id, format))
 }
 
 /// The résumé id in `/resumes/:id` or `/resumes/:id.json`, plain digits only, as the other
@@ -456,6 +545,33 @@ pub(super) fn route(path: &str) -> Option<(i64, bool)> {
         None => (rest, false),
     };
     plain_id(id).map(|id| (id, json))
+}
+
+/// The id `find(params[:id])` looks up: `plain_id`, and with no Rails behind the front door
+/// (`SEERA_ORIGINAL=none`) also what ActiveModel's integer cast (`to_i`) makes of any other
+/// segment: its leading digits (`12abc` is 12), or 0 for none (`abc`; no row has it, so Rails'
+/// 404). `None` for a sign, an underscore after the digits (`to_i` reads `1_2` as 12) or an id
+/// past `bigint`.
+pub(super) fn record_id(id: &str) -> Option<i64> {
+    if let Some(id) = plain_id(id) {
+        return Some(id);
+    }
+    if !super::not_found::no_original() || id.is_empty() {
+        return None;
+    }
+    let digits = id.bytes().take_while(u8::is_ascii_digit).count();
+    let rest = &id[digits..];
+    if rest.starts_with(['+', '-', '_', ' ', '\t', '\n']) || id.starts_with(['+', '-']) {
+        return None;
+    }
+    let digits = id[..digits].trim_start_matches('0');
+    if digits.is_empty() {
+        return Some(0);
+    }
+    if digits.len() > 18 {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 /// An id of plain digits that fits `bigint`, as Rails reads it too (`12abc` is 12 to Rails).
@@ -515,17 +631,29 @@ pub(super) fn present(text: Option<&str>) -> Option<&str> {
     text.filter(|t| !t.chars().all(char::is_whitespace))
 }
 
+/// What `<%= value %>` prints for a decoded JSON scalar (`to_s`): text as it is, a number as Ruby
+/// spells it, `true`/`false`, nothing for nil. `None` for a list or a hash.
+fn erb_text(value: &Json) -> Option<String> {
+    match value {
+        Json::String(text) => Some(text.clone()),
+        Json::Null => Some(String::new()),
+        Json::Bool(flag) => Some(flag.to_string()),
+        Json::Number(n) if n.is_i64() || n.is_u64() => Some(n.to_string()),
+        Json::Number(n) => n
+            .as_f64()
+            .filter(|f| f.abs() < 1e19)
+            .map(crate::effects::as_json::ruby_float),
+        Json::Array(_) | Json::Object(_) => None,
+    }
+}
+
 /// What the view prints for one skill: `skill.skill_names.presence || [skill.name].compact`.
 /// `Err` for names that are not a list of strings (Ruby would print them otherwise, or raise).
 fn skill_items(skill: &Map<String, Json>) -> Result<Vec<String>, String> {
     match skill.get("skill_names") {
         Some(Json::Array(names)) if !names.is_empty() => names
             .iter()
-            .map(|name| {
-                name.as_str()
-                    .map(str::to_string)
-                    .ok_or_else(|| format!("skill name {name}"))
-            })
+            .map(|name| erb_text(name).ok_or_else(|| format!("skill name {name}")))
             .collect(),
         None | Some(Json::Null) | Some(Json::Array(_)) => match skill.get("name") {
             Some(Json::String(name)) => Ok(vec![name.clone()]),
@@ -579,7 +707,88 @@ fn parse_date(value: Option<&str>) -> Result<Option<(i32, u32, u32)>, String> {
     if b.len() == 4 && digits(value) {
         return Ok(Some((value.parse().unwrap_or(0), 1, 1)));
     }
-    Err(format!("date {value:?}"))
+    // Anything else: Date.parse, for the shapes `date_parse` reads as Ruby does.
+    match date_parse(value, today_year()) {
+        Some(parsed) => Ok(parsed),
+        // A shape Rust does not read: Rails answers, or with none behind the front door the
+        // helper's nil (no date shown), where Ruby's `Date._parse` might have found one.
+        None if super::not_found::no_original() => Ok(None),
+        None => Err(format!("date {value:?}")),
+    }
+}
+
+/// This year by the wall clock (UTC), which `Date.parse` takes when the text has no year.
+fn today_year() -> i32 {
+    let days = crate::headers::unix_seconds(std::time::SystemTime::now()).div_euclid(86_400);
+    i32::try_from(crate::headers::civil_from_days(days).0).unwrap_or(1970)
+}
+
+/// `Date.parse(value)` (stripped, one line) for the shapes CVs hold, as (year, month, day):
+/// `Some(None)` for `Date::Error` (the helper's nil), `None` for any other shape. Read as
+/// `Date._parse` reads them: an English month name by its first three letters (`Marchy`, `Sept`,
+/// `Mar.`) with a four-digit year before or after it and an optional day (`1 March 2020`,
+/// `March 1, 2020`, `Jan-2020`, `2020 March`), or alone (this year); `YYYY/M` and `YYYY/M/D`;
+/// `M/YYYY`; and `YYYY-MM-DD` followed by anything after a space or `T`. A missing day is the
+/// first. Years before 1583 (Julian to Ruby) are left alone.
+fn date_parse(value: &str, this_year: i32) -> Option<Option<(i32, u32, u32)>> {
+    use std::sync::OnceLock;
+    static SHAPES: OnceLock<[regex::Regex; 7]> = OnceLock::new();
+    let shapes = SHAPES.get_or_init(|| {
+        [
+            r"^(?P<mon>[A-Za-z]{3,})\.?[\s,-]*(?P<year>\d{4})$",
+            r"^(?P<year>\d{4})\s+(?P<mon>[A-Za-z]{3,})\.?$",
+            r"^(?P<day>\d{1,2})\s+(?P<mon>[A-Za-z]{3,})\.?,?\s+(?P<year>\d{4})$",
+            r"^(?P<mon>[A-Za-z]{3,})\.?\s+(?P<day>\d{1,2}),?\s+(?P<year>\d{4})$",
+            r"^(?P<mon>[A-Za-z]{3,})\.?$",
+            r"^(?P<year>\d{4})/(?P<month>\d{1,2})(?:/(?P<day>\d{1,2}))?$",
+            r"^(?P<month>\d{1,2})/(?P<year>\d{4})$",
+        ]
+        .map(|shape| regex::Regex::new(shape).expect("a date shape"))
+    });
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let b = value.as_bytes();
+    // "YYYY-MM-DD" and a time (or anything) after it.
+    let captures = if b.len() > 10
+        && b[..4].iter().all(u8::is_ascii_digit)
+        && b[4] == b'-'
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[7] == b'-'
+        && b[8..10].iter().all(u8::is_ascii_digit)
+        && matches!(b[10], b' ' | b'T')
+    {
+        (
+            value[..4].parse::<i32>().ok()?,
+            value[5..7].parse::<u32>().ok()?,
+            value[8..10].parse::<u32>().ok()?,
+        )
+    } else {
+        let found = shapes.iter().find_map(|shape| shape.captures(value))?;
+        let month = match found.name("mon") {
+            Some(name) => {
+                let name = name.as_str().to_ascii_lowercase();
+                let at = MONTHS.iter().position(|m| name.starts_with(m))?;
+                u32::try_from(at).ok()? + 1
+            }
+            None => found.name("month")?.as_str().parse().ok()?,
+        };
+        let year = match found.name("year") {
+            Some(year) => year.as_str().parse().ok()?,
+            None => this_year,
+        };
+        let day = match found.name("day") {
+            Some(day) => day.as_str().parse().ok()?,
+            None => 1,
+        };
+        (year, month, day)
+    };
+    let (year, month, day) = captures;
+    if year < 1583 {
+        return None;
+    }
+    let valid = (1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month);
+    Some(valid.then_some((year, month, day)))
 }
 
 fn days_in_month(year: i32, month: u32) -> u32 {
@@ -671,6 +880,35 @@ mod tests {
     }
 
     #[test]
+    fn dates_as_date_parse_reads_them() {
+        let parse = |text| date_parse(text, 2026);
+        for (text, want) in [
+            ("March 2020", Some((2020, 3, 1))),
+            ("mar 2020", Some((2020, 3, 1))),
+            ("Sept 2020", Some((2020, 9, 1))),
+            ("Mar. 2020", Some((2020, 3, 1))),
+            ("Marchy 2020", Some((2020, 3, 1))),
+            ("Jan-2020", Some((2020, 1, 1))),
+            ("2020 March", Some((2020, 3, 1))),
+            ("1 March 2020", Some((2020, 3, 1))),
+            ("March 1, 2020", Some((2020, 3, 1))),
+            ("June", Some((2026, 6, 1))),
+            ("2021/3", Some((2021, 3, 1))),
+            ("2022/1", Some((2022, 1, 1))),
+            ("3/2020", Some((2020, 3, 1))),
+            ("2020-03-15T10:00:00Z", Some((2020, 3, 15))),
+            ("2020-06-15 extra", Some((2020, 6, 15))),
+        ] {
+            assert_eq!(parse(text), Some(want), "{text}");
+        }
+        assert_eq!(parse("13/2020"), Some(None));
+        assert_eq!(parse("Feb 30, 2020"), Some(None));
+        for text in ["present", "Q1 2020", "03.2020", "20-01", "abc 2020"] {
+            assert_eq!(parse(text), None, "{text}");
+        }
+    }
+
+    #[test]
     fn dates_as_resumes_helper_formats_them() {
         let range = |s: Option<&str>, e: Option<&str>, current: bool, year: bool| {
             date_range(s, e, current, year)
@@ -700,7 +938,11 @@ mod tests {
             range(Some("2024-02-29"), None, false, false).as_deref(),
             Ok("02/2024 - حتى الآن")
         );
-        for unsure in ["March 2020", "2020-1", "2020-03\nx", "1500-02-29"] {
+        assert_eq!(
+            range(Some("March 2020"), None, false, false).as_deref(),
+            Ok("03/2020 - حتى الآن")
+        );
+        for unsure in ["2020-1", "2020-03\nx", "1500-02-29"] {
             assert!(range(Some(unsure), None, false, false).is_err(), "{unsure}");
         }
         assert_eq!(format_date(Some("\u{a0}"), false), Ok(None));
@@ -738,7 +980,11 @@ mod tests {
             Ok(Vec::new())
         );
         assert!(skill_items(&skill(serde_json::json!({"skill_names": "a"}))).is_err());
-        assert!(skill_items(&skill(serde_json::json!({"skill_names": [1]}))).is_err());
+        assert_eq!(
+            skill_items(&skill(serde_json::json!({"skill_names": [1, true, null]}))),
+            Ok(vec!["1".to_string(), "true".to_string(), String::new()])
+        );
+        assert!(skill_items(&skill(serde_json::json!({"skill_names": [{"a": 1}]}))).is_err());
     }
 
     #[test]

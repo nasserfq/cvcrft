@@ -54,7 +54,7 @@ pub struct Write {
 
 /// The request as it came: what a unit hands back to Rails.
 pub struct Sent {
-    pub(crate) parts: Parts,
+    pub parts: Parts,
     pub(crate) body: Bytes,
 }
 
@@ -244,7 +244,7 @@ enum ErrorFormat {
 /// Rails reads them. `None` for a shape Rust does not read as Rails does: `X-Http-Method-Override`
 /// or `X-Requested-With`, a body that is not a form, JSON object or multipart form, a `format`
 /// parameter, a `_method` Rack reads otherwise.
-pub(crate) fn read_params(sent: &Sent) -> Option<(Method, Map<String, Json>)> {
+pub fn read_params(sent: &Sent) -> Option<(Method, Map<String, Json>)> {
     let parts = &sent.parts;
     let headers = &parts.headers;
     if headers.contains_key("x-http-method-override") || headers.contains_key("x-requested-with") {
@@ -533,7 +533,9 @@ fn error_format(path: &str, headers: &HeaderMap) -> Option<ErrorFormat> {
 /// With no Rails behind the front door, what `original::proxy` asks before its 503 for a request
 /// no unit answered: the forgery check's 422 (`forgery`), else `allow_browser`'s 406
 /// (`html::old_browser`), else the routing 404 for a method config/routes.rb has no route for
-/// on a path it routes (`html::old_browser::unrouted`), else the request as it came. `Err` when the body cannot be read whole.
+/// on a path it routes (`html::old_browser::unrouted`), else `authenticate_user!`'s answer to a
+/// visitor Warden finds no user for (`sign_in::answer_without_rails`), else the request as it came.
+/// `Err` when the body cannot be read whole.
 pub async fn forgery_answer(
     req: Request,
     site: &html::Site,
@@ -561,6 +563,10 @@ pub async fn forgery_answer(
     {
         let pages = super::not_found::pages();
         return Ok(Ok(super::not_found::serve(pages, sent.into_request()).await));
+    }
+    // `authenticate_user!` for a visitor Warden finds no user for (`sign_in`).
+    if let Some(response) = crate::sign_in::answer_without_rails(&sent, passes).await {
+        return Ok(Ok(response));
     }
     Ok(Err(sent.into_request()))
 }

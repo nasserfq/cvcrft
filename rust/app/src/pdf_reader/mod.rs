@@ -146,8 +146,24 @@ fn page_texts(data: &[u8], present_only: bool) -> R<Option<String>> {
 
 /// `LinkedinPdfParserService#parse`.
 pub fn analysis_text(data: &[u8]) -> R<String> {
+    analysis(data).map(|analysis| analysis.text)
+}
+
+/// `LinkedinPdfParserService#parse`'s text, and its encoding.
+pub struct Analysis {
+    pub text: String,
+    /// The text is `US-ASCII`, not UTF-8: `clean_text`'s `text.lines.map(&:strip).join("\n")`
+    /// joins no lines when nothing but NULs came out of the pages.
+    pub us_ascii: bool,
+}
+
+/// `LinkedinPdfParserService#parse`, with the text's encoding.
+pub fn analysis(data: &[u8]) -> R<Analysis> {
     let raw = page_texts(data, false)?.unwrap_or_default();
-    Ok(clean_text(&raw))
+    Ok(Analysis {
+        us_ascii: raw.chars().all(|c| c == '\0'),
+        text: clean_text(&raw),
+    })
 }
 
 /// `CvPdfImportService#parse`'s answer when it raises nothing.
@@ -169,6 +185,49 @@ pub fn import_text(data: &[u8]) -> R<Option<Import>> {
     let text = clean_text(&raw);
     let language = detect_language(&text);
     Ok(Some(Import { text, language }))
+}
+
+/// The `PDF::Reader::MalformedPDFError` messages Rust raises where pdf-reader raises them, with
+/// the same text (`Buffer#find_first_xref_offset`, the first thing `PDF::Reader.new` reads): what
+/// the services' `rescue PDF::Reader::MalformedPDFError => e` print as `e.message`. Any other
+/// `Unsupported` is Rust's own word, not Ruby's message.
+pub fn malformed_message(why: Unsupported) -> Option<&'static str> {
+    const MALFORMED: [&str; 2] = [
+        "PDF does not contain EOF marker",
+        "PDF EOF marker does not follow offset",
+    ];
+    MALFORMED.contains(&why.0).then_some(why.0)
+}
+
+/// What `CvPdfImportService#parse` ends with: the text, or the `CorruptedFileError` it raises.
+pub enum ImportOutcome {
+    Parsed(Import),
+    /// `reader.pages.empty?`: "الملف فارغ أو تالف".
+    NoPages,
+    /// No page has text: "لم نتمكن من استخراج النص من الملف...".
+    NoText,
+    /// `MalformedPDFError` (`malformed_message`): "الملف تالف أو محمي: #{e.message}".
+    Malformed(&'static str),
+}
+
+/// `CvPdfImportService#parse`, also where it raises `CorruptedFileError`. `Err` for what Rust does
+/// not read as Ruby does.
+pub fn import_outcome(data: &[u8]) -> R<ImportOutcome> {
+    let raw = match page_texts(data, true) {
+        Ok(Some(raw)) => raw,
+        Ok(None) => return Ok(ImportOutcome::NoPages),
+        Err(why) => {
+            return malformed_message(why)
+                .map(ImportOutcome::Malformed)
+                .ok_or(why);
+        }
+    };
+    if strip(&raw).is_empty() {
+        return Ok(ImportOutcome::NoText);
+    }
+    let text = clean_text(&raw);
+    let language = detect_language(&text);
+    Ok(ImportOutcome::Parsed(Import { text, language }))
 }
 
 /// `CvPdfImportService#detect_language`.

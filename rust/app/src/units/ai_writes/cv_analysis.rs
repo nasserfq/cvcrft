@@ -13,8 +13,8 @@
 //!
 //! Rails keeps: a PDF `pdf_reader` leaves to it, a file over 10 MB or not sent as
 //! `multipart::parse` reads it, targets or a language the row would store otherwise or refuse
-//! (not text, a NUL, a language other than `ar` or `en`), and whatever `AiWrites` and
-//! `units::writes` leave to it.
+//! (not text, a NUL), and whatever `AiWrites` and `units::writes` leave to it. A language other
+//! than `ar` or `en` is `create!`'s `RecordInvalid` after the counter: `processing_error`.
 //!
 //! A write that fails after the counter is answered as the action's `rescue` does
 //! (`processing_error`; a saved row failed with `fail_unfinished!` and Rust's error text).
@@ -107,12 +107,12 @@ pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Requ
 struct Fields {
     target_job: Option<String>,
     target_industry: Option<String>,
-    language: &'static str,
+    /// `None` for one the model's `inclusion` refuses: `create!` raises after the counter.
+    language: Option<&'static str>,
 }
 
 /// `None` when the row would store or refuse them otherwise: a value that is not text (a list or
-/// hash from a query), a NUL (Postgres refuses it), a language the model's `inclusion` refuses
-/// (after the counter: Rails answers).
+/// hash from a query), a NUL (Postgres refuses it).
 fn fields(params: &Map<String, Json>) -> Option<Fields> {
     let text = |name: &str| -> Option<Option<String>> {
         match params.get(name) {
@@ -124,8 +124,8 @@ fn fields(params: &Map<String, Json>) -> Option<Fields> {
         }
     };
     let language = match text("language")? {
-        None => "ar",
-        Some(language) => LANGUAGES.into_iter().find(|l| *l == language)?,
+        None => Some("ar"),
+        Some(language) => LANGUAGES.into_iter().find(|l| *l == language),
     };
     Some(Fields {
         target_job: text("target_job")?,
@@ -191,8 +191,17 @@ async fn create(
         }
         Err(why) => return processing_error(ai, visit, &page, &why),
     }
+    let Some(language) = fields.language else {
+        // `create!`'s `ActiveRecord::RecordInvalid`, rescued: the use stays spent.
+        return processing_error(
+            ai,
+            visit,
+            &page,
+            "Validation failed: Language is not included in the list",
+        );
+    };
     let stored = up.encryption.encrypt(&text);
-    let id = match insert(ai, user.id, &filename, &stored, &fields).await {
+    let id = match insert(ai, user.id, &filename, &stored, &fields, language).await {
         Ok(id) => id,
         Err(why) => return processing_error(ai, visit, &page, &why),
     };
@@ -217,7 +226,7 @@ async fn create(
         "cv_analysis_upload_success",
         json!({
             "analysis_id": id,
-            "language": fields.language,
+            "language": language,
             "has_target_job": has_target_job,
             "has_target_industry": has_target_industry,
         }),
@@ -278,6 +287,7 @@ async fn insert(
     filename: &str,
     extracted_text: &str,
     fields: &Fields,
+    language: &str,
 ) -> Result<i64, String> {
     let now = timestamp(SystemTime::now());
     sqlx::query_scalar(
@@ -292,7 +302,7 @@ async fn insert(
     .bind(extracted_text)
     .bind(&fields.target_job)
     .bind(&fields.target_industry)
-    .bind(fields.language)
+    .bind(language)
     .bind(&now)
     .fetch_one(ai.db.primary())
     .await
@@ -345,7 +355,7 @@ mod tests {
         let f = fields(&params(&[])).unwrap();
         assert_eq!(
             (f.target_job, f.target_industry, f.language),
-            (None, None, "ar")
+            (None, None, Some("ar"))
         );
         let f = fields(&params(&[
             ("target_job", json!("  ")),
@@ -355,16 +365,21 @@ mod tests {
         .unwrap();
         assert_eq!(
             (f.target_job, f.target_industry.as_deref(), f.language),
-            (None, Some("Tech"), "en")
+            (None, Some("Tech"), Some("en"))
         );
         assert_eq!(
             fields(&params(&[("language", json!(" "))]))
                 .unwrap()
                 .language,
-            "ar"
+            Some("ar")
+        );
+        assert_eq!(
+            fields(&params(&[("language", json!("fr"))]))
+                .unwrap()
+                .language,
+            None
         );
         for bad in [
-            ("language", json!("fr")),
             ("language", json!(["en"])),
             ("target_job", json!("a\0b")),
             ("target_job", json!({"a": "b"})),

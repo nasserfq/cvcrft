@@ -4,8 +4,9 @@
 //!
 //! Who Rust serves is who `units::writes` reads (session, user, locale, CSRF), and:
 //! - `save_draft` for a résumé of the user's (not `new`, which may create one): the draft fields
-//!   as text or absent, `base_updated_at` absent or as the builder writes it (`Time.iso8601` of
-//!   `YYYY-MM-DDTHH:MM:SS[.frac](Z|+HH:MM)`). Under the row's lock (`with_lock`) it answers 409
+//!   as text, a list of text (not the summaries) or absent, `base_updated_at` absent, with no
+//!   digit (`Time.iso8601` raises, `stale_draft?` rescues it) or as the builder writes it
+//!   (`Time.iso8601` of `YYYY-MM-DDTHH:MM:SS[.frac](Z|+HH:MM)`). Under the row's lock (`with_lock`) it answers 409
 //!   when the row is newer than `base_updated_at`, or runs `Resume#save_draft` (`update!`): the
 //!   model's validations ported (`writes::resume_valid`; a résumé they refuse goes to Rails, which
 //!   answers 422), then `draft_data` (only when its value changed) and `updated_at` written as
@@ -16,8 +17,8 @@
 //! - `resume_draft`: no write; a draft's step from `draft_data` (text, a whole number, or none),
 //!   the redirect to the builder or the JSON.
 //!
-//! Another user's résumé or none: Rails' 404 page for HTML (`resume_draft`); JSON, and any
-//! `save_draft` (its `rescue` answers 422 with the exception's text), go to Rails when there is
+//! Another user's résumé or none: Rails' 404 page, or PublicExceptions' JSON (`resume_draft`);
+//! `save_draft` (its `rescue` answers 422 with the exception's text) goes to Rails when there is
 //! one. HTML answers are
 //! redirects with the flash in the session, as Rails leaves it for the next page.
 
@@ -126,13 +127,20 @@ impl ResumeDrafts {
             ..
         } = write;
         let Some((is_draft, draft_data)) = row else {
-            return (visit.format == Format::Html).then(|| {
-                html::not_found(
+            return Some(match visit.format {
+                Format::Json => super::not_found::exception(
+                    StatusCode::NOT_FOUND,
+                    super::not_found::ExceptionFormat::Json,
+                    false,
+                    Some(visit.request_id()),
+                    visit.started(),
+                ),
+                Format::Html | Format::Any => html::not_found(
                     self.not_found.page(&visit),
                     false,
                     Some(visit.request_id()),
                     visit.started(),
-                )
+                ),
             });
         };
         let views = &self.site.views;
@@ -197,7 +205,13 @@ impl ResumeDrafts {
         let base = match write.params.get("base_updated_at") {
             None | Some(Json::Null) => None,
             Some(Json::String(text)) if writes::blank(Some(text)) => None,
-            Some(Json::String(text)) => Some(Stamp::parse_iso8601(text)?),
+            Some(Json::String(text)) => match Stamp::parse_iso8601(text) {
+                Some(stamp) => Some(stamp),
+                // `Time.iso8601` raises `ArgumentError` on text with no digit at all, which
+                // `stale_draft?` rescues: not stale.
+                None if !text.bytes().any(|b| b.is_ascii_digit()) => None,
+                None => return None,
+            },
             Some(_) => return None,
         };
         let mut tx = self
@@ -426,11 +440,17 @@ fn draft_data(params: &Map<String, Json>, now: Stamp) -> Option<Map<String, Json
     let mut out = Map::new();
     for name in DRAFT_FIELDS {
         let value = match name {
-            "professional_summary" => presence(summary).or(english),
-            "professional_summary_english" => presence(english).or(summary),
-            _ => field(name)?,
+            "professional_summary" => text(presence(summary).or(english)),
+            "professional_summary_english" => text(presence(english).or(summary)),
+            // `skills[]=...`: the list of text, stored as it came.
+            _ => match params.get(name) {
+                Some(Json::Array(items)) if items.iter().all(Json::is_string) => {
+                    Json::Array(items.clone())
+                }
+                _ => text(field(name)?),
+            },
         };
-        out.insert(name.to_string(), text(value));
+        out.insert(name.to_string(), value);
     }
     let saved_at = match presence(field("saved_at")?) {
         Some(saved_at) => saved_at.to_string(),
@@ -551,7 +571,18 @@ mod tests {
         assert_eq!(draft["professional_summary_english"], "ملخص");
         assert_eq!(draft["saved_at"], "2026-12-12T09:00:00.000Z");
         let params = serde_json::json!({"skills": ["a"]});
-        assert!(draft_data(params.as_object().expect("a map"), now).is_none());
+        let draft = draft_data(params.as_object().expect("a map"), now).expect("a draft");
+        assert_eq!(draft["skills"], serde_json::json!(["a"]));
+        for refused in [
+            serde_json::json!({"skills": [1]}),
+            serde_json::json!({"skills": {"a": "b"}}),
+            serde_json::json!({"professional_summary": ["a"]}),
+        ] {
+            assert!(
+                draft_data(refused.as_object().expect("a map"), now).is_none(),
+                "{refused}"
+            );
+        }
     }
 
     #[test]

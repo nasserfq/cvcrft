@@ -522,15 +522,15 @@ impl Visit {
         Self::read_signed_in_flashed_as(req, keys, harmless, Accepts::Html)
     }
 
-    /// As `read_signed_in_json`, also for a session holding a flash with no Rails behind the
-    /// front door (`read_signed_in_flashed`): for an action that never reads `flash`, which
-    /// stays in the session.
-    pub fn read_signed_in_json_flashed(
+    /// A JSON answer (`read_signed_in_json`) also on a session holding a flash with no Rails, and
+    /// with the query keys in `harmless`, which `param` reads.
+    pub fn read_signed_in_json_flashed_with(
         req: &Request,
         keys: &Keys,
         json_path: bool,
+        harmless: &[&str],
     ) -> Option<(Self, WardenUser, Flash)> {
-        Self::read_signed_in_flashed_as(req, keys, &[], Accepts::Json(json_path))
+        Self::read_signed_in_flashed_as(req, keys, harmless, Accepts::Json(json_path))
     }
 
     /// As `read_signed_in_form` (a POST or DELETE whose body the unit reads and checks itself),
@@ -851,6 +851,24 @@ impl Visit {
             self.now,
         );
         Some(())
+    }
+
+    /// A `locale` parameter from the body (`params[:locale]` of a form), which `switch_locale`
+    /// reads before the query's: the cookie and the locale it settles follow it.
+    pub fn take_param_locale(&mut self, locale: String) {
+        self.param_locale = Some(locale);
+        self.locale = locale_for(
+            self.param_locale.as_deref(),
+            self.cookie_locale.as_deref(),
+            None,
+        );
+        self.set_locale = set_locale_cookie(
+            self.cookie_locale.as_deref(),
+            self.param_locale.as_deref(),
+            self.locale,
+            false,
+            self.now,
+        );
     }
 
     /// `switch_locale` for the signed-in user `id` whose saved locale is `user_locale`, as
@@ -1901,6 +1919,60 @@ impl Query {
     }
 }
 
+/// The request (a GET or HEAD: no body) without the header `name`.
+pub fn without_header(req: &Request, name: &str) -> Option<Request> {
+    let mut builder = Request::builder()
+        .method(req.method().clone())
+        .uri(req.uri().clone());
+    for (header_name, header_value) in req.headers() {
+        if header_name.as_str() != name {
+            builder = builder.header(header_name, header_value);
+        }
+    }
+    builder.body(Body::empty()).ok()
+}
+
+/// A GET (or HEAD) without the query key `name`: its value (`Some(None)` for a key with no `=`,
+/// the last one when it repeats) and the request without it, the same method, path and headers.
+/// `None` when the query has no such key or cannot be split as Rack splits it.
+pub fn take_query_key(req: &Request, name: &str) -> Option<(Option<String>, Request)> {
+    let query = req.uri().query()?;
+    if query.contains([' ', ';', '#']) {
+        return None;
+    }
+    let mut value = None;
+    let mut kept = Vec::new();
+    for part in query.split('&') {
+        let (key, raw) = match part.split_once('=') {
+            Some((key, raw)) => (key, Some(raw)),
+            None => (part, None),
+        };
+        if String::from_utf8(headers::form_decode(key)?).ok()? == name {
+            value = Some(match raw {
+                Some(raw) => Some(String::from_utf8(headers::form_decode(raw)?).ok()?),
+                None => None,
+            });
+        } else {
+            kept.push(part);
+        }
+    }
+    let value = value?;
+    let kept = kept.join("&");
+    let target = if kept.is_empty() {
+        req.uri().path().to_string()
+    } else {
+        format!("{}?{kept}", req.uri().path())
+    };
+    let mut builder = Request::builder()
+        .method(req.method().clone())
+        .uri(target.parse::<axum::http::Uri>().ok()?);
+    for (header_name, header_value) in req.headers() {
+        builder = builder.header(header_name, header_value);
+    }
+    let rebuilt = builder.body(Body::empty()).ok()?;
+    Some((value, rebuilt))
+}
+
 /// The request's cookies as Rack parses them (`parse_cookies_header`: split on `;` and the
 /// spaces after it, the first of a name wins, values form-decoded or kept as sent, a name with
 /// no `=` has no value).
@@ -2349,11 +2421,11 @@ mod tests {
         let keys = Keys::derive(SECRET);
         let json = with_session(Method::GET, "/resumes/5.json", &session);
         let form = with_session(Method::POST, "/test-login", &session);
-        assert!(Visit::read_signed_in_json_flashed(&json, &keys, true).is_none());
+        assert!(Visit::read_signed_in_json_flashed_with(&json, &keys, true, &[]).is_none());
         assert!(Visit::read_signed_in_form_flashed(&form, &keys).is_none());
         super::super::not_found::without_original_on_this_thread();
-        let (visit, user, read) =
-            Visit::read_signed_in_json_flashed(&json, &keys, true).expect("JSON without Rails");
+        let (visit, user, read) = Visit::read_signed_in_json_flashed_with(&json, &keys, true, &[])
+            .expect("JSON without Rails");
         assert_eq!((user.id, read.notice.as_deref()), (7, Some("Saved")));
         assert_eq!(visit.session.get("flash"), Some(&flash));
         let visit = Visit::read_signed_in_form_flashed(&form, &keys).expect("a form without Rails");

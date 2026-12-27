@@ -1117,7 +1117,13 @@ mod tests {
         assert_eq!(without(list, "p9"), Some(None));
         // Ruby compares `7 == "7"` as false: an integer id is never named.
         assert_eq!(without(r#"[{"id": 7}]"#, "7"), Some(None));
-        assert_eq!(without(r#"[{"id": "p1", "x": 0.5}]"#, "p1"), None);
+        assert_eq!(
+            without(
+                r#"[{"id": "p1", "x": 123456789012345678901234567890}]"#,
+                "p1"
+            ),
+            None
+        );
         assert_eq!(without(r#"["p1"]"#, "p1"), None);
         assert_eq!(without(r#"{}"#, "p1"), None);
     }

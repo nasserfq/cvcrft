@@ -14,11 +14,14 @@
 //! row destroyed and the limit answered; `LinkedinImportJob` pushed with the import's id (and the
 //! charge key when a credit paid); the JSON, or a redirect to its status page.
 //!
+//! Over 10 MB is the action's `reject_upload` (422); a PDF the gem calls malformed is the
+//! `LinkedinPdfParseError` rescue (`Failed to parse PDF: Invalid PDF file: <message>`, 422 JSON or
+//! the alert and the redirect), after `available?`. A PDF with no text is saved as Ruby saves it
+//! (its `US-ASCII` empty text with the `e` header).
+//!
 //! Rails also keeps: a PDF `pdf_reader` leaves to it (any construct it does not read as the gem
-//! does, a file the gem refuses, whose message Rails prints), a PDF with no text (Ruby encrypts
-//! the empty text with its encoding's header), a file over 10 MB, a blank file name (the model's
-//! validation), a `pdf_file` that is not the body's file, and whatever `AiWrites` and
-//! `units::writes` leave to it.
+//! does, another error the gem raises), a blank file name (the model's validation), a `pdf_file`
+//! that is not the body's file, and whatever `AiWrites` and `units::writes` leave to it.
 //!
 //! A write that fails after the row is saved is answered as the action's `rescue` does
 //! (`LinkedinImport.fail_active!` with Rust's error text and its refund),
@@ -52,6 +55,7 @@ pub const PATH: &str = "/linkedin-import";
 
 /// The action's own texts (not translated).
 const NO_FILE: &str = "Please upload a LinkedIn PDF file";
+const TOO_LARGE: &str = "حجم الملف كبير جداً. الحد الأقصى 10 ميجابايت";
 const LIMIT_REACHED: &str = "لقد وصلت إلى الحد الأقصى لتحليل واستيراد الملفات.";
 
 const THROTTLE: Throttle = Throttle {
@@ -73,7 +77,13 @@ fn sidekiq_options() -> [(&'static str, Json); 3] {
 
 pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Request) -> Response {
     if req.uri().path() != PATH || req.method() != Method::POST {
-        return original::proxy(State(original), req).await;
+        return original::fallback(
+            "ai_writes/linkedin_import",
+            "other-route",
+            State(original),
+            req,
+        )
+        .await;
     }
     let headers = req.headers().clone();
     let (write, sent) = match writes::read_upload(req, up.ai.site.keys(), Csrf::Always, false).await
@@ -87,32 +97,50 @@ pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Requ
     {
         return response;
     }
-    original::proxy(State(original), sent.into_request()).await
+    original::fallback(
+        "ai_writes/linkedin_import",
+        "declined",
+        State(original),
+        sent.into_request(),
+    )
+    .await
 }
 
-/// What the request sent as `params[:pdf_file]`: the file and its text, or nothing.
-struct Pdf {
-    filename: String,
-    text: String,
+/// What the request sent as `params[:pdf_file]`, as the action goes on with it.
+enum Pdf {
+    /// No `pdf_file`.
+    Missing,
+    /// Over 10 MB.
+    TooLarge,
+    /// The text, and whether Ruby holds it as `US-ASCII` (`pdf_reader::Analysis`).
+    Read {
+        filename: String,
+        text: String,
+        us_ascii: bool,
+    },
+    /// `LinkedinPdfParseError` for the gem's `MalformedPDFError`: `Invalid PDF file: <message>`.
+    Malformed(&'static str),
 }
 
-/// `Some(None)` for no `pdf_file`; `None` (Rails) for one Rust does not read as Rails does.
-fn read_pdf(write: &Write) -> Option<Option<Pdf>> {
+/// `None` (Rails) for a file Rust does not read as Rails does.
+fn read_pdf(write: &Write) -> Option<Pdf> {
     let Some(file) = pdf_file(write) else {
-        return (!write.params.contains_key("pdf_file")).then_some(None);
+        return (!write.params.contains_key("pdf_file")).then_some(Pdf::Missing);
     };
-    if file.data.len() > MAX_PDF || app_page::blank(&file.filename) || file.filename.contains('\0')
-    {
+    if file.data.len() > MAX_PDF {
+        return Some(Pdf::TooLarge);
+    }
+    if app_page::blank(&file.filename) || file.filename.contains('\0') {
         return None;
     }
-    let text = pdf_reader::analysis_text(&file.data).ok()?;
-    if text.is_empty() {
-        return None;
+    match pdf_reader::analysis(&file.data) {
+        Ok(analysis) => Some(Pdf::Read {
+            filename: file.filename.clone(),
+            text: analysis.text,
+            us_ascii: analysis.us_ascii,
+        }),
+        Err(why) => pdf_reader::malformed_message(why).map(Pdf::Malformed),
     }
-    Some(Some(Pdf {
-        filename: file.filename.clone(),
-        text,
-    }))
 }
 
 async fn create(
@@ -140,17 +168,35 @@ async fn create(
         Err(refused) => return Some(refused),
     };
     // From here Rust answers whatever happens: the counter is written.
-    let Some(pdf) = pdf else {
-        return reject(ai, visit, &page, NO_FILE, StatusCode::UNPROCESSABLE_ENTITY);
-    };
+    let unprocessable = StatusCode::UNPROCESSABLE_ENTITY;
+    match pdf {
+        Pdf::Missing => return reject(ai, visit, &page, NO_FILE, unprocessable),
+        Pdf::TooLarge => return reject(ai, visit, &page, TOO_LARGE, unprocessable),
+        Pdf::Read { .. } | Pdf::Malformed(_) => {}
+    }
     match charge::available(pool, &user.payer, Usage::DocumentAi, ai.signup_bonus).await {
         Ok(true) => {}
         Ok(false) => return limit_reached(ai, visit, &page, &user.payer),
         // Raised before the row: nothing to fail.
         Err(why) => return Some(server_error(ai, &visit, &why)),
     }
-    let stored = up.encryption.encrypt(&pdf.text);
-    let id = match insert(ai, user.id, &pdf.filename, &stored).await {
+    let (filename, text, us_ascii) = match pdf {
+        Pdf::Read {
+            filename,
+            text,
+            us_ascii,
+        } => (filename, text, us_ascii),
+        // `rescue LinkedinPdfParserService::LinkedinPdfParseError`.
+        Pdf::Malformed(message) => {
+            let error = format!("Failed to parse PDF: Invalid PDF file: {message}");
+            return reject(ai, visit, &page, &error, unprocessable);
+        }
+        Pdf::Missing | Pdf::TooLarge => return None,
+    };
+    let stored = up
+        .encryption
+        .encrypt_encoded(&text, us_ascii.then_some("US-ASCII"));
+    let id = match insert(ai, user.id, &filename, &stored).await {
         Ok(id) => id,
         Err(why) => return Some(server_error(ai, &visit, &why)),
     };

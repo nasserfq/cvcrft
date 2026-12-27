@@ -292,6 +292,42 @@ impl ResumeEdit {
         )
     }
 
+    /// A JSON request with no Rails behind the front door: `authenticate_user!`, `switch_locale`
+    /// and `set_resume` (PublicExceptions' JSON 404), then `render :new`, which has no JSON
+    /// template: `ActionView::MissingTemplate`, PublicExceptions' JSON 500.
+    async fn answer_json(&self, mut visit: Visit, user: WardenUser) -> Option<Response> {
+        let id = route(&visit.path)?;
+        let user = self
+            .db
+            .session_user(&user)
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
+            .ok()??;
+        visit.sign_in_as(user.id, &user.locale).await?;
+        let found = sqlx::query_scalar::<_, i64>(
+            "SELECT \"resumes\".\"id\" FROM \"resumes\" WHERE \"resumes\".\"user_id\" = $1 \
+             AND \"resumes\".\"id\" = $2 LIMIT 1",
+        )
+        .bind(user.id)
+        .bind(id)
+        .fetch_optional(self.db.pool())
+        .await
+        .map_err(|why| eprintln!("front door: {SWITCH}: finding the résumé: {why}"))
+        .ok()?;
+        let status = if found.is_some() {
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        } else {
+            axum::http::StatusCode::NOT_FOUND
+        };
+        Some(super::not_found::exception(
+            status,
+            super::not_found::ExceptionFormat::Json,
+            visit.head(),
+            Some(visit.request_id()),
+            visit.started(),
+        ))
+    }
+
     /// Coach, Seera Apply and Billing for this email, `None` when Rails should answer: Coach or
     /// Seera Apply on (the header's links; with no Rails, Rust prints them), a flag Rust cannot
     /// read, or billing on without the ledger.
@@ -412,8 +448,25 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
+    let no_original = super::not_found::no_original();
+    // With no Rails behind the front door any plain query key is read as Rails reads it (edit
+    // reads `step` only, in the page's script).
+    let harmless: &[&str] = if no_original {
+        &["step", html::ANY_QUERY_KEY]
+    } else {
+        &HARMLESS_QUERY
+    };
+    // A JSON request with no Rails: `render :new` finds no JSON template, after `set_resume`.
+    if no_original
+        && let Some((visit, user, _)) =
+            Visit::read_signed_in_json_flashed_with(&req, edit.site.keys(), false, harmless)
+        && visit.format == html::Format::Json
+        && let Some(response) = edit.answer_json(visit, user).await
+    {
+        return response;
+    }
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    let read = Visit::read_signed_in_flashed(&req, edit.site.keys(), &HARMLESS_QUERY);
+    let read = Visit::read_signed_in_flashed(&req, edit.site.keys(), harmless);
     let base_url = html::base_url(req.headers());
     if let (Some((visit, user, flash)), Some(base_url)) = (read, base_url) {
         let fullpath = original_fullpath(req.uri());
@@ -430,11 +483,10 @@ pub async fn serve(
 /// The résumé id in `/resumes/:id/edit`, plain digits only, as `units::resumes` reads it.
 fn route(path: &str) -> Option<i64> {
     let id = path.strip_prefix("/resumes/")?.strip_suffix("/edit")?;
-    let plain = !id.is_empty()
-        && id.len() <= 18
-        && id.bytes().all(|b| b.is_ascii_digit())
-        && !id.starts_with('0');
-    if plain { id.parse().ok() } else { None }
+    if id.contains(['/', '.']) {
+        return None;
+    }
+    super::resume_show::record_id(id)
 }
 
 /// `request.original_fullpath`: the path, and `?` and the query as sent when there is one.
@@ -532,7 +584,7 @@ mod tests {
         assert_eq!(updated_at, r#""2026-11-01T09:32:15.000000Z""#);
         for refused in [
             r#"{"id":7}"#,
-            r#"{"id":7,"complete_name":null,"email":null,"phone_number":null,"city":null,"country":null,"professional_summary":null,"professional_summary_english":null,"is_draft":false,"draft_data":{"x":0.5},"updated_at":"2026-11-01T09:32:15"}"#,
+            r#"{"id":7,"complete_name":null,"email":null,"phone_number":null,"city":null,"country":null,"professional_summary":null,"professional_summary_english":null,"is_draft":false,"draft_data":{"x":123456789012345678901234567890},"updated_at":"2026-11-01T09:32:15"}"#,
         ] {
             assert!(resume_as_json(refused).is_err(), "{refused}");
         }

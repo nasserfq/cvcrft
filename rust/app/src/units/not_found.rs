@@ -126,6 +126,54 @@ pub fn json_not_found(head: bool, request_id: Option<HeaderValue>, started: Inst
     response
 }
 
+/// A format PublicExceptions answers in besides HTML.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExceptionFormat {
+    Json,
+    Xml,
+}
+
+/// PublicExceptions' answer to an exception with `status` (`{ status:, error: }` as JSON or XML,
+/// `error` the status's reason phrase), as `json_not_found` sends the 404.
+pub fn exception(
+    status: StatusCode,
+    format: ExceptionFormat,
+    head: bool,
+    request_id: Option<HeaderValue>,
+    started: Instant,
+) -> Response {
+    let code = status.as_u16();
+    let reason = status.canonical_reason().unwrap_or("Unknown");
+    let (content_type, body) = match format {
+        ExceptionFormat::Json => (
+            "application/json; charset=UTF-8",
+            format!(r#"{{"status":{code},"error":"{reason}"}}"#),
+        ),
+        ExceptionFormat::Xml => (
+            "application/xml; charset=UTF-8",
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<hash>\n  <status type=\"integer\">{code}</status>\n  <error>{reason}</error>\n</hash>\n"
+            ),
+        ),
+    };
+    let length = body.len();
+    let mut response = Response::new(if head {
+        Body::empty()
+    } else {
+        Body::from(body)
+    });
+    *response.status_mut() = status;
+    let out = response.headers_mut();
+    out.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    out.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+    out.insert(header::STRICT_TRANSPORT_SECURITY, headers::HSTS);
+    if let Some(id) = request_id {
+        out.insert("x-request-id", id);
+    }
+    out.insert("x-runtime", headers::runtime(started));
+    response
+}
+
 /// PublicExceptions' XML 404, as `json_not_found` sends the JSON one.
 fn xml_not_found(head: bool, request_id: Option<HeaderValue>, started: Instant) -> Response {
     let mut response = Response::new(if head {

@@ -300,8 +300,23 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
+    // With no Rails behind the front door: any plain query key, and an XHR, read as Rails reads
+    // them (the sections render JSON whatever the request asks for).
+    let no_original = super::not_found::no_original();
+    let lenient = (no_original && req.headers().contains_key("x-requested-with"))
+        .then(|| html::without_header(&req, "x-requested-with"))
+        .flatten();
+    let harmless: &[&str] = if no_original {
+        &[html::ANY_QUERY_KEY]
+    } else {
+        &[]
+    };
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    let read = Visit::read_signed_in(&req, resumes.site.keys());
+    let read = Visit::read_signed_in_with(
+        lenient.as_ref().unwrap_or(&req),
+        resumes.site.keys(),
+        harmless,
+    );
     if let Some((visit, user)) = read {
         let path = req.uri().path().to_string();
         if let Some(response) = resumes.answer(visit, user, &path).await {
@@ -316,14 +331,10 @@ pub async fn serve(
 fn route(path: &str) -> Option<(i64, Section)> {
     let rest = path.strip_prefix("/resumes/")?;
     let (id, endpoint) = rest.split_once('/')?;
-    let plain = !id.is_empty()
-        && id.len() <= 18
-        && id.bytes().all(|b| b.is_ascii_digit())
-        && !id.starts_with('0');
-    if !plain {
+    if id.contains('.') {
         return None;
     }
-    Some((id.parse().ok()?, section(endpoint)?))
+    Some((super::resume_show::record_id(id)?, section(endpoint)?))
 }
 
 /// `render json: rows.as_json`: the rows in order, each as Active Record serializes it, encoded as
@@ -377,12 +388,15 @@ pub(super) fn attribute(kind: Kind, value: Json) -> Result<Json, String> {
     }
 }
 
-/// The decoded value, when Ruby would print it as serde does: Ruby and serde print some floats
-/// differently (`1e+20` and `1e20`), and serde reads integers past `u64` as floats.
+/// The decoded value, when Ruby reads it as serde does: a float is Ruby's `Float` too, printed
+/// as `Float#to_s` spells it (`as_json_encode`), but serde reads integers past `u64` as floats,
+/// which Ruby keeps as `Integer` (so a float that large goes to Rails).
 fn without_floats(value: Json) -> Result<Json, String> {
     fn check(value: &Json) -> bool {
         match value {
-            Json::Number(n) => n.is_i64() || n.is_u64(),
+            Json::Number(n) => {
+                n.is_i64() || n.is_u64() || n.as_f64().is_some_and(|f| f.abs() < 1e19)
+            }
             Json::Array(items) => items.iter().all(check),
             Json::Object(fields) => fields.values().all(check),
             _ => true,
@@ -528,10 +542,17 @@ mod tests {
     }
 
     #[test]
+    fn floats_as_ruby_prints_them() {
+        let row = r#"{"id":1,"ats_keywords":{"score":0.5,"n":[1e2,1.0,2.5e-7]}}"#;
+        assert_eq!(
+            rows_as_json(&[row.to_string()], WORK_EXPERIENCES).as_deref(),
+            Ok(r#"[{"id":1,"ats_keywords":{"score":0.5,"n":[100.0,1.0,2.5e-07]}}]"#)
+        );
+    }
+
+    #[test]
     fn refuses_what_rails_might_print_otherwise() {
         for row in [
-            r#"{"id":1,"ats_keywords":{"score":0.5}}"#,
-            r#"{"id":1,"ats_keywords":[1e2]}"#,
             r#"{"id":1,"ats_keywords":[123456789012345678901234567890]}"#,
             r#"{"id":1,"unknown":"x"}"#,
             r#"{"id":"1"}"#,
@@ -544,7 +565,13 @@ mod tests {
             );
         }
         assert!(rows_as_json(&[r#"{"skill_names":"not json"}"#.to_string()], SKILLS).is_err());
-        assert!(rows_as_json(&[r#"{"skill_names":"[1.5]"}"#.to_string()], SKILLS).is_err());
+        assert!(
+            rows_as_json(
+                &[r#"{"skill_names":"[123456789012345678901234567890]"}"#.to_string()],
+                SKILLS
+            )
+            .is_err()
+        );
     }
 
     /// Against the seeded recording database, when `RAILS_SESSION_TEST_DATABASE_URL` names it

@@ -390,12 +390,12 @@ Phase 3d: the first writes, `app/src/units/resume_drafts.rs` (`save_draft`, `res
 | a JSON request (`.json` is not served; `Accept: application/json` exactly) with no token or any `Origin`: ResumesController's `skip_before_action :verify_authenticity_token, only: [:create], if: -> { request.format.json? }` skips the check for every JSON request, since Rails merges `only` and `if` into one `unless` list that any condition fulfils | |
 | `save_draft` on a résumé of the user's that the model's validations accept, `base_updated_at` absent or `Time.iso8601`'s strict form; with no Rails also the `rescue`'s 422 (or the redirect with the alert) for another user's résumé or none (`RecordNotFound`'s text) and for one the validations refuse (`Validation failed: ` and the full messages) | `new` (may create a résumé), another user's or none and a résumé the validations refuse while Rails runs, a list or hash in a draft field, any other `base_updated_at` |
 | `resume_draft`: the redirect to the builder at the draft's step, or the JSON; not a draft: the redirect to `/resumes` with the alert, or JSON 422; none or another user's in HTML: the 404 page | the same in JSON (PublicExceptions) |
-| `destroy` of a résumé with no AI translations or generated CVs, with `resume_deleted` for analytics consent | one with them (their models have callbacks), `.json`, JSON for none or another user's |
+| `destroy` of a résumé (its sections, AI translations and generated CVs deleted with it), with `resume_deleted` for analytics consent; none or another user's: the 404 page or PublicExceptions' JSON | `.json` |
 
 `save_draft` locks the row (`SELECT … FOR UPDATE`, as `with_lock`), answers 409 with the row's
 `updated_at` when it is newer than `base_updated_at`, then writes `draft_data` (only when its value
 changed, as dirty tracking does: Rails 8.1 stores it without HTML escapes) and `updated_at`
-(UTC, truncated to microseconds), in one transaction. `destroy` deletes the five sections, lets go
+(UTC, truncated to microseconds), in one transaction. `destroy` deletes the five sections, the AI translations and generated CVs, lets go
 of LinkedIn and CV imports (`dependent: :nullify`, no timestamp), then the row, under its lock in
 one transaction; a test reads the model so a new `dependent:` association fails it. HTML answers
 are redirects with `notice`/`alert` in the session's flash (`{"discard": [], "flashes": {...}}`),
