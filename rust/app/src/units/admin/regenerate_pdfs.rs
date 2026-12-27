@@ -2,7 +2,7 @@
 //! `Admin::CvGenerationsController#regenerate_all_pdfs`, which runs `CvGenerationPdfRegenerator.call`
 //! in the request and redirects to the index with its counts in the notice.
 //!
-//! The request is read as the admin writes read it (`write::read`: the form, the CSRF check, then
+//! The request is read as the admin writes read it (`write::read_checked`: the form, the CSRF check, then
 //! the Basic auth). The redraw runs in two passes over the same rows (`find_each`: id order,
 //! batches of 1000). The first writes nothing: every row must be one Rust redraws as Rails does
 //! (its generated data, its metadata as Ruby reads it back, a PDF `cv_pdf` draws), or the whole
@@ -82,19 +82,19 @@ pub async fn serve(admin: Arc<Admin>, State(original): State<Original>, req: Req
     };
     let rebuilt = |parts, body| Request::from_parts(parts, Body::from(body));
     let read = match (visit, base_url) {
-        (Some(visit), Some(base_url)) => write::read(&parts, &body, visit, base_url, None),
-        _ => None,
+        (Some(visit), Some(base_url)) => write::read_checked(&parts, &body, visit, base_url),
+        _ => Err(write::Refused::Rails),
     };
     // `_method=patch` and the like route elsewhere (`update` with this id): Rails answers.
-    let Some(write) = read.filter(|w| w.method == Method::POST) else {
-        return original::fallback("admin", "declined", State(original), rebuilt(parts, body))
-            .await;
+    let routed = |method: &Method| *method == Method::POST;
+    let write = match write::refusal(&admin, read, &parts, started, &routed) {
+        Ok(write) if routed(&write.method) => write,
+        Err(Some(response)) => return response,
+        _ => {
+            return original::fallback("admin", "declined", State(original), rebuilt(parts, body))
+                .await;
+        }
     };
-    let probe = Request::from_parts(write::clone_parts(&parts), Body::empty());
-    if !matches!(admin.check_auth(&probe, started), Some(Ok(()))) {
-        return original::fallback("admin", "declined", State(original), rebuilt(parts, body))
-            .await;
-    }
     match admin.regenerate_all_pdfs(write).await {
         Ok(response) => response,
         Err(why) => {

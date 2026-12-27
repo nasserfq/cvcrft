@@ -2,7 +2,9 @@
 //! as `crud` describes them: the form's POST (`_method=patch` or `delete` for an existing record,
 //! as `form_with` and `button_to` send them), checked as Rails checks it: the CSRF token first
 //! (`protect_from_forgery with: :exception`, declared before the Basic auth), then the
-//! credentials. A request Rails would refuse for its token goes to Rails, which answers 422.
+//! credentials. A request Rails would refuse for its token, or for its credentials (a 401 that
+//! writes the session back), goes to Rails; with no Rails behind the front door
+//! (`SEERA_ORIGINAL=none`) Rust answers both (`refusal`).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -41,20 +43,21 @@ pub async fn serve(
     };
     let rebuilt = |parts, body| Request::from_parts(parts, Body::from(body));
     let read = match (visit, base_url) {
-        (Some(visit), Some(base_url)) => read(&parts, &body, visit, base_url, id),
-        _ => None,
+        (Some(visit), Some(base_url)) => read_checked(&parts, &body, visit, base_url),
+        _ => Err(Refused::Rails),
     };
-    let Some(write) = read else {
-        return original::fallback("admin", "declined", State(original), rebuilt(parts, body))
-            .await;
+    let routed = |method: &Method| match id {
+        None => *method == Method::POST,
+        Some(_) => matches!(*method, Method::PATCH | Method::PUT | Method::DELETE),
     };
-    // The credentials, after the token (the callbacks' order). Rails' 401 here also writes the
-    // session back (the CSRF check loaded it): Rails answers it.
-    let probe = Request::from_parts(clone_parts(&parts), Body::empty());
-    if !matches!(admin.check_auth(&probe, started), Some(Ok(()))) {
-        return original::fallback("admin", "declined", State(original), rebuilt(parts, body))
-            .await;
-    }
+    let write = match refusal(&admin, read, &parts, started, &routed) {
+        Ok(write) => write,
+        Err(Some(response)) => return response,
+        Err(None) => {
+            return original::fallback("admin", "declined", State(original), rebuilt(parts, body))
+                .await;
+        }
+    };
     let answer = match (write.method.clone(), id) {
         (Method::POST, None) => admin.create(resource, write).await,
         (Method::PATCH | Method::PUT, Some(id)) => admin.update(resource, id, write).await,
@@ -78,6 +81,79 @@ pub(super) fn clone_parts(parts: &axum::http::request::Parts) -> axum::http::req
     req.into_parts().0
 }
 
+/// Why `read_checked` refused a write.
+pub(super) enum Refused {
+    /// Rails might read it otherwise: Rails answers.
+    Rails,
+    /// The CSRF check fails (`InvalidAuthenticityToken`), with the visit and the method after
+    /// `_method`.
+    Forgery(Box<Visit>, Method),
+}
+
+/// The token, then the credentials (the callbacks' order), for a write `routed` says has a
+/// route (else Rails' routing 404 comes first: Rails answers): `Ok` to go on, `Err(Some)` the
+/// answer Rails gives, `Err(None)` for Rails. With Rails behind the front door every refusal
+/// goes to it: the 401 writes the session back (the CSRF check loaded it).
+pub(super) fn refusal(
+    admin: &Admin,
+    read: Result<AdminWrite, Refused>,
+    parts: &axum::http::request::Parts,
+    started: Instant,
+    routed: &dyn Fn(&Method) -> bool,
+) -> Result<AdminWrite, Option<Response>> {
+    let no_original = crate::units::not_found::no_original();
+    let write = match read {
+        Ok(write) => write,
+        Err(Refused::Forgery(visit, method)) if no_original && routed(&method) => {
+            return Err(forgery_page().map(|page| {
+                html::public_exception(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    page,
+                    false,
+                    Some(visit.request_id()),
+                    visit.started(),
+                )
+            }));
+        }
+        Err(_) => return Err(None),
+    };
+    let probe = Request::from_parts(clone_parts(parts), Body::empty());
+    match admin.check_auth(&probe, started) {
+        Some(Ok(())) => Ok(write),
+        Some(Err(_)) if no_original && routed(&write.method) => {
+            Err(denied_with_session(admin, write.visit))
+        }
+        _ => Err(None),
+    }
+}
+
+/// public/422.html, what PublicExceptions sends for `InvalidAuthenticityToken` (no
+/// `422.<locale>.html` exists).
+fn forgery_page() -> Option<&'static axum::body::Bytes> {
+    static PAGE: std::sync::OnceLock<Option<axum::body::Bytes>> = std::sync::OnceLock::new();
+    super::public_file(&PAGE, "public/422.html")
+}
+
+/// `request_http_basic_authentication` after the CSRF check loaded the session: the 401 as
+/// `Admin::denied` sends it, with the session cookie written back.
+pub(super) fn denied_with_session(admin: &Admin, visit: Visit) -> Option<Response> {
+    let mut response = visit.render_plain_status(
+        &admin.site,
+        "HTTP Basic: Access denied.\n".into(),
+        StatusCode::UNAUTHORIZED,
+    )?;
+    let out = response.headers_mut();
+    out.insert(
+        header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    out.insert(
+        header::WWW_AUTHENTICATE,
+        axum::http::HeaderValue::from_static("Basic realm=\"Application\""),
+    );
+    Some(response)
+}
+
 /// A form write Rust may answer: its visit, params and method after `_method`.
 pub(super) struct AdminWrite {
     pub visit: Visit,
@@ -86,14 +162,51 @@ pub(super) struct AdminWrite {
     pub base_url: String,
 }
 
-/// Reads the body as Rails does (a form, or none), the method override and the CSRF check.
-pub(super) fn read(
+/// Reads the body as Rails does (a form, or none), the method override and the CSRF check, and
+/// says why it refused.
+pub(super) fn read_checked(
     parts: &axum::http::request::Parts,
     body: &[u8],
     visit: Visit,
     base_url: String,
-    id: Option<i64>,
-) -> Option<AdminWrite> {
+) -> Result<AdminWrite, Refused> {
+    let (params, method) = read_form(parts, body).ok_or(Refused::Rails)?;
+    let headers = &parts.headers;
+    let origin = match writes::one(headers, header::ORIGIN).ok_or(Refused::Rails)? {
+        Some(origin) => Some(origin.to_str().map_err(|_| Refused::Rails)?.to_string()),
+        None => None,
+    };
+    let csrf_name = header::HeaderName::from_static("x-csrf-token");
+    let csrf_header = match writes::one(headers, csrf_name).ok_or(Refused::Rails)? {
+        Some(token) => Some(token.to_str().map_err(|_| Refused::Rails)?.to_string()),
+        None => None,
+    };
+    let param_token = params.get("authenticity_token").and_then(Json::as_str);
+    let verified = rails_session::verified_request(
+        method.as_str(),
+        parts.uri.path(),
+        origin.as_deref(),
+        &base_url,
+        &[param_token, csrf_header.as_deref()],
+        visit.real_token(),
+    );
+    match verified {
+        Ok(true) => Ok(AdminWrite {
+            visit,
+            params,
+            method,
+            base_url,
+        }),
+        Ok(false) => Err(Refused::Forgery(Box::new(visit), method)),
+        Err(_) => Err(Refused::Rails),
+    }
+}
+
+/// The form's params and the method after `_method`, as Rails reads them.
+fn read_form(
+    parts: &axum::http::request::Parts,
+    body: &[u8],
+) -> Option<(Map<String, Json>, Method)> {
     let headers = &parts.headers;
     if headers.contains_key("x-http-method-override") || parts.uri.query().is_some() {
         return None;
@@ -118,33 +231,7 @@ pub(super) fn read(
         },
         _ => return None,
     };
-    let _ = id;
-    let origin = match writes::one(headers, header::ORIGIN)? {
-        Some(origin) => Some(origin.to_str().ok()?.to_string()),
-        None => None,
-    };
-    let csrf_header = match writes::one(headers, header::HeaderName::from_static("x-csrf-token"))? {
-        Some(token) => Some(token.to_str().ok()?.to_string()),
-        None => None,
-    };
-    let param_token = params.get("authenticity_token").and_then(Json::as_str);
-    let verified = rails_session::verified_request(
-        method.as_str(),
-        parts.uri.path(),
-        origin.as_deref(),
-        &base_url,
-        &[param_token, csrf_header.as_deref()],
-        visit.real_token(),
-    );
-    if verified != Ok(true) {
-        return None;
-    }
-    Some(AdminWrite {
-        visit,
-        params,
-        method,
-        base_url,
-    })
+    Some((params, method))
 }
 
 impl Admin {

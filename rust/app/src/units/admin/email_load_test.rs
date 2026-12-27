@@ -8,7 +8,9 @@
 //! (`User.where("email LIKE ?", "%test%").destroy_all`). Rails keeps the rest: a signed-in
 //! visitor's session, the HTML of `monitor` (a 500: its view calls a route helper that does not
 //! exist) and of `results` (no view: 406), a query Rails reads (`locale`), a 401 that would write a
-//! cookie, and any Redis or database error (Rails' rescue).
+//! cookie, and any Redis or database error (Rails' rescue). With no Rails behind the front door
+//! (`SEERA_ORIGINAL=none`) Rust also answers a signed-in visitor's index, those two HTML errors and
+//! a form's 401 after a token that passes.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -68,7 +70,8 @@ impl Page {
 /// What a read needs from the request, taken before any await (its body is not `Sync`).
 enum Ready {
     Done(Response),
-    Index(Visit, Flash),
+    /// The page, and the Warden user of a signed-in session (no Rails only).
+    Index(Visit, Flash, Option<rails_session::WardenUser>),
     Monitor(Visit),
 }
 
@@ -80,30 +83,64 @@ pub async fn serve(
 ) -> Response {
     let read = req.method() == Method::GET || req.method() == Method::HEAD;
     let started = Instant::now();
+    let no_original = crate::units::not_found::no_original();
     let ready = match (action, read, req.method() == Method::POST) {
-        ("", true, _) => Visit::read_flashed(&req, admin.site.keys(), &[]).and_then(
-            |(visit, flash)| match auth(&admin, &req, started)? {
+        ("", true, _) => Visit::read_flashed(&req, admin.site.keys(), &[])
+            .map(|(visit, flash)| (visit, flash, None))
+            .or_else(|| {
+                // With no Rails, a signed-in visitor too: `switch_locale` reads the user.
+                let (mut visit, user, flash) = no_original
+                    .then(|| Visit::read_signed_in_flashed(&req, admin.site.keys(), &[]))??;
+                visit.sweep_flash();
+                Some((visit, flash, Some(user)))
+            })
+            .and_then(|(visit, flash, user)| match auth(&admin, &req, started)? {
                 Err(denied) => Some(Ready::Done(denied)),
-                Ok(()) => Some(Ready::Index(visit, flash)),
-            },
-        ),
+                Ok(()) => Some(Ready::Index(visit, flash, user)),
+            }),
         ("monitor" | "monitor.json", true, _) => {
-            Visit::read_anonymous_json(&req, admin.site.keys(), action.ends_with(".json"), &[])
-                .and_then(|visit| match auth(&admin, &req, started)? {
-                    Err(denied) => Some(Ready::Done(denied)),
-                    Ok(()) => Some(Ready::Monitor(visit)),
-                })
+            match Visit::read_anonymous_json(
+                &req,
+                admin.site.keys(),
+                action.ends_with(".json"),
+                &[],
+            ) {
+                Some(visit) => match auth(&admin, &req, started) {
+                    Some(Err(denied)) => Some(Ready::Done(denied)),
+                    Some(Ok(())) => Some(Ready::Monitor(visit)),
+                    None => None,
+                },
+                None if no_original && action == "monitor" => html_format_error(
+                    &admin,
+                    &req,
+                    &[],
+                    started,
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                )
+                .map(Ready::Done),
+                None => None,
+            }
         }
-        ("results" | "results.json", true, _) => Visit::read_anonymous_json(
+        ("results" | "results.json", true, _) => match Visit::read_anonymous_json(
             &req,
             admin.site.keys(),
             action.ends_with(".json"),
             &["job_id"],
-        )
-        .and_then(|visit| match auth(&admin, &req, started)? {
-            Err(denied) => Some(denied),
-            Ok(()) => results(&admin, visit),
-        })
+        ) {
+            Some(visit) => match auth(&admin, &req, started) {
+                Some(Err(denied)) => Some(denied),
+                Some(Ok(())) => results(&admin, visit),
+                None => None,
+            },
+            None if no_original && action == "results" => html_format_error(
+                &admin,
+                &req,
+                &["job_id"],
+                started,
+                StatusCode::NOT_ACCEPTABLE,
+            ),
+            None => None,
+        }
         .map(Ready::Done),
         ("start_test" | "stop_test" | "cleanup", _, true) => {
             return write(admin, action, State(original), req).await;
@@ -112,7 +149,7 @@ pub async fn serve(
     };
     let answer = match ready {
         Some(Ready::Done(response)) => Some(response),
-        Some(Ready::Index(visit, flash)) => index(&admin, visit, flash).await,
+        Some(Ready::Index(visit, flash, user)) => index(&admin, visit, flash, user).await,
         Some(Ready::Monitor(visit)) => monitor(&admin, visit).await,
         None => None,
     };
@@ -204,8 +241,58 @@ fn plain_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
 }
 
-async fn index(admin: &Admin, mut visit: Visit, flash: Flash) -> Option<Response> {
+/// The HTML of `monitor` and `results`, after the credentials: `monitor`'s view raises (it calls
+/// a route helper that does not exist), so public/500.html; `results` has no view, so
+/// `ActionController::MissingExactTemplate`'s 406, which PublicExceptions has no page for
+/// (ShowExceptions' empty answer). No cookie either way. `harmless` are the query keys the action
+/// reads.
+fn html_format_error(
+    admin: &Admin,
+    req: &Request,
+    harmless: &[&str],
+    started: Instant,
+    status: StatusCode,
+) -> Option<Response> {
+    let (visit, _) = Visit::read_flashed(req, admin.site.keys(), harmless)?;
+    if let Err(denied) = auth(admin, req, started)? {
+        return Some(denied);
+    }
+    let empty = axum::body::Bytes::new();
+    let page = if status == StatusCode::INTERNAL_SERVER_ERROR {
+        super::public_file(&SERVER_ERROR_PAGE, "public/500.html")?
+    } else {
+        &empty
+    };
+    Some(html::public_exception(
+        status,
+        page,
+        visit.head(),
+        Some(visit.request_id()),
+        visit.started(),
+    ))
+}
+
+/// public/500.html (no `500.<locale>.html` exists).
+static SERVER_ERROR_PAGE: std::sync::OnceLock<Option<axum::body::Bytes>> =
+    std::sync::OnceLock::new();
+
+async fn index(
+    admin: &Admin,
+    mut visit: Visit,
+    flash: Flash,
+    user: Option<rails_session::WardenUser>,
+) -> Option<Response> {
     let page = admin.email_load_test.as_ref()?;
+    if let Some(user) = user {
+        // `switch_locale`'s `current_user`: a user Warden does not find goes to Rails.
+        let user = admin
+            .db
+            .session_user(&user)
+            .await
+            .map_err(|why| eprintln!("front door: admin: finding the user: {why}"))
+            .ok()??;
+        visit.sign_in_as(user.id, &user.locale).await?;
+    }
     visit.print_tokens()?;
     let csrf = visit.masked_token()?;
     let tokens = [
@@ -329,7 +416,11 @@ async fn write(
     let visit = Visit::read_flashed_form(&req, admin.site.keys());
     let base_url = html::base_url(req.headers());
     let started = Instant::now();
-    let granted = matches!(admin.check_auth(&req, started), Some(Ok(())));
+    let auth = admin.check_auth(&req, started);
+    let granted = matches!(auth, Some(Ok(())));
+    // With no Rails, Rust also sends the 401 after a token that passes, which writes the session
+    // back (`write::denied_with_session`).
+    let denied = matches!(auth, Some(Err(_))) && crate::units::not_found::no_original();
     let trace = admin
         .email_load_test
         .as_ref()
@@ -341,11 +432,14 @@ async fn write(
         *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
         return response;
     };
-    let form = match (visit, base_url, granted) {
-        (Some(visit), Some(base_url), true) => checked(&parts, &body, visit, base_url),
+    let form = match (visit, base_url) {
+        (Some(visit), Some(base_url)) if granted || denied => {
+            checked(&parts, &body, visit, base_url)
+        }
         _ => None,
     };
     let answer = match form {
+        Some((visit, _, _)) if !granted => super::write::denied_with_session(&admin, visit),
         Some((visit, params, base_url)) => match action {
             "start_test" => start_test(&admin, visit, &params, &base_url, trace).await,
             "stop_test" => stop_test(&admin, visit, &base_url).await,

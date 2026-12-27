@@ -568,6 +568,7 @@ set`). `rust/rails-server` sets dummy ones (`rust-admin` / `rust-record-admin`) 
 | a session Rust can read holding only `session_id`, `_csrf_token`, a Warden user and `user_return_to` (the panel reads none of them; the cookie store writes them back, a new CSRF token added when there is none) | a flash (the page shows and clears it), any other key, `remember_user_token` |
 | index: `_page` (digits), `<resource>[order]` (a listed column) and `<resource>[direction]` (`asc`, `desc`), each once | `search`, `per_page`, other or repeated keys, `_page=0` or words |
 | show: a plain-digit id; a missing record gets Rails' 404 page | an id like `12abc` or `new`, any query (a table's `<field>[page]` or order) |
+| with no Rails behind the front door (`SEERA_ORIGINAL=none`), also: credentials with no `:` (the name, password `""`), a JSON index (PublicExceptions' 500), an index's `per_page`, the users' `search` (`Administrate::Search`'s `LIKE` over their String fields), a `_page` read as `to_i`, an order by a column the index does not list; a user's page at an id `find` casts (`12abc`) or with its tables' `<field>[page]`; a write's failed CSRF check (public/422.html) and its 401 after a token that passes (the session written back) | the same with Rails behind the front door |
 | Health: Postgres and Redis both answer within the probe's 0.5 s | either down (Rails prints `Down` and `Unavailable`), a `rediss://` or socket `REDIS_URL`, Sidekiq queues of equal size in a list with other sizes (Ruby's `sort_by` is not stable there) |
 
 The rows come from the queries Administrate runs (`SELECT ... FROM <table> [ORDER BY ...] LIMIT 20
@@ -632,7 +633,10 @@ sentry-sidekiq's headers) with the job id in the notice; `stop_test` is `Sidekiq
 `test` with the users' `dependent:` chain, in one transaction. Rails keeps a signed-in session, a
 query (`locale`), a 401 when a session cookie came (`switch_locale` loaded it, so Rails writes it
 back), the HTML of `monitor` (a 500: its view calls a route helper that does not exist) and of
-`results` (no view), and any Redis or database error (Rails' rescue paths).
+`results` (no view), and any Redis or database error (Rails' rescue paths). With no Rails behind
+the front door Rust answers the signed-in session's page (the user's locale saved as
+`switch_locale` saves it), the 401 after a form's token passes (the session written back), and
+those two HTML answers: public/500.html, and ShowExceptions' empty 406.
 
 `/sidekiq` (`sidekiq.rs`) replaces Sidekiq::Web: Rack::Auth::Basic's 401 (`Basic realm="Sidekiq"`,
 empty `text/plain`) as Rails sends it, then a page in the panel's layout with `processed`,
@@ -654,10 +658,11 @@ the email load test page (with a flash, HEAD, no credentials), `monitor` and `re
 `/sidekiq`'s 401s (Rails' Sidekiq::Web page itself is not Rust's, so only its 401 is compared).
 And what Rails keeps: search, `per_page`, `_page=two`, `created_at` as order, a flash, JSON, a show
 page's table page, `12abc`, credentials without `:`, the load test's HTML `monitor` and `results`,
-its `locale` query, a signed-in session, an old Safari. The writes (`write-90-admin-*`, then
+its `locale` query, a signed-in session, an old Safari (with no Rails, Rust answers all of
+these). The writes (`write-90-admin-*`, then
 `write-99-admin-*`, the deletes of seeded rows and the load test's `cleanup`, which takes every
 seeded user, last): create, a blank create (422), update, an invalid update (422), a JSON column, a
-user's email Devise normalizes; a bad token and no credentials (Rails); the load test's alert,
+user's email Devise normalizes; a bad token and no credentials (Rails; with no Rails, Rust); the load test's alert,
 both jobs, its defaults, `stop_test`; destroy of a language, a generation, a résumé and a user;
 `cleanup` with users, then with none. `fixtures/admin_state.rb` resets Sidekiq's keys before every
 start (each recording checkout needs its own `REDIS_URL` database) and dumps the queues, the load
