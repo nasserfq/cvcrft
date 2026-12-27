@@ -1,9 +1,56 @@
 #!/usr/bin/env bash
-# The build replay tests: Thruster on PORT, the Rust front door behind it,
-# Puma behind that, as bin/docker-entrypoint starts the image. The recording
-# is Thruster and Puma alone (rust/rails-server PORT).
+# The build replay tests, as the image without Ruby runs it (bin/docker-entrypoint-no-ruby):
+# Thruster on PORT and the Rust front door behind it, no Rails (SEERA_ORIGINAL=none). The
+# committed recording (rust/app-cases/http) is what Rails answered behind the same Thruster
+# (bin/rust-record, rust/rails-server PORT).
 #
+#   rust/fixtures/prepare-replay                       once: databases, assets, Thruster
 #   rust-anything app replay . --build rust/front-door
 #
-# SEERA_BIN picks the front door binary (default the release build).
-exec "$(dirname "$0")/rails-server" --front-door "${1:-${PORT:?usage: rust/front-door PORT (or PORT in the environment)}}"
+# SEERA_BIN picks the front door binary (default the release build). Needs Node (the connect
+# probe and a free port) and what rust/fixtures/prepare-replay fetched.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+port="${1:-${PORT:?usage: rust/front-door PORT (or PORT in the environment)}}"
+seera="${SEERA_BIN:-rust/app/target/release/seera}"
+thrust=tmp/gems/thruster-0.1.17/exe/x86_64-linux/thrust
+for file in "$seera" "$thrust"; do
+  if [ ! -x "$file" ]; then
+    echo "rust/front-door: no $file; run rust/fixtures/prepare-replay (and cargo build --release)" >&2
+    exit 1
+  fi
+done
+
+# The testers, dummy keys and flags the recording ran with (shared with rust/rails-server).
+. rust/fixtures/env.sh
+export RAILS_ENV=production
+rust_record_database_env
+export VITE_RUBY_PUBLIC_OUTPUT_DIR=vite-rust-record
+# No Rails to hand anything to: the front door answers every route (bin/docker-entrypoint-no-ruby).
+export SEERA_ORIGINAL=none
+unset SEERA_RAILS_SERVER
+
+# Thruster on PORT, the front door on a free port behind it (Thruster passes it as PORT).
+TARGET_PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})')
+export HTTP_PORT="$port" TARGET_PORT
+# Under rust-anything (replay sets RUST_ANYTHING_FALLBACK_LOG): it sends every case to the first
+# loopback address that took its connect probe, 127.0.0.1 then [::1], and names that address in
+# Host, which ends up in absolute URLs. Thruster binds both at once, so the probe is answered on
+# 127.0.0.1 alone first (as rust/rails-server does for the recording); then Thruster takes the
+# port, and /up (--ready) waits for it.
+if [ -n "${RUST_ANYTHING_FALLBACK_LOG:-}" ]; then
+  node -e '
+    const port = Number(process.argv[1]);
+    const timer = setTimeout(() => {
+      console.error(`rust/front-door: no probe on 127.0.0.1:${port} in 120s`);
+      process.exit(1);
+    }, 120000);
+    const probe = require("net").createServer((socket) => {
+      socket.destroy();
+      probe.close();
+      clearTimeout(timer);
+    });
+    probe.listen(port, "127.0.0.1");' "$port"
+fi
+exec "$thrust" "$seera"

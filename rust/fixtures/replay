@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Replays the committed recording (rust/app-cases/http, bin/rust-record) against the front door
+# without Rails (rust/front-door), on the clock the recording was made on (rust/fixtures/clock.sh).
+# Run rust/fixtures/prepare-replay first. Extra arguments go to `rust-anything app replay`
+# (e.g. --case NAME).
+#
+#   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/replay
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+. rust/fixtures/clock.sh
+exec rust-anything app replay . --build rust/front-door "$@"

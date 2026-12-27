@@ -1,14 +1,12 @@
-//! `seera migrate` against Rails' `db:prepare`. The database tests need Postgres at
-//! `DATABASE_URL` (as CI and rust/README.md set it), `pg_dump` (left out when older than the
-//! server; the catalog comparison stays) and `dropdb`, and for the
-//! comparison with Rails, Ruby with the bundle (`bin/rails runner rust/fixtures/rails_db_prepare.rb`).
-//! Without `DATABASE_URL` they print that they did not run.
+//! `seera migrate` against the committed baselines (db/rust_migrate/baseline, the schema's source
+//! of truth). The database tests need Postgres at `DATABASE_URL` (as CI and rust/README.md set
+//! it), `psql`, `pg_dump` (left out when older than the server; the catalog comparison stays) and
+//! `dropdb`. Without `DATABASE_URL` they print that they did not run.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use sha1::{Digest, Sha1};
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{Connection, PgConnection};
 
@@ -124,7 +122,7 @@ impl Names {
                 migrations: (*role == "primary").then(|| {
                     migrations.map_or_else(|| root().join("db/rust_migrate"), Path::to_path_buf)
                 }),
-                rails_migrations: (*role == "primary").then(|| root().join("db/migrate")),
+                rails_migrations: (*role == "primary").then(|| self.rails_migrations()),
             })
             .collect();
         Settings {
@@ -135,34 +133,46 @@ impl Names {
         }
     }
 
-    /// `bin/rails db:prepare` in production, into these names.
-    fn rails_prepare(&self) {
-        let mut command = self.server.command("bin/rails");
-        command
-            .current_dir(root())
-            .args(["runner", "rust/fixtures/rails_db_prepare.rb"])
-            .env("RAILS_ENV", "production")
-            .env("SECRET_KEY_BASE_DUMMY", "1")
-            .env("POSTHOG_API_KEY", " ")
-            .env("RAILS_LOG_LEVEL", "warn")
-            .env("DATABASE_HOST", &self.server.host)
-            .env("DATABASE_PORT", self.server.port.to_string())
-            .env("DATABASE_USER", &self.server.user)
-            .env("DATABASE_NAME", self.name("primary"))
-            .env("CACHE_DATABASE_NAME", self.name("cache"))
-            .env("QUEUE_DATABASE_NAME", self.name("queue"))
-            .env("CABLE_DATABASE_NAME", self.name("cable"));
-        match &self.server.password {
-            Some(p) => command.env("CVCRAFT_DATABASE_PASSWORD", p),
-            None => command.env_remove("CVCRAFT_DATABASE_PASSWORD"),
-        };
-        let output = command.output().expect("bin/rails runs");
-        assert!(
-            output.status.success(),
-            "bin/rails db:prepare failed:\n{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+    /// A db/migrate stand-in for these names: one Rails migration, which the primary baseline
+    /// lists as run.
+    fn rails_migrations(&self) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("{}_rails_migrate", self.prefix));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        std::fs::write(dir.join("20261130000100_example.rb"), "").expect("writes");
+        dir
+    }
+
+    /// Each baseline's SQL loaded as it is with psql into these names, as a database looks that
+    /// was created from it.
+    fn load_baselines(&self) {
+        for role in ROLES {
+            let created = self
+                .server
+                .command("createdb")
+                .arg("--no-password")
+                .arg(self.name(role))
+                .output()
+                .expect("createdb runs");
+            assert!(
+                created.status.success(),
+                "{}",
+                String::from_utf8_lossy(&created.stderr)
+            );
+            let loaded = self
+                .server
+                .command("psql")
+                .args(["--no-password", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d"])
+                .arg(self.name(role))
+                .arg("-f")
+                .arg(root().join(format!("db/rust_migrate/baseline/{role}.sql")))
+                .output()
+                .expect("psql runs");
+            assert!(
+                loaded.status.success(),
+                "{role}: {}",
+                String::from_utf8_lossy(&loaded.stderr)
+            );
+        }
     }
 
     /// `pg_dump --schema-only`, comments and session settings left out; `None` (said on stderr)
@@ -287,6 +297,9 @@ impl Names {
 
 impl Drop for Names {
     fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(
+            std::env::temp_dir().join(format!("{}_rails_migrate", self.prefix)),
+        );
         for role in ROLES {
             let _ = self
                 .server
@@ -298,17 +311,17 @@ impl Drop for Names {
     }
 }
 
-/// A fresh set of databases from `seera migrate` matches one from `bin/rails db:prepare`
-/// (pg_dump of each, schema_migrations, ar_internal_metadata); running it again on either set,
-/// as on today's production databases, changes nothing.
+/// A fresh set of databases from `seera migrate` is each baseline exactly (the catalog and pg_dump
+/// of a set psql loaded the baselines into), with the baseline's versions in schema_migrations and
+/// Rails' ar_internal_metadata rows; running it again changes nothing.
 #[tokio::test]
-async fn fresh_databases_match_rails_and_prepared_ones_are_left_alone() {
-    let Some(server) = server_or_skip("fresh_databases_match_rails") else {
+async fn fresh_databases_are_the_baselines_and_prepared_ones_are_left_alone() {
+    let Some(server) = server_or_skip("fresh_databases_are_the_baselines") else {
         return;
     };
-    let rails = Names::new(&server, "rails");
+    let loaded = Names::new(&server, "loaded");
     let rust = Names::new(&server, "rust");
-    rails.rails_prepare();
+    loaded.load_baselines();
     let log = migrate(&rust.settings(None)).await.expect("migrates");
     assert_eq!(
         log.iter()
@@ -325,18 +338,33 @@ async fn fresh_databases_match_rails_and_prepared_ones_are_left_alone() {
     for role in ROLES {
         assert_eq!(
             rust.catalog(role).await,
-            rails.catalog(role).await,
+            loaded.catalog(role).await,
             "{role}: the schemas differ"
         );
-        assert_eq!(rust.dump(role), rails.dump(role), "{role}: pg_dump differs");
+        assert_eq!(
+            rust.dump(role),
+            loaded.dump(role),
+            "{role}: pg_dump differs"
+        );
+        let baseline = Baseline::read(&root().join(format!("db/rust_migrate/baseline/{role}.sql")))
+            .expect("reads");
+        let mut expected: Vec<String> = baseline
+            .versions
+            .iter()
+            .map(|v| format!("version {v}"))
+            .collect();
+        expected.sort();
+        expected.push("environment=production".into());
+        expected.push(format!("schema_sha1={}", baseline.schema_sha1));
         assert_eq!(
             rust.rows(role, false).await,
-            rails.rows(role, false).await,
-            "{role}: schema_migrations or ar_internal_metadata differ"
+            expected,
+            "{role}: schema_migrations or ar_internal_metadata"
         );
     }
 
-    for names in [&rust, &rails] {
+    let names = &rust;
+    {
         let before = names.snapshot().await;
         let log = migrate(&names.settings(None)).await.expect("migrates");
         assert!(log.is_empty(), "{log:?}");
@@ -446,38 +474,6 @@ async fn applies_plain_sql_migrations_in_order() {
     assert!(error.contains("20261130000100"), "{error}");
     let _ = conn.close().await;
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// Each baseline was dumped from the schema file as it is now (bin/seera-baseline writes the
-/// file's SHA1, which Rails stores as `schema_sha1`), and lists db/migrate's versions.
-#[test]
-fn the_baselines_are_up_to_date() {
-    let schemas = [
-        ("primary", "db/schema.rb"),
-        ("cache", "db/cache_schema.rb"),
-        ("queue", "db/queue_schema.rb"),
-        ("cable", "db/cable_schema.rb"),
-    ];
-    for (role, schema) in schemas {
-        let baseline = Baseline::read(&root().join(format!("db/rust_migrate/baseline/{role}.sql")))
-            .expect("reads");
-        let bytes = std::fs::read(root().join(schema)).expect("the schema file");
-        let sha1: String = Sha1::digest(&bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        assert_eq!(
-            baseline.schema_sha1, sha1,
-            "{schema} changed: run bin/seera-baseline"
-        );
-    }
-    let primary =
-        Baseline::read(&root().join("db/rust_migrate/baseline/primary.sql")).expect("reads");
-    assert_eq!(
-        primary.versions,
-        rails_versions(&root().join("db/migrate")).expect("db/migrate"),
-        "db/migrate changed: run bin/seera-baseline"
-    );
 }
 
 /// The committed db/rust_migrate files pass the lint.

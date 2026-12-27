@@ -44,35 +44,6 @@ mod slo_check;
 mod sweeper;
 mod translation;
 
-/// The prompts the jobs read from `crate::ported`, from the Ruby files under `root`.
-#[cfg(test)]
-pub fn ported_from_ruby(
-    root: &std::path::Path,
-) -> Result<Vec<(&'static str, serde_json::Value)>, String> {
-    Ok(vec![
-        (
-            "cv_import_prompts",
-            imports::Import::Cv.read_ruby(root)?.to_json(),
-        ),
-        (
-            "linkedin_import_prompts",
-            imports::Import::Linkedin.read_ruby(root)?.to_json(),
-        ),
-        (
-            "translation_prompts",
-            translation::TranslationPrompts::from_ruby(root)?.to_json(),
-        ),
-        (
-            "analysis_prompts",
-            analysis::AnalysisPrompts::from_ruby(root)?.to_json(),
-        ),
-        (
-            "generation_prompts",
-            generation::GenerationPrompts::from_ruby(root)?.to_json(),
-        ),
-    ])
-}
-
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

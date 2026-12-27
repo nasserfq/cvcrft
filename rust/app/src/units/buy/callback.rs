@@ -536,32 +536,4 @@ mod tests {
             Some(vec!["inv_1".to_string(), "inv_2".to_string()])
         );
     }
-
-    /// The Rails lines this unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let controller = std::fs::read_to_string(
-            root.join("packs/billing/app/controllers/credits_controller.rb"),
-        )
-        .expect("the Rails source");
-        for line in [
-            "before_action :authenticate_user!, except: :moyasar_callback",
-            "before_action :require_billing!, except: :moyasar_callback",
-            "skip_before_action :verify_authenticity_token, only: :moyasar_callback",
-            "invoice_ids = callback_invoice_ids",
-            "purchase = CreditPurchase.find_by(moyasar_invoice_id: invoice_ids) if invoice_ids.any?",
-            "Billing::Checkout.new.settle!(purchase) if purchase",
-            "head :ok",
-            "Rails.logger.error(\"[billing] callback settle failed: #{e.message}\")",
-            "head :service_unavailable",
-            "[ params[:id], data[:invoice_id], data[:id] ]",
-        ] {
-            assert!(controller.contains(line), "credits_controller.rb: {line}");
-        }
-        let routes = std::fs::read_to_string(root.join("config/routes.rb")).expect("routes");
-        assert!(routes.contains(
-            "post \"moyasar/callback\", action: :moyasar_callback, as: :moyasar_callback"
-        ));
-    }
 }

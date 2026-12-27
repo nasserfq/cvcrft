@@ -10,7 +10,7 @@ class CvGenerator::ResumeSnapshotTest < ActiveSupport::TestCase
   end
 
   test "the fixture resume matches the golden snapshot" do
-    golden = JSON.parse(File.read(Rails.root.join("test/fixtures/files/cv_generator/snapshot_complete_resume.json")))
+    golden = JSON.parse(File.read(Rails.root.join("rust/fixtures/cv_generator/snapshot_complete_resume.json")))
 
     assert_equal golden, snapshot(resumes(:complete_resume)).deep_stringify_keys
   end

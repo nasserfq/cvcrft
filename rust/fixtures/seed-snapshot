@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# The recording database as the Rails seeds leave it (seed.rb, seed_ai.rb, seed_coach.rb,
+# seed_pdf.rb), frozen in rust/fixtures/seed.sql, so replay starts every run from the same rows
+# without Rails.
+#
+#   rust/fixtures/seed-snapshot write   after bin/rust-record ran the seeds: dump the rows (Rails;
+#                                       SEEDED_AT is when seed.rb started, default now)
+#   rust/fixtures/seed-snapshot load    rust/fixtures/db-reset.sh: the rows back (no Rails)
+#
+# `load` empties every table of the primary database but the migration bookkeeping and the Solid
+# Cache entries (the seeds' Rails.cache.clear), loads the rows, moves the timestamps the seeds take
+# from the clock (`Time.current`, an hour ago for the health page's analyses: anything within a
+# day of the `seeded_at` line) by the time since, and adds the coupon redemption seed_ai.rb keeps
+# in Redis. The other timestamps are fixed; rust/fixtures/clock.sh pins the day the recording ran.
+#
+# Reads DATABASE_URL (postgres://USER:PASSWORD@HOST:PORT), DATABASE_NAME (cvcraft_rust_record or a
+# cvcraft_rust_record_<suffix> copy; anything else is refused), CACHE_DATABASE_NAME (default
+# cvcraft_production_cache) and REDIS_URL. Needs psql, pg_dump (write) and redis-cli.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+name="${DATABASE_NAME:-cvcraft_rust_record}"
+case "$name" in
+  cvcraft_rust_record | cvcraft_rust_record_*) ;;
+  *) echo "$name: only the recording's database (cvcraft_rust_record or cvcraft_rust_record_*)" >&2; exit 1 ;;
+esac
+# As db-dump.sh reads it: DATABASE_URL with no database names the server.
+server="${DATABASE_URL%/}"
+if [[ "${server#*://}" == */* ]]; then
+  url="$server"
+  server="${server%/*}"
+else
+  url="$server/$name"
+fi
+cache_url="$server/${CACHE_DATABASE_NAME:-cvcraft_production_cache}"
+snapshot=rust/fixtures/seed.sql
+# seed_ai.rb: a redeemed coupon for its coupon user (CouponRedemptionStore's Redis set), the first
+# code of rust/fixtures/coupons.yml.
+coupon_set="coupon:redemptions:481580233EEC5632417E4709AAE2FECB25B49CCF4B839298AB16968E73D3DFC7"
+coupon_user=3000000023
+
+case "${1:-}" in
+  write)
+    {
+      echo "-- rust/fixtures/seed-snapshot write: the recording's rows after the Rails seeds."
+      echo "-- seeded_at ${SEEDED_AT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+      pg_dump "$url" --data-only --no-owner --no-privileges \
+        -T schema_migrations -T ar_internal_metadata |
+        grep -v -e '^\\restrict ' -e '^\\unrestrict ' -e '^-- Dumped from' -e '^-- Dumped by'
+    } > "$snapshot.partial"
+    mv "$snapshot.partial" "$snapshot"
+    echo "wrote $snapshot"
+    ;;
+  load)
+    seeded_at=$(sed -n 's/^-- seeded_at //p' "$snapshot")
+    [ -n "$seeded_at" ] || { echo "$snapshot: no seeded_at line" >&2; exit 1; }
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    {
+      cat <<SQL
+DO \$\$
+DECLARE tables text;
+BEGIN
+  SELECT string_agg(format('public.%I', tablename), ', ') INTO tables FROM pg_tables
+   WHERE schemaname = 'public' AND tablename NOT IN ('schema_migrations', 'ar_internal_metadata');
+  EXECUTE 'TRUNCATE ' || tables || ' RESTART IDENTITY CASCADE';
+END \$\$;
+SQL
+      cat "$snapshot"
+      cat <<SQL
+DO \$\$
+DECLARE c record; seeded timestamp := '$seeded_at'::timestamptz AT TIME ZONE 'UTC';
+  shift interval := '$now'::timestamptz - '$seeded_at'::timestamptz;
+BEGIN
+  FOR c IN SELECT table_name, column_name FROM information_schema.columns
+            WHERE table_schema = 'public' AND data_type = 'timestamp without time zone'
+              AND table_name NOT IN ('schema_migrations', 'ar_internal_metadata') LOOP
+    EXECUTE format('UPDATE public.%I SET %I = %I + \$1 WHERE %I > \$2 - interval ''1 day''',
+                   c.table_name, c.column_name, c.column_name, c.column_name)
+      USING shift, seeded;
+  END LOOP;
+END \$\$;
+SQL
+    } | psql "$url" -X -q -v ON_ERROR_STOP=1 >/dev/null
+    psql "$cache_url" -X -q -v ON_ERROR_STOP=1 -c "TRUNCATE solid_cache_entries" >/dev/null
+    redis-cli -u "${REDIS_URL:-redis://localhost:6379/0}" SADD "$coupon_set" "$coupon_user" >/dev/null
+    ;;
+  *)
+    echo "usage: rust/fixtures/seed-snapshot write|load" >&2
+    exit 1
+    ;;
+esac

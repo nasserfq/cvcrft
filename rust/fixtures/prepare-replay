@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Everything rust/fixtures/replay needs, without Ruby: the gems' asset folders and Thruster
+# (rust/fixtures/fetch-gems), the assets as the image without Ruby builds them (node
+# bin/build-assets, Vite into public/vite-rust-record as the recording had it), and the
+# recording's databases created from db/rust_migrate's baselines (`seera migrate`).
+#
+#   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/prepare-replay
+#
+# SEERA_BIN picks the binary (default the release build: cd rust/app && cargo build --release).
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+: "${DATABASE_URL:?set DATABASE_URL, e.g. postgres://postgres:postgres@localhost:5432}"
+seera="${SEERA_BIN:-rust/app/target/release/seera}"
+[ -x "$seera" ] || { echo "$seera: no build; run (cd rust/app && cargo build --release)" >&2; exit 1; }
+
+gems=$(rust/fixtures/fetch-gems)
+# npm install, not npm ci, as CI's other jobs (package-lock.json is not kept in sync).
+[ -d node_modules ] || npm install --no-audit --no-fund
+SEERA_GEM_DIRS="$gems" VITE_RUBY_PUBLIC_OUTPUT_DIR=vite-rust-record node bin/build-assets
+(
+  . rust/fixtures/env.sh
+  rust_record_database_env
+  RAILS_ENV=production "$seera" migrate
+)

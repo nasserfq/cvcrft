@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Google sign-in with Rails and Rust in turn (google_cross_check.rb): a fake Google
-# (fake_google.rb), then the front door as replay runs it (rust/front-door, the release build) with
+# (fake_google.rb), then the front door as replay runs it (rust/rails-server --front-door, the release build) with
 # Google on (RUST_RECORD_GOOGLE_URL: dummy credentials, the fake's endpoints), once with the unit on
 # and once with it `original` (Rails); each side signs in through the same scenarios, then the two
 # are compared.
@@ -27,7 +27,7 @@ side() {
   local name="$1" port log server
   port=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
   log="$dir/front-door-$name.log"
-  RUST_ANYTHING_FALLBACK_JOURNAL="$dir/journal-$name" rust/front-door "$port" >"$log" 2>&1 &
+  RUST_ANYTHING_FALLBACK_JOURNAL="$dir/journal-$name" rust/rails-server --front-door "$port" >"$log" 2>&1 &
   server=$!
   pids+=("$server")
   for _ in $(seq 120); do

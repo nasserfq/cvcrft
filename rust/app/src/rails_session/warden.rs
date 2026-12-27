@@ -274,7 +274,7 @@ mod tests {
     }
 
     /// Against a real database, when `RAILS_SESSION_TEST_DATABASE_URL` names one with the users
-    /// table (`rust/fixtures/cross-check` sets it): finds a user, finds none, cannot write.
+    /// table (CI's `rust` job sets it): finds a user, finds none, cannot write.
     #[tokio::test]
     async fn postgres() {
         let Ok(url) = std::env::var("RAILS_SESSION_TEST_DATABASE_URL") else {

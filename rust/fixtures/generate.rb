@@ -2,10 +2,10 @@
 
 # Writes rust/fixtures/rails.json: session cookies, a remember-me cookie and CSRF
 # tokens as this app's Rails makes them, for the Rust tests in
-# rust/app/src/rails_session/ to read. Run through rust/fixtures/cross-check,
+# rust/app/src/rails_session/ to read. Run through rust/fixtures/write-session-fixtures,
 # which sets the dummy SECRET_KEY_BASE and the production environment:
 #
-#   rust/fixtures/cross-check            # this, the Rust tests, then verify.rb
+#   rust/fixtures/write-session-fixtures   # this, the Rust tests, then verify.rb
 #
 # The fixture user is inserted inside a transaction that is rolled back, so the
 # database is left as it was.

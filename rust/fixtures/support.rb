@@ -21,7 +21,7 @@ module RustFixtures
   def check_secret!
     return if Rails.application.secret_key_base == SECRET_KEY_BASE
 
-    abort "SECRET_KEY_BASE is not the fixtures' dummy key; run rust/fixtures/cross-check"
+    abort "SECRET_KEY_BASE is not the fixtures' dummy key; run rust/fixtures/write-session-fixtures"
   end
 
   # Inserted without callbacks (no signup credits, no mail), inside the caller's transaction.

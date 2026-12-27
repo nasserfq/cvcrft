@@ -164,31 +164,4 @@ mod tests {
         let broke = Json::Object(body(&usage(), Some(0), Some("x".into()))).to_string();
         assert!(broke.contains(r#""summary_translation":{"free_available":false,"will_use_credit":false,"allowed":false,"cost":1}"#));
     }
-
-    /// The Rails lines this unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("the Rails source");
-        let controller = read("packs/ai_tools/app/controllers/api/translations_controller.rb");
-        assert!(controller.contains(
-            "credits = Billing::UsageGate.quote(current_user, %i[summary_translation jobs_translation])"
-        ));
-        assert!(controller.contains(
-            "render json: usage_limits.as_json.merge(credits: credits, **credits_upsell)"
-        ));
-        let gate = read("packs/billing/app/services/billing/usage_gate.rb");
-        for line in [
-            "summary_translation: 1,",
-            "jobs_translation: 1,",
-            "{ free_available: free, will_use_credit: !free && affordable, allowed: free || affordable, cost: cost(kind) }",
-            "end.merge(enabled: enabled, balance: balance)",
-        ] {
-            assert!(gate.contains(line), "usage_gate.rb: {line}");
-        }
-        let upsell = read("packs/billing/app/controllers/credits_upsell.rb");
-        assert!(upsell.contains(
-            "{ upgrade_url: credits_path, upgrade_label: t(\"ux_credits.get_credits\") }"
-        ));
-    }
 }

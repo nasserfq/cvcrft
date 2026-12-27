@@ -1,5 +1,5 @@
 -- The cable database as `bin/rails db:prepare` creates it from db/cable_schema.rb.
--- Written by bin/seera-baseline: do not edit, run it again.
+-- The schema's source of truth: change it only with db/rust_migrate/*.sql files (seera migrate lint).
 -- schema_sha1: ae2d6865e2a76c8e43331c428996bac88186e559
 -- versions: 1
 

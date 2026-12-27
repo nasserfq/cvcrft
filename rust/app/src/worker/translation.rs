@@ -19,8 +19,6 @@
 //! carry a `temperature`/`max_tokens` Ruby cannot convert, or when the résumé to update is gone or
 //! (not a draft) already invalid: those write paths are not ported.
 
-#[cfg(test)]
-use std::path::Path;
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
@@ -29,8 +27,6 @@ use serde_json::{Map, Value, json};
 use sqlx::Row;
 
 use super::bedrock::{OPEN_ERROR, Reply, ruby_to_f, ruby_to_i};
-#[cfg(test)]
-use super::imports::heredoc;
 use super::imports::{blank, index, record_id, ruby_strip, truthy};
 use super::jobs::Jobs;
 use super::sweeper::{json_object, truncate};
@@ -40,25 +36,8 @@ use crate::effects::pg::timestamp;
 use crate::units::resume_update::has_arabic;
 use crate::units::writes::{self, Stamp};
 
-/// The job's Ruby file, under the Rails root.
-#[cfg(test)]
-const PATH: &str = "packs/ai_tools/app/jobs/ai_translation_job.rb";
 /// The `check:` question `call_azure_openai_api` asks Jev.
 const CHECK: &str = "Is the output an accurate, natural, professional English version of the CV text in the input, with nothing invented or left out?";
-/// The Ruby lines this file mirrors; `from_ruby` fails when any changed.
-#[cfg(test)]
-const MIRRORED: &[&str] = &[
-    "sidekiq_options retry: 3, backtrace: true",
-    "sidekiq_retry_in { |count, error| AiCircuit.retry_delay(error) || 5 * (count + 1) }",
-    "temperature: (@options[:temperature] || 0.7).to_f, max_tokens: (@options[:max_tokens] || 500).to_i,",
-    "raise EmptyTranslationError, \"No translated job descriptions in the reply\" if @options[:job_descriptions] && !translated_jobs?(result)",
-    "content = ProfessionalSummaryText.extract_from_markdown_fence(content) || content.to_s.strip",
-    "english_text: parsed_content.to_json, # Store full response as english_text",
-    "translation_notes: \"Response was not in expected JSON format\",",
-    "score += 10 if result[:raw_response].length > 100",
-    "english_text = ProfessionalSummaryText.normalize(result[:english_text]).to_s[0, 1000]",
-    "backtrace: Array(error.backtrace).first(5)",
-];
 /// `RETRYABLE_ERRORS`.
 const RETRYABLE: &[&str] = &[
     "RubyLLM::RateLimitError",
@@ -106,59 +85,6 @@ impl TranslationPrompts {
             jobs_system: crate::ported::field(KEY, "jobs_system")?,
             summary_user: pair("summary_user")?,
             jobs_user: pair("jobs_user")?,
-        })
-    }
-
-    /// What `crate::ported` stores.
-    #[cfg(test)]
-    pub fn to_json(&self) -> Value {
-        json!({
-            "summary_system": self.summary_system,
-            "jobs_system": self.jobs_system,
-            "summary_user": [self.summary_user.0, self.summary_user.1],
-            "jobs_user": [self.jobs_user.0, self.jobs_user.1],
-        })
-    }
-
-    /// The prompts from the Ruby file Rails runs, for `crate::ported`: `Err` when it is not
-    /// there, a prompt is not a plain heredoc Rust reads, or a mirrored line changed.
-    #[cfg(test)]
-    pub fn from_ruby(root: &Path) -> Result<Self, String> {
-        let path = root.join(PATH);
-        let source =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let check = format!("check: \"{CHECK}\")");
-        for line in MIRRORED.iter().copied().chain([check.as_str()]) {
-            if !source.contains(line) {
-                return Err(format!("{PATH}: no longer has `{line}`"));
-            }
-        }
-        // `#{' '}` is a literal space RuboCop asks for at a line's end.
-        let read = |def: &str| -> Result<String, String> {
-            Ok(heredoc(&source, def)?.replace("#{' '}", " "))
-        };
-        let system = |def: &str| -> Result<String, String> {
-            let text = read(def)?;
-            if text.contains("#{") {
-                return Err(format!("{} interpolates", def.trim()));
-            }
-            Ok(text)
-        };
-        let user = |def: &str| -> Result<(String, String), String> {
-            let text = read(def)?;
-            let (before, after) = text
-                .split_once("#{@arabic_text}")
-                .ok_or_else(|| format!("{} without #{{@arabic_text}}", def.trim()))?;
-            if before.contains("#{") || after.contains("#{") {
-                return Err(format!("{} interpolates more", def.trim()));
-            }
-            Ok((before.to_string(), after.to_string()))
-        };
-        Ok(Self {
-            summary_system: system("def build_professional_summary_system_prompt\n")?,
-            jobs_system: system("def build_job_descriptions_system_prompt\n")?,
-            summary_user: user("def build_professional_summary_user_prompt\n")?,
-            jobs_user: user("def build_job_descriptions_user_prompt\n")?,
         })
     }
 

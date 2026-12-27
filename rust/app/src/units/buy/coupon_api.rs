@@ -246,31 +246,4 @@ mod tests {
             r#"{"code":"ABC","unlimited":false,"bonus_summary_translations":0,"bonus_jobs_translations":0,"bonus_cv_builder_generations":0,"bonus_job_based_generations":0,"bonus_credits":100}"#
         );
     }
-
-    /// The Rails lines this unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("the Rails source");
-        let controller = read("packs/accounts/app/controllers/api/coupons_controller.rb");
-        for line in [
-            "rate_limit_per_user to: 5, within: 10.minutes, only: :redeem, name: \"coupon\"",
-            "code = params[:code].to_s.strip",
-            "return render json: { error: I18n.t(\"coupons.code_required\") }, status: :unprocessable_entity",
-            "coupon = CouponService.redeem(current_user, code)",
-            "limits = current_user.usage_limits.as_json",
-            "message: I18n.t(\"coupons.redeemed_success\"),",
-            "coupon: coupon.as_json,",
-            "render json: { error: I18n.t(\"coupons.already_redeemed\") }, status: :unprocessable_entity",
-            "render json: { error: I18n.t(\"coupons.invalid_or_expired\") }, status: :not_found",
-        ] {
-            assert!(controller.contains(line), "coupons_controller.rb: {line}");
-        }
-        let limit = read("app/controllers/concerns/user_rate_limit.rb");
-        assert!(limit.contains("render json: { error: message }, status: :too_many_requests"));
-        let coupon = read("packs/accounts/app/services/config_coupon.rb");
-        assert!(coupon.contains(
-            "bonus_job_based_generations: bonus_job_based_generations,\n      bonus_credits: bonus_credits"
-        ));
-    }
 }

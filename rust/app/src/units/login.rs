@@ -18,8 +18,6 @@
 //! HTML gets the 406 `UnknownFormat` answer; any flash is printed (`notice` and `alert`) and
 //! dropped. Another method gets the routing 404.
 
-#[cfg(test)]
-use std::path::Path;
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
@@ -309,35 +307,6 @@ fn social_button(
         token = html_escape(token),
         label = html_escape(label),
     )
-}
-
-/// Each provider's logo from packs/accounts/app/views/auth/_social_logo.html.erb under the Rails
-/// root, for `crate::ported`.
-#[cfg(test)]
-pub fn social_logos_from_ruby(
-    root: &Path,
-) -> Result<serde_json::Map<String, serde_json::Value>, String> {
-    let path = root.join("packs/accounts/app/views/auth/_social_logo.html.erb");
-    let source = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut logos = serde_json::Map::new();
-    for (name, _, _) in PROVIDERS {
-        let logo = social_logo(&source, name)
-            .ok_or_else(|| format!("{}: no mark for {name}", path.display()))?;
-        logos.insert(name.to_string(), logo.into());
-    }
-    Ok(logos)
-}
-
-/// The lines of `_social_logo.html.erb` between `<% when :name %>` and the next `<% when` or
-/// `<% end %>`, as the partial prints them (each `<% %>` line leaves nothing).
-#[cfg(test)]
-fn social_logo(source: &str, name: &str) -> Option<String> {
-    let start = format!("<% when :{name} %>\n");
-    let at = source.find(&start)? + start.len();
-    let rest = &source[at..];
-    let end = rest.find("<% when").or_else(|| rest.find("<% end %>"))?;
-    let logo = &rest[..end];
-    (!logo.contains("<%")).then(|| logo.to_string())
 }
 
 /// `String#blank?`: empty or only whitespace (Unicode's included).

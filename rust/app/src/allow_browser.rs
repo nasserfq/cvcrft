@@ -16,7 +16,7 @@
 //!
 //! `rust/fixtures/user_agents.json` holds Rails' verdict for every `User-Agent` in
 //! `rust/fixtures/user_agents.txt` (`rust/fixtures/user_agents.rb`, run by
-//! `rust/fixtures/cross-check`); the tests below must agree with every one of them.
+//! `rust/fixtures/write-session-fixtures`); the tests below must agree with every one of them.
 //!
 //! Where Rust is unsure it says "blocked" and Rails decides, which is always safe: a
 //! `User-Agent` with a byte that is not printable ASCII (Ruby's regexps and `downcase` then
@@ -669,7 +669,7 @@ mod tests {
                 .map(|v| v["user_agent"].as_str().expect("user_agent"))
                 .collect::<Vec<_>>(),
             corpus,
-            "rust/fixtures/user_agents.json is stale: run rust/fixtures/cross-check"
+            "rust/fixtures/user_agents.json is stale: run rust/fixtures/write-session-fixtures"
         );
         let mut disagree = Vec::new();
         let mut counts = std::collections::BTreeMap::<(&str, bool), usize>::new();

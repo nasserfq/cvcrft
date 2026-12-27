@@ -37,8 +37,6 @@ use super::super::app_page::{self, AppPage, Page, Viewer};
 use super::super::html::assets::ViteTag;
 use super::super::html::{self, Visit};
 use super::human_size;
-#[cfg(test)]
-use super::read_constant;
 use crate::headers;
 use crate::rails_session::{self, WardenUser};
 
@@ -653,36 +651,6 @@ fn squish(text: &str) -> String {
         .join(" ")
 }
 
-/// The ATS templates' keys (`units::resume_show`'s catalog) with their preview URLs
-/// (`CvGenerationHelper.ats_preview_url`): `-thumb`, `-thumb@2x` and the full preview, each with
-/// `?v=` and the first 8 hex digits of the file's SHA-256 when the file is there.
-/// `StaleWorkSweeperJob::STALE_AFTER` (minutes) and `UsageGate::COSTS[:job_based_generation]`
-/// from the Ruby files under `root`, for `crate::ported`; `CvGeneration::MAX_PROCESSING_TIME`
-/// must still be `STALE_AFTER + 10.minutes`.
-#[cfg(test)]
-pub fn from_ruby(root: &Path) -> Result<(i64, i64), String> {
-    let stale = read_constant(
-        root,
-        "packs/ai_tools/app/jobs/stale_work_sweeper_job.rb",
-        "STALE_AFTER = ",
-        ".minutes",
-    )?;
-    let regenerate_cost = read_constant(
-        root,
-        "packs/billing/app/services/billing/usage_gate.rb",
-        "job_based_generation: ",
-        ",",
-    )?;
-    let model = root.join("packs/ai_tools/app/models/cv_generation.rb");
-    let source = std::fs::read_to_string(&model).map_err(|e| format!("{model:?}: {e}"))?;
-    if !source.contains("MAX_PROCESSING_TIME = StaleWorkSweeperJob::STALE_AFTER + 10.minutes") {
-        return Err(format!(
-            "{model:?}: MAX_PROCESSING_TIME is not the one Rust reads"
-        ));
-    }
-    Ok((stale, regenerate_cost))
-}
-
 fn ats_templates(
     root: &Path,
     var: &dyn Fn(&str) -> Option<String>,
@@ -721,19 +689,11 @@ fn ats_templates(
 mod tests {
     use super::*;
 
-    /// Each page renders shared/flash_alert where its Rails view does: first in the page's column.
+    /// Each page renders shared/flash_alert first in the page's column, as the Rails views did.
     #[test]
     fn each_page_prints_the_flash_alert_where_rails_does() {
-        let root = Path::new(crate::original::ROOT);
         for name in ["index", "new", "show"] {
-            let erb = std::fs::read_to_string(root.join(format!(
-                "packs/ai_tools/app/views/cv_generations/{name}.html.erb"
-            )))
-            .expect("the view");
             let column = "pt-10 pb-20 flex flex-col gap-";
-            let at = erb.find(column).expect("the column");
-            let next = erb[at..].lines().nth(1).expect("a line");
-            assert_eq!(next.trim(), "<%= render 'shared/flash_alert' %>", "{name}");
             let (_, source) = super::super::TEMPLATES
                 .iter()
                 .find(|(path, _)| *path == format!("cv_generations/{name}.html"))

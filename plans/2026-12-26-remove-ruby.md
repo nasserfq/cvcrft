@@ -1,6 +1,6 @@
 # Remove Ruby: the steps after the Rust port
 
-Date: 2026-12-26. Status: A and B are open as PRs. C, D and E are not started.
+Date: 2026-12-26. Status: A and B are open as PRs; C is open as a PR stacked on B (see "C: what landed"). D and E are not started.
 
 Production has run the image without Ruby (`SEERA_RUBY=none`, `SEERA_ASSETS=node`, `SEERA_ORIGINAL=none`) since Deploy #113. Nasser asked to "remove rails completely". This plan lists what still ties the repository to Ruby, and the order in which to cut each tie without breaking deploys.
 
@@ -49,6 +49,21 @@ Goal: CI proves the Rust app is correct without starting Rails, and keeps the en
    - Until D lands, nothing must read a Ruby path, so that D deletes cleanly. Check with `grep -rn '"\(app\|packs\|lib\)/\|\.rb"' rust/app/src`.
 4. **Baselines.** `db/rust_migrate/baseline/*.sql` become the schema's source of truth. New schema changes are only `db/rust_migrate/*.sql` files, linted by `seera migrate lint` in CI. Retire `bin/seera-baseline`.
 5. **Keep** `docker_boot_no_ruby` (both roles boot, no `off:` line, no `status=503` fallback) and its E2E step (`e2e/live.mjs`, all 15 steps). Make `docker_boot_no_ruby` and the new `rust` job required checks in place of `test`.
+
+### C: what landed
+
+- `rust/app-cases/http/*.toml` and `rust/fixtures/seed.sql` (the seeds' rows, `fixtures/seed-snapshot`) are committed. The `rust` job replays them against `rust/front-door` (Thruster and the front door, `SEERA_ORIGINAL=none`) with no Rails and no gems: `fixtures/prepare-replay` fetches the four asset gems and Thruster from rubygems.org with checked SHA-256s (`fixtures/fetch-gems`), builds the assets with `node bin/build-assets` and creates the databases with `seera migrate`. No case may fall back.
+- Replay runs on the recording's day (`fixtures/clock.sh`, libfaketime, one offset for the whole run), so calendar answers (daily caps, "present" in résumé dates, the footer's year, seed timestamps in "this month") do not drift.
+- The "every unit switched back to Rails" replay is gone.
+- The session checks are frozen: `rails_session::fixture_tests` reads `rails.json` (Rails wrote it), reads the cookies of `rust.json` back (Rails accepted them) and checks that what Rust writes now has their shape and token verdicts. `allow_browser` checks `user_agents.json`; `units::resumes` checks `resumes.json` against the seeded rows. `fixtures/write-session-fixtures` (Rails) writes them again.
+- `ported::tests::matches_the_ruby`, the `*_from_ruby` parsers, the `SOURCES` pins and the `copies_what_rails_declares` tests are deleted; `ported.json` and `coach/prompts.json` are the source of truth. No Rust file reads a path under `app/`, `packs/`, `lib/`, `test/`, `Gemfile.lock` or `db/schema.rb`.
+- `test/fixtures/files/cv_generator` and `ats_forms` moved to `rust/fixtures/`.
+- The baselines are the schema's source of truth; `bin/seera-baseline` and `rust/fixtures/rails_db_prepare.rb` are deleted. The migrate tests compare `seera migrate` with the baselines loaded by `psql`.
+
+Left for D (or a follow-up before it):
+- The live cross-checks in `rust/fixtures/cross-check` (email code, AI requests, Coach writes, `/cable`, CV PDFs, the worker, Seera Apply, the coach's turn, Moyasar TLS, Sentry and callback, Google, the PDPL export) still run Rails, in their own CI job `rails_cross_check`. Each must become a Rust test on committed data, or be deleted with Rails on purpose (most check that Rails reads what Rust wrote, which stops mattering once Rails is gone).
+- `db-reset.sh` and `db-dump.sh` still run the plain-Ruby state scripts (`otp_state.rb` and ten others: no gems, no Rails), so the `rust` job still installs Ruby. Port them to SQL or a Rust helper, then drop `setup-ruby` from the job.
+- `migrate::rails_versions` still lists db/migrate's file names at run time; it finds none once db/migrate is deleted.
 
 ## D. Delete the Rails app
 

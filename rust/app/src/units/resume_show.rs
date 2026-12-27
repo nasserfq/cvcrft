@@ -649,64 +649,6 @@ pub(crate) fn template_catalog() -> Result<Vec<(String, String)>, String> {
     Ok(styles)
 }
 
-/// The catalog from the style presets under the Rails root, for `crate::ported`. Anything else
-/// than the plain shapes it reads is an error.
-#[cfg(test)]
-pub(crate) fn template_catalog_from_ruby(root: &Path) -> Result<Vec<(String, String)>, String> {
-    let dir = root.join("packs/resume_builder/app/services/ats_style_presets");
-    let catalog_path = dir.join("ats_style_catalog.rb");
-    let catalog = std::fs::read_to_string(&catalog_path)
-        .map_err(|e| format!("{}: {e}", catalog_path.display()))?;
-    let list = catalog
-        .split_once("@styles ||= [")
-        .and_then(|(_, rest)| rest.split_once("].freeze"))
-        .map(|(list, _)| list)
-        .ok_or_else(|| format!("{}: no styles list", catalog_path.display()))?;
-    let mut styles = Vec::new();
-    for class in list.split(',').map(str::trim).filter(|c| !c.is_empty()) {
-        if !class.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            return Err(format!("{}: style {class:?}", catalog_path.display()));
-        }
-        let file = dir.join(format!("{}.rb", snake_case(class)));
-        let source =
-            std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let value = |name: &str| {
-            let prefix = format!("def self.{name} = \"");
-            let mut found = source
-                .lines()
-                .filter_map(|line| line.trim().strip_prefix(prefix.as_str()))
-                .filter_map(|rest| rest.strip_suffix('"'))
-                .filter(|v| !v.contains(['"', '\\', '#']));
-            match (found.next(), found.next()) {
-                (Some(v), None) => Ok(v.to_string()),
-                _ => Err(format!("{}: no plain {name}", file.display())),
-            }
-        };
-        styles.push((value("key")?, value("display_name")?));
-    }
-    if styles.is_empty() {
-        return Err(format!("{}: no styles", catalog_path.display()));
-    }
-    Ok(styles)
-}
-
-/// `ActiveSupport::Inflector.underscore` of a plain class name (`HarvardClassic`).
-#[cfg(test)]
-fn snake_case(class: &str) -> String {
-    let mut out = String::new();
-    for (i, c) in class.chars().enumerate() {
-        if c.is_ascii_uppercase() {
-            if i > 0 {
-                out.push('_');
-            }
-            out.push(c.to_ascii_lowercase());
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -820,9 +762,5 @@ mod tests {
             ))
         );
         assert!(templates.len() >= 2, "{templates:?}");
-        assert_eq!(
-            snake_case("WhiteBlackEngineering"),
-            "white_black_engineering"
-        );
     }
 }

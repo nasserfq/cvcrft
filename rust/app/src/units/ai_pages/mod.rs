@@ -216,32 +216,6 @@ async fn answer(State(pages): State<Arc<AiPages>>, req: Request, next: Next) -> 
     pages.route(req, next).await
 }
 
-/// A Ruby constant's integer as its source writes it: the one line in `file` (under `root`) that
-/// holds `before`, the digits right after it, then `after`. Rust reads the value at start so a
-/// change in Rails moves both; anything else keeps the unit off.
-#[cfg(test)]
-pub(crate) fn read_constant(
-    root: &Path,
-    file: &str,
-    before: &str,
-    after: &str,
-) -> Result<i64, String> {
-    let path = root.join(file);
-    let source = std::fs::read_to_string(&path).map_err(|e| format!("{file}: {e}"))?;
-    let mut found = source.lines().filter_map(|line| {
-        let rest = line.split_once(before)?.1;
-        let digits = rest.strip_suffix(after).or_else(|| {
-            let (value, tail) = rest.split_once(after)?;
-            tail.trim_start().starts_with('#').then_some(value)
-        })?;
-        digits.parse::<i64>().ok()
-    });
-    match (found.next(), found.next()) {
-        (Some(value), None) => Ok(value),
-        _ => Err(format!("{file}: no single `{before}<integer>{after}`")),
-    }
-}
-
 /// ActionView's `escape_javascript`.
 pub fn escape_javascript(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

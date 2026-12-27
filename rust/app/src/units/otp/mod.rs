@@ -503,44 +503,6 @@ mod tests {
         assert!(!valid_email(&format!("a@{}", "b".repeat(64))));
     }
 
-    /// The Rails lines the units' constants copy: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-        let read = |path: &str| {
-            std::fs::read_to_string(format!("{root}/{path}")).expect("the Rails source")
-        };
-        let controller = read("packs/accounts/app/controllers/auth_controller.rb");
-        for line in [
-            "rate_limit to: 5, within: 10.minutes, only: :send_otp, name: \"otp-send-ip\",",
-            "rate_limit to: 3, within: 10.minutes, only: :send_otp, name: \"otp-send-email\",",
-            "by: -> { params[:email].to_s.strip.downcase },",
-            "rate_limit to: 20, within: 10.minutes, only: :verify_otp, name: \"otp-verify-ip\",",
-            "otp_verification = OtpVerification.generate_for(email)",
-            "SendOtpEmailJob.perform_later(otp_verification.id)",
-            "user.record_privacy_consent! if privacy_consent_given?",
-            "redirect_to safe_return_to(return_to) || new_resume_path",
-        ] {
-            assert!(controller.contains(line), "auth_controller.rb: {line}");
-        }
-        let model = read("packs/accounts/app/models/otp_verification.rb");
-        for line in [
-            "MAX_FAILED_ATTEMPTS = 5",
-            "otp_code = SecureRandom.random_number(1000000).to_s.rjust(6, \"0\")",
-            "expires_at = 10.minutes.from_now",
-            "where(email: email).destroy_all",
-        ] {
-            assert!(model.contains(line), "otp_verification.rb: {line}");
-        }
-        assert!(
-            read("packs/accounts/app/jobs/send_otp_email_job.rb").contains("queue_as :default")
-        );
-        assert!(
-            read("config/initializers/devise.rb")
-                .contains("config.stretches = Rails.env.test? ? 1 : 12")
-        );
-    }
-
     #[test]
     fn login_paths_as_rails_writes_them() {
         // `login_path(...)` in this app, as Rails printed them.

@@ -375,29 +375,6 @@ mod tests {
             "a\\\\b<\\/c\\nd\\ne\\nf\\\"g\\'h\\`i\\$j&#x2028;k&#x2029;<x"
         );
     }
-
-    #[test]
-    fn copies_the_view() {
-        let erb = std::fs::read_to_string(
-            Path::new(crate::original::ROOT)
-                .join("packs/imports/app/views/linkedin_imports/new.html.erb"),
-        )
-        .unwrap();
-        for key in JS_TEXTS {
-            assert!(
-                erb.contains(&format!("{key}: \"<%= j t('linkedin_import.{key}') %>\"")),
-                "{key}"
-            );
-        }
-        for (key, at) in STEPS {
-            assert!(
-                erb.contains(&format!(
-                    "{{ label: t('linkedin_import.{key}'), at: {at} }}"
-                )),
-                "{key}"
-            );
-        }
-    }
 }
 
 #[cfg(test)]

@@ -483,46 +483,6 @@ mod tests {
         assert!(off.upsell(|| None).unwrap().is_empty());
     }
 
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let gate =
-            std::fs::read_to_string(root.join("packs/billing/app/services/billing/usage_gate.rb"))
-                .unwrap();
-        for line in [
-            "summary_translation: 1,",
-            "jobs_translation: 1,",
-            "document_ai: 2,",
-            "job_based_generation: 3,",
-            "coach_message: 1,",
-            "\"overage:#{kind}:#{user.id}:#{key}\"",
-            "return :credit if CreditLedgerEntry.exists?(idempotency_key: ledger_key)",
-            "return :free if user.usage_limits.consume!(kind)",
-            "return :blocked unless Billing.enabled_for?(user)",
-            "metadata: { \"kind\" => kind.to_s, \"request_key\" => key.to_s })",
-            "Credits.grant!(user, -charge.amount, reason: \"refund\", key: \"refund:#{ledger_key}\",",
-            "metadata: { \"kind\" => kind.to_s, \"refunded_entry_id\" => charge.id })",
-        ] {
-            assert!(gate.contains(line), "usage_gate.rb no longer says {line:?}");
-        }
-        let credits =
-            std::fs::read_to_string(root.join("packs/billing/app/services/billing/credits.rb"))
-                .unwrap();
-        for line in [
-            "ensure_signup_bonus!(user)\n        user.with_lock do",
-            "if CreditLedgerEntry.exists?(idempotency_key: key)",
-            "elsif user.credit_balance < amount.to_i",
-        ] {
-            assert!(credits.contains(line), "credits.rb no longer says {line:?}");
-        }
-        let upsell =
-            std::fs::read_to_string(root.join("packs/billing/app/controllers/credits_upsell.rb"))
-                .unwrap();
-        assert!(upsell.contains(
-            "{ upgrade_url: credits_path, upgrade_label: t(\"ux_credits.get_credits\") }"
-        ));
-    }
-
     /// Against a database with the app's schema, when `RAILS_SESSION_TEST_DATABASE_URL` names one:
     /// a new user past the free allowance, charged, refunded and blocked as `UsageGate` does.
     #[tokio::test]

@@ -34,7 +34,7 @@ module ApplyCrossCheck
   DOMAIN = "apply.rust.test"
   EMPLOYERS = Rails.root.join("rust/fixtures/apply_employers.yml")
   ATS = Rails.root.join("test/fixtures/files/ats")
-  FORMS = Rails.root.join("test/fixtures/files/ats_forms")
+  FORMS = Rails.root.join("rust/fixtures/ats_forms")
   IDENTIFIERS = %w[acme gone gulflever dunes oasis khobar desert paused-co].freeze
   AI_ENV = { "AI_PROVIDER" => "bedrock", "AI_MODEL" => "us.amazon.nova-lite-v1:0",
              "AI_STRONG_MODEL" => "us.anthropic.claude-haiku-4-5-20251001-v1:0", "AWS_REGION" => "us-east-1",

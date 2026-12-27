@@ -482,7 +482,7 @@ mod tests {
 
     fn fixture(name: &str) -> String {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        std::fs::read_to_string(root.join("test/fixtures/files/ats_forms").join(name)).unwrap()
+        std::fs::read_to_string(root.join("rust/fixtures/ats_forms").join(name)).unwrap()
     }
 
     #[test]

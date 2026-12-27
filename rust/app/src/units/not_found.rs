@@ -200,15 +200,4 @@ mod tests {
             .unwrap();
         assert_eq!(&body, pages.for_locale("en"));
     }
-
-    /// The Rails lines this mode copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let source = std::fs::read_to_string(root.join("lib/localized_public_exceptions.rb"))
-            .expect("the Rails source");
-        assert!(source.contains(
-            "[ request.query_parameters[\"locale\"], request.cookies[\"locale\"] ].map(&:to_s).find { |locale| locales.include?(locale) } || \"ar\""
-        ));
-    }
 }

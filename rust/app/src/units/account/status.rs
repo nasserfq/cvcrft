@@ -100,22 +100,4 @@ async fn answer(
 }
 
 #[cfg(test)]
-mod tests {
-    /// The Rails lines this unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let controller =
-            std::fs::read_to_string(root.join("packs/accounts/app/controllers/auth_controller.rb"))
-                .expect("the Rails source");
-        for line in [
-            "authenticated: true,",
-            "id: current_user.id,",
-            "email: current_user.email,",
-            "created_at: current_user.created_at",
-            "render json: { authenticated: false }",
-        ] {
-            assert!(controller.contains(line), "auth_controller.rb: {line}");
-        }
-    }
-}
+mod tests {}

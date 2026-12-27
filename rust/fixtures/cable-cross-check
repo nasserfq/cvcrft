@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # /cable in Rails and in Rust, frame by frame (cable_cross_check.rb): starts two front doors as
-# replay does (rust/front-door, the release build), one leaving /cable to Rails (the default) and
+# replay does (rust/rails-server --front-door, the release build), one leaving /cable to Rails (the default) and
 # one with RUST_ANYTHING_UNIT_CABLE=rust and a fallback journal, plays the same sessions against
 # both, stops them.
 #
@@ -25,7 +25,7 @@ free_port() { ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]'; }
 start() { # NAME PORT [VAR=VALUE...]
   local name=$1 port=$2
   shift 2
-  env "$@" RUST_ANYTHING_FALLBACK_JOURNAL="$dir/$name.journal" rust/front-door "$port" >"$dir/$name.log" 2>&1 &
+  env "$@" RUST_ANYTHING_FALLBACK_JOURNAL="$dir/$name.journal" rust/rails-server --front-door "$port" >"$dir/$name.log" 2>&1 &
   servers+=($!)
 }
 ready() { # NAME PORT

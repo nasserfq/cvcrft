@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# The Rails session in Rust, checked both ways against this app's Rails
-# (rust/app/src/rails_session/, rust/README.md Session):
+# The live checks of Rust against this app's Rails that are not frozen yet: each starts Rails and
+# the front door with Rails behind it (rust/rails-server --front-door), and checks that what one
+# writes the other reads (jobs, sessions, rows, cache entries, Solid Cable). CI runs it in its own
+# job (rails_cross_check), next to the `rust` job, which needs no Rails. Step D of
+# plans/2026-12-26-remove-ruby.md deletes it with Rails; before that, each check here becomes a
+# Rust test on committed data, as the session's did:
 #
-#   1. Rails writes rust/fixtures/rails.json (generate.rb): session cookies,
-#      a remember-me cookie, CSRF tokens and the settings Rust hard-codes.
-#   2. The Rust tests read it, and write rust/fixtures/rust.json; the users
-#      lookup runs against the recording database.
-#   3. Rails reads rust.json and checks every cookie and token (verify.rb).
-#   4. allow_browser: Rails answers GET /privacy for every User-Agent in
-#      rust/fixtures/user_agents.txt and writes its verdicts to
-#      user_agents.json (user_agents.rb); rust/app/src/allow_browser.rs must
-#      give the same ones.
-#   5. The signed-in résumé sections: seed.rb seeds the recording's users and
-#      résumés and writes rust/fixtures/resumes.json (each section as Rails
-#      renders it); the Rust tests read the same rows and must answer the
-#      same bytes.
+#   - Rails to Rust: rust/fixtures/rails.json (generate.rb: cookies, a remember-me cookie, CSRF
+#     tokens and the settings Rust hard-codes), read by rails_session::fixture_tests.
+#   - Rust to Rails: rust/fixtures/rust.json, what Rust wrote and verify.rb accepted; the Rust
+#     tests check that the saved cookies still read and that what Rust writes now has their shape
+#     and the same token verdicts.
+#   - allow_browser: rust/fixtures/user_agents.json (user_agents.rb: Rails' verdict for every
+#     User-Agent in user_agents.txt), checked by allow_browser's tests.
+#   - The signed-in résumé sections: rust/fixtures/resumes.json (seed.rb: each section as Rails
+#     renders it), checked by units::resumes against the seeded rows (rust/fixtures/seed.sql).
+#
+# Regenerate those files with rust/fixtures/write-session-fixtures (Rails) when Rails changes.
 #
 #   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/cross-check
 #
-# Rails runs as rust/rails-server runs it (production, its own database; run
-# `rust/rails-server --prepare` or bin/rust-record once first) with a dummy
-# SECRET_KEY_BASE, so the fixtures are safe to commit. Nothing is left in the
-# database but the seeded résumés bin/rust-record seeds too. Commit the JSON
-# files when they change.
+# Rails runs as rust/rails-server runs it (production, the recording's database, seeded by
+# rust/fixtures/db-reset.sh with RUST_RECORD_RAILS=1) with a dummy SECRET_KEY_BASE; the release
+# build is the front door.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -30,19 +30,6 @@ cd "$(dirname "$0")/../.."
 # Not a secret: the same dummy key as rust/fixtures/support.rb.
 export SECRET_KEY_BASE="rust-fixtures-not-a-secret-$(printf '0123456789abcdef%.0s' 1 2 3 4 5 6)"
 export RAILS_LOG_LEVEL="${RAILS_LOG_LEVEL:-error}"
-
-rust/rails-server --runner rust/fixtures/generate.rb rust/fixtures/rails.json
-rust/rails-server --runner rust/fixtures/seed.rb rust/fixtures/resumes.json
-rust/rails-server --runner rust/fixtures/user_agents.rb rust/fixtures/user_agents.json
-
-(
-  cd rust/app
-  RAILS_SESSION_FIXTURES_OUT="$PWD/../fixtures/rust.json" \
-  RAILS_SESSION_TEST_DATABASE_URL="${DATABASE_URL%/}/${DATABASE_NAME:-cvcraft_rust_record}" \
-    cargo test -- rails_session units::resumes allow_browser units::login units::logout
-)
-
-rust/rails-server --runner rust/fixtures/verify.rb rust/fixtures/rust.json
 
 # The email code, Rails and Rust in turn through a running front door (release build).
 rust/fixtures/otp-cross-check

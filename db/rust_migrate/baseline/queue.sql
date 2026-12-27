@@ -1,5 +1,5 @@
 -- The queue database as `bin/rails db:prepare` creates it from db/queue_schema.rb.
--- Written by bin/seera-baseline: do not edit, run it again.
+-- The schema's source of truth: change it only with db/rust_migrate/*.sql files (seera migrate lint).
 -- schema_sha1: fcfd93d395669e99e956b0be6f47f4a798303c69
 -- versions: 1
 

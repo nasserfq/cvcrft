@@ -24,102 +24,20 @@
 //! Broadcasts are rows in Solid Cable's `solid_cable_messages` (`effects::solid_cable`), which
 //! Rails' Action Cable (or the front door's `/cable`) delivers. What Rust copies from the Ruby
 //! files (instructions, tool specs, schemas, Jev questions) is in `coach/prompts.json`, written
-//! by rust/fixtures/coach_prompts.rb; each Ruby file is pinned by SHA-256 (`SOURCES`), and a
-//! changed one fails `cargo test` while the Rails app is in the repository.
+//! by rust/fixtures/coach_prompts.rb from the Ruby files when they were ported; the JSON is the
+//! source of truth now.
 
-#[cfg(test)]
-use std::path::Path;
 use std::time::{Instant, SystemTime};
 
 use serde_json::{Map, Value, json};
 use sqlx::Row;
 
 use super::bedrock::{OPEN_ERROR, Streamed, StreamedToolCall, ToolInput};
-#[cfg(test)]
-use super::generation::unchanged;
 use super::jobs::Jobs;
 use super::{Failure, Outcome};
 use crate::effects::as_json::{encode as active_support_json, ruby_float};
 use crate::effects::pg::timestamp;
 use crate::effects::solid_cable;
-
-/// The Ruby files this port follows, with the SHA-256 of each as it was ported.
-#[cfg(test)]
-pub(super) const SOURCES: &[(&str, &str)] = &[
-    (
-        "packs/coach/app/jobs/coach/turn_job.rb",
-        "954457cd52df6ad027683e5f2a9d5cd717b493755cf83d1eca6a3aa089671847",
-    ),
-    (
-        "packs/coach/app/services/coach.rb",
-        "da30fd3df5bbe1c52d4368f6bbed9d5857f39c35ce22da714de72466ad87c880",
-    ),
-    (
-        "packs/coach/app/services/coach/agent.rb",
-        "58b73a5dc9001e0fe8ebf63f535e3dc9114f50ff9df01a21bb43904b90143678",
-    ),
-    (
-        "packs/coach/app/services/coach/draft.rb",
-        "45d722908cf578f91da069e04eb86a25681e014f1c5a353bea467ee9364a9f24",
-    ),
-    (
-        "packs/coach/app/services/coach/extract.rb",
-        "a908b4a08659d0e93b87d0aaca5634c1a596c9eb66b03dfb269d38906251ff23",
-    ),
-    (
-        "packs/coach/app/services/coach/judge.rb",
-        "dd78c9b1c7fad121e7becd9d1edd3b89c7ab21d3a54e01adbcbe37daa8a38b5c",
-    ),
-    (
-        "packs/coach/app/services/coach/llm.rb",
-        "0fc22eaaa2543204f30614da43a57abdf2d8cce6084a12b9a0b33c7a140d01a7",
-    ),
-    (
-        "packs/coach/app/services/coach/tools/ask_fields.rb",
-        "05bd4159e741f38fc0816645559eaf44951dfdda5bb8eaacd9ecdc9c3a7ef099",
-    ),
-    (
-        "packs/coach/app/services/coach/tools/next_step.rb",
-        "396c39c0fc5360870b44e3427281dd75e44b3dfa5aa4f76813a1081e8de4c3c4",
-    ),
-    (
-        "packs/coach/app/services/coach/tools/propose_rewrite.rb",
-        "1872f2b75195efbb85842e316513c2a03a118baa18faedf069d3f939c898d438",
-    ),
-    (
-        "packs/coach/app/services/coach/tools/review_cv.rb",
-        "a6615bb6f2ee879d85ba6a76212868f0accc8c02c746d8197042668065b2092a",
-    ),
-    (
-        "packs/coach/app/services/coach/tools/save_section.rb",
-        "929d757fd4dc2d0092744fdc16af80e20ad07c8038a7729f44ee6a57d47a7574",
-    ),
-    (
-        "packs/coach/app/models/coach/chat.rb",
-        "f081f4f82bae48731ff8c54fc13fadc5072abbbe104ee9734fb10c5987f667c0",
-    ),
-    (
-        "packs/coach/app/models/coach/message.rb",
-        "0f04c373e90451b6128ede8222747b7c18a80b866837a5d0eb515493a27e5a9d",
-    ),
-    (
-        "packs/resume_builder/app/public/resume_builder/public_api.rb",
-        "ac8483929db7962cea344945e9560869dc7e54699ec6ed9a7530c2b1c634106b",
-    ),
-    (
-        "packs/billing/app/services/billing/credits.rb",
-        "278f82250fefe547e5299b33ee40e77184b06a7793ff6bbc2d186af04908592b",
-    ),
-    (
-        "app/services/ai_circuit.rb",
-        "5a9a590be5b9fed33f79b7f96f842c9deba226979760e5c8766947c72a402ef5",
-    ),
-    (
-        "config/initializers/ruby_llm.rb",
-        "793e3fdf52c103f29799e46d114482b62db09051a376934830f020e3a9532b0c",
-    ),
-    solid_cable::CONFIG,
-];
 
 /// `Coach::TurnJob::FLUSH_EVERY`, seconds.
 const FLUSH_EVERY: f64 = 0.15;
@@ -157,8 +75,7 @@ pub struct CoachPrompts {
 }
 
 impl CoachPrompts {
-    /// The prompts (coach/prompts.json, which rust/fixtures/coach_prompts.rb writes from the Ruby
-    /// files `SOURCES` pins) and the models `env` names.
+    /// The prompts (coach/prompts.json) and the models `env` names.
     pub fn load(env: &impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let data: Value = serde_json::from_str(include_str!("coach/prompts.json"))
             .map_err(|e| format!("coach/prompts.json: {e}"))?;
@@ -1667,15 +1584,6 @@ fn present(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn root() -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-    }
-
-    #[test]
-    fn sources_are_as_ported() {
-        unchanged(&root(), SOURCES).unwrap();
-    }
 
     #[test]
     fn reads_the_prompts() {

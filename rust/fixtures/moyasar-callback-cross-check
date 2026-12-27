@@ -2,7 +2,7 @@
 # Moyasar's callback with SENTRY_DSN set, Rails and Rust in turn (moyasar_callback_cross_check.rb):
 # a CA and a `localhost` certificate (openssl, in a temporary directory), a TLS Moyasar
 # (moyasar_tls_sink.rb) whose answer a mode file picks, a local Sentry (sentry_sink.rb) behind a
-# dummy DSN, then the front door as replay runs it (rust/front-door, the release build,
+# dummy DSN, then the front door as replay runs it (rust/rails-server --front-door, the release build,
 # `RAILS_ENV=production` so Sentry is on) with RUST_ANYTHING_UNIT_MOYASAR_CALLBACK on, then
 # `original` (Rails); each side posts the same callbacks for purchases of its own, then the two
 # sides' answers, Moyasar requests, Sentry items, purchases, ledger and balance are compared.
@@ -44,7 +44,7 @@ side() {
   port=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
   log="$dir/front-door-$name.log"
   SENTRY_DSN="$RUST_RECORD_SENTRY_DSN" RUST_ANYTHING_FALLBACK_JOURNAL="$dir/journal-$name" \
-    rust/front-door "$port" >"$log" 2>&1 &
+    rust/rails-server --front-door "$port" >"$log" 2>&1 &
   server=$!
   pids+=("$server")
   for _ in $(seq 120); do

@@ -325,30 +325,4 @@ mod tests {
             assert_eq!(readable(&req(method, uri, headers)), None, "{method} {uri}");
         }
     }
-
-    /// The Rails lines this unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("the Rails source");
-        let controller = read("app/controllers/application_controller.rb");
-        for line in [
-            "response.headers[\"Cache-Control\"] = \"no-store\"",
-            "status: failing.empty? ? \"ok\" : \"error\",",
-            "checks: checks.transform_values { |ok| ok ? \"ok\" : \"error\" },",
-            "failing: failing,",
-            "timestamp: Time.current",
-            "}, status: failing.empty? ? :ok : :service_unavailable",
-        ] {
-            assert!(
-                controller.contains(line),
-                "application_controller.rb: {line}"
-            );
-        }
-        let probe = read("app/services/health_probe.rb");
-        assert!(probe.contains("PARTS = %i[database redis].freeze"));
-        assert!(probe.contains("TIMEOUT = 0.5"));
-        assert!(probe.contains("connection.select_value(\"SELECT 1\")"));
-        assert!(probe.contains("connection.call(\"PING\") } == \"PONG\""));
-    }
 }

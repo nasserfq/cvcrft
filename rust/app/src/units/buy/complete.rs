@@ -567,42 +567,4 @@ mod tests {
         p.pack = " ".into();
         assert!(!p.valid());
     }
-
-    /// The Rails lines this unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("the Rails source");
-        let controller = read("packs/billing/app/controllers/credits_controller.rb");
-        for line in [
-            "purchase = current_user.credit_purchases.find(params[:purchase_id])",
-            "if purchase.reload.paid?",
-            "redirect_to credits_path, notice: t(\"billing.purchase_success\", credits: purchase.credits)",
-            "redirect_to credits_path, alert: t(\"billing.purchase_pending\")",
-        ] {
-            assert!(controller.contains(line), "credits_controller.rb: {line}");
-        }
-        let checkout = read("packs/billing/app/services/billing/checkout.rb");
-        for line in [
-            "UNPAID_FINAL_STATUSES = %w[expired failed canceled cancelled].freeze",
-            "return purchase if purchase.paid? || purchase.moyasar_invoice_id.blank?",
-            "return fail!(purchase, invoice) if UNPAID_FINAL_STATUSES.include?(invoice[\"status\"])",
-            "return purchase unless invoice[\"status\"] == \"paid\"",
-            "unless invoice[\"id\"] == purchase.moyasar_invoice_id &&",
-            "invoice[\"amount\"].to_i == purchase.amount_halalas &&",
-            "invoice[\"currency\"].to_s.upcase == purchase.currency",
-            "reason: \"purchase\", key: \"purchase:#{purchase.id}\",",
-            "metadata: { pack: purchase.pack, moyasar_invoice_id: purchase.moyasar_invoice_id })",
-            "purchase.update!(status: \"paid\", paid_at: Time.current)",
-            "return purchase unless invoice[\"id\"] == purchase.moyasar_invoice_id",
-            "purchase.update!(status: \"failed\") if purchase.status == \"pending\"",
-        ] {
-            assert!(checkout.contains(line), "checkout.rb: {line}");
-        }
-        let model = read("packs/billing/app/models/credit_purchase.rb");
-        assert!(model.contains("STATUSES = %w[pending paid failed].freeze"));
-        assert!(
-            model.contains("validates :pack, :credits, :amount_halalas, :currency, presence: true")
-        );
-    }
 }

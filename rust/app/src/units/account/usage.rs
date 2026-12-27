@@ -231,29 +231,4 @@ mod tests {
         assert!(!usage().summary_free());
         assert!(usage().jobs_free());
     }
-
-    /// The Rails lines this copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let source =
-            std::fs::read_to_string(root.join("packs/accounts/app/services/user_usage_limits.rb"))
-                .expect("the Rails source");
-        for line in [
-            "BASE_SUMMARY_TRANSLATIONS = 5",
-            "BASE_JOBS_TRANSLATIONS = 5",
-            "BASE_JOB_BASED_GENERATIONS = 20",
-            "BASE_DOCUMENT_AI = 20",
-            "BASE_SUMMARY_TRANSLATIONS + coupon_bonus(:bonus_summary_translations)",
-            "BASE_JOBS_TRANSLATIONS + coupon_bonus(:bonus_jobs_translations)",
-            "BASE_JOB_BASED_GENERATIONS + coupon_bonus(:bonus_job_based_generations)",
-            ".where(\"metadata->>'source' = ?\", \"job_description\")",
-            "max: unlimited? ? nil : max_summary_translations + max_jobs_translations,",
-            "used: @user.ai_translations.count,",
-            "remaining: unlimited? ? nil : remaining_summary_translations + remaining_jobs_translations",
-            "CouponRegistry.all.find { |coupon| coupon.code == code && coupon.allowed_for?(@user) }",
-        ] {
-            assert!(source.contains(line), "user_usage_limits.rb: {line}");
-        }
-    }
 }

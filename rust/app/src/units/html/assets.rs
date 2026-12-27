@@ -7,8 +7,6 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-#[cfg(test)]
-use std::path::PathBuf;
 
 use serde_json::{Map, Value as Json};
 
@@ -57,156 +55,6 @@ pub fn importmap_tags(manifest: &HashMap<String, String>) -> Result<String, Stri
         "<script type=\"module\">import \"application\"</script>".to_string(),
     ]
     .join("\n"))
-}
-
-/// The pins of config/importmap.rb under the Rails root, for `crate::ported`.
-#[cfg(test)]
-pub fn importmap_pins_from_ruby(root: &Path) -> Result<Vec<(String, String)>, String> {
-    let path = root.join("config/importmap.rb");
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    importmap_pins(root, &text).map_err(|why| format!("{}: {why}", path.display()))
-}
-
-/// The pins of an importmap.rb, as `Importmap::Map#expanded_packages_and_directories` lists
-/// them: each `pin`, then each `pin_all_from` directory's `**/*.js{,m}` files, sorted, a name pinned
-/// again keeping its first place. Only `pin "name"`, `pin "name", to: "file"` and
-/// `pin_all_from "dir"` with an optional `under: "name"` are read; any other line is an error.
-#[cfg(test)]
-fn importmap_pins(root: &Path, text: &str) -> Result<Vec<(String, String)>, String> {
-    let mut pins: Vec<(String, String)> = Vec::new();
-    let mut dirs: Vec<(String, Option<String>)> = Vec::new();
-    let put = |pins: &mut Vec<(String, String)>, name: String, file: String| match pins
-        .iter_mut()
-        .find(|(n, _)| *n == name)
-    {
-        Some(pin) => pin.1 = file,
-        None => pins.push((name, file)),
-    };
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let (call, rest) = line
-            .split_once(char::is_whitespace)
-            .ok_or_else(|| format!("cannot read {line:?}"))?;
-        let (first, options) = call_args(rest).ok_or_else(|| format!("cannot read {line:?}"))?;
-        match (call, options.as_slice()) {
-            ("pin", []) => put(&mut pins, first.clone(), format!("{first}.js")),
-            ("pin", [(key, to)]) if key == "to" => put(&mut pins, first, to.clone()),
-            ("pin_all_from", []) => {
-                dirs.retain(|(dir, _)| *dir != first);
-                dirs.push((first, None));
-            }
-            ("pin_all_from", [(key, under)]) if key == "under" => {
-                dirs.retain(|(dir, _)| *dir != first);
-                dirs.push((first, Some(under.clone())));
-            }
-            _ => return Err(format!("cannot read {line:?}")),
-        }
-    }
-    for (dir, under) in dirs {
-        let absolute = if Path::new(&dir).is_absolute() {
-            PathBuf::from(&dir)
-        } else {
-            root.join(&dir)
-        };
-        if !absolute.exists() {
-            continue;
-        }
-        let mut files = Vec::new();
-        javascript_files(&absolute, &mut files)?;
-        files.sort();
-        for file in files {
-            let relative = file
-                .strip_prefix(&absolute)
-                .ok()
-                .and_then(Path::to_str)
-                .ok_or_else(|| format!("{}: not a UTF-8 path", file.display()))?
-                .to_string();
-            let stem = match relative.rsplit_once('.') {
-                Some((stem, _)) => stem,
-                None => &relative,
-            };
-            let stem = stem
-                .strip_suffix("/index")
-                .or_else(|| (stem == "index").then_some(""))
-                .unwrap_or(stem);
-            let name = [under.as_deref(), (!stem.is_empty()).then_some(stem)]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join("/");
-            let path = [under.as_deref().filter(|u| !u.is_empty()), Some(&relative)]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join("/");
-            put(&mut pins, name, path);
-        }
-    }
-    Ok(pins)
-}
-
-/// `Dir[dir.join("**/*.js{,m}")]`: files under `dir` named `*.js` or `*.jsm`, hidden files and
-/// folders left out, as full paths (sorted by the caller, as Ruby sorts the strings).
-#[cfg(test)]
-fn javascript_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            return Err(format!("{}: a file name that is not UTF-8", dir.display()));
-        };
-        if name.starts_with('.') {
-            continue;
-        }
-        let path = entry.path();
-        let kind = entry
-            .file_type()
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        if kind.is_dir() {
-            javascript_files(&path, out)?;
-        } else if kind.is_file() && (name.ends_with(".js") || name.ends_with(".jsm")) {
-            out.push(path);
-        } else if kind.is_symlink() {
-            return Err(format!("{}: a link", path.display()));
-        }
-    }
-    Ok(())
-}
-
-/// `"first"` then `, key: "value"` pairs, all double- or single-quoted without escapes.
-#[cfg(test)]
-fn call_args(text: &str) -> Option<(String, Vec<(String, String)>)> {
-    fn quoted(text: &str) -> Option<(String, &str)> {
-        let text = text.trim_start();
-        let quote = text.chars().next().filter(|c| *c == '"' || *c == '\'')?;
-        let rest = &text[1..];
-        let end = rest.find(quote)?;
-        let value = &rest[..end];
-        if value.contains(['\\', '#']) {
-            return None;
-        }
-        Some((value.to_string(), &rest[end + 1..]))
-    }
-    let (first, mut rest) = quoted(text)?;
-    let mut options = Vec::new();
-    loop {
-        rest = rest.trim_start();
-        if rest.is_empty() {
-            return Some((first, options));
-        }
-        let after_comma = rest.strip_prefix(',')?.trim_start();
-        let (key, after_key) = after_comma.split_once(':')?;
-        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
-            return None;
-        }
-        let (value, after) = quoted(after_key)?;
-        options.push((key.to_string(), value));
-        rest = after;
-    }
 }
 
 /// A name or path printed as is in JSON, HTML and a `Link` header.
@@ -475,30 +323,6 @@ mod tests {
 <link rel="modulepreload" href="/assets/controllers/submit_once_controller-46930d31.js">
 <script type="module">import "application"</script>"#
         );
-    }
-
-    #[test]
-    fn reads_only_the_pin_forms_it_knows() {
-        let root = Path::new("/nonexistent");
-        assert_eq!(
-            importmap_pins(
-                root,
-                "# x\npin \"a\"\npin 'b', to: 'c.js'\npin \"a\", to: \"z.js\"\n"
-            )
-            .expect("pins"),
-            [("a".into(), "z.js".into()), ("b".into(), "c.js".into())]
-        );
-        for refused in [
-            "pin \"a\", preload: false",
-            "pin \"a\", to: \"https://cdn/x.js\", integrity: \"sha\"",
-            "pin \"a\" # comment",
-            "pin \"#{x}\"",
-            "pin_all_from \"d\", to: \"x\"",
-            "unpin \"a\"",
-            "pin a",
-        ] {
-            assert!(importmap_pins(root, refused).is_err(), "{refused}");
-        }
     }
 
     fn vite(manifest: Json) -> Vite {
