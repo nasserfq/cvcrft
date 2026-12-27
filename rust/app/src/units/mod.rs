@@ -151,7 +151,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         None
     };
     if on(pages::SWITCH) {
-        match site().and_then(|site| pages::Pages::load(root, site)) {
+        match site().and_then(pages::Pages::load) {
             Ok(pages) => {
                 let pages = Arc::new(pages.with_door(door.clone()));
                 for path in pages::PATHS {
@@ -176,9 +176,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         }
     }
     if on(login::SWITCH) {
-        match site()
-            .and_then(|site| login::Login::load(root, site, |name| std::env::var(name).ok()))
-        {
+        match site().and_then(|site| login::Login::load(site, |name| std::env::var(name).ok())) {
             Ok(login) => {
                 let login = Arc::new(login.with_door(door.clone()));
                 router = router.route(
@@ -640,7 +638,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             }
         }
         if generate_on && ai_writes.is_some() {
-            match ai_writes::generations::Templates::load(root) {
+            match ai_writes::generations::Templates::load() {
                 Ok(loaded) => templates = Some(Arc::new(loaded)),
                 Err(why) => eprintln!("front door: {} off: {why}", ai_writes::generations::SWITCH),
             }
@@ -682,7 +680,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     }
     if on(cable::SWITCH) {
         let pool = crate::effects::pg::Databases::from_env().cable().clone();
-        match cable::Cable::load(root, db.clone(), pool) {
+        match cable::Cable::load(db.clone(), pool) {
             Ok(cable) => {
                 let cable = Arc::new(cable);
                 router = router.route(

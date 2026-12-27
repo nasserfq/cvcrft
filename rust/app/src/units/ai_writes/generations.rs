@@ -31,7 +31,6 @@
 //! print back as Active Support does (floats outside plain decimals), parameters Rails reads
 //! differently, and what `AiWrites` and `units::writes` leave to it.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -105,40 +104,12 @@ fn sidekiq_options() -> [(&'static str, Json); 3] {
 pub struct Templates(Vec<String>);
 
 impl Templates {
-    pub fn load(root: &Path) -> Result<Self, String> {
-        let dir = root.join("packs/resume_builder/app/services/ats_style_presets");
-        let read = |name: &str| {
-            let path = dir.join(name);
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
-        };
-        let catalog = read("ats_style_catalog.rb")?;
-        let list = catalog
-            .split_once("@styles ||= [")
-            .and_then(|(_, rest)| rest.split_once(']'))
-            .ok_or("ats_style_catalog.rb: no `@styles ||= [...]`")?
-            .0;
-        let mut keys = Vec::new();
-        for class in list.split(',').map(str::trim).filter(|c| !c.is_empty()) {
-            if !class.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                return Err(format!(
-                    "ats_style_catalog.rb: a style Rust cannot read: {class}"
-                ));
-            }
-            let file = snake_case(class) + ".rb";
-            let source = read(&file)?;
-            let key = source
-                .lines()
-                .find_map(|line| {
-                    let value = line.trim().strip_prefix("def self.key = \"")?;
-                    let value = value.strip_suffix('"')?;
-                    (!value.contains(['"', '\\', '#'])).then(|| value.to_string())
-                })
-                .ok_or_else(|| format!("{file}: no `def self.key = \"...\"`"))?;
-            keys.push(key);
-        }
-        if keys.is_empty() {
-            return Err("ats_style_catalog.rb: no styles".into());
-        }
+    /// The keys of `units::resume_show::template_catalog`, in its order.
+    pub fn load() -> Result<Self, String> {
+        let keys = super::super::resume_show::template_catalog()?
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
         Ok(Self(keys))
     }
 
@@ -151,22 +122,6 @@ impl Templates {
             self.0[0].clone()
         }
     }
-}
-
-/// `"BlueMinimalProfessional".underscore`.
-fn snake_case(class: &str) -> String {
-    let mut out = String::new();
-    for (i, c) in class.chars().enumerate() {
-        if c.is_ascii_uppercase() {
-            if i > 0 {
-                out.push('_');
-            }
-            out.push(c.to_ascii_lowercase());
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1205,14 +1160,9 @@ mod tests {
 
     #[test]
     fn reads_the_catalog() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let templates = Templates::load(&root).expect("the catalog");
+        let templates = Templates::load().expect("the catalog");
         assert_eq!(templates.normalize(None), "original_classic");
         assert_eq!(templates.normalize(Some("nope")), "original_classic");
-        assert_eq!(
-            snake_case("BlueMinimalProfessional"),
-            "blue_minimal_professional"
-        );
         let other = templates.0[1].clone();
         assert_eq!(templates.normalize(Some(&other)), other);
     }

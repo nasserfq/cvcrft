@@ -109,22 +109,16 @@ impl MyJobs {
         db: PgUsers,
         vars: &[(String, String)],
     ) -> Result<Self, String> {
-        let read = |path: &str| {
-            let path = root.join(path);
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
-        };
-        let profile = read("packs/job_applications/app/models/job_applications/profile.rb")?;
-        let module = read("packs/job_applications/app/services/job_applications.rb")?;
         Ok(Self {
             page: AppPage::load(root, site, db, vars)?,
-            visa_statuses: ruby_words(&profile, "VISA_STATUSES")?,
-            notice_periods: ruby_words(&profile, "NOTICE_PERIODS")?,
-            consent_version: ruby_string(&module, "CONSENT_VERSION")?,
-            cities: ruby_words(&module, "CITIES")?,
+            visa_statuses: constant_words("VISA_STATUSES")?,
+            notice_periods: constant_words("NOTICE_PERIODS")?,
+            consent_version: constant_string("CONSENT_VERSION")?,
+            cities: constant_words("CITIES")?,
             ready: apply_dashboard::Settings {
-                min_score: ruby_integer(&module, "MIN_SCORE")?,
-                consent_version: ruby_string(&module, "CONSENT_VERSION")?,
-                time_zone: ruby_string(&module, "TIME_ZONE")?,
+                min_score: constant_integer("MIN_SCORE")?,
+                consent_version: constant_string("CONSENT_VERSION")?,
+                time_zone: constant_string("TIME_ZONE")?,
             },
             not_found: html::NotFoundPages::load(root).ok().map(Arc::new),
         })
@@ -414,7 +408,67 @@ fn new_profile_phone(raw: Option<&str>) -> Option<Option<String>> {
     Some(fits.then(|| phone.to_string()))
 }
 
+/// The `JobApplications` and `JobApplications::Profile` constants Rust reads, as ported
+/// (`crate::ported`).
+fn constant(name: &str) -> Result<&'static serde_json::Value, String> {
+    crate::ported::get("job_applications")?
+        .get(name)
+        .ok_or_else(|| format!("ported.json: no job_applications.{name}"))
+}
+
+/// A `%w[...]` constant (`constant`).
+pub(super) fn constant_words(name: &str) -> Result<Vec<String>, String> {
+    constant(name)?
+        .as_array()
+        .and_then(|list| {
+            list.iter()
+                .map(|v| v.as_str().map(str::to_string))
+                .collect::<Option<Vec<_>>>()
+        })
+        .filter(|words| !words.is_empty())
+        .ok_or_else(|| format!("ported.json: job_applications.{name} is not a list of words"))
+}
+
+/// A text constant (`constant`).
+pub(super) fn constant_string(name: &str) -> Result<String, String> {
+    constant(name)?
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| format!("ported.json: job_applications.{name} is not a text"))
+}
+
+/// An integer constant (`constant`).
+pub(super) fn constant_integer(name: &str) -> Result<i32, String> {
+    constant(name)?
+        .as_i64()
+        .and_then(|n| i32::try_from(n).ok())
+        .ok_or_else(|| format!("ported.json: job_applications.{name} is not an integer"))
+}
+
+/// The constants `constant` reads, from profile.rb and job_applications.rb under the Rails root,
+/// for `crate::ported`.
+#[cfg(test)]
+pub fn constants_from_ruby(root: &Path) -> Result<serde_json::Value, String> {
+    let read = |path: &str| {
+        let path = root.join(path);
+        std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let profile = read("packs/job_applications/app/models/job_applications/profile.rb")?;
+    let module = read("packs/job_applications/app/services/job_applications.rb")?;
+    Ok(serde_json::json!({
+        "VISA_STATUSES": ruby_words(&profile, "VISA_STATUSES")?,
+        "NOTICE_PERIODS": ruby_words(&profile, "NOTICE_PERIODS")?,
+        "MAX_SAVED_ANSWERS": ruby_integer(&profile, "MAX_SAVED_ANSWERS")?,
+        "CONSENT_VERSION": ruby_string(&module, "CONSENT_VERSION")?,
+        "CITIES": ruby_words(&module, "CITIES")?,
+        "MIN_SCORE": ruby_integer(&module, "MIN_SCORE")?,
+        "TIME_ZONE": ruby_string(&module, "TIME_ZONE")?,
+        "APPROVALS_REQUIRED": ruby_integer(&module, "APPROVALS_REQUIRED")?,
+    }))
+}
+
 /// `NAME = %w[a b c].freeze` in Ruby source: the words.
+#[cfg(test)]
 pub(super) fn ruby_words(source: &str, name: &str) -> Result<Vec<String>, String> {
     let start = format!("{name} = %w[");
     let at = source
@@ -430,6 +484,7 @@ pub(super) fn ruby_words(source: &str, name: &str) -> Result<Vec<String>, String
 }
 
 /// `NAME = 7` in Ruby source (a comment may follow): the integer.
+#[cfg(test)]
 pub(super) fn ruby_integer(source: &str, name: &str) -> Result<i32, String> {
     let start = format!("{name} = ");
     let at = source
@@ -447,6 +502,7 @@ pub(super) fn ruby_integer(source: &str, name: &str) -> Result<i32, String> {
 }
 
 /// `NAME = "text"` in Ruby source: the text (no escapes or interpolation).
+#[cfg(test)]
 pub(super) fn ruby_string(source: &str, name: &str) -> Result<String, String> {
     let start = format!("{name} = \"");
     let at = source

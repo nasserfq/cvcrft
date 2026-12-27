@@ -1,12 +1,14 @@
 //! The script tags the app layout and the résumé builder print, built at start from the same files
-//! Rails reads: `javascript_importmap_tags` (importmap-rails 2.2.3, from config/importmap.rb and
-//! Propshaft's manifest), `vite_javascript_tag` (vite_rails 3.0.20 and vite_ruby 3.9.2, from
+//! Rails reads: `javascript_importmap_tags` (importmap-rails 2.2.3, from config/importmap.rb's pins
+//! as ported, `crate::ported`, and Propshaft's manifest), `vite_javascript_tag` (vite_rails 3.0.20 and vite_ruby 3.9.2, from
 //! Vite's manifest) and the layout's Sentry meta tags. Anything these files hold that Rust does not
 //! read exactly as the gems do (another `pin` option, a Vite entry with CSS, a `VITE_RUBY_*`
 //! setting other than the output folder) is an error, and the unit that needs them stays off.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 
 use serde_json::{Map, Value as Json};
 
@@ -16,10 +18,8 @@ use super::views::{asset_path, html_escape};
 /// map (`JSON.pretty_generate`), a `modulepreload` link for every pin (all preload), and the
 /// entry point's import, joined by newlines. No integrity (`enable_integrity!` is not called)
 /// and no nonce (no nonce generator).
-pub fn importmap_tags(root: &Path, manifest: &HashMap<String, String>) -> Result<String, String> {
-    let path = root.join("config/importmap.rb");
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let pins = importmap_pins(root, &text).map_err(|why| format!("{}: {why}", path.display()))?;
+pub fn importmap_tags(manifest: &HashMap<String, String>) -> Result<String, String> {
+    let pins = crate::ported::pairs("importmap_pins")?;
     let resolved = pins
         .iter()
         .map(|(name, file)| Ok((name.clone(), asset_path(manifest, file)?)))
@@ -59,10 +59,19 @@ pub fn importmap_tags(root: &Path, manifest: &HashMap<String, String>) -> Result
     .join("\n"))
 }
 
+/// The pins of config/importmap.rb under the Rails root, for `crate::ported`.
+#[cfg(test)]
+pub fn importmap_pins_from_ruby(root: &Path) -> Result<Vec<(String, String)>, String> {
+    let path = root.join("config/importmap.rb");
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    importmap_pins(root, &text).map_err(|why| format!("{}: {why}", path.display()))
+}
+
 /// The pins of an importmap.rb, as `Importmap::Map#expanded_packages_and_directories` lists
 /// them: each `pin`, then each `pin_all_from` directory's `**/*.js{,m}` files, sorted, a name pinned
 /// again keeping its first place. Only `pin "name"`, `pin "name", to: "file"` and
 /// `pin_all_from "dir"` with an optional `under: "name"` are read; any other line is an error.
+#[cfg(test)]
 fn importmap_pins(root: &Path, text: &str) -> Result<Vec<(String, String)>, String> {
     let mut pins: Vec<(String, String)> = Vec::new();
     let mut dirs: Vec<(String, Option<String>)> = Vec::new();
@@ -141,6 +150,7 @@ fn importmap_pins(root: &Path, text: &str) -> Result<Vec<(String, String)>, Stri
 
 /// `Dir[dir.join("**/*.js{,m}")]`: files under `dir` named `*.js` or `*.jsm`, hidden files and
 /// folders left out, as full paths (sorted by the caller, as Ruby sorts the strings).
+#[cfg(test)]
 fn javascript_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for entry in entries {
@@ -168,6 +178,7 @@ fn javascript_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
 }
 
 /// `"first"` then `, key: "value"` pairs, all double- or single-quoted without escapes.
+#[cfg(test)]
 fn call_args(text: &str) -> Option<(String, Vec<(String, String)>)> {
     fn quoted(text: &str) -> Option<(String, &str)> {
         let text = text.trim_start();
@@ -439,8 +450,7 @@ mod tests {
     /// The app's config/importmap.rb, as Rails printed it for the recording.
     #[test]
     fn importmap_as_rails_prints_it() {
-        let root = Path::new(crate::original::ROOT);
-        let tags = importmap_tags(root, &manifest()).expect("importmap");
+        let tags = importmap_tags(&manifest()).expect("importmap");
         assert_eq!(
             tags,
             r#"<script type="importmap" data-turbo-track="reload">{

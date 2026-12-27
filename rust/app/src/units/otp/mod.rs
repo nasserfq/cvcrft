@@ -89,7 +89,7 @@ impl Otp {
                 site.views.text(locale, key)?;
             }
         }
-        let privacy_policy_version = privacy_policy_version(root)?;
+        let privacy_policy_version = privacy_policy_version()?;
         let path = root.join("public/500.html");
         let error_page = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Self {
@@ -160,18 +160,9 @@ impl Otp {
     }
 }
 
-/// `PrivacyPolicy::VERSION` (app/models/privacy_policy.rb), which `record_privacy_consent!` stores.
-pub(crate) fn privacy_policy_version(root: &Path) -> Result<String, String> {
-    let path = root.join("app/models/privacy_policy.rb");
-    let source = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    source
-        .lines()
-        .find_map(|line| {
-            let value = line.trim().strip_prefix("VERSION = \"")?;
-            let value = value.strip_suffix('"')?;
-            (!value.contains(['"', '\\', '#'])).then(|| value.to_string())
-        })
-        .ok_or_else(|| format!("{}: no VERSION = \"...\"", path.display()))
+/// `PrivacyPolicy::VERSION`, which `record_privacy_consent!` stores, as ported (`crate::ported`).
+pub(crate) fn privacy_policy_version() -> Result<String, String> {
+    crate::ported::text("privacy_policy_version")
 }
 
 /// Why `Posted::read_checked` does not read a post: the forgery check refuses it (the visit and

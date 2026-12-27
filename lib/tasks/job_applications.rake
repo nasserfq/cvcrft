@@ -1,5 +1,5 @@
 namespace :job_applications do
-  desc "Load packs/job_applications/config/employers.yml into apply_employers"
+  desc "Load config/employers.yml into apply_employers"
   task seed_employers: :environment do
     result = JobApplications::EmployerSeeder.call
     puts "Employers: #{result[:created]} created, #{result[:updated]} updated, #{result[:deactivated]} deactivated."

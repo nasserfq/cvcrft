@@ -14,22 +14,18 @@
 //! Rails runs it instead (before anything is written) for `resume_params` (an unsaved résumé),
 //! ids and options Rust does not read as Ruby does, and text the PDF port does not draw as Prawn.
 
+#[cfg(test)]
 use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use super::generation::{SOURCE_BUILDER, SavedResume, saved_resume, write_pdf};
+use super::generation::{SavedResume, saved_resume, write_pdf};
 use super::imports::{blank, record_id};
 use super::jobs::Jobs;
 use super::{Failure, Outcome};
 use crate::cv_pdf::templates::{Education, Skill};
 use crate::cv_pdf::text::{normalize_summary, presence};
 use crate::cv_pdf::{self, Data};
-
-/// `Ok` when the Ruby file is as it was ported (else the job stays in Rails).
-pub fn load(root: &Path) -> Result<(), String> {
-    super::generation::unchanged(root, &[SOURCE_BUILDER])
-}
 
 /// What the job does once it has its options.
 enum Plan {
@@ -160,8 +156,8 @@ impl Jobs {
         let [Value::Object(options)] = arguments else {
             return Ok(Outcome::Rails("arguments Rust does not read".into()));
         };
-        let (Ok(fonts), Ok(())) = (&self.fonts, &self.builder) else {
-            return Ok(Outcome::Rails("no fonts, or the job changed".into()));
+        let Ok(fonts) = &self.fonts else {
+            return Ok(Outcome::Rails("no fonts".into()));
         };
         let Some(plan) = plan(options) else {
             return Ok(Outcome::Rails("options Rust does not read".into()));
@@ -228,9 +224,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// The Ruby file as it was ported: a change names the file to check the port against.
     #[test]
     fn source_is_as_ported() {
-        load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        super::super::generation::unchanged(&root, &[super::super::generation::SOURCE_BUILDER])
+            .unwrap();
     }
 
     fn options(value: Value) -> Map<String, Value> {

@@ -1,4 +1,4 @@
-# Test copy of packs/job_applications/config/employers.yml (same format, made-up entries).
+# Test copy of config/employers.yml (same format, made-up entries).
 - name: Acme Riyadh
   ats: greenhouse
   identifier: acme

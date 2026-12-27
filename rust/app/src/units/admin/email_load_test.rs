@@ -11,7 +11,6 @@
 //! cookie, and any Redis or database error (Rails' rescue).
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
@@ -47,7 +46,6 @@ pub struct Page {
 
 impl Page {
     pub fn load(
-        root: &Path,
         manifest: &HashMap<String, String>,
         var: &impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
@@ -55,7 +53,7 @@ impl Page {
             .get("application.css")
             .map(|digested| format!("/assets/{digested}"))
             .ok_or("public/assets/.manifest.json has no application.css")?;
-        let importmap = assets::importmap_tags(root, manifest)?;
+        let importmap = assets::importmap_tags(manifest)?;
         Ok(Self {
             assets: format!(
                 "<link rel=\"stylesheet\" href=\"{css}\" data-turbo-track=\"reload\" />\n    {importmap}"

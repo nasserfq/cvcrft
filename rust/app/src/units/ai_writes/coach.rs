@@ -156,7 +156,7 @@ impl CoachWrites {
                 super::ruby_to_i(&text).ok_or_else(|| format!("COACH_FREE_MESSAGES {text:?}"))?
             }
         };
-        let prompts = CoachPrompts::load(root, &env)
+        let prompts = CoachPrompts::load(&env)
             .map_err(|why| eprintln!("front door: {SWITCH}: accept stays with Rails: {why}"))
             .ok();
         Ok(Self {

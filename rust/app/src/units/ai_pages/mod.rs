@@ -219,6 +219,7 @@ async fn answer(State(pages): State<Arc<AiPages>>, req: Request, next: Next) -> 
 /// A Ruby constant's integer as its source writes it: the one line in `file` (under `root`) that
 /// holds `before`, the digits right after it, then `after`. Rust reads the value at start so a
 /// change in Rails moves both; anything else keeps the unit off.
+#[cfg(test)]
 pub(crate) fn read_constant(
     root: &Path,
     file: &str,

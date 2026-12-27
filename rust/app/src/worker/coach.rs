@@ -25,8 +25,9 @@
 //! Rails' Action Cable (or the front door's `/cable`) delivers. What Rust copies from the Ruby
 //! files (instructions, tool specs, schemas, Jev questions) is in `coach/prompts.json`, written
 //! by rust/fixtures/coach_prompts.rb; each Ruby file is pinned by SHA-256 (`SOURCES`), and a
-//! changed one keeps the job in Rails.
+//! changed one fails `cargo test` while the Rails app is in the repository.
 
+#[cfg(test)]
 use std::path::Path;
 use std::time::{Instant, SystemTime};
 
@@ -34,6 +35,7 @@ use serde_json::{Map, Value, json};
 use sqlx::Row;
 
 use super::bedrock::{OPEN_ERROR, Streamed, StreamedToolCall, ToolInput};
+#[cfg(test)]
 use super::generation::unchanged;
 use super::jobs::Jobs;
 use super::{Failure, Outcome};
@@ -42,6 +44,7 @@ use crate::effects::pg::timestamp;
 use crate::effects::solid_cable;
 
 /// The Ruby files this port follows, with the SHA-256 of each as it was ported.
+#[cfg(test)]
 pub(super) const SOURCES: &[(&str, &str)] = &[
     (
         "packs/coach/app/jobs/coach/turn_job.rb",
@@ -154,9 +157,9 @@ pub struct CoachPrompts {
 }
 
 impl CoachPrompts {
-    /// `Err` when a Ruby file this port follows changed or is not there (the job stays in Rails).
-    pub fn load(root: &Path, env: &impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        unchanged(root, SOURCES)?;
+    /// The prompts (coach/prompts.json, which rust/fixtures/coach_prompts.rb writes from the Ruby
+    /// files `SOURCES` pins) and the models `env` names.
+    pub fn load(env: &impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let data: Value = serde_json::from_str(include_str!("coach/prompts.json"))
             .map_err(|e| format!("coach/prompts.json: {e}"))?;
         let text = |key: &str| {
@@ -1676,7 +1679,7 @@ mod tests {
 
     #[test]
     fn reads_the_prompts() {
-        let prompts = CoachPrompts::load(&root(), &|_| None).unwrap();
+        let prompts = CoachPrompts::load(&|_| None).unwrap();
         assert_eq!(prompts.model, "us.anthropic.claude-sonnet-4-6");
         assert_eq!(prompts.sections.len(), 8);
         assert_eq!(prompts.levels, 4);

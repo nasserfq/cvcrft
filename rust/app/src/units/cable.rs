@@ -28,6 +28,7 @@ mod listener;
 mod websocket;
 
 use std::collections::HashMap;
+#[cfg(test)]
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -38,12 +39,15 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 
-use crate::effects::{as_json, solid_cable};
+use crate::effects::as_json;
+#[cfg(test)]
+use crate::effects::solid_cable;
 use crate::original::{self, Original};
 use crate::rails_session::{self, Keys, PgUsers, WardenUser};
 use listener::{Delivery, Listener, Subscription};
@@ -62,6 +66,7 @@ pub fn opted_in(value: Option<&str>) -> bool {
 }
 
 /// The Ruby files this port follows, with the SHA-256 of each as it was ported.
+#[cfg(test)]
 const SOURCES: &[(&str, &str)] = &[
     (
         "app/channels/application_cable/connection.rb",
@@ -79,6 +84,7 @@ const SOURCES: &[(&str, &str)] = &[
 ];
 
 /// The gems whose behaviour this follows, as Gemfile.lock pins them.
+#[cfg(test)]
 const GEMS: [&str; 3] = [
     "    actioncable (8.1.4)",
     "    solid_cable (3.0.12)",
@@ -104,10 +110,8 @@ pub struct Cable {
 }
 
 impl Cable {
-    /// `Err` when a file this port follows changed, or Action Cable is configured in a way it
-    /// does not follow (`/cable` then stays with Rails).
-    pub fn load(root: &Path, db: PgUsers, cable: PgPool) -> Result<Self, String> {
-        as_ported(root)?;
+    /// The unit (`tests::the_sources_are_as_ported` checks the Ruby files it follows).
+    pub fn load(db: PgUsers, cable: PgPool) -> Result<Self, String> {
         Ok(Self {
             keys: Keys::from_env()?,
             db,
@@ -149,6 +153,7 @@ impl Cable {
 
 /// `Err` when a file this port follows changed, or Action Cable is configured in a way this does
 /// not follow.
+#[cfg(test)]
 fn as_ported(root: &Path) -> Result<(), String> {
     for (path, digest) in SOURCES {
         let bytes = std::fs::read(root.join(path)).map_err(|e| format!("{path}: {e}"))?;

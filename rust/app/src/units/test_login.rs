@@ -173,7 +173,7 @@ impl TestLogin {
             db,
             token_digest: Sha256::digest(token.as_bytes()).into(),
             email,
-            privacy_policy_version: privacy_policy_version(root)?,
+            privacy_policy_version: privacy_policy_version()?,
             error_page: Bytes::from(error_page),
             forgery_page: Bytes::from(forgery_page),
             enabled: true,

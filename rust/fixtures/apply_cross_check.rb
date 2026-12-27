@@ -144,18 +144,11 @@ module ApplyCrossCheck
     end)
   end
 
-  # The worker's root: the code it pins and reads (packs with the test employers.yml, the
-  # dead-job reporter, the PDF fonts), no credentials.
+  # The worker's root: the files it reads (the test employers.yml, the PDF fonts), no
+  # credentials.
   def write_root(root)
-    FileUtils.mkdir_p(File.join(root, "packs/job_applications/config"))
-    Dir.children(Rails.root.join("packs")).each do |pack|
-      next if pack == "job_applications"
-
-      File.symlink(Rails.root.join("packs", pack).to_s, File.join(root, "packs", pack))
-    end
-    File.symlink(Rails.root.join("packs/job_applications/app").to_s, File.join(root, "packs/job_applications/app"))
-    FileUtils.cp(EMPLOYERS, File.join(root, "packs/job_applications/config/employers.yml"))
-    File.symlink(Rails.root.join("app").to_s, File.join(root, "app"))
+    FileUtils.mkdir_p(File.join(root, "config"))
+    FileUtils.cp(EMPLOYERS, File.join(root, "config/employers.yml"))
     File.symlink(Rails.root.join("vendor").to_s, File.join(root, "vendor"))
   end
 

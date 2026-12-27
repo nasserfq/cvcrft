@@ -8,6 +8,7 @@
 //! fails to render. With no Rails behind the front door (`SEERA_ORIGINAL=none`),
 //! `html::public::Door` answers those as Rails would: other methods get the routing 404.
 
+#[cfg(test)]
 use std::path::Path;
 use std::sync::Arc;
 
@@ -37,13 +38,11 @@ pub struct Pages {
 }
 
 impl Pages {
-    /// Reads `PrivacyPolicy::VERSION` from app/models/privacy_policy.rb under the Rails root.
-    pub fn load(root: &Path, site: Arc<Site>) -> Result<Self, String> {
-        let path = root.join("app/models/privacy_policy.rb");
-        let source =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let policy_version = policy_version(&source)
-            .ok_or_else(|| format!("{}: no VERSION = \"YYYY-MM-DD\"", path.display()))?;
+    /// `PrivacyPolicy::VERSION` as ported (`crate::ported`).
+    pub fn load(site: Arc<Site>) -> Result<Self, String> {
+        let policy_version = crate::ported::text("privacy_policy_version")?;
+        policy_version_date(&policy_version)
+            .ok_or_else(|| format!("privacy_policy_version {policy_version:?} is not a date"))?;
         let (year, rest) = policy_version.split_at(4);
         let (month, day) = (&rest[1..3], &rest[4..6]);
         let last_updated = format!("{day}/{month}/{year}");
@@ -141,12 +140,27 @@ pub async fn serve(pages: Arc<Pages>, State(original): State<Original>, req: Req
     }
 }
 
+/// `PrivacyPolicy::VERSION` from app/models/privacy_policy.rb under the Rails root, for
+/// `crate::ported`.
+#[cfg(test)]
+pub fn policy_version_from_ruby(root: &Path) -> Result<String, String> {
+    let path = root.join("app/models/privacy_policy.rb");
+    let source = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    policy_version(&source)
+        .ok_or_else(|| format!("{}: no VERSION = \"YYYY-MM-DD\"", path.display()))
+}
+
 /// `VERSION = "YYYY-MM-DD"` (an ISO date, as `Date.iso8601` reads it).
+#[cfg(test)]
 fn policy_version(source: &str) -> Option<String> {
     let line = source
         .lines()
         .find_map(|line| line.trim().strip_prefix("VERSION = \""))?;
-    let version = line.strip_suffix('"')?;
+    policy_version_date(line.strip_suffix('"')?)
+}
+
+/// `version` when it is an ISO date (`YYYY-MM-DD`).
+fn policy_version_date(version: &str) -> Option<String> {
     let b = version.as_bytes();
     let date = b.len() == 10
         && b[4] == b'-'
@@ -160,11 +174,7 @@ fn policy_version(source: &str) -> Option<String> {
 /// A page Rust rendered, for `rust/fixtures`: its `Set-Cookie` lines and body.
 #[cfg(test)]
 pub fn render_for_fixtures(secret_key_base: &str, target: &str) -> (Vec<String>, String) {
-    let pages = Pages::load(
-        Path::new(original::ROOT),
-        Arc::new(Site::for_tests(secret_key_base)),
-    )
-    .expect("the pages");
+    let pages = Pages::load(Arc::new(Site::for_tests(secret_key_base))).expect("the pages");
     let req = axum::http::Request::builder()
         .uri(target)
         .body(axum::body::Body::empty())
@@ -205,7 +215,7 @@ mod tests {
     const SECRET: &str = "pages-test-not-a-secret";
 
     fn pages() -> Pages {
-        Pages::load(Path::new(original::ROOT), Arc::new(Site::for_tests(SECRET))).expect("pages")
+        Pages::load(Arc::new(Site::for_tests(SECRET))).expect("pages")
     }
 
     fn request(method: Method, target: &str, headers: &[(&str, &str)]) -> Request {
@@ -220,11 +230,7 @@ mod tests {
     async fn without_rails_answers_what_rails_would() {
         let site = Arc::new(Site::for_tests(SECRET));
         let door = Arc::new(crate::units::html::public::Door::for_tests(site.clone()));
-        let pages = Arc::new(
-            Pages::load(Path::new(original::ROOT), site)
-                .expect("pages")
-                .with_door(Some(door)),
-        );
+        let pages = Arc::new(Pages::load(site).expect("pages").with_door(Some(door)));
         let answer = |method: Method, target: &str, headers: &[(&str, &str)]| {
             serve(
                 pages.clone(),

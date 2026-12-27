@@ -21,7 +21,8 @@ use sqlx::{PgPool, Row};
 
 use super::pg::timestamp;
 
-/// config/cable.yml as this file follows it.
+/// config/cable.yml as this file follows it (`units::cable`'s tests check it).
+#[cfg(test)]
 pub const CONFIG: (&str, &str) = (
     "config/cable.yml",
     "7cc97f213d9d71421b1d3c0d79170114630e35c7610cf42447b7939d5e4db47f",

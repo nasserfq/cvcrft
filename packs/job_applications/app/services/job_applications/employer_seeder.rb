@@ -2,7 +2,7 @@ module JobApplications
   # Loads config/employers.yml into apply_employers. Employers dropped from
   # the file are deactivated, never deleted, so their postings and matches stay.
   class EmployerSeeder
-    DEFAULT_PATH = Rails.root.join("packs/job_applications/config/employers.yml")
+    DEFAULT_PATH = Rails.root.join("config/employers.yml")
     ATTRIBUTES = %w[name host site country verified].freeze
 
     def self.call(path = DEFAULT_PATH) = new(path).call

@@ -84,10 +84,10 @@ impl Account {
                 Flag::load(&var, "BILLING"),
             ],
             coach_free_messages: var("COACH_FREE_MESSAGES").map_or(60, |v| ruby_to_i(&v)),
-            importmap: assets::importmap_tags(root, &views::load_manifest(root)?)?,
+            importmap: assets::importmap_tags(&views::load_manifest(root)?)?,
             sentry: Sentry::load(&vite, var)?,
             encryption: ArEncryption::from_env().ok(),
-            privacy_policy_version: export::privacy_policy_version(root)?,
+            privacy_policy_version: crate::units::otp::privacy_policy_version()?,
             error_page: std::fs::read(root.join("public/500.html"))
                 .map(axum::body::Bytes::from)
                 .map_err(|e| format!("public/500.html: {e}"))?,
