@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/resumes/3000000112/skills"
+body = "authenticity_token=LU_qdIO35A0-qdCOQs1Wn3zCU-3YAYIKv4bcy89ueuZgM_2852lQbf-FlYhnu95HeiCtj6S2nPaUs11rJssSXg"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=6l5t8ZdTOTqziJhnZTK4amXzta02Vf4PI7ZydFaxZ5ARCPVL2qogj0z5Cl57DPRVNP79cNJ2SyI6YA6WXfbnHO3HXLcfRM1T3TUiIo3zr0eE%2FRXHzrnWvgq8OWgpZJXv8qzVJJqYE%2F1%2F5XZYu%2FQc%2Bf9MFtepipMWuzCW%2B2DqNd8bF8LFbFB4v5I1NA6yFNkHGYTy3ogaNmWz8Q4nAp7onGZfervjYe1RN6MoidP569CPXp3nz76u8Lr5imvvbLMJGbxQvQEX1SbxMNLWTHaX3MPLOeVX%2BU%2F3Xq%2Fv1SwGPF%2FCh1DSG9CniOi8XDEcQ%2BKRekJNwQYTVNsEujCZz%2BTw9CIwCcw7BYt1WAkb8c6Pik%2FDjYgIw7kWkSnVw9jmOXhIM4QnGKzf3S8YeFYl09DHGRlF6pg%3D--VXb8RloUlqlI0o4W--s9Bviu5Dm9SsgbTi7W0GsA%3D%3D"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

@@ -1,0 +1,30 @@
+[request]
+method = "DELETE"
+path = "/cv_generations/3000090012"
+body = ""
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=e%2BX7jwqFmJlbnJ3tL9wQDSdejIvG3G5l9bOF6EEe3bla%2ByXCg0pzyAui%2B7nABLQuoZS%2FJd0czHMcpKAWF3mPGYvppJeV6WIOM2aEyci8hf26pN0q4ebRApO3fPvs5JZgHlyh9GV6c21VPyCVMI05fVQN9HGRH%2FPN3HgB0bc%2BN3a3ZAwKur5Nkag5UNCkzlN7MsPyKgowvWGBcUxxnSEe7HdKIyVkWbBOWJnoU88nwvfGGqiuHlqrN2KK%2BNqVLUZo5XxBalI5Mdi4tcJcKex%2FFL0pZcr6zQuuYu2c12FVNvGDphSShk%2BGz1vbUpe10HPMIHgJJsM0ddomEi5ZXmtNXD%2FwkpF2sMVdIGmJdhxugPcM5ww9b%2F24z7jJcgJOUhtkoMwAMp2dx4%2Ffo9zuhJSJFFWMzbs%3D--w834AZZj2zEiKkIi--OfWtLk1XW3%2B7o6hrrVFqvA%3D%3D; locale=en"
+X-CSRF-Token = "o-UlFTgYsvgSF8vpvl9coKKD2LFaHLIFss5BobS9qc6PHvxOtNb-6aZAdhy9bLXr12w7zSuavSXtDbwBAsQy1g"
+
+[response]
+status = 401
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

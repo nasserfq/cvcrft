@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/my-jobs/preferences"
+body = "authenticity_token=xgMaoj4burDh3CZunM9Iuf6WQ8asP-bE78mWZlQ4esQBlxqAUtv1pt7_iyfaiwHFUXpT9pMqww380YbEoHqkZg&_method=patch&preference%5Btitles%5D=Backend+Engineer&preference%5Bcities%5D%5B%5D=&preference%5Bcities%5D%5B%5D=riyadh&preference%5Bcities%5D%5B%5D=jeddah&button="
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=cNDNnqjZFJ%2FJM5mVCQAWIKkVj51oojSKT681RT8QMLT5WDGeHb5KE7%2FTpfpWKzJFd8bd1VNCj7xInmlD0Uw5j6j3KS0JlCKWYpU1x77%2FkQIKSw122AITc5NtNhVpBvg4vBv69YbMzvDGXYIC%2F6ivgv258hhSBoYBL9Y1dfm6NkJSB3YLUVdHpzvStpadklmx3NP1kW17BeFDQ4KkVbnjCSpwgViSJuT%2FHzVxdkHbfWVi4qx5%2FQgRqVgtm1Nk9D5ub0vpuEtgDv%2BTMqnGdeijxJ5AH9JgajaOSuzA5%2Bf%2Bfsaan4dZaXzYANYtm6DPbkYqxAZ2jDx4NFjfCjG8Gzj5vMltdvbVhvQe2EKfJCGEBDsqYcULz5sK84PG0B7ED5djzJmBTqnSx6QlQeZf6Jvi%2BlnKdF8%3D--9xzA3IMAPBSGMmgl--6m7sh1%2FekxRn4BnVA24pOw%3D%3D; locale=ar"
+
+[response]
+status = 302
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+location = "https://127.0.0.1:[..]/my-jobs"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

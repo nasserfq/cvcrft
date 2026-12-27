@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/profile/redeem_coupon"
+body = "authenticity_token=bQrs6S1H3pt-zeRzmTSb6REVNJqB6908-o_eTGej7zmz474eMScraXKtWxYtgkRhR6AnArVsTaF_meqrWNS6Zw&code=NOPE"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=N5rMmaQcJ4tNmp%2Fv%2BecJeUdVpdm5EK7V%2BoNxgUVz2GVxu2nFogrFgQHO1lKL4sJA8SZI1rdpsQ2nGDaJNlcetwcDBsIxOCTgoeZuSPwKwaksQDeBtyLHIM5sGnL5qSK3taKu4Gj6jwhMDxAPRc%2BUPOJhHkDmwFjX5jvhVvc7423ZP%2FsaVBEPuFMj7ZnjHQ%2B9oaZ9rXMMebZS%2F2biwwQWs9x620A3fTtdb5FppasIkp%2FguZIcJQpi117NrQzYYAnbhVFSqFBb9YSVZdRmYEj5eUhqc7qaTEoi39%2BWyNVBIoq1o5V7O12HyZCEXloXsrWtwm8Xkq47ggQAnqugNWXc0c6Dn57T3%2FGIUDTrSU8fPdGKat8LifEBY0aEnbHvGIXLWAcIDf9LKfwFove5ajnjzh1RsLb%2BZ1NHx0z%2B22IH%2FUAHAS7e%2BjMI4r0MK6DJs1Q9%2FznzkHGo9Y91zhfdRNPnW1VB8wd8Caj055L1jXAzC3dMIkIk--yn86LlZSvenB0PeD--paFg0B2aqd6%2Ffwc1zDAUhw%3D%3D"
+
+[response]
+status = 302
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+location = "https://127.0.0.1:[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "locale=ar; path=/; expires=[..]; httponly; samesite=lax; secure, [..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

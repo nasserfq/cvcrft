@@ -524,6 +524,11 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
                 .map(|m| m.as_str()),
         );
         log_fallback(req.method().as_str(), &route, fallback, Some(503));
+        // Replay counts it as a fallback too: a case no unit answers fails the CI gate.
+        if let Some(mut file) = log() {
+            let target = req.uri().path_and_query().map_or("/", |p| p.as_str());
+            let _ = writeln!(file, "{} {target}", req.method());
+        }
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             "front door: no original to answer this (SEERA_ORIGINAL=none)",

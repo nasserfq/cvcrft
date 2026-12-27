@@ -83,7 +83,8 @@ END \$\$;
 SQL
     } | psql "$url" -X -q -v ON_ERROR_STOP=1 >/dev/null
     psql "$cache_url" -X -q -v ON_ERROR_STOP=1 -c "TRUNCATE solid_cache_entries" >/dev/null
-    redis-cli -u "${REDIS_URL:-redis://localhost:6379/0}" SADD "$coupon_set" "$coupon_user" >/dev/null
+    # Without libfaketime (rust/fixtures/clock.sh), which redis-cli does not start under.
+    env -u LD_PRELOAD redis-cli -u "${REDIS_URL:-redis://localhost:6379/0}" SADD "$coupon_set" "$coupon_user" >/dev/null
     ;;
   *)
     echo "usage: rust/fixtures/seed-snapshot write|load" >&2

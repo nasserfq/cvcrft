@@ -1,0 +1,13 @@
+[request]
+method = "GET"
+path = "/no-such-page/"
+
+[response]
+status = 301
+optional_headers = []
+
+[response.headers]
+content-type = "text/html"
+location = "/no-such-page"
+vary = "Accept-Encoding"
+x-cache = "miss"

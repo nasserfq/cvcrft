@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/my-jobs/applications/3000080061/approve"
+body = "authenticity_token=GTI-YVJYuCQnwhM9eM1Sf8lYAphYlRez06DLq5DRn0Cft6R9ANBOSQ6T8_sdzbW6Jk4M9Mnurx29ozfxX4Fxgg&_method=patch"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=MB%2BuQRYXACiGM0ny%2FeFdmHyyDAesMLRBgMWee6J4300ZI5uJvq0lselF7oUytSSfffhIL5hvnS7QJEKSivwunsPWhpi0okfRHi7cPV1Hreb09PI3eWAEpVt01BALep%2BvrJPniScUYkO%2Fpl661OnzyWe%2F%2Fx82g8hTt4yBcozc5Gfl8ynF7E4t%2FUIxPULxczi%2BSHS3La1rd%2FHBxKIbB79dux4b%2Blr3N%2Flq6GghJAwnSAqyuWLDpqV1irWCwhwxr1j8puU2HnuwPqspgVa8aCW3GQW93MQgRr12k5ZvVDkge3Yll8j1UKSD8W787QlP5zZqpH%2BUI0RIkEAB0jXMApI61NwwA1WYck%2BYE20mFFBphO7KGuICbmxz5Rw9SdOMK6B7nA0nT%2FOx2frE7XTvBEl%2BqHxVSmc%3D--scY2f1ShoJD3Bag4--eMMc7P8K116F7yavFmEjqw%3D%3D; locale=ar"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

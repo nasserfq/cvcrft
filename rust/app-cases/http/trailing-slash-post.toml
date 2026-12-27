@@ -1,0 +1,15 @@
+[request]
+method = "POST"
+path = "/jobs/"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

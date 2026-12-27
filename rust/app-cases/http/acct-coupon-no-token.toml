@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/api/redeem_coupon"
+body = '{"code":"RUST-GIFT-100"}'
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=FVJ%2BOrLF0XHKljyUg4O3454wWWNSoB%2FwQ1EXBxK6UHSSOLC25bF91pNy6o91BGQzjnBctLUymIoA%2FN9jfi18YnAXvCrsSxOy5yudLX6n%2Fi0JpZiM7LGlRU8LBXBv1rpuOfQIKexgs9zk%2FrRBpSIV8PirT%2Bq6tvYLEqK5Cca8lzdc2QUSXKhY1SHECAl99sFMvhQQGPKbx6GCpgcRNSFYZG1mmp0eJ00b3KI4P5BdfKcIsnstEd%2F%2FFYyAi1l9anYOAKs2Rbpfb3bjZZd5%2F4xpSCXfeZt3ko0RNNdoFeqRj6xCE7Mb7lrRG%2BWHPIJSCoXl1XzxhxaDPzSSHZIuj1rzbsosmFmKo%2Fsa3Sr%2FcoIxOdvl4xvGeioYIy8Xkv5QvwkPRzf8Yg11BksOFEGTiKIKmpVxHlI%3D--yBylhNjA7MeczrBC--nqM53FobnkxlyQNItgp9hA%3D%3D; locale=en"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

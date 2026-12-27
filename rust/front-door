@@ -8,7 +8,9 @@
 #   rust-anything app replay . --build rust/front-door
 #
 # SEERA_BIN picks the front door binary (default the release build). Needs Node (the connect
-# probe and a free port) and what rust/fixtures/prepare-replay fetched.
+# probe and a free port) and what rust/fixtures/prepare-replay fetched. With
+# RUST_FRONT_DOOR_LOG=FILE, the server's output goes to FILE, one `front door: fallback` line per
+# request no unit answered (rust/fixtures/check-fallbacks reads them).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -52,5 +54,9 @@ if [ -n "${RUST_ANYTHING_FALLBACK_LOG:-}" ]; then
       clearTimeout(timer);
     });
     probe.listen(port, "127.0.0.1");' "$port"
+fi
+if [ -n "${RUST_FRONT_DOOR_LOG:-}" ]; then
+  export SEERA_LOG_FALLBACKS=on
+  exec "$thrust" "$seera" >>"$RUST_FRONT_DOOR_LOG" 2>&1
 fi
 exec "$thrust" "$seera"

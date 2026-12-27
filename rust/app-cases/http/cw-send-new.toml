@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/coach/chats/3000070038/send_to_seera"
+body = "authenticity_token=TFOxda5oiZCF-kclN5UV1xRHTrQb6mtmyROP7m2DxOwCYrwSDhgq40QsbY-f9iCg0RfCDRwHFS8tZ4uKqN-ZiA"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=CsqGi0UTA%2FpUzsUPxOxHFiwl052RbCzBkf30XykfylSlACcj5cNASSLOsMvzN%2FUOo70yZzhx0H6RAIPm0Ikvm38AOTuyGhrVz0u8UpsiOu15QD8DoEG%2FxWcS7UvIG9qv6Kd1tz%2BrIpyeZBHariLRJDSLgY2DIP5FzRm0T1AwvAyD2t9ySwGPvdyMg5MklDgxqTG6GpvzUbgGvR4O%2FSUftVaUVTWZOfHFPKpMFUE7cd9sRFpS9U%2FoOZfjXzSR1JVAOF0sXXSHPwoJ46ZIUdznphEqFmGD3M9gvezvM08HNVraPEjK%2FCC0GpDXY8Vg9fyAWZltYH8wjuHsvvUo0wbu2RoyexI0dwFPrZ4eD4stImnZoRRv8HO5Xgtu8K8iMTBfdEXDktCi2Jw8gX%2F95zd2uxblYTc%3D--WRQf4l1XZC5%2Fg6et--oMd626sozSLCpLmr571wdQ%3D%3D; locale=ar"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

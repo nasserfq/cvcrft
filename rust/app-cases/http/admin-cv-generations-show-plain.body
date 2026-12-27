@@ -1,0 +1,222 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="ROBOTS" content="NOODP">
+  <meta name="viewport" content="initial-scale=1">
+  <title>
+    Show CvGeneration #3000006006 - Cvcraft
+  </title>
+  
+  <link rel="stylesheet" href="/assets/administrate/application[..]" />
+
+
+
+  <meta name="csrf-param" content="authenticity_token" />
+<meta [..] />
+  <meta name="csp-nonce" />
+  
+  <script src="/assets/administrate/application[..]" data-turbo-track="reload" defer="defer"></script>
+
+
+
+
+</head>
+<body>
+  <svg hidden xmlns="http://www.w3.org/2000/svg">
+  <symbol id="icon-cancel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line>
+  </symbol>
+
+  <symbol id="icon-eyeglass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="11" r="8"></circle>
+    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+  </symbol>
+
+  <symbol id="icon-up-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="18 15 12 9 6 15"></polyline>
+  </symbol>
+
+  <symbol id="icon-question-mark" viewBox="0 0 24 24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+  <symbol>
+</svg>
+
+
+  <div class="app-container">
+    
+<nav class="navigation">
+  <a class="button button--alt button--nav" href="https://127.0.0.1:[..]/">Back to app</a>
+
+    <a class="navigation__link navigation__link--inactive" href="/admin">Users</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/resumes">Resumes</a>
+    <a class="navigation__link navigation__link--active" href="/admin/cv_generations">Cv Generations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/ai_translations">Ai Translations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/skills">Skills</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/work_experiences">Work Experiences</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/certifications">Certifications</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/educations">Educations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/languages">Languages</a>
+
+  <a class="navigation__link navigation__link--inactive" href="/admin/email_load_test">Email load test</a>
+  <a class="navigation__link navigation__link--inactive" href="/admin/health">Health</a>
+</nav>
+
+    <main class="main-content">
+      
+      
+
+<header class="main-content__header">
+  <h1 class="main-content__page-title">
+    Show CvGeneration #3000006006
+  </h1>
+
+  
+
+  <div>
+    <a class="button" href="/admin/cv_generations/3000006006/edit">Edit CvGeneration #3000006006</a>
+
+    <form class="button_to" method="post" action="/admin/cv_generations/3000006006"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="button button--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form>
+  </div>
+
+  
+</header>
+
+
+
+  <section class="main-content__body">
+    <dl>
+        <fieldset class="">
+
+            <dt class="attribute-label" id="id">
+            Id
+            </dt>
+
+            <dd class="attribute-data attribute-data--number"
+                >
+3000006006
+</dd>
+            <dt class="attribute-label" id="ai_model">
+            Ai model
+            </dt>
+
+            <dd class="attribute-data attribute-data--string"
+                >
+<div class="preserve-whitespace">cv_builder</div>
+</dd>
+            <dt class="attribute-label" id="generated_content">
+            Generated content
+            </dt>
+
+            <dd class="attribute-data attribute-data--text"
+                >
+<div class="preserve-whitespace"></div>
+</dd>
+            <dt class="attribute-label" id="job_description">
+            Job description
+            </dt>
+
+            <dd class="attribute-data attribute-data--text"
+                >
+<div class="preserve-whitespace">Job 5</div>
+</dd>
+            <dt class="attribute-label" id="metadata">
+            Metadata
+            </dt>
+
+            <dd class="attribute-data attribute-data--string"
+                >
+<div class="preserve-whitespace"></div>
+</dd>
+            <dt class="attribute-label" id="resume">
+            Resume
+            </dt>
+
+            <dd class="attribute-data attribute-data--belongs-to"
+                >
+</dd>
+            <dt class="attribute-label" id="status">
+            Status
+            </dt>
+
+            <dd class="attribute-data attribute-data--select"
+                >
+draft
+</dd>
+            <dt class="attribute-label" id="tokens_used">
+            Tokens used
+            </dt>
+
+            <dd class="attribute-data attribute-data--number"
+                >
+1005
+</dd>
+            <dt class="attribute-label" id="user">
+            User
+            </dt>
+
+            <dd class="attribute-data attribute-data--user-detail-field"
+                >  <div class="user-detail">
+    <strong>Rust CV</strong><br>
+    <span class="email">rust-cv-ar@example.test</span><br>
+    <small class="user-id">User ID: 3000000001</small>
+  </div>
+<style>
+  .user-detail {
+    padding: 10px;
+    background: #f8f9fa;
+    border-radius: 6px;
+    border-left: 4px solid #007bff;
+  }
+
+  .user-detail.no-user {
+    border-left-color: #dc3545;
+    background: #f8d7da;
+  }
+
+  .user-detail .email {
+    color: #6c757d;
+    font-size: 0.9em;
+  }
+
+  .user-detail .user-id {
+    color: #6c757d;
+    font-size: 0.8em;
+  }
+
+  .text-muted {
+    color: #6c757d;
+    font-style: italic;
+  }
+</style>
+</dd>
+            <dt class="attribute-label" id="created_at">
+            Created at
+            </dt>
+
+            <dd class="attribute-data attribute-data--date-time"
+                >
+  Sun, 01 Nov 2026 [..] +0000
+</dd>
+            <dt class="attribute-label" id="updated_at">
+            Updated at
+            </dt>
+
+            <dd class="attribute-data attribute-data--date-time"
+                >
+  Sun, 01 Nov 2026 [..] +0000
+</dd>
+        </fieldset>
+    </dl>
+  </section>
+
+
+
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,27 @@
+[request]
+method = "GET"
+path = "/resumes/3000000113/experiences"
+
+[request.headers]
+Cookie = "_cvcraft_session=6m3BftQoUeXJluLAQvLy9Oyx%2BIE1jNJUCQKlvmnSh0yCjPBHjw6%2BVuOAucmDM3kEcIR92Ni%2FcMlGcw1l4nqu30xAI3Q%2B%2FtgBgFBo0MnZzcDKs7iwUJ0Qp765RBG6%2FOuwNpgynbxgIfmfIdRAO3ARpMxbYZ77iBPI8SRaChd4SXmE%2Fw3aWnKnIDIsVsXSXqvjm77qPEwRWCaOuHgHMU0uMiSRPCZqgcP1879eVYW65MXoS8XBVs9xCtwp7FqVyrwA1za1x9UBXkLmS4SdScNGNVyftfJ2s1ca1JMriqlIHuQdkf%2FdhaYWHXTAvSxpODfH%2Fr1M5LabgRQsntJliKGc4rV41QisyOppVbwC3rqwR3qZlONj2Uec%2FwUm%2FBZ6ikyHdRckd2SmwnRYB1hj%2BTPKYxeUmY9v7pqTlg%2FO4R9IriA03xx2SaQ56kBKftIb%2FKk%2FVkU1KEMtG9U0a8cBh%2BY9TorOPr1RhqrZyw7G69dcepIcgc24SQuNBVucuq4tbe5U--vhwzQPjqSf9GZ1H9--uNEDhXd8ORmoUr2sAb0yiA%3D%3D"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "locale=ar; path=/; expires=[..]; httponly; samesite=lax; secure, [..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

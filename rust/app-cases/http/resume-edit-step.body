@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="scroll-smooth">
+  <head>
+    <script>(function(){var d=document.documentElement,t;try{t=localStorage.getItem('seera-theme')}catch(e){}
+if(t!=='light'&&t!=='dark'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}
+d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList.add('sr-js');})();</script>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#050a07" media="(prefers-color-scheme: dark)">
+
+    <meta charset="UTF-8">
+    <title>إنشاء سيرة ذاتية جديدة</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="description" content="أنشئ سيرتك الذاتية الاحترافية بسهولة مع سيرة. استورد من لينكد إن أو ابدأ من الصفر.">
+    
+    <!-- Canonical & Language Alternates -->
+    <link rel="canonical" href="https://cvcrft.com/resumes/3000000101/edit">
+    <link rel="alternate" hreflang="ar" href="https://cvcrft.com/resumes/3000000101/edit?locale=ar">
+    <link rel="alternate" hreflang="en" href="https://cvcrft.com/resumes/3000000101/edit?locale=en">
+    <link rel="alternate" hreflang="x-default" href="https://cvcrft.com/resumes/3000000101/edit">
+    
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://127.0.0.1:[..]/resumes/3000000101/edit?step=2">
+    <meta property="og:title" content="إنشاء سيرة ذاتية جديدة">
+    <meta property="og:description" content="أنشئ سيرتك الذاتية الاحترافية بسهولة مع سيرة. استورد من لينكد إن أو ابدأ من الصفر.">
+    <meta property="og:image" content="https://127.0.0.1:[..]/og-image.png?v=7">
+    <meta property="og:locale" content="ar_SA">
+    <meta property="og:locale:alternate" content="en_US">
+    <meta property="og:site_name" content="سيرة">
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:url" content="https://127.0.0.1:[..]/resumes/3000000101/edit?step=2">
+    <meta name="twitter:title" content="إنشاء سيرة ذاتية جديدة">
+    <meta name="twitter:description" content="أنشئ سيرتك الذاتية الاحترافية بسهولة مع سيرة. استورد من لينكد إن أو ابدأ من الصفر.">
+    <meta name="twitter:image" content="https://127.0.0.1:[..]/og-image.png?v=7">
+    
+    <meta name="csrf-param" content="authenticity_token" />
+<meta [..] />
+    <meta name="csp-nonce" />
+    <meta name="locale" content="ar">
+    
+    
+    <script>
+  (function () {
+    var COOKIE = "analytics_consent";
+    var KEY = "phc_hbgIlm0QjZDuhGEO7YYg2tuAQcMnLDsafnm8A0Dw5S6";
+    var API_HOST = "https://us.i.posthog.com";
+
+    function consent() {
+      var m = document.cookie.match(/(?:^|;\s*)analytics_consent=([^;]*)/);
+      return m ? decodeURIComponent(m[1]) : null;
+    }
+
+    function remember(value) {
+      // 6 months. Secure only over HTTPS so local development still works.
+      var secure = location.protocol === "https:" ? "; Secure" : "";
+      document.cookie =
+        COOKIE + "=" + value + "; path=/; max-age=15552000; SameSite=Lax" + secure;
+    }
+
+    // The official PostHog loader, but only ever called once consent is given.
+    function loadPostHog() {
+      if (window.__posthog_initialized) return;
+      window.__posthog_initialized = true;
+      !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+      posthog.init(KEY, { api_host: API_HOST, defaults: "2026-01-30" });
+    }
+
+    // Exposed so the React bundle can ask before it initialises its own client.
+    window.analyticsConsent = {
+      status: consent,
+      granted: function () { return consent() === "granted"; },
+      accept: function () {
+        remember("granted");
+        hideBanner();
+        loadPostHog();
+        // The React bundle keeps its own client; start it too so consent
+        // takes effect without a page reload.
+        if (typeof window.__posthogReactStart === "function") window.__posthogReactStart();
+      },
+      decline: function () { remember("denied"); hideBanner(); }
+    };
+
+    function hideBanner() {
+      var el = document.getElementById("consent-banner");
+      if (el) el.remove();
+    }
+
+    if (consent() === "granted") {
+      loadPostHog();
+    } else if (consent() === null) {
+      document.addEventListener("DOMContentLoaded", function () {
+        var el = document.getElementById("consent-banner");
+        if (el) el.hidden = false;
+      });
+    }
+  })();
+</script>
+
+
+
+    
+    <meta name="turbo-cache-control" content="no-cache">
+    <meta name="turbo-refresh-method" content="morph">
+    <meta name="turbo-refresh-scroll" content="preserve">
+    
+    <link rel="icon" href="/icon.png?v=7" type="image/png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=7">
+    
+    <!-- Google Fonts (async loading) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"></noscript>
+
+    
+    <!-- Custom Styles -->
+    <style>
+        body {
+            font-feature-settings: "ss01", "ss02";
+            -webkit-font-smoothing: antialiased;
+        }
+        /* Custom Scrollbar (the thumb colour lives in the stylesheet, per theme) */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .gradient-text {
+            color: var(--sr-main-text);
+        }
+
+        .blob {
+            position: absolute;
+            filter: blur(90px);
+            opacity: 0.5;
+            z-index: -1;
+            background-color: var(--sr-glow);
+            animation: pulse 10s infinite alternate;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            100% { transform: scale(1.1); }
+        }
+
+        @keyframes scan {
+            0% { top: 0%; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { top: 100%; opacity: 0; }
+        }
+    </style>
+
+    <link rel="stylesheet" href="/assets/application[..]" data-turbo-track="reload" />
+    <script type="importmap" data-turbo-track="reload">{
+  "imports": {
+    "application": "/assets/application[..]",
+    "@hotwired/stimulus": "/assets/stimulus.min[..]",
+    "@hotwired/stimulus-loading": "/assets/stimulus-loading[..]",
+    "controllers/application": "/assets/controllers/application[..]",
+    "controllers/confirm_delete_controller": "/assets/controllers/confirm_delete_controller[..]",
+    "controllers/hello_controller": "/assets/controllers/hello_controller[..]",
+    "controllers": "/assets/controllers/index[..]",
+    "controllers/submit_once_controller": "/assets/controllers/submit_once_controller[..]"
+  }
+}</script>
+<link rel="modulepreload" href="/assets/application[..]">
+<link rel="modulepreload" href="/assets/stimulus.min[..]">
+<link rel="modulepreload" href="/assets/stimulus-loading[..]">
+<link rel="modulepreload" href="/assets/controllers/application[..]">
+<link rel="modulepreload" href="/assets/controllers/confirm_delete_controller[..]">
+<link rel="modulepreload" href="/assets/controllers/hello_controller[..]">
+<link rel="modulepreload" href="/assets/controllers/index[..]">
+<link rel="modulepreload" href="/assets/controllers/submit_once_controller[..]">
+<script type="module">import "application"</script>
+    <!--
+      If using a TypeScript entrypoint file:
+        vite_typescript_tag 'application'
+
+      If using a .jsx or .tsx entrypoint, add the extension:
+        vite_javascript_tag 'application.jsx'
+
+      Visit the guide for more information: https://vite-ruby.netlify.app/guide/rails
+    -->
+  </head>
+  <body class="relative bg-darkBase text-mist selection:bg-tint selection:text-ink overflow-x-hidden text-lg sr-app-long">
+    <div id="sr-nav-sentinel" aria-hidden="true"></div>
+    <div id="consent-banner" hidden role="dialog" aria-live="polite"
+     aria-label="نود قياس طريقة استخدام الموقع"
+     class="fixed bottom-0 inset-x-0 z-[9999] p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+  <div class="mx-auto max-w-3xl bg-surface/80 backdrop-blur-xl text-mist
+              border border-line rounded-[20px]
+              shadow-glass
+              p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4">
+    <div class="flex-1">
+      <p class="font-semibold text-base mb-1">نود قياس طريقة استخدام الموقع</p>
+      <p class="text-sm leading-relaxed">
+        نستخدم PostHog لفهم الميزات التي يستخدمها الزوار حتى نتمكن من تحسينها. لا يتم جمع أي بيانات إلا بعد موافقتك. اطّلع على
+        <a href="/privacy" class="underline font-semibold">سياسة الخصوصية</a>
+      </p>
+    </div>
+    <div class="flex gap-3 shrink-0">
+      <button type="button" onclick="window.analyticsConsent.decline()"
+              class="sr-btn sr-outline sr-sm min-h-11 px-4">
+        أرفض
+      </button>
+      <button type="button" onclick="window.analyticsConsent.accept()"
+              class="sr-btn sr-primary sr-sm min-h-11 px-5">
+        أوافق
+      </button>
+    </div>
+  </div>
+</div>
+
+      <div class="sr-glow" aria-hidden="true">
+  <i class="sr-orb1"></i><i class="sr-orb2"></i><i class="sr-orb3"></i>
+  <svg class="sr-spin" width="640" height="640" viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" fill="none" stroke-width="0.2" stroke-dasharray="1.2 1.6" style="stroke: var(--sr-line-2)"></circle></svg>
+</div>
+
+    <div id="sr-nav" class="sr-nav">
+  <header class="sr-nav-in">
+    <a href="/" class="sr-brand">
+      <span class="sr-brand-mark"><svg width="26" height="26" viewBox="15 22 170 170" aria-hidden="true" class="seera-mark">
+  <path class="seg" pathLength="100" d="M164 84 V98 Q164 112 151 112 Q138 112 138 98 V74" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="seg s2" pathLength="100" d="M138 98 Q138 112 125 112 Q112 112 112 98 V62" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="seg s3" pathLength="100" d="M112 98 C112 142 98 168 72 168 C47 168 34 150 36 124" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="spark" d="M164 37 L167.5 48.5 L179 52 L167.5 55.5 L164 67 L160.5 55.5 L149 52 L160.5 48.5 Z" style="fill: var(--sr-gold)"></path>
+</svg>
+</span>
+      <span>سيرة</span>
+    </a>
+    <nav aria-label="المميزات" class="sr-nav-links hidden lg:flex">
+        <a aria-current="page" href="/resumes">سيرتي الذاتية</a>
+      <a href="/#features">المميزات</a>
+      <a href="/#how-it-works">كيف يعمل</a>
+      <a href="/#templates">القوالب</a>
+    </nav>
+    <div class="sr-nav-act">
+      <button type="button" class="sr-btn sr-icon-btn hidden sm:grid" data-sr-theme-toggle aria-pressed="false" aria-label="تبديل المظهر" title="تبديل المظهر">
+        <svg class="sr-i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+        <svg class="sr-i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+        <form class="contents" method="post" action="/locale/en"><input type="hidden" name="_method" value="patch" autocomplete="off" /><button class="sr-btn sr-icon-btn sr-lang" title="تغيير اللغة" type="submit">EN</button><input type="hidden" [..] autocomplete="off" /></form>
+        <a class="sr-btn sr-icon-btn hidden md:grid" title="rust-cv-ar@example.test" aria-label="rust-cv-ar@example.test" href="/profile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pointer-events-none"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+</a>        <form class="hidden md:flex" action="/auth/logout" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="delete" autocomplete="off" /><input type="hidden" [..] autocomplete="off" />
+          <button type="submit" class="sr-btn sr-icon-btn hover:text-err hover:border-err" title="خروج" aria-label="خروج">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pointer-events-none"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>
+          </button>
+</form>      <a href="/resumes/new" class="sr-btn sr-primary sr-sm hidden sm:inline-flex">ابنِ سيرتك الآن</a>
+      <button id="mobileMenuBtn" type="button" class="sr-btn sr-icon-btn sr-burger lg:hidden" aria-label="Menu" aria-controls="mobile-menu" aria-expanded="false">
+        <i></i><i></i><i></i>
+      </button>
+    </div>
+  </header>
+</div>
+
+<!-- Mobile menu -->
+<div id="mobile-menu" class="sr-menu lg:hidden">
+  <button id="closeMobileMenu" type="button" class="sr-btn sr-icon-btn sr-only focus:not-sr-only focus:absolute focus:top-[calc(84px+env(safe-area-inset-top))] focus:end-6" aria-label="Close">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+    <a class="sr-menu-i" style="--i:0" aria-current="page" href="/resumes">سيرتي الذاتية</a>
+  <a href="/#features" class="sr-menu-i" style="--i:1">المميزات</a>
+  <a href="/#how-it-works" class="sr-menu-i" style="--i:2">كيف يعمل</a>
+  <a href="/#templates" class="sr-menu-i" style="--i:3">القوالب</a>
+  <div class="sr-menu-i sr-menu-row" style="--i:4">
+    <button type="button" class="sr-btn sr-icon-btn" data-sr-theme-toggle aria-pressed="false" aria-label="تبديل المظهر" title="تبديل المظهر">
+      <svg class="sr-i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      <svg class="sr-i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+      <a class="sr-btn sr-credit-chip max-w-full" href="/profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pointer-events-none"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span class="truncate font-normal">rust-cv-ar@example.test</span>
+</a>      <form class="contents" action="/auth/logout" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="delete" autocomplete="off" /><input type="hidden" [..] autocomplete="off" />
+        <button type="submit" class="sr-btn sr-ghost">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pointer-events-none"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg><span>تسجيل الخروج</span>
+        </button>
+</form>    <a href="/resumes/new" class="sr-btn sr-primary w-full">ابنِ سيرتك الآن</a>
+  </div>
+</div>
+
+
+    <main id="main" class="sr-app relative">
+      <div dir="rtl" class="sr-page relative overflow-clip leading-relaxed text-mist" style="animation-name: sr-riseUp">
+  <div class="relative mx-auto max-w-[1040px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-10">
+    <header class="flex flex-col items-center text-center gap-5">
+      <span class="sr-badge sr-fade" style="--sr-fd: 0s"><span class="sr-dot w-2 h-2 rounded-full bg-primary ms-1.5"></span>منشئ السيرة الذاتية</span>
+      <h1 class="m-0 font-semibold" style="font-size: clamp(32px, 4.6vw, 56px); line-height: 1.15; letter-spacing: -0.02em">
+        <span class="sr-w" style="--i: 0">إنشاء </span><span class="sr-w" style="--i: 1">سيرة </span><span class="sr-w" style="--i: 2">ذاتية </span><span class="sr-w text-primary" style="--i: 3">جديدة </span>
+      </h1>
+      <p class="sr-fade m-0 text-[17px] sm:text-[19px] font-light max-w-[60ch] text-mist/70" style="--sr-fd: .5s">ابدأ ببناء سيرتك الذاتية الاحترافية بملء المعلومات الأساسية أدناه. سنقوم بتوجيهك خلال العملية خطوة بخطوة.</p>
+      <div class="w-full max-w-2xl text-start"></div>
+    </header>
+
+    <!-- Form Container: no transform here, so the form's fixed-position modals stay pinned to the viewport. -->
+    <div class="mx-auto w-full max-w-4xl">
+      <div id="resume-form-root" dir="rtl" data-billing-enabled="false">
+        <!-- React component will render here -->
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/vite-rust-record/assets/resume_form-yyvVvo7P.js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/client-B8Bomqhq.js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/sentry-BnpDpU9t.js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/index-DD_ENuGX.js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/preload-helper-DehtUuqR.js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/i18n-BHSDlDLf.js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/posthog-CmEuYhPp.js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/useTranslation-GJcqqlpD.js" as="script" crossorigin="anonymous">
+<script>
+  // Pass resume data to JavaScript
+    // For existing resumes (including drafts), pass the resume data
+    window.resumeData = {"id":3000000101,"complete_name":"Sara \u003cDev\u003e \u0026 Co","email":"sara@example.test","phone_number":"+966 50 000 0000","city":"Riyadh","country":"Saudi Arabia","professional_summary":"Builds \"fast\" Rails \u0026 Rust apps.\nLine two\u2028","professional_summary_english":"Builds \"fast\" Rails \u0026 Rust apps.\nLine two\u2028","is_draft":false,"draft_data":null};
+    // Sent back as base_updated_at on save_draft so a stale tab gets 409.
+    window.resumeData.updated_at = "[..]";
+
+    // Add association data if it exists
+      window.resumeData.work_experience = [{"id":3000001001,"resume_id":3000000101,"company":"Acme \u0026 Sons","position":"Lead","start_date":"2022-03","end_date":null,"arabic_description":null,"english_description":null,"ats_keywords":["rails","\u003crust\u003e \u0026 co",{"z":[2,true],"a":null},"é/"],"created_at":"[..]","updated_at":"[..]","job_title":"Lead \u003cEngineer\u003e","responsibilities":"Led the team.\nShipped \"v2\".","is_current":true},{"id":3000001002,"resume_id":3000000101,"company":"Initech","position":null,"start_date":"2019-01","end_date":"2022-02","arabic_description":null,"english_description":"Wrote software.","ats_keywords":null,"created_at":"[..]","updated_at":"[..]","job_title":"Engineer","responsibilities":null,"is_current":false}];
+      window.resumeData.skills = [{"id":3000002001,"resume_id":3000000101,"name":null,"level":null,"category":"Technical","created_at":"[..]","updated_at":"[..]","skill_names":["Ruby","Rust","\u003cSQL\u003e"]},{"id":3000002002,"resume_id":3000000101,"name":"Leadership","level":"expert","category":"Soft","created_at":"[..]","updated_at":"[..]","skill_names":null}];
+      window.resumeData.education = [{"id":3000003001,"resume_id":3000000101,"degree":"BSc Computer Science","institution":"KSU","start_date":"2014-09","end_date":"2018-06","gpa":"4.5/5","is_current":false,"created_at":"[..]","updated_at":"[..]"}];
+      window.resumeData.certifications = [{"id":3000004001,"resume_id":3000000101,"name":"AWS SA","organization":"Amazon","date":"2023-04","created_at":"[..]","updated_at":"[..]"}];
+      window.resumeData.languages = [{"id":3000005001,"resume_id":3000000101,"language":"Arabic","proficiency":"Native","created_at":"[..]","updated_at":"[..]"},{"id":3000005002,"resume_id":3000000101,"language":"English","proficiency":"Fluent","created_at":"[..]","updated_at":"[..]"}];
+</script>
+
+    </main>
+    <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6">
+  <footer class="sr-foot">
+  <div class="sr-foot-in">
+    <a href="/" class="sr-brand">
+      <span class="sr-brand-mark"><svg width="26" height="26" viewBox="15 22 170 170" aria-hidden="true" class="">
+  <path class="seg" pathLength="100" d="M164 84 V98 Q164 112 151 112 Q138 112 138 98 V74" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="seg s2" pathLength="100" d="M138 98 Q138 112 125 112 Q112 112 112 98 V62" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="seg s3" pathLength="100" d="M112 98 C112 142 98 168 72 168 C47 168 34 150 36 124" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="spark" d="M164 37 L167.5 48.5 L179 52 L167.5 55.5 L164 67 L160.5 55.5 L149 52 L160.5 48.5 Z" style="fill: var(--sr-gold)"></path>
+</svg>
+</span>
+      <span>سيرة</span>
+    </a>
+    <nav aria-label="الشروط والأحكام" class="sr-foot-links">
+      <a href="/cv-templates">قوالب السيرة</a>
+      <a href="/jobs">الوظائف حسب المدينة</a>
+      <a href="/terms">الشروط والأحكام</a>
+      <a href="/privacy">سياسة الخصوصية</a>
+      <a href="mailto:nasser@cvcrft.com">تواصل معنا</a>
+      <button type="button"
+        onclick="document.cookie='analytics_consent=; path=/; max-age=0'; location.reload();"
+        class="btn-plain bg-transparent border-0 shadow-none p-0 font-normal underline-offset-2 hover:underline hover:text-primary-soft transition-colors cursor-pointer">
+  إعدادات ملفات تعريف الارتباط
+</button>
+
+    </nav>
+    <p class="sr-copy">© 2026 سيرة. جميع الحقوق محفوظة</p>
+  </div>
+</footer>
+
+</div>
+
+    
+    <!-- Global hover/touch lift for native buttons and anchor-buttons (.js-hover-active is styled in the stylesheet) -->
+    <script>
+      (function () {
+        // Apply active class on hover/focus/touch for buttons and anchors that act like buttons.
+        // This is intentionally non-invasive: it only adds/removes a class that triggers
+        // an animation defined in the style above.
+        const selector = 'button, a[role="button"], a.button, a.btn, a[class*="button"], a[class*="btn"]';
+
+        function activate(el) {
+          el.classList.add('js-hover-active');
+        }
+
+        function deactivate(el) {
+          el.classList.remove('js-hover-active');
+        }
+
+        function addListeners(el) {
+          if (el.__hoverable_bound) return;
+          el.__hoverable_bound = true;
+          // A tap fires mouseenter and focus too, and neither ends until the next tap,
+          // so the lift stuck on phones. Mouse hover only on a real pointer; focus only from the keyboard.
+          if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+            el.addEventListener('mouseenter', () => activate(el), { passive: true });
+            el.addEventListener('mouseleave', () => deactivate(el), { passive: true });
+          }
+          el.addEventListener('focus', () => { if (el.matches(':focus-visible')) activate(el); }, { passive: true });
+          el.addEventListener('blur', () => deactivate(el), { passive: true });
+
+          // Touch behavior: activate on touchstart and remove shortly after touchend
+          let touchTimer = null;
+          el.addEventListener('touchstart', (ev) => {
+            activate(el);
+            if (touchTimer) clearTimeout(touchTimer);
+          }, { passive: true });
+          el.addEventListener('touchend', (ev) => {
+            if (touchTimer) clearTimeout(touchTimer);
+            touchTimer = setTimeout(() => deactivate(el), 300);
+          }, { passive: true });
+        }
+
+        function scan() {
+          document.querySelectorAll(selector).forEach(addListeners);
+        }
+
+        // Run on load and after DOM changes (simple mutation observer)
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', scan);
+        } else {
+          scan();
+        }
+
+        const observer = new MutationObserver((mutations) => {
+          // quick scan when new nodes are added
+          for (const m of mutations) {
+            if (m.addedNodes && m.addedNodes.length) {
+              scan();
+              break;
+            }
+          }
+        });
+
+        observer.observe(document.documentElement || document.body, { childList: true, subtree: true });
+      })();
+    </script>
+
+    <!-- Global button loading animation -->
+    <script>
+      // Global button loading animation
+      (function() {
+        // Reset buttons on page load
+        function resetButtons() {
+          document.querySelectorAll('.btn-loading').forEach(btn => {
+            btn.disabled = false;
+            btn.classList.remove('opacity-75', 'cursor-wait');
+            const icon = btn.querySelector('.btn-icon');
+            const spinner = btn.querySelector('.btn-spinner');
+            const text = btn.querySelector('.btn-text');
+            if (icon) icon.classList.remove('hidden');
+            if (spinner) spinner.classList.add('hidden');
+            if (text && btn.dataset.originalText) text.textContent = btn.dataset.originalText;
+          });
+        }
+
+        // Store original text and reset on load
+        document.addEventListener('DOMContentLoaded', () => {
+          document.querySelectorAll('.btn-loading').forEach(btn => {
+            const text = btn.querySelector('.btn-text');
+            if (text) btn.dataset.originalText = text.textContent;
+          });
+          resetButtons();
+        });
+
+        // Reset on pageshow (back/forward)
+        window.addEventListener('pageshow', resetButtons);
+
+        document.addEventListener('click', (e) => {
+          const btn = e.target.closest('.btn-loading');
+          if (!btn) return;
+          
+          const form = btn.closest('form');
+          if (form && !form.checkValidity()) return;
+          
+          // Show loading state after a tiny delay to let form submit
+          setTimeout(() => {
+            btn.classList.add('opacity-75', 'cursor-wait');
+            
+            const icon = btn.querySelector('.btn-icon');
+            const spinner = btn.querySelector('.btn-spinner');
+            const text = btn.querySelector('.btn-text');
+            const loadingText = btn.dataset.loadingText;
+            
+            if (icon) icon.classList.add('hidden');
+            if (spinner) spinner.classList.remove('hidden');
+            if (text && loadingText) text.textContent = loadingText;
+          }, 0);
+        });
+      })();
+
+      // Loading animation for js-loading-btn links
+      (function() {
+        function resetLoadingBtns() {
+          document.querySelectorAll('.js-loading-btn').forEach(btn => {
+            const content = btn.querySelector('.js-btn-content');
+            const spinner = btn.querySelector('.js-btn-spinner');
+            if (content) {
+              content.style.display = '';
+              content.classList.remove('hidden');
+            }
+            if (spinner) {
+              spinner.style.display = 'none';
+              spinner.classList.add('hidden');
+            }
+            btn.classList.remove('pointer-events-none', 'opacity-80');
+            btn.style.pointerEvents = '';
+            btn.style.opacity = '';
+          });
+        }
+
+        // Reset immediately when script runs
+        resetLoadingBtns();
+        
+        // Also reset on page load, back/forward, and Turbo events
+        window.addEventListener('pageshow', function(event) {
+          // Always reset on pageshow, especially for bfcache
+          resetLoadingBtns();
+        });
+        window.addEventListener('load', resetLoadingBtns);
+        document.addEventListener('DOMContentLoaded', resetLoadingBtns);
+        document.addEventListener('turbo:load', resetLoadingBtns);
+        document.addEventListener('turbo:render', resetLoadingBtns);
+        
+        // Also reset after a short delay to catch any edge cases
+        setTimeout(resetLoadingBtns, 100);
+        setTimeout(resetLoadingBtns, 500);
+
+        document.addEventListener('click', (e) => {
+          const btn = e.target.closest('.js-loading-btn');
+          if (!btn) return;
+
+          const content = btn.querySelector('.js-btn-content');
+          const spinner = btn.querySelector('.js-btn-spinner');
+          
+          if (content && spinner) {
+            content.style.display = 'none';
+            spinner.style.display = '';
+            spinner.classList.remove('hidden');
+            btn.style.pointerEvents = 'none';
+            btn.style.opacity = '0.8';
+          }
+        });
+      })();
+    </script>
+    
+    <script>
+  (function () {
+    if (window.Seera && window.Seera.ready) return;
+
+    var d = document;
+    var root = d.documentElement;
+    var KEY = 'seera-theme';
+    var ACTIVE = '[aria-current]:not([aria-current="false"]), [aria-selected="true"], .is-on';
+    var FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    var hasIO = 'IntersectionObserver' in window;
+    var raf = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : function (fn) { return setTimeout(fn, 16); };
+
+    function media(q) { return window.matchMedia ? window.matchMedia(q) : { matches: false }; }
+    var RM = media('(prefers-reduced-motion: reduce)');
+    var FINE = media('(hover: hover) and (pointer: fine)');
+    var DARK = media('(prefers-color-scheme: dark)');
+    var WIDE = media('(min-width: 1024px)');
+    function onMedia(m, fn) { if (m.addEventListener) m.addEventListener('change', fn); else if (m.addListener) m.addListener(fn); }
+    function reduced() { return !!RM.matches; }
+    function each(list, fn) { Array.prototype.forEach.call(list || [], fn); }
+    function all(sel, el) { return (el || d).querySelectorAll(sel); }
+    // Elements in `scope` (and scope itself) matching `sel`.
+    function within(scope, sel) {
+      var out = [];
+      if (scope.nodeType !== 1 && scope !== d) return out;
+      if (scope !== d && scope.matches && scope.matches(sel)) out.push(scope);
+      each(scope.querySelectorAll(sel), function (el) { out.push(el); });
+      return out;
+    }
+    function store(k, v) {
+      try {
+        if (v === undefined) return localStorage.getItem(k);
+        localStorage.setItem(k, v);
+      } catch (e) { return null; }
+      return v;
+    }
+
+    // iOS Safari only applies :active while a touch listener is on the page.
+    d.addEventListener('touchstart', function () {}, { passive: true });
+    root.classList.add('sr-js');
+
+    /* ---------- Theme ---------- */
+    function applyTheme(t) {
+      root.setAttribute('data-theme', t);
+      root.classList.toggle('dark', t === 'dark');
+      each(all('meta[name="theme-color"]'), function (m) { m.setAttribute('content', t === 'dark' ? '#050a07' : '#ffffff'); });
+      syncToggles();
+    }
+    function currentTheme() { return root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
+    function syncToggles() {
+      var on = currentTheme() === 'dark' ? 'true' : 'false';
+      each(all('[data-sr-theme-toggle]'), function (b) { b.setAttribute('aria-pressed', on); });
+    }
+    function setTheme(t) {
+      if (t !== 'light' && t !== 'dark') return;
+      store(KEY, t);
+      applyTheme(t);
+    }
+    // With no saved choice, follow the OS as it changes.
+    onMedia(DARK, function (e) {
+      var saved = store(KEY);
+      if (saved !== 'light' && saved !== 'dark' && root.hasAttribute('data-theme')) applyTheme(e.matches ? 'dark' : 'light');
+    });
+    syncToggles();
+
+    /* ---------- Nav pill ---------- */
+    function initNav() {
+      var nav = d.getElementById('sr-nav');
+      if (!nav || nav.dataset.srBound) return;
+      nav.dataset.srBound = '1';
+      var s = d.getElementById('sr-nav-sentinel');
+      if (!s) {
+        s = d.createElement('div');
+        s.id = 'sr-nav-sentinel';
+        s.setAttribute('aria-hidden', 'true');
+        d.body.insertBefore(s, d.body.firstChild);
+      }
+      if (!hasIO) return;
+      new IntersectionObserver(function (entries) {
+        nav.classList.toggle('is-pill', !entries[entries.length - 1].isIntersecting);
+      }).observe(s);
+    }
+
+    /* ---------- Phone menu ---------- */
+    function initMenu() {
+      var menu = d.getElementById('mobile-menu');
+      var openBtn = d.getElementById('mobileMenuBtn');
+      var closeBtn = d.getElementById('closeMobileMenu');
+      if (!menu || !openBtn || menu.dataset.bound) return;
+      menu.dataset.bound = 'true';
+      function isOpen() { return d.body.classList.contains('menu-open'); }
+      function set(open, refocus) {
+        var was = isOpen();
+        d.body.classList.toggle('menu-open', open);
+        openBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        d.body.style.overflow = open ? 'hidden' : '';
+        if (was && !open && refocus) openBtn.focus();
+      }
+      openBtn.addEventListener('click', function () { set(!isOpen()); });
+      if (closeBtn) closeBtn.addEventListener('click', function () { set(false, true); });
+      menu.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('a')) set(false); });
+      d.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isOpen()) set(false, true); });
+      onMedia(WIDE, function (e) { if (e.matches) set(false); });
+    }
+
+    /* ---------- Reveal, counters, bars, rings ---------- */
+    var cssTimeline = !!(window.CSS && CSS.supports && CSS.supports('animation-timeline: view()'));
+    if (!cssTimeline && hasIO) root.classList.add('sr-io');
+    var revealIO = hasIO ? new IntersectionObserver(function (entries, o) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add('is-in'); o.unobserve(e.target); }
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 }) : null;
+    var runIO = hasIO ? new IntersectionObserver(function (entries, o) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { o.unobserve(e.target); run(e.target); }
+      });
+    }, { rootMargin: '0px 0px -6% 0px', threshold: 0 }) : null;
+
+    function run(el) {
+      if (el.classList.contains('sr-bar')) { el.classList.add('is-in'); return; }
+      if (el.hasAttribute('data-sr-ring')) { ring(el); return; }
+      if (el.hasAttribute('data-sr-count')) count(el);
+    }
+    function ring(el) {
+      var v = Math.max(0, Math.min(100, parseFloat(el.getAttribute('data-sr-ring')) || 0));
+      var len = parseFloat(el.getAttribute('pathLength'));
+      if (!len) {
+        try { len = el.getTotalLength(); } catch (e) { len = 440; }
+      }
+      el.style.strokeDasharray = len;
+      if (reduced()) el.style.transition = 'none';
+      el.style.strokeDashoffset = len - len * (v / 100);
+    }
+    // Counts 0 → data-sr-count. The server already rendered the final text,
+    // so without JS (and under reduced motion) the real number stays.
+    function count(el) {
+      var target = el.getAttribute('data-sr-count');
+      var to = parseFloat(target);
+      if (isNaN(to) || reduced() || el.__srCounting) return;
+      var orig = el.__srText || (el.__srText = el.textContent);
+      var m = orig.match(/[0-9٠-٩][0-9٠-٩,.٫٬]*/);
+      if (!m) return;
+      var pre = orig.slice(0, m.index);
+      var post = orig.slice(m.index + m[0].length);
+      var arabic = /[٠-٩]/.test(m[0]);
+      var group = /[,٬]/.test(m[0]);
+      var decs = (String(target).split('.')[1] || '').length;
+      function fmt(n) {
+        try {
+          return n.toLocaleString(arabic ? 'ar-SA' : 'en-US', { minimumFractionDigits: decs, maximumFractionDigits: decs, useGrouping: group });
+        } catch (e) { return n.toFixed(decs); }
+      }
+      var t0 = null;
+      el.__srCounting = true;
+      el.textContent = pre + fmt(0) + post;
+      function step(t) {
+        if (t0 === null) t0 = t;
+        var p = Math.min(1, (t - t0) / 1500);
+        var v = to * (1 - Math.pow(1 - p, 3));
+        if (p < 1) {
+          el.textContent = pre + fmt(decs ? v : Math.round(v)) + post;
+          raf(step);
+        } else {
+          el.textContent = orig;
+          el.__srCounting = false;
+        }
+      }
+      raf(step);
+    }
+
+    /* ---------- Tabs ---------- */
+    function tabs(el) {
+      if (!el) return;
+      if (el.__srPlace) { el.__srPlace(true); return; }
+      var hl = null;
+      each(el.children, function (c) { if (c.classList.contains('sr-tabs-hl')) hl = c; });
+      if (!hl) {
+        hl = d.createElement('span');
+        hl.className = 'sr-tabs-hl';
+        hl.setAttribute('aria-hidden', 'true');
+        el.insertBefore(hl, el.firstChild);
+      }
+      var shown = null;
+      function items() {
+        var out = [];
+        each(el.querySelectorAll('a, button, [role="tab"]'), function (it) {
+          if (it.closest('.sr-tabs') === el) out.push(it);
+        });
+        return out;
+      }
+      function active() {
+        var list = items();
+        for (var i = 0; i < list.length; i++) if (list[i].matches(ACTIVE)) return list[i];
+        return null;
+      }
+      function placeOn(a, instant) {
+        if (!a || !a.offsetWidth) { hl.style.opacity = '0'; return; }
+        if (instant || reduced()) hl.style.transition = 'none';
+        hl.style.opacity = '';
+        hl.style.width = a.offsetWidth + 'px';
+        hl.style.height = a.offsetHeight + 'px';
+        hl.style.transform = 'translate(' + a.offsetLeft + 'px, ' + a.offsetTop + 'px)';
+        if (instant || reduced()) { void hl.offsetWidth; hl.style.transition = ''; }
+        if (shown && shown !== a && el.scrollWidth > el.clientWidth && a.scrollIntoView) {
+          a.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+        }
+        shown = a;
+      }
+      var queued = false;
+      function place(instant) {
+        if (queued && !instant) return;
+        queued = true;
+        raf(function () { queued = false; placeOn(active(), instant || !shown); });
+      }
+      el.__srPlace = place;
+      place(true);
+      // A server link moves the highlight at once, before the next page loads.
+      el.addEventListener('click', function (e) {
+        var a = e.target.closest && e.target.closest('a');
+        if (!a || a.closest('.sr-tabs') !== el || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        placeOn(a, false);
+      });
+      if (window.MutationObserver) {
+        new MutationObserver(function () { place(false); }).observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-current', 'aria-selected', 'class'] });
+      }
+      if (window.ResizeObserver) new ResizeObserver(function () { place(true); }).observe(el);
+      if (d.fonts && d.fonts.ready) d.fonts.ready.then(function () { place(true); });
+    }
+
+    /* ---------- Side panels ---------- */
+    var scrim = null;
+    var panel = null;
+    var lastFocus = null;
+    function ensureScrim() {
+      if (scrim) return scrim;
+      scrim = d.createElement('div');
+      scrim.className = 'sr-scrim';
+      scrim.setAttribute('aria-hidden', 'true');
+      scrim.addEventListener('click', function () { closePanel(); });
+      d.body.appendChild(scrim);
+      return scrim;
+    }
+    function openPanel(id) {
+      var el = typeof id === 'string' ? d.getElementById(id) : id;
+      if (!el) return;
+      if (panel && panel !== el) closePanel(true);
+      if (panel !== el) lastFocus = d.activeElement;
+      panel = el;
+      each(el.children, function (c, i) { if (!c.style.getPropertyValue('--i')) c.style.setProperty('--i', i); });
+      el.removeAttribute('inert');
+      el.setAttribute('aria-hidden', 'false');
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      ensureScrim();
+      root.classList.add('sr-locked');
+      raf(function () {
+        el.classList.add('is-open');
+        scrim.classList.add('is-open');
+        each(all('.sr-tabs', el), tabs);
+        var f = el.querySelector('[data-sr-panel-close]') || el.querySelector(FOCUSABLE) || el;
+        try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); }
+      });
+    }
+    function closePanel(keepFocus) {
+      if (!panel) return;
+      var el = panel;
+      panel = null;
+      el.classList.remove('is-open');
+      el.setAttribute('aria-hidden', 'true');
+      el.setAttribute('inert', '');
+      if (scrim) scrim.classList.remove('is-open');
+      root.classList.remove('sr-locked');
+      if (!keepFocus && lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+    d.addEventListener('keydown', function (e) {
+      if (!panel) return;
+      if (e.key === 'Escape') { closePanel(); return; }
+      if (e.key !== 'Tab') return;
+      var f = Array.prototype.filter.call(panel.querySelectorAll(FOCUSABLE), function (x) { return x.offsetWidth || x.offsetHeight; });
+      if (!f.length) { e.preventDefault(); return; }
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && (d.activeElement === first || d.activeElement === panel)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && d.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+
+    /* ---------- FAQ ---------- */
+    var nativeFaq = !!(window.CSS && CSS.supports && CSS.supports('interpolate-size', 'allow-keywords') && CSS.supports('selector(::details-content)'));
+    function faq(scope) {
+      each(within(scope || d, '.sr-faq details'), function (det) {
+        if (det.__srFaq) return;
+        det.__srFaq = true;
+        var sum = det.querySelector('summary');
+        var body = det.querySelector('.sr-faq-a');
+        if (nativeFaq || !sum || !body || !body.animate) return;
+        var ease = 'cubic-bezier(.32,.72,0,1)';
+        sum.addEventListener('click', function (e) {
+          if (reduced()) return;
+          e.preventDefault();
+          if (det.__srAnim) det.__srAnim.cancel();
+          var anim;
+          if (!det.open) {
+            det.open = true;
+            anim = body.animate([{ height: '0px', opacity: 0 }, { height: body.offsetHeight + 'px', opacity: 1 }], { duration: 600, easing: ease });
+            anim.onfinish = function () { det.__srAnim = null; };
+          } else {
+            anim = body.animate([{ height: body.offsetHeight + 'px', opacity: 1 }, { height: '0px', opacity: 0 }], { duration: 450, easing: ease });
+            anim.onfinish = function () { det.open = false; det.__srAnim = null; };
+          }
+          det.__srAnim = anim;
+        });
+      });
+    }
+
+    /* ---------- Follow pill ---------- */
+    var follow = null, fx = 0, fy = 0, tx = 0, ty = 0, fOn = false, fRaf = 0;
+    function loop() {
+      fx += (tx - fx) * 0.2;
+      fy += (ty - fy) * 0.2;
+      follow.style.transform = 'translate(' + fx + 'px, ' + fy + 'px) translate(-50%, -50%) scale(.6)';
+      fRaf = (fOn || Math.abs(tx - fx) > 0.5 || Math.abs(ty - fy) > 0.5) ? raf(loop) : 0;
+    }
+    d.addEventListener('pointermove', function (e) {
+      if (!FINE.matches || reduced()) return;
+      var card = e.target.closest ? e.target.closest('[data-sr-follow]') : null;
+      if (!card && !fOn) return;
+      if (!follow) {
+        follow = d.createElement('div');
+        follow.className = 'sr-follow';
+        follow.setAttribute('aria-hidden', 'true');
+        d.body.appendChild(follow);
+      }
+      tx = e.clientX; ty = e.clientY;
+      var on = !!card;
+      if (on !== fOn) {
+        fOn = on;
+        if (on) { follow.textContent = card.getAttribute('data-sr-follow'); if (!fRaf) { fx = tx; fy = ty; } }
+        follow.classList.toggle('is-on', on);
+      }
+      if (!fRaf) fRaf = raf(loop);
+    }, { passive: true });
+
+    /* ---------- Delegated clicks ---------- */
+    d.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t.closest) return;
+      if (t.closest('[data-sr-theme-toggle]')) { setTheme(currentTheme() === 'dark' ? 'light' : 'dark'); return; }
+      var closer = t.closest('[data-sr-panel-close]');
+      if (closer) { e.preventDefault(); closePanel(); return; }
+      var opener = t.closest('[data-sr-panel]');
+      if (opener) { e.preventDefault(); openPanel(opener.getAttribute('data-sr-panel')); }
+    });
+
+    /* ---------- Scan ---------- */
+    function scan(scope) {
+      scope = scope || d;
+      each(within(scope, '.sr-rv, .sr-reveal, .sr-mask'), function (el) {
+        if (el.__srRv) return;
+        el.__srRv = true;
+        var timeline = cssTimeline && !el.classList.contains('sr-rv');
+        if (timeline) return;
+        if (revealIO) revealIO.observe(el); else el.classList.add('is-in');
+      });
+      each(within(scope, '[data-sr-count], .sr-bar, [data-sr-ring]'), function (el) {
+        if (el.__srRun) return;
+        el.__srRun = true;
+        if (runIO) runIO.observe(el); else run(el);
+      });
+      each(within(scope, '.sr-tabs'), tabs);
+      faq(scope);
+      each(within(scope, '.sr-side:not(.is-open)'), function (el) { if (!el.hasAttribute('inert')) el.setAttribute('inert', ''); });
+      if (scope !== d && within(scope, '[data-sr-theme-toggle]').length) syncToggles();
+    }
+
+    var pending = [];
+    var timer = null;
+    if (window.MutationObserver) {
+      new MutationObserver(function (records) {
+        records.forEach(function (r) {
+          each(r.addedNodes, function (n) { if (n.nodeType === 1) pending.push(n); });
+        });
+        if (!pending.length || timer) return;
+        timer = setTimeout(function () {
+          var list = pending;
+          pending = [];
+          timer = null;
+          list.forEach(function (n) { if (n.isConnected) scan(n); });
+        }, 60);
+      }).observe(d.body || root, { childList: true, subtree: true });
+    }
+
+    function start() {
+      initNav();
+      initMenu();
+      scan(d);
+    }
+    if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', start); else start();
+
+    window.Seera = {
+      ready: true,
+      setTheme: setTheme,
+      scan: scan,
+      count: count,
+      tabs: tabs,
+      openPanel: openPanel,
+      closePanel: function () { closePanel(); },
+      faq: faq
+    };
+  })();
+</script>
+
+  </body>
+</html>

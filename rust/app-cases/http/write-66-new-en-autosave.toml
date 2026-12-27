@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/resumes/3000000502/save_draft"
+body = "complete_name=Rust+CV+English&email=rust-cv-en%40example.test&phone_number=%2B966+50+%3C1%3E&city=Jeddah&country=Saudi+Arabia&professional_summary=%D9%85%D9%84%D8%AE%D8%B5+%D8%A7%D9%84%D9%85%D8%B3%D9%88%D8%AF%D8%A9&professional_summary_english=&education=%5B%7B%22degree%22%3A%22BSc%22%2C%22institution%22%3A%22KAU+%26+Co%22%7D%5D&work_experience=%5B%5D&skills=%5B%5D&certifications=%5B%5D&languages=%5B%5D&current_step=3&saved_at=2026-12-12T10%3A00%3A00.000Z"
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=P%2Fmt6RppToEtVxH5Z55IcnnaYtBKAeXn3Pyf%2BWK9QEc6dhxM0awotO3KD13xPaJ7WGFsLGrXtLc1VnT4aWz5MhGRN1fnT0URQDXdaQU9szDfHmcXp8KCDoQpnmOfo4ML%2B94baGgPRzHs%2BN8BAkJ8rQui1xjycMEWDCMV1wM0EGKf6gse9OtEozuQqnbasGY7pHSlqzu5nRFv0G3n4RSVjeHYyvvppU%2BqRftSjwFzVzSswWzNcAtEPQfpidIJ9ZlLdbJYzF8fY8KhLIAj9GZaJ37Qn0dJdX0FTXIeF5TMaPWAs0K%2B--LXr6kT2W25w9HCOF--NDSDhNJZqOk96vbPriAelQ%3D%3D"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "locale=en; path=/; expires=[..]; httponly; samesite=lax; secure, [..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/my-jobs/setup"
+body = "authenticity_token=MAmEXHQhjxBnte1QIdOncnlkEXvk1kUtSeKC83Bv3AhMSS0NqjqV931zBYhu52oi4C8jMHFjGNYF9hwls0DFqA&_method=patch&profile%5Bnationality%5D=Saudi&profile%5Bvisa_status%5D=saudi_citizen&profile%5Bnotice_period%5D=one_month&profile%5Bexpected_salary_sar%5D=25000&profile%5Bphone%5D=0501234567&profile%5Blinkedin_url%5D=https%3A%2F%2Fwww.linkedin.com%2Fin%2Frust-cw&consent=1&button="
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=n4A3CHumPzR0edHFLYNcfqpx3hjnQt6mTDLyfqdH9RYtZv260jHiI3CdbSA3fZ2mkqNttumOCxhwXTb%2B9nsNh9Udm%2F0fW3tXGiMrtdtsqsjHUFYLx%2FMXbtevIrbXQrS0bvxFASYYO%2BHQg6z9SHy6Ah0Zu3cu%2F9Eie8xc4lhsVhfYTTV0zGE6Tzliixl7yWlVVpQI2eVOTM64HAUCrSQiE3uDS6JA4sOC%2FJb6rP5PAdWBMP6pxVwfquvHC33DlHEbJQGt0WwIuwwNDAdXi6KirZlCdj%2FkJjNOJCXRttgDknwmNJG1AlCpLyN8zxCiELsL888FHy3sXbWN2pF7zDcjdwyPQdqi082Ia3MWtV17pmsTVqIioRI60ilwcVnLB6IL%2F5CS8oGoXC%2F6hX7ETjXoDk3XxpA%3D--symSMcAhttB4b8kp--upkxTPYUY0dveQ801MQiFg%3D%3D; locale=en"
+
+[response]
+status = 302
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+location = "https://127.0.0.1:[..]/my-jobs"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

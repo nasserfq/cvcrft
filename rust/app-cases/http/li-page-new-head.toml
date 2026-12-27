@@ -1,0 +1,29 @@
+[request]
+method = "HEAD"
+path = "/linkedin-import"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "_cvcraft_session=qTiEgOtSoJGIQyzQzFXKMTiaFlofIUMFfTR09%2BEUop6AUMhzgUYKfSdLSf5xlOPaYe5FYTkC3d6pzyotxanVbclyfSSOnPG9krL%2FDNo1%2F8T%2B6fOa2IsJZX8hcmLB%2FoB6TdylAbdVWq30Oe%2BkAP7dJKbFZxzfQLsgoglX%2FVxfJABTZXDypqtE8nyTyc67ESytqpvnSGfvQay%2BFXMjwfUdTMNh7%2FeRO5cjnaeR10ulAaA46bdF1br0gdQQI7XvG9UMICOuhkGmpinbJAn0Zrmyhn7aMzVGfMcoG%2F1VfYW%2Bvpt8EpzPvSEEx7MX3Ez4wItl64OPk3ei2eOTtRnpxwUd3rp5oQhc%2Fq1fEvj91FFXd2igEXCoj6UD7EzZUrJUH40pdlHZ1ouAnWFEVs0Zz8yeLTCfBwU%3D--VHwpAvT9YLBOHUJg--BtVQpoknvct9yt4U3%2Fm41Q%3D%3D; locale=ar"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+etag = "[..]"
+link = "</assets/application[..]>; rel=preload; as=style; nopush"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

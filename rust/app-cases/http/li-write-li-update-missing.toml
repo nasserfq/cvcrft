@@ -1,0 +1,21 @@
+[request]
+method = "PATCH"
+path = "/linkedin-import/3000040006"
+body = '{"parsed_data":{}}'
+
+[request.headers]
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=UHTCXLPM%2F9sq%2BO0f9vRCLpeDq0%2FvbVBZ5%2BEkqZVTzUECm7G3RGoTcBI1909aP7UpQz4qblMMtuaMwJv1VXQTI3GxltaA8DyEJXk7RtFtunfz32gdcL0Ds1jyxZ1ekAt3%2BZeQbQviQcRKcWQtf22%2FJ0MUxcqKwZG3WCQrQZsg5HfXwB9WZDVfDpmOegHaSh%2FMYlkCZbAWeC8X6pYdAucM%2BI5kUhirWND6rrp%2F%2FP%2BXaK8aAFr5lhv8q6RnaVvYcjsdPJ82jh%2F7HRfZQFWxTJlSurUucZyEe0LPqFeqINjVminqzdJF2U0Aa7DtqiHFu6CY3XUCY5xphFbEFbaMA5xU%2Fy9BJDrdHSLfE%2Fe1SXTAJJFiqA87jN6KP9AC%2BtoPnI1Rjq4l3AtlI8dTXnhJ7NexTgsEmBU%3D--4X6V3l9NC0wTfatP--w4JIOo23vbJIM9dbgvLBPg%3D%3D; locale=ar"
+X-CSRF-Token = "MDekT-LxJ7WLNO4RNMuIx21uhoXpm0NrjryAUmliKxr2IVXnwHp53Lx4U1p-JbhP8wZtzR0JpMLcoNpsw9gQGQ"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

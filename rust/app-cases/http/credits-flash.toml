@@ -1,0 +1,29 @@
+[request]
+method = "GET"
+path = "/credits"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "locale=en; _cvcraft_session=kgB%2Bi18mCXfxnCeSS1gG%2BWebPT%2F5m2xS7DsWYnxqPDRHB0cRjyjOv%2B8p9h00DI2EaeYyPTVDbLkO7dr9ezqByfi2VbKxatNxWhCckJqeNn9qRRnxD%2BZHe4FJWbi3xoP75nakDcUQOL6r6p%2Fzs6QVImq4Wm44Ru1GqqVoWlaa5fgmznyTc2tDPS4ZGXb28PJSZURovoLlhXFNiXssYQWKpoBjbCejbpa0mmSpYx4Lj4cNBNxWBh0H4H7kd16G0E7kZ3Bcdx31W0MJKq%2BhFK3BAU5IJwRxrDkXJyL4UsuOdoqdenPUdPR4nbZ%2FiCfdVQDW6v0ki%2BY9Fz40WctzU3AGKiV2AnmQXUE7ZI3qEE7Ef%2BgmfqekLEKraFiL6x%2BOY7tZxDkWtpWIsMGVbo9oPwdB9eg5WO3GsucVGaKAhdgxq89G27%2FDjS2ZRbsjbvSVQByaJ7lC0QZKytwqxKFePRPUL4vSoPtA3qhAk7LLlyHFsvb8ol7xI7AjZw%3D%3D--ip%2F9G%2FvqFsIRt2KL--ExXt3STpTJiyPms2P4x6Ig%3D%3D"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+etag = "[..]"
+link = "</assets/application[..]>; rel=preload; as=style; nopush"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

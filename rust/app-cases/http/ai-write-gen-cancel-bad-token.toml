@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/cv_generations/3000020011/cancel"
+body = ""
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=tN9g8p48O2NhD8xu96eGXCSK%2BMC%2B8V1ElRb4typrYUV2bib0b%2By0wFPawc3%2B%2F0ltfperUjbXIzB10HdrWzYU0w6hB7yLARlFKM8f%2FjLhHmJgq57Yn9CVHDmYuILmewQoZmFH%2Fxmy7S7lFkT21ZKS9EYF0N4nYhxNJbF6SyHZvu53UFl8enEo70LVfk0oWggiiQpOXb6NdwpCdOdWTy6cOrji%2BlKiN%2Fdw5GhJOH32Mxf0OGGF82ORd11T7FN6VyPyjUJVQEJgv%2FmrtR9UiaLexoTdU2IfP1khpRK2aqYhdT2sw%2B%2Bzz9eK6CwBXhQ15ZJ3e8OdggX2k4xbso8cfRsWflSOu%2FwMzKYKfQZrJ4HBu0D7xz2DZ6AaPzv2XUNYA2JnzvSdVoDvSP5Ghpb%2BmXD0EX9Llyg%3D--DnVJWOxdz3qiXode--xn52uOvNNUL4W7yJWhhlHA%3D%3D; locale=ar"
+X-CSRF-Token = "M4IeI5Nao4XoY3OL7B4suJGJ7nEoL6ZLjGuFhCQ1GqcR3Y3NBNSkxzcjSypRv7y-vMw635ZGRzRT8ahpLOJxug"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/coach/chats/3000070016/message"
+body = '{"content":"Nobody"}'
+
+[request.headers]
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=ZS5XLBpAxKzE4XkgdTspFFSb2W7TVoiUB%2FdHEmLAL4wBStbRswdGucjOEMULCJn2xAQfk3HnlMPnAy6NZuCyEnSqCyGvEElNRdK02ZypUtVoqIRe2xQZPqvgbuv7kc65jc2nOftE%2FFrLXLn4mM%2FMK%2BE1qBnYoC1lpoB6pR%2FwrVMB8fBxcd5cNTw9mJH0ooNz6XvZORAI%2B6ThWxMo86IRs%2BXSnOqQoGsW4ScJM976Jookms1xGu7%2Fk9N5TLcjb98wR0X03j75gqp1niRqA1ZQmwEfIBT1hxGKpBkh67vFaYwTdglodRacGh8zD%2FcETX8AyWTeVXXCUIDq81AZ95QmMKVBgOH2vzNnBFprz5bhqLQqUHFVPCEWl1QQVg7iQKXiDD7mAjqFatfT78QquLVC3UT04Ns%3D--4RETLDWP0Mh2f5o1--ojANsz2vsB0tXd5nV1QfQw%3D%3D; locale=ar"
+X-CSRF-Token = "7_HY9d4l8IQErnMVC_-U1IXhW4rG_WVZDR-C6ntB5kTfnYM-W4sfLdLrvB8KsdwgL-cboWFAAuihEGg-Wx_WEA"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

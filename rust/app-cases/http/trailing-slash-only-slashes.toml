@@ -1,0 +1,13 @@
+[request]
+method = "GET"
+path = "///"
+
+[response]
+status = 301
+optional_headers = []
+
+[response.headers]
+content-type = "text/html"
+location = "/"
+vary = "Accept-Encoding"
+x-cache = "miss"

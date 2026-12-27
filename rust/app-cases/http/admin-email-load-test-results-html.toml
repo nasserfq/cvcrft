@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/admin/email_load_test/results"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Authorization = "Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="
+
+[response]
+status = 406
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

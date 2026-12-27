@@ -1,0 +1,18 @@
+[request]
+method = "PATCH"
+path = "/locale/en"
+
+[request.headers]
+Referer = "/jobs"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

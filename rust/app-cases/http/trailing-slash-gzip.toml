@@ -1,0 +1,16 @@
+[request]
+method = "GET"
+path = "/jobs/"
+
+[request.headers]
+Accept-Encoding = "gzip"
+
+[response]
+status = 301
+optional_headers = []
+
+[response.headers]
+content-type = "text/html"
+location = "/jobs"
+vary = "Accept-Encoding"
+x-cache = "miss"

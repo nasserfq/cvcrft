@@ -1,0 +1,13 @@
+[request]
+method = "HEAD"
+path = "/privacy/"
+
+[response]
+status = 301
+optional_headers = []
+
+[response.headers]
+content-type = "text/html"
+location = "/privacy"
+vary = "Accept-Encoding"
+x-cache = "miss"

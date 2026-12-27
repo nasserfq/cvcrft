@@ -1,0 +1,30 @@
+[request]
+method = "GET"
+path = "/profile"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "_cvcraft_session=RlHfoMHwDoKjEK6iCHiwVsjWKHJEAoLT46Iudv40rPRDaR1QCMeXU2%2FjrW2Co%2FhQVT2%2Fdv3u%2FkmFXp0DfmBNZnx7SYcPOluELVDDkRcUJGNZLw8nlYg07DVcwPg%2BIfw81zUDNE%2FgZDXIbTWoCc%2BmMaNakNsmPn2IOMBWhafZ95wHWSfbXKdcrCYDRa8DIC4D54OeFrynfQKbr%2F1ODGrg8eVoaan%2FHSgGJuvCSW8R8fsOiK65iYiJUKLrLixo1C3ztj12RdRW4yZ%2BXAilGSmCOOvacnmhhu0QUAecb6e6DFgVU6ry1JxzYnlCgzFQ7%2FTo1LKvQIoImXTZEVvyDr9IdHiABO7SvGWsaaL47nWnsdd25XYg4n7S2Bd20Uwb%2BUFKiM8zYASG%2FP2u7FbLTgWbUxquODo%3D--cICAbXKfhK9OVy1%2B--LO4in12uubZanbCfuHNXVw%3D%3D; locale=ar"
+User-Agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+etag = "[..]"
+link = "</assets/application[..]>; rel=preload; as=style; nopush"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

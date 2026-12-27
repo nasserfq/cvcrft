@@ -1,0 +1,389 @@
+{
+  "user": {
+    "id": 3000000431,
+    "email": "full@acct.rust.test",
+    "name": "سارة <أحمد> بن علي",
+    "locale": "ar",
+    "created_at": "[..] UTC",
+    "updated_at": "[..] UTC",
+    "summary_translations_count": 0,
+    "jobs_translations_count": 0,
+    "job_based_generations_count": 0,
+    "document_ai_count": 0,
+    "credit_balance": 0,
+    "privacy_accepted_at": null,
+    "privacy_policy_version": null
+  },
+  "resumes": [
+    {
+      "id": 3000110002,
+      "user_id": 3000000431,
+      "title": null,
+      "target_position": null,
+      "summary": null,
+      "ats_score": null,
+      "ats_keywords": null,
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "professional_summary": "Line one\nline \"two\" </script>",
+      "complete_name": "سارة & <Co>",
+      "email": "sara@example.test",
+      "phone_number": null,
+      "city": null,
+      "country": null,
+      "professional_summary_english": null,
+      "is_draft": false,
+      "draft_data": {},
+      "source": "manual",
+      "work_experiences": [
+        {
+          "id": 3000110011,
+          "resume_id": 3000110002,
+          "company": null,
+          "position": null,
+          "start_date": null,
+          "end_date": null,
+          "arabic_description": null,
+          "english_description": null,
+          "ats_keywords": null,
+          "created_at": "[..] UTC",
+          "updated_at": "[..] UTC",
+          "job_title": null,
+          "responsibilities": null,
+          "is_current": false
+        }
+      ],
+      "educations": [
+        {
+          "id": 3000110012,
+          "resume_id": 3000110002,
+          "degree": null,
+          "institution": null,
+          "start_date": null,
+          "end_date": null,
+          "gpa": null,
+          "is_current": null,
+          "created_at": "[..] UTC",
+          "updated_at": "[..] UTC"
+        }
+      ],
+      "skills": [
+        {
+          "id": 3000110016,
+          "resume_id": 3000110002,
+          "name": "Languages",
+          "level": null,
+          "category": null,
+          "created_at": "[..] UTC",
+          "updated_at": "[..] UTC",
+          "skill_names": [
+            "Ruby",
+            "Rust"
+          ]
+        }
+      ],
+      "certifications": [
+        {
+          "id": 3000110013,
+          "resume_id": 3000110002,
+          "name": null,
+          "organization": null,
+          "date": null,
+          "created_at": "[..] UTC",
+          "updated_at": "[..] UTC"
+        }
+      ],
+      "languages": [
+        {
+          "id": 3000110014,
+          "resume_id": 3000110002,
+          "language": null,
+          "proficiency": null,
+          "created_at": "[..] UTC",
+          "updated_at": "[..] UTC"
+        }
+      ]
+    },
+    {
+      "id": 3000110003,
+      "user_id": 3000000431,
+      "title": null,
+      "target_position": null,
+      "summary": null,
+      "ats_score": null,
+      "ats_keywords": null,
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "professional_summary": null,
+      "complete_name": null,
+      "email": null,
+      "phone_number": null,
+      "city": null,
+      "country": null,
+      "professional_summary_english": null,
+      "is_draft": true,
+      "draft_data": {},
+      "source": "manual",
+      "work_experiences": [],
+      "educations": [],
+      "skills": [],
+      "certifications": [],
+      "languages": []
+    },
+    {
+      "id": 3000110005,
+      "user_id": 3000000431,
+      "title": null,
+      "target_position": null,
+      "summary": null,
+      "ats_score": null,
+      "ats_keywords": null,
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "professional_summary": null,
+      "complete_name": "   ",
+      "email": null,
+      "phone_number": null,
+      "city": null,
+      "country": null,
+      "professional_summary_english": null,
+      "is_draft": false,
+      "draft_data": {},
+      "source": "manual",
+      "work_experiences": [],
+      "educations": [],
+      "skills": [],
+      "certifications": [],
+      "languages": []
+    }
+  ],
+  "cv_analyses": [
+    {
+      "id": 3000110031,
+      "user_id": 3000000431,
+      "status": "completed",
+      "original_filename": null,
+      "extracted_text": null,
+      "analysis_results": {},
+      "error_message": null,
+      "target_job": null,
+      "target_industry": null,
+      "language": "ar",
+      "ai_model": null,
+      "tokens_used": null,
+      "metadata": {},
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "progress": 0
+    }
+  ],
+  "cv_imports": [
+    {
+      "id": 3000110032,
+      "user_id": 3000000431,
+      "status": "completed",
+      "original_filename": null,
+      "extracted_text": null,
+      "parsed_data": {},
+      "error_message": null,
+      "detected_language": null,
+      "resume_id": 3000110002,
+      "job_id": null,
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC"
+    }
+  ],
+  "linkedin_imports": [
+    {
+      "id": 3000110033,
+      "user_id": 3000000431,
+      "status": "completed",
+      "original_filename": null,
+      "extracted_text": null,
+      "parsed_data": {},
+      "error_message": null,
+      "resume_id": 3000110003,
+      "job_id": null,
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC"
+    }
+  ],
+  "cv_generations": [
+    {
+      "id": 3000110021,
+      "user_id": 3000000431,
+      "resume_id": 3000110002,
+      "job_description": "A job description",
+      "generated_content": null,
+      "ai_model": "cv_builder",
+      "status": "completed",
+      "tokens_used": null,
+      "metadata": {
+        "pdf_generated": true
+      },
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "is_draft": false,
+      "draft_data": {}
+    },
+    {
+      "id": 3000110022,
+      "user_id": 3000000431,
+      "resume_id": null,
+      "job_description": "A job description",
+      "generated_content": null,
+      "ai_model": "claude",
+      "status": "completed",
+      "tokens_used": null,
+      "metadata": {
+        "pdf_generated": "true",
+        "source": "job_description"
+      },
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "is_draft": false,
+      "draft_data": {}
+    },
+    {
+      "id": 3000110023,
+      "user_id": 3000000431,
+      "resume_id": null,
+      "job_description": "A job description",
+      "generated_content": null,
+      "ai_model": "claude",
+      "status": "completed",
+      "tokens_used": null,
+      "metadata": {
+        "pdf_generated": "false"
+      },
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "is_draft": false,
+      "draft_data": {}
+    },
+    {
+      "id": 3000110024,
+      "user_id": 3000000431,
+      "resume_id": 3000110003,
+      "job_description": "A job description",
+      "generated_content": null,
+      "ai_model": "claude",
+      "status": "failed",
+      "tokens_used": null,
+      "metadata": {},
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "is_draft": false,
+      "draft_data": {}
+    },
+    {
+      "id": 3000110025,
+      "user_id": 3000000431,
+      "resume_id": null,
+      "job_description": "A job description",
+      "generated_content": null,
+      "ai_model": "claude",
+      "status": "processing",
+      "tokens_used": null,
+      "metadata": {},
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "is_draft": false,
+      "draft_data": {}
+    },
+    {
+      "id": 3000110026,
+      "user_id": 3000000431,
+      "resume_id": null,
+      "job_description": "A job description",
+      "generated_content": null,
+      "ai_model": "claude",
+      "status": "completed",
+      "tokens_used": null,
+      "metadata": {},
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "is_draft": false,
+      "draft_data": {}
+    }
+  ],
+  "ai_translations": [
+    {
+      "id": 3000110017,
+      "user_id": 3000000431,
+      "resume_id": 3000110002,
+      "arabic_text": null,
+      "english_text": null,
+      "translation_quality": null,
+      "ai_model": null,
+      "tokens_used": null,
+      "status": "completed",
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "metadata": {
+        "professional_summary": true
+      }
+    },
+    {
+      "id": 3000110018,
+      "user_id": 3000000431,
+      "resume_id": null,
+      "arabic_text": null,
+      "english_text": null,
+      "translation_quality": null,
+      "ai_model": null,
+      "tokens_used": null,
+      "status": "failed",
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC",
+      "metadata": null
+    }
+  ],
+  "coach_chats": [],
+  "credit_ledger_entries": [
+    {
+      "id": 3000110034,
+      "user_id": 3000000431,
+      "amount": 5,
+      "balance_after": 5,
+      "reason": "signup_bonus",
+      "idempotency_key": "acct-full",
+      "metadata": {},
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC"
+    }
+  ],
+  "credit_purchases": [
+    {
+      "id": 3000110035,
+      "user_id": 3000000431,
+      "pack": "starter",
+      "credits": 100,
+      "amount_halalas": 1900,
+      "currency": "SAR",
+      "status": "pending",
+      "moyasar_invoice_id": null,
+      "checkout_url": null,
+      "paid_at": null,
+      "created_at": "[..] UTC",
+      "updated_at": "[..] UTC"
+    }
+  ],
+  "seera_apply": {
+    "preference": null,
+    "matches": [],
+    "profile": null,
+    "applications": [],
+    "disclosures": []
+  },
+  "identities": [
+    {
+      "provider": "google_oauth2",
+      "uid": "acct-full",
+      "email": null,
+      "created_at": "[..] UTC"
+    }
+  ],
+  "exported_at": "[..]",
+  "privacy_policy_version": "2026-10-19"
+}

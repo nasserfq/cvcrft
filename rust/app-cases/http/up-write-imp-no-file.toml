@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/cv-import"
+body_base64 = "LS0tLS0tV2ViS2l0Rm9ybUJvdW5kYXJ5NmQ0YmQ0YmRmYzc4MDJhYw0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJub3RlIg0KDQpubyBmaWxlDQotLS0tLS1XZWJLaXRGb3JtQm91bmRhcnk2ZDRiZDRiZGZjNzgwMmFjLS0NCg=="
+
+[request.headers]
+Accept = "*/*"
+Content-Type = "multipart/form-data; boundary=----WebKitFormBoundary6d4bd4bdfc7802ac"
+Cookie = "_cvcraft_session=DHSoARxi4sQ2CKhD9UNjup7mYxgvHnnylwsFjjhKQ95CBEg6FUDUI7GN%2FqWuPYnEqGU%2BxJnm%2FHhXH5OvWqBwlUbNFMr0abE%2B3xNyPL%2BGNcssJqpmNHCgkltWFH04h3leAaF6JkJTYHOARVNg5byan9iQD1Di9H72RU%2Br5%2F8ywOixKpkuoAGyMEWJVNq7Ap70R1lSJwW0BD0Kuf5QQmRlbBvYCn5Mgc8XPddiG42rzC8VDihRnQJkVzzrPQ2ogvIKorDtHpE6jyzjBvDpJWBNH%2B0it1FrDzM1jD9Y3FxVTTAaHq54wt4XFOYqDKM4fCF9Gi40Kv0XE5D6qRkFsOEADTFlzfDNhYRfqnYQZNnUpa2uQ%2BP71sxzutFw2T0v%2BbC4r44CzKfTfDlW97RLU8cLpnNlQ8Q%3D--h1auD%2BQxWEiv8EE0--eHIGnSGVX8y05r8DhpAiRA%3D%3D; locale=ar"
+X-CSRF-Token = "dAd3-2U2oHqLBWWgimhZKJz7BAq_81pDPJiHm4PfupB2mTRvj5d69ggwYFoZWXtJ_y0PSsU0AG5hFbQbiGXl2Q"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

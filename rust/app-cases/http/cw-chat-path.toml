@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/coach/chats"
+body = "authenticity_token=wnyrIdawHdMbTnawVNhcXK8F1OYtvcZw-V-MuQDIYPaIIbdpZaSruoWqebh-GJl538OjssRG2LNEjXTcB3sZxQ&path=other"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=%2F%2FLTA1RP%2FajlM6u2G3zMQfEDUT80FQsVujtVrLPRDTGGg3X0E0%2BSlbccP%2F%2F35bVu17HLUsFNIJz5IYzECdTd3RFUW2%2FCi3YJWiA1nzws3V3uHo%2Bh%2Bpb9wQL8m4%2B9s00Adnz8RX%2FTWC2WiwlVEEQ7Dh8MPciHA6iT5xIwCFf7Mvc92rOa%2BD51XxqldzZF10OMNWll2%2FD%2FM1nrP6h5qx79q3hgJZE4x7wubzlvX4nJN7ugm9rniN2VlRpvcPnPuGWpQuEG2wkifoKpVTdAmITH3UOccNTOSt6j2hO4VufUtCk6dLhYVyPNWLc3uSZjgRa7a1vPpKO36VO9kJLEQbLrctVOWJ%2BmxQH%2FjaR6kuMMrq3plQ%2FLgzBzsdDgt6nf4e%2B0kNFIiEQtIgK5MX1vRqElOVc7IbY%3D--uSja8B5ebgaM0G85--f%2B7%2B1bOy%2B1FqG%2BW48FZxQg%3D%3D; locale=ar"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

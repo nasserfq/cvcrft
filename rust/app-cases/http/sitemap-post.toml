@@ -1,0 +1,15 @@
+[request]
+method = "POST"
+path = "/sitemap.xml"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "application/xml; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

@@ -1,0 +1,31 @@
+[request]
+method = "POST"
+path = "/cv_generations"
+body = "cv_generation%5Bjob_description%5D=%D9%85%D9%87%D9%86%D8%AF%D8%B3+%D8%A8%D8%B1%D9%85%D8%AC%D9%8A%D8%A7%D8%AA+%D8%A3%D9%88%D9%84+%3CRails%3E+%26+Rust%0A%D8%AE%D8%A8%D8%B1%D8%A9+%D8%AE%D9%85%D8%B3+%D8%B3%D9%86%D9%88%D8%A7%D8%AA+%E2%80%93+gen-create-odd-temperature&cv_generation%5Bresume_id%5D=3000000966&cv_generation%5Bats_template%5D=original_classic&cv_generation%5Btemperature%5D=1e-5&cv_generation%5Bmax_tokens%5D=15000&cv_generation%5Bcomplete_name%5D=&cv_generation%5Bemail%5D="
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=aJw0ZjXbsdcnSQEm297hiPzl3GJm%2FFkvx1jt0faBo%2B8N%2BOGd7nh%2FRVs3chv%2BKqxplL%2BpyPxZXLpkveOo2GCvQ2fDDvZaYtLod3W%2Fe08YNUqag3oBSNvw4GzFBCqlm%2BRKCYYIG38hGPXhmUt7E8QSaUjCAMp4nFwz5SCxJBG1r7DfqTXFNJsBupdPmK0zMpa7CkJlp%2Bx7zfTJrhjwyLjo0e2sWdvqb9AcBraz%2ByKwlyhbPPIEnOivCJckQeBTLUkclTeDf0SWnz%2BN9gsEo974iSFhccV0Cab2UgQmtt26DGbY0aesrY0DHS0DfEAV1R1Pynj5yhVdcF12XnrsYnWPpV8a2GzIE0IsyNWImCNROjK6z01VML4Qsi%2FW1wMIfrwgSUss9zrZLkb09UqnIesfAr%2BK%2FW0%3D--bSyw%2FDlZ7W1gpD%2Fw--5N1C6xSm5InISV5BE9uAOA%3D%3D; locale=ar"
+X-CSRF-Token = "CsJAsrlpHAHPY27L9tcmj0wv5rfz-ZjX0btqQ-ST5tHy0wQjpPKH8Olaa-HZ2V_tlR0MsYyN2HEs15iITePFAQ"
+
+[response]
+status = 201
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

@@ -1,0 +1,830 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="ROBOTS" content="NOODP">
+  <meta name="viewport" content="initial-scale=1">
+  <title>
+    Edit User #3000000003 - Cvcraft
+  </title>
+  
+  <link rel="stylesheet" href="/assets/administrate/application[..]" />
+
+
+
+  <meta name="csrf-param" content="authenticity_token" />
+<meta [..] />
+  <meta name="csp-nonce" />
+  
+  <script src="/assets/administrate/application[..]" data-turbo-track="reload" defer="defer"></script>
+
+
+
+
+</head>
+<body>
+  <svg hidden xmlns="http://www.w3.org/2000/svg">
+  <symbol id="icon-cancel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line>
+  </symbol>
+
+  <symbol id="icon-eyeglass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="11" r="8"></circle>
+    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+  </symbol>
+
+  <symbol id="icon-up-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="18 15 12 9 6 15"></polyline>
+  </symbol>
+
+  <symbol id="icon-question-mark" viewBox="0 0 24 24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+  <symbol>
+</svg>
+
+
+  <div class="app-container">
+    
+<nav class="navigation">
+  <a class="button button--alt button--nav" href="https://127.0.0.1:[..]/">Back to app</a>
+
+    <a class="navigation__link navigation__link--active" href="/admin">Users</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/resumes">Resumes</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/cv_generations">Cv Generations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/ai_translations">Ai Translations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/skills">Skills</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/work_experiences">Work Experiences</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/certifications">Certifications</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/educations">Educations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/languages">Languages</a>
+
+  <a class="navigation__link navigation__link--inactive" href="/admin/email_load_test">Email load test</a>
+  <a class="navigation__link navigation__link--inactive" href="/admin/health">Health</a>
+</nav>
+
+    <main class="main-content">
+      
+      
+
+<header class="main-content__header">
+  <h1 class="main-content__page-title">
+    Edit User #3000000003
+  </h1>
+
+  
+
+  <div>
+    <a class="button" href="/admin/users/3000000003">Show User #3000000003</a>
+  </div>
+
+  
+</header>
+
+
+
+  <section class="main-content__body">
+    
+<form class="form" action="/admin/users/3000000003" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off" /><input type="hidden" [..] autocomplete="off" />
+    <div id="error_explanation">
+      <h2>
+        1 error prohibited this User from being saved:
+      </h2>
+
+      <ul>
+          <li class="flash-error">Email is invalid</li>
+      </ul>
+    </div>
+
+    <fieldset class="">
+
+        <div class="field-unit field-unit--has-many field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="user_ai_translation_ids">Ai translations</label>
+</div>
+<div class="field-unit__field">
+  <input name="user[ai_translation_ids][]" type="hidden" value="" autocomplete="off" /><select multiple="multiple" data-controller="select" name="user[ai_translation_ids][]" id="user_ai_translation_ids">
+    <option value="3000007001">AiTranslation #3000007001</option>
+<option value="3000007002">AiTranslation #3000007002</option>
+<option value="3000007500">AiTranslation #3000007500</option>
+<option value="3000007501">AiTranslation #3000007501</option>
+<option value="3000007502">AiTranslation #3000007502</option>
+<option value="3000007503">AiTranslation #3000007503</option>
+<option value="3000007504">AiTranslation #3000007504</option>
+<option value="3000007505">AiTranslation #3000007505</option>
+<option value="3000007506">AiTranslation #3000007506</option>
+<option value="3000007507">AiTranslation #3000007507</option>
+<option value="3000007508">AiTranslation #3000007508</option>
+<option value="3000007509">AiTranslation #3000007509</option>
+<option value="3000013001">AiTranslation #3000013001</option>
+<option value="3000013002">AiTranslation #3000013002</option>
+<option value="3000013003">AiTranslation #3000013003</option>
+<option value="3000013004">AiTranslation #3000013004</option>
+<option value="3000013005">AiTranslation #3000013005</option>
+<option value="3000013006">AiTranslation #3000013006</option>
+<option value="3000013007">AiTranslation #3000013007</option>
+<option value="3000110017">AiTranslation #3000110017</option>
+<option value="3000110018">AiTranslation #3000110018</option>
+<option value="3000110217">AiTranslation #3000110217</option>
+<option value="3000110218">AiTranslation #3000110218</option>
+<option value="3000110267">AiTranslation #3000110267</option>
+<option value="3000110268">AiTranslation #3000110268</option>
+<option value="3000007510">AiTranslation #3000007510</option>
+<option value="3000007511">AiTranslation #3000007511</option>
+<option value="3000007512">AiTranslation #3000007512</option>
+<option value="3000007513">AiTranslation #3000007513</option>
+<option value="3000007514">AiTranslation #3000007514</option>
+<option value="3000007515">AiTranslation #3000007515</option>
+<option value="3000007516">AiTranslation #3000007516</option>
+<option value="3000007517">AiTranslation #3000007517</option>
+<option value="3000007518">AiTranslation #3000007518</option>
+<option value="3000007519">AiTranslation #3000007519</option>
+</select></div>
+
+
+        </div>
+        <div class="field-unit field-unit--has-many field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="user_cv_generation_ids">Cv generations</label>
+</div>
+<div class="field-unit__field">
+  <input name="user[cv_generation_ids][]" type="hidden" value="" autocomplete="off" /><select multiple="multiple" data-controller="select" name="user[cv_generation_ids][]" id="user_cv_generation_ids">
+    <option value="3000006001">CvGeneration #3000006001</option>
+<option value="3000006002">CvGeneration #3000006002</option>
+<option value="3000006003">CvGeneration #3000006003</option>
+<option value="3000006004">CvGeneration #3000006004</option>
+<option value="3000006005">CvGeneration #3000006005</option>
+<option value="3000006006">CvGeneration #3000006006</option>
+<option value="3000008201">CvGeneration #3000008201</option>
+<option value="3000008202">CvGeneration #3000008202</option>
+<option value="3000008203">CvGeneration #3000008203</option>
+<option value="3000008204">CvGeneration #3000008204</option>
+<option value="3000008205">CvGeneration #3000008205</option>
+<option value="3000008206">CvGeneration #3000008206</option>
+<option value="3000008207">CvGeneration #3000008207</option>
+<option value="3000008208">CvGeneration #3000008208</option>
+<option value="3000008209">CvGeneration #3000008209</option>
+<option value="3000008210">CvGeneration #3000008210</option>
+<option value="3000008211">CvGeneration #3000008211</option>
+<option value="3000008212">CvGeneration #3000008212</option>
+<option value="3000008213">CvGeneration #3000008213</option>
+<option value="3000014001">CvGeneration #3000014001</option>
+<option value="3000014002">CvGeneration #3000014002</option>
+<option value="3000014003">CvGeneration #3000014003</option>
+<option value="3000014004">CvGeneration #3000014004</option>
+<option value="3000014005">CvGeneration #3000014005</option>
+<option value="3000014006">CvGeneration #3000014006</option>
+<option value="3000014007">CvGeneration #3000014007</option>
+<option value="3000020003">CvGeneration #3000020003</option>
+<option value="3000020005">CvGeneration #3000020005</option>
+<option value="3000020006">CvGeneration #3000020006</option>
+<option value="3000020009">CvGeneration #3000020009</option>
+<option value="3000020011">CvGeneration #3000020011</option>
+<option value="3000020007">CvGeneration #3000020007</option>
+<option value="3000020010">CvGeneration #3000020010</option>
+<option value="3000020002">CvGeneration #3000020002</option>
+<option value="3000020001">CvGeneration #3000020001</option>
+<option value="3000020015">CvGeneration #3000020015</option>
+<option value="3000020016">CvGeneration #3000020016</option>
+<option value="3000020017">CvGeneration #3000020017</option>
+<option value="3000020018">CvGeneration #3000020018</option>
+<option value="3000025001">CvGeneration #3000025001</option>
+<option value="3000025002">CvGeneration #3000025002</option>
+<option value="3000025003">CvGeneration #3000025003</option>
+<option value="3000025004">CvGeneration #3000025004</option>
+<option value="3000025005">CvGeneration #3000025005</option>
+<option value="3000025006">CvGeneration #3000025006</option>
+<option value="3000025007">CvGeneration #3000025007</option>
+<option value="3000025008">CvGeneration #3000025008</option>
+<option value="3000025009">CvGeneration #3000025009</option>
+<option value="3000025010">CvGeneration #3000025010</option>
+<option value="3000025011">CvGeneration #3000025011</option>
+<option value="3000025012">CvGeneration #3000025012</option>
+<option value="3000025013">CvGeneration #3000025013</option>
+<option value="3000025014">CvGeneration #3000025014</option>
+<option value="3000025015">CvGeneration #3000025015</option>
+<option value="3000025016">CvGeneration #3000025016</option>
+<option value="3000025017">CvGeneration #3000025017</option>
+<option value="3000025018">CvGeneration #3000025018</option>
+<option value="3000025019">CvGeneration #3000025019</option>
+<option value="3000025020">CvGeneration #3000025020</option>
+<option value="3000025021">CvGeneration #3000025021</option>
+<option value="3000025022">CvGeneration #3000025022</option>
+<option value="3000025023">CvGeneration #3000025023</option>
+<option value="3000025024">CvGeneration #3000025024</option>
+<option value="3000025025">CvGeneration #3000025025</option>
+<option value="3000025026">CvGeneration #3000025026</option>
+<option value="3000025027">CvGeneration #3000025027</option>
+<option value="3000025028">CvGeneration #3000025028</option>
+<option value="3000025029">CvGeneration #3000025029</option>
+<option value="3000025030">CvGeneration #3000025030</option>
+<option value="3000025031">CvGeneration #3000025031</option>
+<option value="3000025032">CvGeneration #3000025032</option>
+<option value="3000025033">CvGeneration #3000025033</option>
+<option value="3000025034">CvGeneration #3000025034</option>
+<option value="3000025035">CvGeneration #3000025035</option>
+<option value="3000025036">CvGeneration #3000025036</option>
+<option value="3000025037">CvGeneration #3000025037</option>
+<option value="3000025038">CvGeneration #3000025038</option>
+<option value="3000025039">CvGeneration #3000025039</option>
+<option value="3000025040">CvGeneration #3000025040</option>
+<option value="3000025041">CvGeneration #3000025041</option>
+<option value="3000025042">CvGeneration #3000025042</option>
+<option value="3000020014">CvGeneration #3000020014</option>
+<option value="3000020019">CvGeneration #3000020019</option>
+<option value="3000020020">CvGeneration #3000020020</option>
+<option value="3000025043">CvGeneration #3000025043</option>
+<option value="3000025044">CvGeneration #3000025044</option>
+<option value="3000025045">CvGeneration #3000025045</option>
+<option value="3000025046">CvGeneration #3000025046</option>
+<option value="3000025047">CvGeneration #3000025047</option>
+<option value="3000025048">CvGeneration #3000025048</option>
+<option value="3000025049">CvGeneration #3000025049</option>
+<option value="3000025050">CvGeneration #3000025050</option>
+<option value="3000025051">CvGeneration #3000025051</option>
+<option value="3000025052">CvGeneration #3000025052</option>
+<option value="3000025053">CvGeneration #3000025053</option>
+<option value="3000025054">CvGeneration #3000025054</option>
+<option value="3000025055">CvGeneration #3000025055</option>
+<option value="3000025056">CvGeneration #3000025056</option>
+<option value="3000025057">CvGeneration #3000025057</option>
+<option value="3000025058">CvGeneration #3000025058</option>
+<option value="3000025059">CvGeneration #3000025059</option>
+<option value="3000025060">CvGeneration #3000025060</option>
+<option value="3000025061">CvGeneration #3000025061</option>
+<option value="3000025062">CvGeneration #3000025062</option>
+<option value="3000025063">CvGeneration #3000025063</option>
+<option value="3000025064">CvGeneration #3000025064</option>
+<option value="3000025065">CvGeneration #3000025065</option>
+<option value="3000025066">CvGeneration #3000025066</option>
+<option value="3000025067">CvGeneration #3000025067</option>
+<option value="3000025068">CvGeneration #3000025068</option>
+<option value="3000025069">CvGeneration #3000025069</option>
+<option value="3000025070">CvGeneration #3000025070</option>
+<option value="3000025071">CvGeneration #3000025071</option>
+<option value="3000025072">CvGeneration #3000025072</option>
+<option value="3000025073">CvGeneration #3000025073</option>
+<option value="3000025074">CvGeneration #3000025074</option>
+<option value="3000025075">CvGeneration #3000025075</option>
+<option value="3000025076">CvGeneration #3000025076</option>
+<option value="3000025077">CvGeneration #3000025077</option>
+<option value="3000025078">CvGeneration #3000025078</option>
+<option value="3000025079">CvGeneration #3000025079</option>
+<option value="3000025080">CvGeneration #3000025080</option>
+<option value="3000025081">CvGeneration #3000025081</option>
+<option value="3000025082">CvGeneration #3000025082</option>
+<option value="3000025083">CvGeneration #3000025083</option>
+<option value="3000025084">CvGeneration #3000025084</option>
+<option value="3000025085">CvGeneration #3000025085</option>
+<option value="3000025086">CvGeneration #3000025086</option>
+<option value="3000025087">CvGeneration #3000025087</option>
+<option value="3000025088">CvGeneration #3000025088</option>
+<option value="3000025089">CvGeneration #3000025089</option>
+<option value="3000025090">CvGeneration #3000025090</option>
+<option value="3000025091">CvGeneration #3000025091</option>
+<option value="3000025092">CvGeneration #3000025092</option>
+<option value="3000025093">CvGeneration #3000025093</option>
+<option value="3000025094">CvGeneration #3000025094</option>
+<option value="3000025095">CvGeneration #3000025095</option>
+<option value="3000025096">CvGeneration #3000025096</option>
+<option value="3000025097">CvGeneration #3000025097</option>
+<option value="3000025098">CvGeneration #3000025098</option>
+<option value="3000025099">CvGeneration #3000025099</option>
+<option value="3000025100">CvGeneration #3000025100</option>
+<option value="3000025101">CvGeneration #3000025101</option>
+<option value="3000025102">CvGeneration #3000025102</option>
+<option value="3000025103">CvGeneration #3000025103</option>
+<option value="3000025104">CvGeneration #3000025104</option>
+<option value="3000025105">CvGeneration #3000025105</option>
+<option value="3000025106">CvGeneration #3000025106</option>
+<option value="3000025107">CvGeneration #3000025107</option>
+<option value="3000025108">CvGeneration #3000025108</option>
+<option value="3000025109">CvGeneration #3000025109</option>
+<option value="3000025110">CvGeneration #3000025110</option>
+<option value="3000025111">CvGeneration #3000025111</option>
+<option value="3000025112">CvGeneration #3000025112</option>
+<option value="3000025113">CvGeneration #3000025113</option>
+<option value="3000025114">CvGeneration #3000025114</option>
+<option value="3000025115">CvGeneration #3000025115</option>
+<option value="3000025116">CvGeneration #3000025116</option>
+<option value="3000025117">CvGeneration #3000025117</option>
+<option value="3000025118">CvGeneration #3000025118</option>
+<option value="3000025119">CvGeneration #3000025119</option>
+<option value="3000025120">CvGeneration #3000025120</option>
+<option value="3000025121">CvGeneration #3000025121</option>
+<option value="3000025122">CvGeneration #3000025122</option>
+<option value="3000025123">CvGeneration #3000025123</option>
+<option value="3000025124">CvGeneration #3000025124</option>
+<option value="3000025125">CvGeneration #3000025125</option>
+<option value="3000025126">CvGeneration #3000025126</option>
+<option value="3000025127">CvGeneration #3000025127</option>
+<option value="3000025128">CvGeneration #3000025128</option>
+<option value="3000025129">CvGeneration #3000025129</option>
+<option value="3000025130">CvGeneration #3000025130</option>
+<option value="3000025131">CvGeneration #3000025131</option>
+<option value="3000025132">CvGeneration #3000025132</option>
+<option value="3000025133">CvGeneration #3000025133</option>
+<option value="3000025134">CvGeneration #3000025134</option>
+<option value="3000025135">CvGeneration #3000025135</option>
+<option value="3000025136">CvGeneration #3000025136</option>
+<option value="3000025137">CvGeneration #3000025137</option>
+<option value="3000025138">CvGeneration #3000025138</option>
+<option value="3000025139">CvGeneration #3000025139</option>
+<option value="3000025140">CvGeneration #3000025140</option>
+<option value="3000025141">CvGeneration #3000025141</option>
+<option value="3000025142">CvGeneration #3000025142</option>
+<option value="3000025143">CvGeneration #3000025143</option>
+<option value="3000025144">CvGeneration #3000025144</option>
+<option value="3000025145">CvGeneration #3000025145</option>
+<option value="3000025146">CvGeneration #3000025146</option>
+<option value="3000025147">CvGeneration #3000025147</option>
+<option value="3000025148">CvGeneration #3000025148</option>
+<option value="3000025149">CvGeneration #3000025149</option>
+<option value="3000025150">CvGeneration #3000025150</option>
+<option value="3000026001">CvGeneration #3000026001</option>
+<option value="3000026002">CvGeneration #3000026002</option>
+<option value="3000026003">CvGeneration #3000026003</option>
+<option value="3000026004">CvGeneration #3000026004</option>
+<option value="3000026005">CvGeneration #3000026005</option>
+<option value="3000026006">CvGeneration #3000026006</option>
+<option value="3000026007">CvGeneration #3000026007</option>
+<option value="3000026008">CvGeneration #3000026008</option>
+<option value="3000026009">CvGeneration #3000026009</option>
+<option value="3000026010">CvGeneration #3000026010</option>
+<option value="3000026011">CvGeneration #3000026011</option>
+<option value="3000026012">CvGeneration #3000026012</option>
+<option value="3000026013">CvGeneration #3000026013</option>
+<option value="3000026014">CvGeneration #3000026014</option>
+<option value="3000026015">CvGeneration #3000026015</option>
+<option value="3000026016">CvGeneration #3000026016</option>
+<option value="3000026017">CvGeneration #3000026017</option>
+<option value="3000026018">CvGeneration #3000026018</option>
+<option value="3000026019">CvGeneration #3000026019</option>
+<option value="3000026020">CvGeneration #3000026020</option>
+<option value="3000070001">CvGeneration #3000070001</option>
+<option value="3000070002">CvGeneration #3000070002</option>
+<option value="3000070003">CvGeneration #3000070003</option>
+<option value="3000070004">CvGeneration #3000070004</option>
+<option value="3000070005">CvGeneration #3000070005</option>
+<option value="3000070006">CvGeneration #3000070006</option>
+<option value="3000070007">CvGeneration #3000070007</option>
+<option value="3000070008">CvGeneration #3000070008</option>
+<option value="3000070009">CvGeneration #3000070009</option>
+<option value="3000070014">CvGeneration #3000070014</option>
+<option value="3000070016">CvGeneration #3000070016</option>
+<option value="3000070019">CvGeneration #3000070019</option>
+<option value="3000070022">CvGeneration #3000070022</option>
+<option value="3000070023">CvGeneration #3000070023</option>
+<option value="3000070024">CvGeneration #3000070024</option>
+<option value="3000070026">CvGeneration #3000070026</option>
+<option value="3000090001">CvGeneration #3000090001</option>
+<option value="3000090002">CvGeneration #3000090002</option>
+<option value="3000090003">CvGeneration #3000090003</option>
+<option value="3000090004">CvGeneration #3000090004</option>
+<option value="3000090005">CvGeneration #3000090005</option>
+<option value="3000090006">CvGeneration #3000090006</option>
+<option value="3000090007">CvGeneration #3000090007</option>
+<option value="3000090008">CvGeneration #3000090008</option>
+<option value="3000070017">CvGeneration #3000070017</option>
+<option value="3000070018">CvGeneration #3000070018</option>
+<option value="3000070020">CvGeneration #3000070020</option>
+<option value="3000070021">CvGeneration #3000070021</option>
+<option value="3000070015">CvGeneration #3000070015</option>
+<option value="3000090009">CvGeneration #3000090009</option>
+<option value="3000090010">CvGeneration #3000090010</option>
+<option value="3000090011">CvGeneration #3000090011</option>
+<option value="3000090012">CvGeneration #3000090012</option>
+<option value="3000090013">CvGeneration #3000090013</option>
+<option value="3000110021">CvGeneration #3000110021</option>
+<option value="3000110022">CvGeneration #3000110022</option>
+<option value="3000110023">CvGeneration #3000110023</option>
+<option value="3000110024">CvGeneration #3000110024</option>
+<option value="3000110025">CvGeneration #3000110025</option>
+<option value="3000110026">CvGeneration #3000110026</option>
+<option value="3000110221">CvGeneration #3000110221</option>
+<option value="3000110222">CvGeneration #3000110222</option>
+<option value="3000110223">CvGeneration #3000110223</option>
+<option value="3000110224">CvGeneration #3000110224</option>
+<option value="3000110225">CvGeneration #3000110225</option>
+<option value="3000110226">CvGeneration #3000110226</option>
+<option value="3000110271">CvGeneration #3000110271</option>
+<option value="3000110272">CvGeneration #3000110272</option>
+<option value="3000110273">CvGeneration #3000110273</option>
+<option value="3000110274">CvGeneration #3000110274</option>
+<option value="3000110275">CvGeneration #3000110275</option>
+<option value="3000110276">CvGeneration #3000110276</option>
+<option value="3000020008">CvGeneration #3000020008</option>
+<option value="3000020012">CvGeneration #3000020012</option>
+<option value="3000030001">CvGeneration #3000030001</option>
+<option value="3000030002">CvGeneration #3000030002</option>
+<option value="3000030003">CvGeneration #3000030003</option>
+<option value="3000030004">CvGeneration #3000030004</option>
+<option value="3000030005">CvGeneration #3000030005</option>
+<option value="3000030006">CvGeneration #3000030006</option>
+<option value="3000020013">CvGeneration #3000020013</option>
+<option value="3000020004">CvGeneration #3000020004</option>
+<option value="3000070025">CvGeneration #3000070025</option>
+</select></div>
+
+
+        </div>
+        <div class="field-unit field-unit--string field-unit--required">
+          
+<div class="field-unit__label">
+  <div class="field_with_errors"><label for="user_email">Email</label></div>
+</div>
+<div class="field-unit__field">
+  <div class="field_with_errors"><input type="text" value="not an email" name="user[email]" id="user_email" /></div>
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--string field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="user_encrypted_password">Encrypted password</label>
+</div>
+<div class="field-unit__field">
+  <input type="text" value="$2a$04$xOomVLuKKZKhr/tutlpm7u7MA7LXe4acTLFw5ei3C9NtRirbhd6GG" name="user[encrypted_password]" id="user_encrypted_password" />
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--string field-unit--required">
+          
+<div class="field-unit__label">
+  <label for="user_name">Name</label>
+</div>
+<div class="field-unit__field">
+  <input type="text" value="Rust CV Renamed" name="user[name]" id="user_name" />
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--date-time field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="user_remember_created_at">Remember created at</label>
+</div>
+<div class="field-unit__field">
+  <input step="1" type="datetime-local" name="user[remember_created_at]" id="user_remember_created_at" />
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--date-time field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="user_reset_password_sent_at">Reset password sent at</label>
+</div>
+<div class="field-unit__field">
+  <input step="1" type="datetime-local" name="user[reset_password_sent_at]" id="user_reset_password_sent_at" />
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--string field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="user_reset_password_token">Reset password token</label>
+</div>
+<div class="field-unit__field">
+  <input type="text" name="user[reset_password_token]" id="user_reset_password_token" />
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--has-many field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="user_resume_ids">Resumes</label>
+</div>
+<div class="field-unit__field">
+  <input name="user[resume_ids][]" type="hidden" value="" autocomplete="off" /><select multiple="multiple" data-controller="select" name="user[resume_ids][]" id="user_resume_ids">
+    <option value="3000000102">Resume #3000000102</option>
+<option value="3000000103">Resume #3000000103</option>
+<option value="3000000104">Resume #3000000104</option>
+<option value="3000000105">Resume #3000000105</option>
+<option value="3000000106">Resume #3000000106</option>
+<option value="3000000112">Resume #3000000112</option>
+<option value="3000000121">Resume #3000000121</option>
+<option value="3000000201">Resume #3000000201</option>
+<option value="3000000311">Resume #3000000311</option>
+<option value="3000000312">Resume #3000000312</option>
+<option value="3000000313">Resume #3000000313</option>
+<option value="3000000314">Resume #3000000314</option>
+<option value="3000000901">Resume #3000000901</option>
+<option value="3000000902">Resume #3000000902</option>
+<option value="3000000903">Resume #3000000903</option>
+<option value="3000000904">Resume #3000000904</option>
+<option value="3000000905">Resume #3000000905</option>
+<option value="3000000906">Resume #3000000906</option>
+<option value="3000000907">Resume #3000000907</option>
+<option value="3000000908">Resume #3000000908</option>
+<option value="3000000909">Resume #3000000909</option>
+<option value="3000000910">Resume #3000000910</option>
+<option value="3000000911">Resume #3000000911</option>
+<option value="3000000912">Resume #3000000912</option>
+<option value="3000000913">Resume #3000000913</option>
+<option value="3000000914">Resume #3000000914</option>
+<option value="3000000915">Resume #3000000915</option>
+<option value="3000000916">Resume #3000000916</option>
+<option value="3000000917">Resume #3000000917</option>
+<option value="3000000918">Resume #3000000918</option>
+<option value="3000000919">Resume #3000000919</option>
+<option value="3000000920">Resume #3000000920</option>
+<option value="3000000921">Resume #3000000921</option>
+<option value="3000000922">Resume #3000000922</option>
+<option value="3000000923">Resume #3000000923</option>
+<option value="3000000924">Resume #3000000924</option>
+<option value="3000000925">Resume #3000000925</option>
+<option value="3000000951">Resume #3000000951</option>
+<option value="3000000952">Resume #3000000952</option>
+<option value="3000000953">Resume #3000000953</option>
+<option value="3000000955">Resume #3000000955</option>
+<option value="3000000956">Resume #3000000956</option>
+<option value="3000000957">Resume #3000000957</option>
+<option value="3000000958">Resume #3000000958</option>
+<option value="3000000959">Resume #3000000959</option>
+<option value="3000000960">Resume #3000000960</option>
+<option value="3000000961">Resume #3000000961</option>
+<option value="3000000962">Resume #3000000962</option>
+<option value="3000000963">Resume #3000000963</option>
+<option value="3000000964">Resume #3000000964</option>
+<option value="3000000965">Resume #3000000965</option>
+<option value="3000000966">Resume #3000000966</option>
+<option value="3000000967">Resume #3000000967</option>
+<option value="3000000113">Resume #3000000113</option>
+<option value="3000000114">Resume #3000000114</option>
+<option value="3000000968">Resume #3000000968</option>
+<option value="3000000969">Resume #3000000969</option>
+<option value="3000000970">Resume #3000000970</option>
+<option value="3000000971">Resume #3000000971</option>
+<option value="3000000972">Resume #3000000972</option>
+<option value="3000000973">Resume #3000000973</option>
+<option value="3000000974">Resume #3000000974</option>
+<option value="3000000975">Resume #3000000975</option>
+<option value="3000000976">Resume #3000000976</option>
+<option value="3000000977">Resume #3000000977</option>
+<option value="3000000978">Resume #3000000978</option>
+<option value="3000000979">Resume #3000000979</option>
+<option value="3000000980">Resume #3000000980</option>
+<option value="3000000981">Resume #3000000981</option>
+<option value="3000000982">Resume #3000000982</option>
+<option value="3000000983">Resume #3000000983</option>
+<option value="3000000984">Resume #3000000984</option>
+<option value="3000000985">Resume #3000000985</option>
+<option value="3000000986">Resume #3000000986</option>
+<option value="3000000987">Resume #3000000987</option>
+<option value="3000000988">Resume #3000000988</option>
+<option value="3000000998">Resume #3000000998</option>
+<option value="3000001060">Resume #3000001060</option>
+<option value="3000002101">Resume #3000002101</option>
+<option value="3000002102">Resume #3000002102</option>
+<option value="3000002103">Resume #3000002103</option>
+<option value="3000002104">Resume #3000002104</option>
+<option value="3000002105">Resume #3000002105</option>
+<option value="3000002106">Resume #3000002106</option>
+<option value="3000002107">Resume #3000002107</option>
+<option value="3000002108">Resume #3000002108</option>
+<option value="3000002109">Resume #3000002109</option>
+<option value="3000002111">Resume #3000002111</option>
+<option value="3000002112">Resume #3000002112</option>
+<option value="3000002113">Resume #3000002113</option>
+<option value="3000002114">Resume #3000002114</option>
+<option value="3000002115">Resume #3000002115</option>
+<option value="3000002116">Resume #3000002116</option>
+<option value="3000002117">Resume #3000002117</option>
+<option value="3000002118">Resume #3000002118</option>
+<option value="3000002119">Resume #3000002119</option>
+<option value="3000008101">Resume #3000008101</option>
+<option value="3000008102">Resume #3000008102</option>
+<option value="3000008103">Resume #3000008103</option>
+<option value="3000008104">Resume #3000008104</option>
+<option value="3000008105">Resume #3000008105</option>
+<option value="3000008107">Resume #3000008107</option>
+<option value="3000008108">Resume #3000008108</option>
+<option value="3000008109">Resume #3000008109</option>
+<option value="3000008110">Resume #3000008110</option>
+<option value="3000008111">Resume #3000008111</option>
+<option value="3000008112">Resume #3000008112</option>
+<option value="3000008113">Resume #3000008113</option>
+<option value="3000030001">Resume #3000030001</option>
+<option value="3000030002">Resume #3000030002</option>
+<option value="3000030003">Resume #3000030003</option>
+<option value="3000060001">Resume #3000060001</option>
+<option value="3000060002">Resume #3000060002</option>
+<option value="3000060003">Resume #3000060003</option>
+<option value="3000060004">Resume #3000060004</option>
+<option value="3000060005">Resume #3000060005</option>
+<option value="3000060006">Resume #3000060006</option>
+<option value="3000060007">Resume #3000060007</option>
+<option value="3000060009">Resume #3000060009</option>
+<option value="3000060010">Resume #3000060010</option>
+<option value="3000060011">Resume #3000060011</option>
+<option value="3000060012">Resume #3000060012</option>
+<option value="3000060013">Resume #3000060013</option>
+<option value="3000060014">Resume #3000060014</option>
+<option value="3000060015">Resume #3000060015</option>
+<option value="3000060016">Resume #3000060016</option>
+<option value="3000060017">Resume #3000060017</option>
+<option value="3000060018">Resume #3000060018</option>
+<option value="3000060019">Resume #3000060019</option>
+<option value="3000060020">Resume #3000060020</option>
+<option value="3000060021">Resume #3000060021</option>
+<option value="3000060022">Resume #3000060022</option>
+<option value="3000060023">Resume #3000060023</option>
+<option value="3000060024">Resume #3000060024</option>
+<option value="3000060026">Resume #3000060026</option>
+<option value="3000060027">Resume #3000060027</option>
+<option value="3000090037">Resume #3000090037</option>
+<option value="3000090038">Resume #3000090038</option>
+<option value="3000110002">Resume #3000110002</option>
+<option value="3000110003">Resume #3000110003</option>
+<option value="3000110005">Resume #3000110005</option>
+<option value="3000110202">Resume #3000110202</option>
+<option value="3000008106">Resume #3000008106</option>
+<option value="3000110203">Resume #3000110203</option>
+<option value="3000110205">Resume #3000110205</option>
+<option value="3000110252">Resume #3000110252</option>
+<option value="3000110253">Resume #3000110253</option>
+<option value="3000110255">Resume #3000110255</option>
+<option value="3000060025">Resume #3000060025</option>
+<option value="3000000101">Resume #3000000101</option>
+<option value="3000000107">Resume #3000000107</option>
+<option value="3000000500">Resume #3000000500</option>
+<option selected="selected" value="3000000501">Resume #3000000501</option>
+<option value="3000000502">Resume #3000000502</option>
+<option value="3000000503">Resume #3000000503</option>
+<option value="3000000504">Resume #3000000504</option>
+<option value="3000000505">Resume #3000000505</option>
+</select></div>
+
+
+        </div>
+        <div class="field-unit field-unit--has-many field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="user_skill_ids">Skills</label>
+</div>
+<div class="field-unit__field">
+  <input name="user[skill_ids][]" type="hidden" value="" autocomplete="off" /><select multiple="multiple" data-controller="select" name="user[skill_ids][]" id="user_skill_ids">
+    <option value="3000002001">Skill #3000002001</option>
+<option value="3000002002">Skill #3000002002</option>
+<option value="3000002003">Skill #3000002003</option>
+<option value="3000002004">Skill #3000002004</option>
+<option value="3000002005">Skill #3000002005</option>
+<option value="3000002006">Skill #3000002006</option>
+<option value="3000002007">Skill #3000002007</option>
+<option value="3000002008">Skill #3000002008</option>
+<option value="3000002012">Skill #3000002012</option>
+<option value="3000092001">Skill #3000092001</option>
+<option value="3000092002">Skill #3000092002</option>
+<option value="3000092003">Skill #3000092003</option>
+<option value="3000092004">Skill #3000092004</option>
+<option value="3000094001">Skill #3000094001</option>
+<option value="3000094002">Skill #3000094002</option>
+<option value="3000094003">Skill #3000094003</option>
+<option value="3000094004">Skill #3000094004</option>
+<option value="3000110016">Skill #3000110016</option>
+<option value="3000110216">Skill #3000110216</option>
+<option value="3000110266">Skill #3000110266</option>
+<option value="3000008000006">Skill #3000008000006</option>
+<option value="3000008000007">Skill #3000008000007</option>
+<option value="3000008000008">Skill #3000008000008</option>
+<option value="3000008000009">Skill #3000008000009</option>
+<option value="3000008000027">Skill #3000008000027</option>
+<option value="3000008000028">Skill #3000008000028</option>
+<option value="3000008000029">Skill #3000008000029</option>
+<option value="3000008000030">Skill #3000008000030</option>
+<option value="3000008000031">Skill #3000008000031</option>
+<option value="3000008000032">Skill #3000008000032</option>
+<option value="3000008000033">Skill #3000008000033</option>
+<option value="3000008000034">Skill #3000008000034</option>
+<option value="3000008000035">Skill #3000008000035</option>
+<option value="3000008000036">Skill #3000008000036</option>
+<option value="3000008000037">Skill #3000008000037</option>
+<option value="3000008000038">Skill #3000008000038</option>
+<option value="3000008000054">Skill #3000008000054</option>
+<option value="3000008000055">Skill #3000008000055</option>
+<option value="3000008000056">Skill #3000008000056</option>
+<option value="3000008000057">Skill #3000008000057</option>
+<option value="3000008000069">Skill #3000008000069</option>
+<option value="3000008000070">Skill #3000008000070</option>
+<option value="3000008000071">Skill #3000008000071</option>
+<option value="3000008000072">Skill #3000008000072</option>
+<option value="3000008000073">Skill #3000008000073</option>
+<option value="3000008000074">Skill #3000008000074</option>
+<option value="3000008000075">Skill #3000008000075</option>
+<option value="3000008000076">Skill #3000008000076</option>
+<option value="3000008000077">Skill #3000008000077</option>
+<option value="3000008000078">Skill #3000008000078</option>
+<option value="3000008000079">Skill #3000008000079</option>
+<option value="3000008000080">Skill #3000008000080</option>
+<option value="3000008000081">Skill #3000008000081</option>
+<option value="3000008000082">Skill #3000008000082</option>
+<option value="3000008000083">Skill #3000008000083</option>
+<option value="3000008000084">Skill #3000008000084</option>
+<option value="3000002013">Skill #3000002013</option>
+<option value="3000002010">Skill #3000002010</option>
+<option value="3000008000085">Skill #3000008000085</option>
+<option value="3000008000086">Skill #3000008000086</option>
+<option value="3000008000087">Skill #3000008000087</option>
+<option value="3000008000088">Skill #3000008000088</option>
+<option value="3000008000089">Skill #3000008000089</option>
+<option value="3000008000090">Skill #3000008000090</option>
+<option value="3000008000091">Skill #3000008000091</option>
+<option value="3000008000092">Skill #3000008000092</option>
+<option value="3000008000093">Skill #3000008000093</option>
+<option value="3000008000094">Skill #3000008000094</option>
+<option value="3000008000095">Skill #3000008000095</option>
+<option value="3000008000096">Skill #3000008000096</option>
+<option value="3000008000097">Skill #3000008000097</option>
+<option value="3000008000098">Skill #3000008000098</option>
+<option value="3000008000115">Skill #3000008000115</option>
+<option value="3000008000121">Skill #3000008000121</option>
+<option value="3000008000122">Skill #3000008000122</option>
+<option value="3000008000123">Skill #3000008000123</option>
+<option value="3000008000124">Skill #3000008000124</option>
+<option value="3000002503">Skill #3000002503</option>
+</select></div>
+
+
+        </div>
+        <div class="field-unit field-unit--has-many field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="user_work_experience_ids">Work experiences</label>
+</div>
+<div class="field-unit__field">
+  <input name="user[work_experience_ids][]" type="hidden" value="" autocomplete="off" /><select multiple="multiple" data-controller="select" name="user[work_experience_ids][]" id="user_work_experience_ids">
+    <option value="3000001001">WorkExperience #3000001001</option>
+<option value="3000001002">WorkExperience #3000001002</option>
+<option value="3000001003">WorkExperience #3000001003</option>
+<option value="3000001004">WorkExperience #3000001004</option>
+<option value="3000001005">WorkExperience #3000001005</option>
+<option value="3000001006">WorkExperience #3000001006</option>
+<option value="3000001007">WorkExperience #3000001007</option>
+<option value="3000001008">WorkExperience #3000001008</option>
+<option value="3000001009">WorkExperience #3000001009</option>
+<option value="3000001013">WorkExperience #3000001013</option>
+<option value="3000091001">WorkExperience #3000091001</option>
+<option value="3000091002">WorkExperience #3000091002</option>
+<option value="3000093001">WorkExperience #3000093001</option>
+<option value="3000093002">WorkExperience #3000093002</option>
+<option value="3000110011">WorkExperience #3000110011</option>
+<option value="3000110211">WorkExperience #3000110211</option>
+<option value="3000110261">WorkExperience #3000110261</option>
+<option value="3000008000001">WorkExperience #3000008000001</option>
+<option value="3000008000002">WorkExperience #3000008000002</option>
+<option value="3000008000003">WorkExperience #3000008000003</option>
+<option value="3000008000016">WorkExperience #3000008000016</option>
+<option value="3000008000017">WorkExperience #3000008000017</option>
+<option value="3000008000018">WorkExperience #3000008000018</option>
+<option value="3000001011">WorkExperience #3000001011</option>
+<option value="3000008000019">WorkExperience #3000008000019</option>
+<option value="3000008000020">WorkExperience #3000008000020</option>
+<option value="3000008000021">WorkExperience #3000008000021</option>
+<option value="3000008000022">WorkExperience #3000008000022</option>
+<option value="3000008000023">WorkExperience #3000008000023</option>
+<option value="3000008000049">WorkExperience #3000008000049</option>
+<option value="3000008000050">WorkExperience #3000008000050</option>
+<option value="3000008000051">WorkExperience #3000008000051</option>
+<option value="3000008000052">WorkExperience #3000008000052</option>
+<option value="3000008000067">WorkExperience #3000008000067</option>
+<option value="3000008000107">WorkExperience #3000008000107</option>
+<option value="3000008000108">WorkExperience #3000008000108</option>
+<option value="3000008000109">WorkExperience #3000008000109</option>
+<option value="3000008000110">WorkExperience #3000008000110</option>
+<option value="3000008000111">WorkExperience #3000008000111</option>
+<option value="3000008000112">WorkExperience #3000008000112</option>
+<option value="3000008000113">WorkExperience #3000008000113</option>
+<option value="3000008000114">WorkExperience #3000008000114</option>
+<option value="3000008000116">WorkExperience #3000008000116</option>
+<option value="3000008000117">WorkExperience #3000008000117</option>
+<option value="3000008000118">WorkExperience #3000008000118</option>
+<option value="3000001502">WorkExperience #3000001502</option>
+<option value="3000001503">WorkExperience #3000001503</option>
+</select></div>
+
+
+        </div>
+    </fieldset>
+
+  <div class="form-actions">
+    <input type="submit" name="commit" value="Update User" data-disable-with="Update User" />
+  </div>
+</form>
+  </section>
+
+
+
+    </main>
+  </div>
+</body>
+</html>

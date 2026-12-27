@@ -1,0 +1,29 @@
+[request]
+method = "POST"
+path = "/coach/chats/3000070018/message"
+body = '{"content":"Hi"}'
+
+[request.headers]
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=uEOgl%2B7I6p2yo9IczqDlUOocPAmMN3kLWlJiUU1R3M4velUVJWDNRcA6yqXFFsk1QKXKKqcAgNpJum3X5Xi6O2V1gFVMtWOGC%2FNYe8WDzopwcG1yJ2ESqIL36IFj51%2Fei9DpzYZtUtBybYAEo%2BTWW0jHbfBkyFYrpQzrrZdkO%2BZZyW3SBLmJGEjZgQq5mro2mxxQcL692J30w5uccQovRvJOobn5925%2BuNtuC3kyDnQVmbSjhPAmEIeA8fMS5JG8myqedFwFUHJUk27ZetTt%2FNc2zU2GURoWDbU7xuaG5rRkKPm8B1nTR1Jaawwa2VgizJzdNhlcJnh7W1vzKzi6xIq%2F6PXsHpecEVHacIE7riQWW0oOEDpkN6WyFA87AvO6y2aN8I27DIe259n%2B8tId5fOjYlk%3D--QwlvPL1WyxqGfwLC--C1PtwkX7F%2FOR1umKFc8XcQ%3D%3D; locale=ar; analytics_consent=granted"
+X-CSRF-Token = "3J5Sl04dnNkXHyJsPyFs60VCHVTQrgO7_y7W2Rl3ImF51v7nBX_AXBdC8ArM5rBYHKw_e-fePiMLOUnKtCibHQ"
+
+[response]
+status = 202
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

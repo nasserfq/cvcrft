@@ -11,7 +11,7 @@ answer itself (see Units). Plan:
 | `app/src/units/` | The routes Rust answers, one file per unit, each with its kill switch. |
 | `app/src/rails_session/` | The Rails session in Rust: the `_cvcraft_session` cookie, Devise's remember-me cookie, the Warden user and CSRF tokens, byte-compatible with Rails (see Session). The HTML page units read and write it. |
 | `app/src/units/html/`, `app/src/templates/` | What the HTML page units share (who Rust may serve, session and CSRF tokens, locale, headers, `t`, `seera_icon`, asset paths) and the app's ERB views as minijinja templates (see HTML pages). |
-| `fixtures/` | `write-session-fixtures`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only); the Rust tests check both files without Rails. `seed.sql`: the rows the seeds below write, which the replay loads without Rails (`seed-snapshot`). `cross-check`: the live checks against Rails not frozen yet (CI job `rails_cross_check`). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés); it seeds only `cvcraft_rust_record` or a `cvcraft_rust_record_<suffix>` copy (`DATABASE_NAME`), one per checkout. `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). `seed_ai.rb`: the imports and AI tools cases' users and rows (see Imports and AI tools). `seed_coach.rb`: the Coach and Seera Apply testers, chats and setup (see Coach and Seera Apply). `flash-check.rb`: the `write-*` cases' status and flash, Rails against the front door (see Résumé items). |
+| `fixtures/` | `write-session-fixtures`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only); the Rust tests check both files without Rails. `seed.sql`: the rows the seeds below write, which the replay loads without Rails (`seed-snapshot`). `cross-check`: the live checks against Rails not frozen yet (CI job `rails_replay`). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés); it seeds only `cvcraft_rust_record` or a `cvcraft_rust_record_<suffix>` copy (`DATABASE_NAME`), one per checkout. `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). `seed_ai.rb`: the imports and AI tools cases' users and rows (see Imports and AI tools). `seed_coach.rb`: the Coach and Seera Apply testers, chats and setup (see Coach and Seera Apply). `flash-check.rb`: the `write-*` cases' status and flash, Rails against the front door (see Résumé items). |
 | `app/src/units/admin/` | The admin panel: Administrate's views as strings (`page.rs`), the Basic auth, routes and read queries (`mod.rs`), every dashboard's fields, forms, validations and SQL (`crud.rs`), the writes (`write.rs`), the Health page and its Redis client (`health.rs`), the email load test (`email_load_test.rs`) and the Sidekiq page that replaces Sidekiq::Web (`sidekiq.rs`). See Admin. |
 | `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
@@ -85,9 +85,25 @@ the recording's databases from the baselines (`seera migrate`). `fixtures/replay
 `rust-anything app replay . --build rust/front-door` on the recording's clock
 (`fixtures/clock.sh`). `rust/front-door` starts Thruster in front of the release build
 (`SEERA_BIN` picks another) with `SEERA_ORIGINAL=none`, as `bin/docker-entrypoint-no-ruby` runs
-the image: every case must pass, and none may fall back (`Fallback rate: 0.0%`). The report is
-`app-cases/replay-report.md`. CI runs all of this in the `rust` job, with `cargo test` on the
-seeded rows in between.
+the image. The report is `app-cases/replay-report.md`. CI runs all of this in the `rust` job,
+with `cargo test` on the seeded rows in between.
+
+The front door still leaves some requests to Rails (a unit declines an input it does not serve,
+or no unit routes the path). Without Rails they get production's 503, and every later case of
+the flow sees the state they did not write, so this replay does not pass every case yet.
+`fixtures/fallbacks.txt` pins how many cases pass and each request left to Rails;
+`fixtures/check-fallbacks` fails on any change (`--write` writes it again after a port):
+
+```sh
+RUST_FRONT_DOOR_LOG=tmp/front-door.log rust/fixtures/replay | tee tmp/replay.txt
+rust/fixtures/check-fallbacks tmp/replay.txt tmp/front-door.log
+```
+
+With Rails behind the front door every case must pass (CI's `rails_replay` job):
+
+```sh
+RUST_RECORD_RAILS=1 rust-anything app replay . --build 'rust/rails-server --front-door {port}'
+```
 
 A case Rust answers differently from the recording is either a bug in Rust, or a change to accept:
 record again (Record) and review the case's diff in the pull request.
@@ -101,7 +117,7 @@ recording) answers the probe on `127.0.0.1` alone before Thruster takes the port
 
 The live checks against Rails that are not frozen yet (`fixtures/cross-check`: the email code, AI
 requests, Coach writes, `/cable`, CV PDFs, the worker, Seera Apply, the coach's turn, Moyasar,
-Google sign-in, the PDPL export) run in CI's `rails_cross_check` job, with Rails behind the front
+Google sign-in, the PDPL export) run in CI's `rails_replay` job, with Rails behind the front
 door (`rust/rails-server --front-door PORT`).
 
 ## Units

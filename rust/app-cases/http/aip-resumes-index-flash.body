@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="scroll-smooth">
+  <head>
+    <script>(function(){var d=document.documentElement,t;try{t=localStorage.getItem('seera-theme')}catch(e){}
+if(t!=='light'&&t!=='dark'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}
+d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList.add('sr-js');})();</script>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#050a07" media="(prefers-color-scheme: dark)">
+
+    <meta charset="UTF-8">
+    <title>My Resume</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="description" content="Seera (سيرة) means CV in Arabic. Seera AI builds your professional resume: import from LinkedIn or start from scratch.">
+    
+    <!-- Canonical & Language Alternates -->
+    <link rel="canonical" href="https://cvcrft.com/resumes">
+    <link rel="alternate" hreflang="ar" href="https://cvcrft.com/resumes?locale=ar">
+    <link rel="alternate" hreflang="en" href="https://cvcrft.com/resumes?locale=en">
+    <link rel="alternate" hreflang="x-default" href="https://cvcrft.com/resumes">
+    
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://127.0.0.1:[..]/resumes">
+    <meta property="og:title" content="My Resume">
+    <meta property="og:description" content="Seera (سيرة) means CV in Arabic. Seera AI builds your professional resume: import from LinkedIn or start from scratch.">
+    <meta property="og:image" content="https://127.0.0.1:[..]/og-image.png?v=7">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:locale:alternate" content="ar_SA">
+    <meta property="og:site_name" content="Seera AI">
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:url" content="https://127.0.0.1:[..]/resumes">
+    <meta name="twitter:title" content="My Resume">
+    <meta name="twitter:description" content="Seera (سيرة) means CV in Arabic. Seera AI builds your professional resume: import from LinkedIn or start from scratch.">
+    <meta name="twitter:image" content="https://127.0.0.1:[..]/og-image.png?v=7">
+    
+    <meta name="csrf-param" content="authenticity_token" />
+<meta [..] />
+    <meta name="csp-nonce" />
+    <meta name="locale" content="en">
+    
+    
+    <script>
+  (function () {
+    var COOKIE = "analytics_consent";
+    var KEY = "phc_hbgIlm0QjZDuhGEO7YYg2tuAQcMnLDsafnm8A0Dw5S6";
+    var API_HOST = "https://us.i.posthog.com";
+
+    function consent() {
+      var m = document.cookie.match(/(?:^|;\s*)analytics_consent=([^;]*)/);
+      return m ? decodeURIComponent(m[1]) : null;
+    }
+
+    function remember(value) {
+      // 6 months. Secure only over HTTPS so local development still works.
+      var secure = location.protocol === "https:" ? "; Secure" : "";
+      document.cookie =
+        COOKIE + "=" + value + "; path=/; max-age=15552000; SameSite=Lax" + secure;
+    }
+
+    // The official PostHog loader, but only ever called once consent is given.
+    function loadPostHog() {
+      if (window.__posthog_initialized) return;
+      window.__posthog_initialized = true;
+      !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+      posthog.init(KEY, { api_host: API_HOST, defaults: "2026-01-30" });
+    }
+
+    // Exposed so the React bundle can ask before it initialises its own client.
+    window.analyticsConsent = {
+      status: consent,
+      granted: function () { return consent() === "granted"; },
+      accept: function () {
+        remember("granted");
+        hideBanner();
+        loadPostHog();
+        // The React bundle keeps its own client; start it too so consent
+        // takes effect without a page reload.
+        if (typeof window.__posthogReactStart === "function") window.__posthogReactStart();
+      },
+      decline: function () { remember("denied"); hideBanner(); }
+    };
+
+    function hideBanner() {
+      var el = document.getElementById("consent-banner");
+      if (el) el.remove();
+    }
+
+    if (consent() === "granted") {
+      loadPostHog();
+    } else if (consent() === null) {
+      document.addEventListener("DOMContentLoaded", function () {
+        var el = document.getElementById("consent-banner");
+        if (el) el.hidden = false;
+      });
+    }
+  })();
+</script>
+
+
+
+    
+    <meta name="turbo-cache-control" content="no-cache">
+    <meta name="turbo-refresh-method" content="morph">
+    <meta name="turbo-refresh-scroll" content="preserve">
+    
+    <link rel="icon" href="/icon.png?v=7" type="image/png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=7">
+    
+    <!-- Google Fonts (async loading) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"></noscript>
+
+    
+    <!-- Custom Styles -->
+    <style>
+        body {
+            font-feature-settings: "ss01", "ss02";
+            -webkit-font-smoothing: antialiased;
+        }
+        /* Custom Scrollbar (the thumb colour lives in the stylesheet, per theme) */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .gradient-text {
+            color: var(--sr-main-text);
+        }
+
+        .blob {
+            position: absolute;
+            filter: blur(90px);
+            opacity: 0.5;
+            z-index: -1;
+            background-color: var(--sr-glow);
+            animation: pulse 10s infinite alternate;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            100% { transform: scale(1.1); }
+        }
+
+        @keyframes scan {
+            0% { top: 0%; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { top: 100%; opacity: 0; }
+        }
+    </style>
+
+    <link rel="stylesheet" href="/assets/application[..]" data-turbo-track="reload" />
+    <script type="importmap" data-turbo-track="reload">{
+  "imports": {
+    "application": "/assets/application[..]",
+    "@hotwired/stimulus": "/assets/stimulus.min[..]",
+    "@hotwired/stimulus-loading": "/assets/stimulus-loading[..]",
+    "controllers/application": "/assets/controllers/application[..]",
+    "controllers/confirm_delete_controller": "/assets/controllers/confirm_delete_controller[..]",
+    "controllers/hello_controller": "/assets/controllers/hello_controller[..]",
+    "controllers": "/assets/controllers/index[..]",
+    "controllers/submit_once_controller": "/assets/controllers/submit_once_controller[..]"
+  }
+}</script>
+<link rel="modulepreload" href="/assets/application[..]">
+<link rel="modulepreload" href="/assets/stimulus.min[..]">
+<link rel="modulepreload" href="/assets/stimulus-loading[..]">
+<link rel="modulepreload" href="/assets/controllers/application[..]">
+<link rel="modulepreload" href="/assets/controllers/confirm_delete_controller[..]">
+<link rel="modulepreload" href="/assets/controllers/hello_controller[..]">
+<link rel="modulepreload" href="/assets/controllers/index[..]">
+<link rel="modulepreload" href="/assets/controllers/submit_once_controller[..]">
+<script type="module">import "application"</script>
+    <!--
+      If using a TypeScript entrypoint file:
+        vite_typescript_tag 'application'
+
+      If using a .jsx or .tsx entrypoint, add the extension:
+        vite_javascript_tag 'application.jsx'
+
+      Visit the guide for more information: https://vite-ruby.netlify.app/guide/rails
+    -->
+  </head>
+  <body class="relative bg-darkBase text-mist selection:bg-tint selection:text-ink overflow-x-hidden text-lg sr-app-long">
+    <div id="sr-nav-sentinel" aria-hidden="true"></div>
+    <div id="consent-banner" hidden role="dialog" aria-live="polite"
+     aria-label="We&#39;d like to measure how the site is used"
+     class="fixed bottom-0 inset-x-0 z-[9999] p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+  <div class="mx-auto max-w-3xl bg-surface/80 backdrop-blur-xl text-mist
+              border border-line rounded-[20px]
+              shadow-glass
+              p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4">
+    <div class="flex-1">
+      <p class="font-semibold text-base mb-1">We&#39;d like to measure how the site is used</p>
+      <p class="text-sm leading-relaxed">
+        We use PostHog to understand which features people use, so we can improve them. Nothing is collected unless you accept. Read our
+        <a href="/privacy" class="underline font-semibold">privacy policy</a>
+      </p>
+    </div>
+    <div class="flex gap-3 shrink-0">
+      <button type="button" onclick="window.analyticsConsent.decline()"
+              class="sr-btn sr-outline sr-sm min-h-11 px-4">
+        Decline
+      </button>
+      <button type="button" onclick="window.analyticsConsent.accept()"
+              class="sr-btn sr-primary sr-sm min-h-11 px-5">
+        Accept
+      </button>
+    </div>
+  </div>
+</div>
+
+      <div class="sr-glow" aria-hidden="true">
+  <i class="sr-orb1"></i><i class="sr-orb2"></i><i class="sr-orb3"></i>
+  <svg class="sr-spin" width="640" height="640" viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" fill="none" stroke-width="0.2" stroke-dasharray="1.2 1.6" style="stroke: var(--sr-line-2)"></circle></svg>
+</div>
+
+    <div id="sr-nav" class="sr-nav">
+  <header class="sr-nav-in">
+    <a href="/" class="sr-brand">
+      <span class="sr-brand-mark"><svg width="26" height="26" viewBox="15 22 170 170" aria-hidden="true" class="seera-mark">
+  <path class="seg" pathLength="100" d="M164 84 V98 Q164 112 151 112 Q138 112 138 98 V74" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="seg s2" pathLength="100" d="M138 98 Q138 112 125 112 Q112 112 112 98 V62" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="seg s3" pathLength="100" d="M112 98 C112 142 98 168 72 168 C47 168 34 150 36 124" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="spark" d="M164 37 L167.5 48.5 L179 52 L167.5 55.5 L164 67 L160.5 55.5 L149 52 L160.5 48.5 Z" style="fill: var(--sr-gold)"></path>
+</svg>
+</span>
+      <span>سيرة</span>
+    </a>
+    <nav aria-label="Features" class="sr-nav-links hidden lg:flex">
+        <a aria-current="page" href="/resumes">My Resume</a>
+      <a href="/#features">Features</a>
+      <a href="/#how-it-works">How It Works</a>
+      <a href="/#templates">Templates</a>
+    </nav>
+    <div class="sr-nav-act">
+      <button type="button" class="sr-btn sr-icon-btn hidden sm:grid" data-sr-theme-toggle aria-pressed="false" aria-label="Switch theme" title="Switch theme">
+        <svg class="sr-i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+        <svg class="sr-i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+        <form class="contents" method="post" action="/locale/ar"><input type="hidden" name="_method" value="patch" autocomplete="off" /><button class="sr-btn sr-icon-btn sr-lang" title="Change Language" type="submit">ع</button><input type="hidden" [..] autocomplete="off" /></form>
+        <a class="sr-btn sr-icon-btn hidden md:grid" title="pg-en@aip5.rust.test" aria-label="pg-en@aip5.rust.test" href="/profile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pointer-events-none"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+</a>        <form class="hidden md:flex" action="/auth/logout" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="delete" autocomplete="off" /><input type="hidden" [..] autocomplete="off" />
+          <button type="submit" class="sr-btn sr-icon-btn hover:text-err hover:border-err" title="Logout" aria-label="Logout">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pointer-events-none"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>
+          </button>
+</form>      <a href="/resumes/new" class="sr-btn sr-primary sr-sm hidden sm:inline-flex">Build Your CV Now</a>
+      <button id="mobileMenuBtn" type="button" class="sr-btn sr-icon-btn sr-burger lg:hidden" aria-label="Menu" aria-controls="mobile-menu" aria-expanded="false">
+        <i></i><i></i><i></i>
+      </button>
+    </div>
+  </header>
+</div>
+
+<!-- Mobile menu -->
+<div id="mobile-menu" class="sr-menu lg:hidden">
+  <button id="closeMobileMenu" type="button" class="sr-btn sr-icon-btn sr-only focus:not-sr-only focus:absolute focus:top-[calc(84px+env(safe-area-inset-top))] focus:end-6" aria-label="Close">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+    <a class="sr-menu-i" style="--i:0" aria-current="page" href="/resumes">My Resume</a>
+  <a href="/#features" class="sr-menu-i" style="--i:1">Features</a>
+  <a href="/#how-it-works" class="sr-menu-i" style="--i:2">How It Works</a>
+  <a href="/#templates" class="sr-menu-i" style="--i:3">Templates</a>
+  <div class="sr-menu-i sr-menu-row" style="--i:4">
+    <button type="button" class="sr-btn sr-icon-btn" data-sr-theme-toggle aria-pressed="false" aria-label="Switch theme" title="Switch theme">
+      <svg class="sr-i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      <svg class="sr-i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+      <a class="sr-btn sr-credit-chip max-w-full" href="/profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pointer-events-none"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span class="truncate font-normal">pg-en@aip5.rust.test</span>
+</a>      <form class="contents" action="/auth/logout" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="delete" autocomplete="off" /><input type="hidden" [..] autocomplete="off" />
+        <button type="submit" class="sr-btn sr-ghost">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pointer-events-none"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg><span>Sign Out</span>
+        </button>
+</form>    <a href="/resumes/new" class="sr-btn sr-primary w-full">Build Your CV Now</a>
+  </div>
+</div>
+
+
+    <main id="main" class="sr-app relative">
+      
+<div dir="ltr" data-controller="confirm-delete" class="sr-page relative overflow-clip leading-relaxed text-mist" style="animation-name: sr-riseUp">
+  <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
+    
+
+    <header class="flex flex-wrap items-end justify-between gap-4">
+      <div class="flex flex-col gap-1.5">
+        <h1 class="m-0 font-semibold" style="font-size: clamp(30px, 4vw, 44px); line-height: 1.15; letter-spacing: -0.02em">
+          <span class="sr-w" style="--i: 0">My </span><span class="sr-w" style="--i: 1">Resume </span>
+        </h1>
+        <p class="sr-fade m-0 text-mist/70" style="--sr-fd: .3s">Manage and edit your resumes</p>
+      </div>
+      <a class="sr-btn sr-primary gap-2.5 min-h-[52px] text-[15px]" data-hoverable="true" href="/resumes/new">
+        <svg class="shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+        Create new resume
+        <span class="sr-ico flex"><svg class="sr-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></span>
+</a>    </header>
+
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+          <div class="glass sr-stat sr-rv" style="--sr-rd: 0.0s">
+            <span class="sr-stat-k">Total Resumes</span>
+            <span class="sr-stat-v" data-sr-count="2">2</span>
+            <div class="sr-bar" style="--bd: 0.0s"><i style="--v: 100%"></i></div>
+          </div>
+          <div class="glass sr-stat sr-rv" style="--sr-rd: 0.06s">
+            <span class="sr-stat-k">Drafts</span>
+            <span class="sr-stat-v" data-sr-count="0">0</span>
+            <div class="sr-bar" style="--bd: 0.1s"><i style="--v: 0%"></i></div>
+          </div>
+          <div class="glass sr-stat sr-rv" style="--sr-rd: 0.12s">
+            <span class="sr-stat-k">Completed</span>
+            <span class="sr-stat-v" data-sr-count="1">1</span>
+            <div class="sr-bar" style="--bd: 0.2s"><i style="--v: 50%"></i></div>
+          </div>
+          <div class="glass sr-stat sr-rv" style="--sr-rd: 0.18s">
+            <span class="sr-stat-k">AI Generated</span>
+            <span class="sr-stat-v" data-sr-count="1">1</span>
+            <div class="sr-bar" style="--bd: 0.3s"><i style="--v: 50%"></i></div>
+          </div>
+      </div>
+
+        <div id="resume-filters" class="sr-tabs self-start" role="group" aria-label="My Resume" hidden>
+          <button type="button" class="is-on" aria-pressed="true" data-filter="all">All<span class="sr-ct sr-mono">2</span></button>
+            <button type="button" aria-pressed="false" data-filter="completed">Completed<span class="sr-ct sr-mono">1</span></button>
+            <button type="button" aria-pressed="false" data-filter="ai">AI Generated<span class="sr-ct sr-mono">1</span></button>
+        </div>
+
+
+      <section class="flex flex-col gap-4" data-resume-group="completed">
+        <div class="sr-rv flex items-center gap-3">
+  <span class="glass-soft w-11 h-11 rounded-[14px] flex items-center justify-center text-primary"><svg class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg></span>
+  <h2 class="m-0 font-semibold" style="font-size: clamp(20px, 2.4vw, 26px); letter-spacing: -0.02em">Completed Resumes</h2>
+  <span class="sr-ct sr-mono">1</span>
+</div>
+
+
+        <div class="flex flex-col gap-3">
+            <div id="resume_3000060005" class="glass sr-rv relative grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-4 p-4 sm:p-5" style="--sr-rd: 0.0s">
+              <span class="glass-soft self-start w-11 h-11 rounded-[14px] flex items-center justify-center text-primary"><svg class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path></svg></span>
+
+              <a class="min-w-0 flex flex-col gap-2 cursor-pointer" href="/resumes/3000060005">
+                <h3 class="m-0 text-[17px] font-semibold truncate">Sam</h3>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-mist/60">
+                  <span class="sr-st ok">Completed</span>
+                  <span class="inline-flex items-center gap-1.5"><svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span class="sr-mono" dir="ltr">05/11/2026</span></span>
+                  <span class="inline-flex items-center gap-1.5 min-w-0"><svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg><span class="truncate">sam@example.test</span></span>
+                </div>
+                  <p class="m-0 text-[13px] line-clamp-1 text-mist/70">Engineer</p>
+                <div class="flex flex-wrap items-center gap-1.5 text-mist/70">
+                  <span class="sr-tag gap-1.5"><svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2"></path></svg>0 experiences</span>
+                  <span class="sr-tag gap-1.5"><svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z"></path><path d="M6 11v5c3 2 9 2 12 0v-5"></path></svg>0 education</span>
+                  <span class="sr-tag gap-1.5"><svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"></path></svg>0 skills</span>
+                </div>
+                <span class="text-xs text-mist/50">Created: <span class="sr-mono" dir="ltr">05/11/2026</span></span>
+</a>
+              <div class="col-span-2 sm:col-span-1 flex items-center gap-2 justify-end [&amp;&gt;a]:flex-1 sm:[&amp;&gt;a]:flex-none">
+                <a class="sr-btn sr-outline sr-sm" href="/resumes/3000060005/edit">
+                  <svg class="shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"></path></svg>
+                  Edit Resume
+</a>                <a class="sr-btn sr-dark sr-sm" href="/resumes/3000060005">
+                  View details
+                  <span class="sr-ico flex"><svg class="sr-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></span>
+</a>                <form data-action="submit-&gt;confirm-delete#intercept" data-confirm-delete-title-param="Delete this resume?" data-confirm-delete-body-param="Are you sure you want to delete this resume?" data-confirm-delete-confirm-label-param="Delete resume" class="button_to" method="post" action="/resumes/3000060005"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="sr-hit shrink-0 w-10 h-10 rounded-full inline-flex items-center justify-center border border-line text-mist/60 hover:text-err hover:border-err/40 transition-colors duration-300" title="Delete" aria-label="Delete" type="submit">
+                  <svg class="shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3"></path></svg>
+</button><input type="hidden" [..] autocomplete="off" /></form>              </div>
+            </div>
+        </div>
+      </section>
+
+      <section class="flex flex-col gap-4" data-resume-group="ai">
+        <div class="sr-rv flex items-center gap-3">
+  <span class="glass-soft w-11 h-11 rounded-[14px] flex items-center justify-center text-primary"><svg class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"></path></svg></span>
+  <h2 class="m-0 font-semibold" style="font-size: clamp(20px, 2.4vw, 26px); letter-spacing: -0.02em">AI Generated</h2>
+  <span class="sr-ct sr-mono">1</span>
+</div>
+
+
+        <div class="flex flex-col gap-3">
+            <div id="cv_generation_3000070009" class="glass sr-rv relative grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-4 p-4 sm:p-5" style="--sr-rd: 0.0s">
+              <span class="glass-soft self-start w-11 h-11 rounded-[14px] flex items-center justify-center text-primary"><svg class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"></path></svg></span>
+
+              <a class="min-w-0 flex flex-col gap-2 cursor-pointer" href="/cv_generations/3000070009">
+                <h3 class="m-0 text-[17px] font-semibold">Resume #3000070009</h3>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-mist/60">
+                  <span class="sr-st ok">AI</span>
+                  <span class="inline-flex items-center gap-1.5"><svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span class="sr-mono" dir="ltr">05/11/2026</span></span>
+                    <span class="sr-tag ok gap-1.5"><svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg>PDF ready for download</span>
+                </div>
+                  <p class="m-0 text-sm line-clamp-1"><span class="text-mist/55">Target job::</span> <span class="text-mist/80">Senior Rails engineer to lead &lt;our&gt; platform team &amp; mentor developers</span></p>
+                  <p class="m-0 text-[13px] line-clamp-1"><span class="text-primary font-medium">Generated content::</span> <span class="text-mist/70">Summary</span></p>
+                <span class="flex items-center gap-2 text-xs text-primary">
+                  <span class="sr-dot w-2 h-2 rounded-full bg-primary"></span>
+                  Auto generated
+                </span>
+</a>
+              <div class="col-span-2 sm:col-span-1 flex items-center gap-2 justify-end [&amp;&gt;a]:flex-1 sm:[&amp;&gt;a]:flex-none">
+                <a class="sr-btn sr-outline sr-sm" href="/cv_generations/3000070009">
+                  View details
+                  <span class="sr-ico flex"><svg class="sr-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></span>
+</a>                <form data-action="submit-&gt;confirm-delete#intercept" data-confirm-delete-title-param="Delete" data-confirm-delete-body-param="Are you sure you want to delete this generated resume?" data-confirm-delete-confirm-label-param="Delete" class="button_to" method="post" action="/cv_generations/3000070009"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="sr-hit shrink-0 w-10 h-10 rounded-full inline-flex items-center justify-center border border-line text-mist/60 hover:text-err hover:border-err/40 transition-colors duration-300" title="Delete" aria-label="Delete" type="submit">
+                  <svg class="shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3"></path></svg>
+</button><input type="hidden" [..] autocomplete="off" /></form>              </div>
+            </div>
+        </div>
+      </section>
+
+  </div>
+  <style>
+  .sr-confirm-dialog::backdrop { background: rgb(5 10 7 / 0.45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .sr-confirm-dialog[open] { animation: sr-confirm-in .18s cubic-bezier(.16,1,.3,1); }
+  @keyframes sr-confirm-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .sr-confirm-dialog[open] { animation: none; } }
+</style>
+<dialog class="sr-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md p-0 bg-transparent text-inherit"
+        dir="ltr"
+        aria-labelledby="sr-confirm-title"
+        aria-describedby="sr-confirm-body"
+        data-confirm-delete-target="dialog"
+        data-action="click->confirm-delete#backdropClick close->confirm-delete#close">
+  <form method="dialog"
+        class="glass rounded-[28px] p-6 sm:p-7" style="color: var(--sr-ink)"
+        data-action="submit->confirm-delete#confirm">
+    <div class="flex items-start gap-4">
+      <span class="glass-soft shrink-0 flex items-center justify-center w-11 h-11 rounded-[14px]" style="color: var(--sr-err); background: color-mix(in srgb, var(--sr-err) 12%, transparent); border-color: color-mix(in srgb, var(--sr-err) 32%, transparent)" aria-hidden="true">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+        </svg>
+      </span>
+      <div class="min-w-0 flex-1">
+        <h2 id="sr-confirm-title" class="m-0 text-[19px] font-semibold leading-snug" data-confirm-delete-target="title"></h2>
+        <p id="sr-confirm-body" class="mt-2 mb-0 text-[15px] leading-relaxed whitespace-pre-line" style="color: rgb(var(--sr-ink-rgb) / 0.72)" data-confirm-delete-target="body"></p>
+      </div>
+    </div>
+
+    <div class="mt-5" hidden data-confirm-delete-target="phraseField">
+      <label for="sr-confirm-phrase"
+             class="block text-sm font-medium mb-2" style="color: rgb(var(--sr-ink-rgb) / 0.85)"
+             data-confirm-delete-target="phraseLabel"
+             data-template="Type %{phrase} to confirm"></label>
+      <input id="sr-confirm-phrase" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+             class="sr-mono sr-input text-base" style="border-color: color-mix(in srgb, var(--sr-err) 40%, transparent)"
+             data-confirm-delete-target="phraseInput"
+             data-action="input->confirm-delete#checkPhrase">
+    </div>
+
+    <div class="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+      <button type="button"
+              data-confirm-delete-cancel
+              data-action="confirm-delete#cancel"
+              class="sr-btn sr-outline px-5 text-[15px] cursor-pointer">
+        Cancel
+      </button>
+      <button type="submit"
+              data-confirm-delete-target="confirmButton"
+              data-default-label="Delete"
+              class="sr-btn min-h-[48px] px-5 rounded-2xl text-[15px] font-semibold bg-red-600 hover:bg-red-500 text-white border-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" style="box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 18px 40px -18px rgba(220,38,38,0.6)">
+        Delete
+      </button>
+    </div>
+  </form>
+</dialog>
+
+</div>
+
+  <script>
+    (function () {
+      var bar = document.getElementById('resume-filters');
+      if (!bar || bar.dataset.bound) return;
+      bar.dataset.bound = '1';
+      bar.hidden = false;
+      bar.addEventListener('click', function (e) {
+        var b = e.target.closest('button[data-filter]');
+        if (!b) return;
+        var k = b.getAttribute('data-filter');
+        Array.prototype.forEach.call(bar.querySelectorAll('button[data-filter]'), function (x) {
+          var on = x === b;
+          x.classList.toggle('is-on', on);
+          x.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        Array.prototype.forEach.call(document.querySelectorAll('[data-resume-group]'), function (s) {
+          s.style.display = (k === 'all' || s.getAttribute('data-resume-group') === k) ? '' : 'none';
+        });
+      });
+    })();
+  </script>
+
+    </main>
+    <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6">
+  <footer class="sr-foot">
+  <div class="sr-foot-in">
+    <a href="/" class="sr-brand">
+      <span class="sr-brand-mark"><svg width="26" height="26" viewBox="15 22 170 170" aria-hidden="true" class="">
+  <path class="seg" pathLength="100" d="M164 84 V98 Q164 112 151 112 Q138 112 138 98 V74" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="seg s2" pathLength="100" d="M138 98 Q138 112 125 112 Q112 112 112 98 V62" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="seg s3" pathLength="100" d="M112 98 C112 142 98 168 72 168 C47 168 34 150 36 124" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="spark" d="M164 37 L167.5 48.5 L179 52 L167.5 55.5 L164 67 L160.5 55.5 L149 52 L160.5 48.5 Z" style="fill: var(--sr-gold)"></path>
+</svg>
+</span>
+      <span>سيرة</span>
+    </a>
+    <nav aria-label="Terms of Service" class="sr-foot-links">
+      <a href="/cv-templates">CV templates</a>
+      <a href="/jobs">Jobs by city</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="mailto:nasser@cvcrft.com">Contact Us</a>
+      <button type="button"
+        onclick="document.cookie='analytics_consent=; path=/; max-age=0'; location.reload();"
+        class="btn-plain bg-transparent border-0 shadow-none p-0 font-normal underline-offset-2 hover:underline hover:text-primary-soft transition-colors cursor-pointer">
+  Cookie settings
+</button>
+
+    </nav>
+    <p class="sr-copy">© 2026 سيرة. All rights reserved</p>
+  </div>
+</footer>
+
+</div>
+
+    
+    <!-- Global hover/touch lift for native buttons and anchor-buttons (.js-hover-active is styled in the stylesheet) -->
+    <script>
+      (function () {
+        // Apply active class on hover/focus/touch for buttons and anchors that act like buttons.
+        // This is intentionally non-invasive: it only adds/removes a class that triggers
+        // an animation defined in the style above.
+        const selector = 'button, a[role="button"], a.button, a.btn, a[class*="button"], a[class*="btn"]';
+
+        function activate(el) {
+          el.classList.add('js-hover-active');
+        }
+
+        function deactivate(el) {
+          el.classList.remove('js-hover-active');
+        }
+
+        function addListeners(el) {
+          if (el.__hoverable_bound) return;
+          el.__hoverable_bound = true;
+          // A tap fires mouseenter and focus too, and neither ends until the next tap,
+          // so the lift stuck on phones. Mouse hover only on a real pointer; focus only from the keyboard.
+          if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+            el.addEventListener('mouseenter', () => activate(el), { passive: true });
+            el.addEventListener('mouseleave', () => deactivate(el), { passive: true });
+          }
+          el.addEventListener('focus', () => { if (el.matches(':focus-visible')) activate(el); }, { passive: true });
+          el.addEventListener('blur', () => deactivate(el), { passive: true });
+
+          // Touch behavior: activate on touchstart and remove shortly after touchend
+          let touchTimer = null;
+          el.addEventListener('touchstart', (ev) => {
+            activate(el);
+            if (touchTimer) clearTimeout(touchTimer);
+          }, { passive: true });
+          el.addEventListener('touchend', (ev) => {
+            if (touchTimer) clearTimeout(touchTimer);
+            touchTimer = setTimeout(() => deactivate(el), 300);
+          }, { passive: true });
+        }
+
+        function scan() {
+          document.querySelectorAll(selector).forEach(addListeners);
+        }
+
+        // Run on load and after DOM changes (simple mutation observer)
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', scan);
+        } else {
+          scan();
+        }
+
+        const observer = new MutationObserver((mutations) => {
+          // quick scan when new nodes are added
+          for (const m of mutations) {
+            if (m.addedNodes && m.addedNodes.length) {
+              scan();
+              break;
+            }
+          }
+        });
+
+        observer.observe(document.documentElement || document.body, { childList: true, subtree: true });
+      })();
+    </script>
+
+    <!-- Global button loading animation -->
+    <script>
+      // Global button loading animation
+      (function() {
+        // Reset buttons on page load
+        function resetButtons() {
+          document.querySelectorAll('.btn-loading').forEach(btn => {
+            btn.disabled = false;
+            btn.classList.remove('opacity-75', 'cursor-wait');
+            const icon = btn.querySelector('.btn-icon');
+            const spinner = btn.querySelector('.btn-spinner');
+            const text = btn.querySelector('.btn-text');
+            if (icon) icon.classList.remove('hidden');
+            if (spinner) spinner.classList.add('hidden');
+            if (text && btn.dataset.originalText) text.textContent = btn.dataset.originalText;
+          });
+        }
+
+        // Store original text and reset on load
+        document.addEventListener('DOMContentLoaded', () => {
+          document.querySelectorAll('.btn-loading').forEach(btn => {
+            const text = btn.querySelector('.btn-text');
+            if (text) btn.dataset.originalText = text.textContent;
+          });
+          resetButtons();
+        });
+
+        // Reset on pageshow (back/forward)
+        window.addEventListener('pageshow', resetButtons);
+
+        document.addEventListener('click', (e) => {
+          const btn = e.target.closest('.btn-loading');
+          if (!btn) return;
+          
+          const form = btn.closest('form');
+          if (form && !form.checkValidity()) return;
+          
+          // Show loading state after a tiny delay to let form submit
+          setTimeout(() => {
+            btn.classList.add('opacity-75', 'cursor-wait');
+            
+            const icon = btn.querySelector('.btn-icon');
+            const spinner = btn.querySelector('.btn-spinner');
+            const text = btn.querySelector('.btn-text');
+            const loadingText = btn.dataset.loadingText;
+            
+            if (icon) icon.classList.add('hidden');
+            if (spinner) spinner.classList.remove('hidden');
+            if (text && loadingText) text.textContent = loadingText;
+          }, 0);
+        });
+      })();
+
+      // Loading animation for js-loading-btn links
+      (function() {
+        function resetLoadingBtns() {
+          document.querySelectorAll('.js-loading-btn').forEach(btn => {
+            const content = btn.querySelector('.js-btn-content');
+            const spinner = btn.querySelector('.js-btn-spinner');
+            if (content) {
+              content.style.display = '';
+              content.classList.remove('hidden');
+            }
+            if (spinner) {
+              spinner.style.display = 'none';
+              spinner.classList.add('hidden');
+            }
+            btn.classList.remove('pointer-events-none', 'opacity-80');
+            btn.style.pointerEvents = '';
+            btn.style.opacity = '';
+          });
+        }
+
+        // Reset immediately when script runs
+        resetLoadingBtns();
+        
+        // Also reset on page load, back/forward, and Turbo events
+        window.addEventListener('pageshow', function(event) {
+          // Always reset on pageshow, especially for bfcache
+          resetLoadingBtns();
+        });
+        window.addEventListener('load', resetLoadingBtns);
+        document.addEventListener('DOMContentLoaded', resetLoadingBtns);
+        document.addEventListener('turbo:load', resetLoadingBtns);
+        document.addEventListener('turbo:render', resetLoadingBtns);
+        
+        // Also reset after a short delay to catch any edge cases
+        setTimeout(resetLoadingBtns, 100);
+        setTimeout(resetLoadingBtns, 500);
+
+        document.addEventListener('click', (e) => {
+          const btn = e.target.closest('.js-loading-btn');
+          if (!btn) return;
+
+          const content = btn.querySelector('.js-btn-content');
+          const spinner = btn.querySelector('.js-btn-spinner');
+          
+          if (content && spinner) {
+            content.style.display = 'none';
+            spinner.style.display = '';
+            spinner.classList.remove('hidden');
+            btn.style.pointerEvents = 'none';
+            btn.style.opacity = '0.8';
+          }
+        });
+      })();
+    </script>
+    
+    <script>
+  (function () {
+    if (window.Seera && window.Seera.ready) return;
+
+    var d = document;
+    var root = d.documentElement;
+    var KEY = 'seera-theme';
+    var ACTIVE = '[aria-current]:not([aria-current="false"]), [aria-selected="true"], .is-on';
+    var FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    var hasIO = 'IntersectionObserver' in window;
+    var raf = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : function (fn) { return setTimeout(fn, 16); };
+
+    function media(q) { return window.matchMedia ? window.matchMedia(q) : { matches: false }; }
+    var RM = media('(prefers-reduced-motion: reduce)');
+    var FINE = media('(hover: hover) and (pointer: fine)');
+    var DARK = media('(prefers-color-scheme: dark)');
+    var WIDE = media('(min-width: 1024px)');
+    function onMedia(m, fn) { if (m.addEventListener) m.addEventListener('change', fn); else if (m.addListener) m.addListener(fn); }
+    function reduced() { return !!RM.matches; }
+    function each(list, fn) { Array.prototype.forEach.call(list || [], fn); }
+    function all(sel, el) { return (el || d).querySelectorAll(sel); }
+    // Elements in `scope` (and scope itself) matching `sel`.
+    function within(scope, sel) {
+      var out = [];
+      if (scope.nodeType !== 1 && scope !== d) return out;
+      if (scope !== d && scope.matches && scope.matches(sel)) out.push(scope);
+      each(scope.querySelectorAll(sel), function (el) { out.push(el); });
+      return out;
+    }
+    function store(k, v) {
+      try {
+        if (v === undefined) return localStorage.getItem(k);
+        localStorage.setItem(k, v);
+      } catch (e) { return null; }
+      return v;
+    }
+
+    // iOS Safari only applies :active while a touch listener is on the page.
+    d.addEventListener('touchstart', function () {}, { passive: true });
+    root.classList.add('sr-js');
+
+    /* ---------- Theme ---------- */
+    function applyTheme(t) {
+      root.setAttribute('data-theme', t);
+      root.classList.toggle('dark', t === 'dark');
+      each(all('meta[name="theme-color"]'), function (m) { m.setAttribute('content', t === 'dark' ? '#050a07' : '#ffffff'); });
+      syncToggles();
+    }
+    function currentTheme() { return root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
+    function syncToggles() {
+      var on = currentTheme() === 'dark' ? 'true' : 'false';
+      each(all('[data-sr-theme-toggle]'), function (b) { b.setAttribute('aria-pressed', on); });
+    }
+    function setTheme(t) {
+      if (t !== 'light' && t !== 'dark') return;
+      store(KEY, t);
+      applyTheme(t);
+    }
+    // With no saved choice, follow the OS as it changes.
+    onMedia(DARK, function (e) {
+      var saved = store(KEY);
+      if (saved !== 'light' && saved !== 'dark' && root.hasAttribute('data-theme')) applyTheme(e.matches ? 'dark' : 'light');
+    });
+    syncToggles();
+
+    /* ---------- Nav pill ---------- */
+    function initNav() {
+      var nav = d.getElementById('sr-nav');
+      if (!nav || nav.dataset.srBound) return;
+      nav.dataset.srBound = '1';
+      var s = d.getElementById('sr-nav-sentinel');
+      if (!s) {
+        s = d.createElement('div');
+        s.id = 'sr-nav-sentinel';
+        s.setAttribute('aria-hidden', 'true');
+        d.body.insertBefore(s, d.body.firstChild);
+      }
+      if (!hasIO) return;
+      new IntersectionObserver(function (entries) {
+        nav.classList.toggle('is-pill', !entries[entries.length - 1].isIntersecting);
+      }).observe(s);
+    }
+
+    /* ---------- Phone menu ---------- */
+    function initMenu() {
+      var menu = d.getElementById('mobile-menu');
+      var openBtn = d.getElementById('mobileMenuBtn');
+      var closeBtn = d.getElementById('closeMobileMenu');
+      if (!menu || !openBtn || menu.dataset.bound) return;
+      menu.dataset.bound = 'true';
+      function isOpen() { return d.body.classList.contains('menu-open'); }
+      function set(open, refocus) {
+        var was = isOpen();
+        d.body.classList.toggle('menu-open', open);
+        openBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        d.body.style.overflow = open ? 'hidden' : '';
+        if (was && !open && refocus) openBtn.focus();
+      }
+      openBtn.addEventListener('click', function () { set(!isOpen()); });
+      if (closeBtn) closeBtn.addEventListener('click', function () { set(false, true); });
+      menu.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('a')) set(false); });
+      d.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isOpen()) set(false, true); });
+      onMedia(WIDE, function (e) { if (e.matches) set(false); });
+    }
+
+    /* ---------- Reveal, counters, bars, rings ---------- */
+    var cssTimeline = !!(window.CSS && CSS.supports && CSS.supports('animation-timeline: view()'));
+    if (!cssTimeline && hasIO) root.classList.add('sr-io');
+    var revealIO = hasIO ? new IntersectionObserver(function (entries, o) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add('is-in'); o.unobserve(e.target); }
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 }) : null;
+    var runIO = hasIO ? new IntersectionObserver(function (entries, o) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { o.unobserve(e.target); run(e.target); }
+      });
+    }, { rootMargin: '0px 0px -6% 0px', threshold: 0 }) : null;
+
+    function run(el) {
+      if (el.classList.contains('sr-bar')) { el.classList.add('is-in'); return; }
+      if (el.hasAttribute('data-sr-ring')) { ring(el); return; }
+      if (el.hasAttribute('data-sr-count')) count(el);
+    }
+    function ring(el) {
+      var v = Math.max(0, Math.min(100, parseFloat(el.getAttribute('data-sr-ring')) || 0));
+      var len = parseFloat(el.getAttribute('pathLength'));
+      if (!len) {
+        try { len = el.getTotalLength(); } catch (e) { len = 440; }
+      }
+      el.style.strokeDasharray = len;
+      if (reduced()) el.style.transition = 'none';
+      el.style.strokeDashoffset = len - len * (v / 100);
+    }
+    // Counts 0 → data-sr-count. The server already rendered the final text,
+    // so without JS (and under reduced motion) the real number stays.
+    function count(el) {
+      var target = el.getAttribute('data-sr-count');
+      var to = parseFloat(target);
+      if (isNaN(to) || reduced() || el.__srCounting) return;
+      var orig = el.__srText || (el.__srText = el.textContent);
+      var m = orig.match(/[0-9٠-٩][0-9٠-٩,.٫٬]*/);
+      if (!m) return;
+      var pre = orig.slice(0, m.index);
+      var post = orig.slice(m.index + m[0].length);
+      var arabic = /[٠-٩]/.test(m[0]);
+      var group = /[,٬]/.test(m[0]);
+      var decs = (String(target).split('.')[1] || '').length;
+      function fmt(n) {
+        try {
+          return n.toLocaleString(arabic ? 'ar-SA' : 'en-US', { minimumFractionDigits: decs, maximumFractionDigits: decs, useGrouping: group });
+        } catch (e) { return n.toFixed(decs); }
+      }
+      var t0 = null;
+      el.__srCounting = true;
+      el.textContent = pre + fmt(0) + post;
+      function step(t) {
+        if (t0 === null) t0 = t;
+        var p = Math.min(1, (t - t0) / 1500);
+        var v = to * (1 - Math.pow(1 - p, 3));
+        if (p < 1) {
+          el.textContent = pre + fmt(decs ? v : Math.round(v)) + post;
+          raf(step);
+        } else {
+          el.textContent = orig;
+          el.__srCounting = false;
+        }
+      }
+      raf(step);
+    }
+
+    /* ---------- Tabs ---------- */
+    function tabs(el) {
+      if (!el) return;
+      if (el.__srPlace) { el.__srPlace(true); return; }
+      var hl = null;
+      each(el.children, function (c) { if (c.classList.contains('sr-tabs-hl')) hl = c; });
+      if (!hl) {
+        hl = d.createElement('span');
+        hl.className = 'sr-tabs-hl';
+        hl.setAttribute('aria-hidden', 'true');
+        el.insertBefore(hl, el.firstChild);
+      }
+      var shown = null;
+      function items() {
+        var out = [];
+        each(el.querySelectorAll('a, button, [role="tab"]'), function (it) {
+          if (it.closest('.sr-tabs') === el) out.push(it);
+        });
+        return out;
+      }
+      function active() {
+        var list = items();
+        for (var i = 0; i < list.length; i++) if (list[i].matches(ACTIVE)) return list[i];
+        return null;
+      }
+      function placeOn(a, instant) {
+        if (!a || !a.offsetWidth) { hl.style.opacity = '0'; return; }
+        if (instant || reduced()) hl.style.transition = 'none';
+        hl.style.opacity = '';
+        hl.style.width = a.offsetWidth + 'px';
+        hl.style.height = a.offsetHeight + 'px';
+        hl.style.transform = 'translate(' + a.offsetLeft + 'px, ' + a.offsetTop + 'px)';
+        if (instant || reduced()) { void hl.offsetWidth; hl.style.transition = ''; }
+        if (shown && shown !== a && el.scrollWidth > el.clientWidth && a.scrollIntoView) {
+          a.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+        }
+        shown = a;
+      }
+      var queued = false;
+      function place(instant) {
+        if (queued && !instant) return;
+        queued = true;
+        raf(function () { queued = false; placeOn(active(), instant || !shown); });
+      }
+      el.__srPlace = place;
+      place(true);
+      // A server link moves the highlight at once, before the next page loads.
+      el.addEventListener('click', function (e) {
+        var a = e.target.closest && e.target.closest('a');
+        if (!a || a.closest('.sr-tabs') !== el || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        placeOn(a, false);
+      });
+      if (window.MutationObserver) {
+        new MutationObserver(function () { place(false); }).observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-current', 'aria-selected', 'class'] });
+      }
+      if (window.ResizeObserver) new ResizeObserver(function () { place(true); }).observe(el);
+      if (d.fonts && d.fonts.ready) d.fonts.ready.then(function () { place(true); });
+    }
+
+    /* ---------- Side panels ---------- */
+    var scrim = null;
+    var panel = null;
+    var lastFocus = null;
+    function ensureScrim() {
+      if (scrim) return scrim;
+      scrim = d.createElement('div');
+      scrim.className = 'sr-scrim';
+      scrim.setAttribute('aria-hidden', 'true');
+      scrim.addEventListener('click', function () { closePanel(); });
+      d.body.appendChild(scrim);
+      return scrim;
+    }
+    function openPanel(id) {
+      var el = typeof id === 'string' ? d.getElementById(id) : id;
+      if (!el) return;
+      if (panel && panel !== el) closePanel(true);
+      if (panel !== el) lastFocus = d.activeElement;
+      panel = el;
+      each(el.children, function (c, i) { if (!c.style.getPropertyValue('--i')) c.style.setProperty('--i', i); });
+      el.removeAttribute('inert');
+      el.setAttribute('aria-hidden', 'false');
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      ensureScrim();
+      root.classList.add('sr-locked');
+      raf(function () {
+        el.classList.add('is-open');
+        scrim.classList.add('is-open');
+        each(all('.sr-tabs', el), tabs);
+        var f = el.querySelector('[data-sr-panel-close]') || el.querySelector(FOCUSABLE) || el;
+        try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); }
+      });
+    }
+    function closePanel(keepFocus) {
+      if (!panel) return;
+      var el = panel;
+      panel = null;
+      el.classList.remove('is-open');
+      el.setAttribute('aria-hidden', 'true');
+      el.setAttribute('inert', '');
+      if (scrim) scrim.classList.remove('is-open');
+      root.classList.remove('sr-locked');
+      if (!keepFocus && lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+    d.addEventListener('keydown', function (e) {
+      if (!panel) return;
+      if (e.key === 'Escape') { closePanel(); return; }
+      if (e.key !== 'Tab') return;
+      var f = Array.prototype.filter.call(panel.querySelectorAll(FOCUSABLE), function (x) { return x.offsetWidth || x.offsetHeight; });
+      if (!f.length) { e.preventDefault(); return; }
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && (d.activeElement === first || d.activeElement === panel)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && d.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+
+    /* ---------- FAQ ---------- */
+    var nativeFaq = !!(window.CSS && CSS.supports && CSS.supports('interpolate-size', 'allow-keywords') && CSS.supports('selector(::details-content)'));
+    function faq(scope) {
+      each(within(scope || d, '.sr-faq details'), function (det) {
+        if (det.__srFaq) return;
+        det.__srFaq = true;
+        var sum = det.querySelector('summary');
+        var body = det.querySelector('.sr-faq-a');
+        if (nativeFaq || !sum || !body || !body.animate) return;
+        var ease = 'cubic-bezier(.32,.72,0,1)';
+        sum.addEventListener('click', function (e) {
+          if (reduced()) return;
+          e.preventDefault();
+          if (det.__srAnim) det.__srAnim.cancel();
+          var anim;
+          if (!det.open) {
+            det.open = true;
+            anim = body.animate([{ height: '0px', opacity: 0 }, { height: body.offsetHeight + 'px', opacity: 1 }], { duration: 600, easing: ease });
+            anim.onfinish = function () { det.__srAnim = null; };
+          } else {
+            anim = body.animate([{ height: body.offsetHeight + 'px', opacity: 1 }, { height: '0px', opacity: 0 }], { duration: 450, easing: ease });
+            anim.onfinish = function () { det.open = false; det.__srAnim = null; };
+          }
+          det.__srAnim = anim;
+        });
+      });
+    }
+
+    /* ---------- Follow pill ---------- */
+    var follow = null, fx = 0, fy = 0, tx = 0, ty = 0, fOn = false, fRaf = 0;
+    function loop() {
+      fx += (tx - fx) * 0.2;
+      fy += (ty - fy) * 0.2;
+      follow.style.transform = 'translate(' + fx + 'px, ' + fy + 'px) translate(-50%, -50%) scale(.6)';
+      fRaf = (fOn || Math.abs(tx - fx) > 0.5 || Math.abs(ty - fy) > 0.5) ? raf(loop) : 0;
+    }
+    d.addEventListener('pointermove', function (e) {
+      if (!FINE.matches || reduced()) return;
+      var card = e.target.closest ? e.target.closest('[data-sr-follow]') : null;
+      if (!card && !fOn) return;
+      if (!follow) {
+        follow = d.createElement('div');
+        follow.className = 'sr-follow';
+        follow.setAttribute('aria-hidden', 'true');
+        d.body.appendChild(follow);
+      }
+      tx = e.clientX; ty = e.clientY;
+      var on = !!card;
+      if (on !== fOn) {
+        fOn = on;
+        if (on) { follow.textContent = card.getAttribute('data-sr-follow'); if (!fRaf) { fx = tx; fy = ty; } }
+        follow.classList.toggle('is-on', on);
+      }
+      if (!fRaf) fRaf = raf(loop);
+    }, { passive: true });
+
+    /* ---------- Delegated clicks ---------- */
+    d.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t.closest) return;
+      if (t.closest('[data-sr-theme-toggle]')) { setTheme(currentTheme() === 'dark' ? 'light' : 'dark'); return; }
+      var closer = t.closest('[data-sr-panel-close]');
+      if (closer) { e.preventDefault(); closePanel(); return; }
+      var opener = t.closest('[data-sr-panel]');
+      if (opener) { e.preventDefault(); openPanel(opener.getAttribute('data-sr-panel')); }
+    });
+
+    /* ---------- Scan ---------- */
+    function scan(scope) {
+      scope = scope || d;
+      each(within(scope, '.sr-rv, .sr-reveal, .sr-mask'), function (el) {
+        if (el.__srRv) return;
+        el.__srRv = true;
+        var timeline = cssTimeline && !el.classList.contains('sr-rv');
+        if (timeline) return;
+        if (revealIO) revealIO.observe(el); else el.classList.add('is-in');
+      });
+      each(within(scope, '[data-sr-count], .sr-bar, [data-sr-ring]'), function (el) {
+        if (el.__srRun) return;
+        el.__srRun = true;
+        if (runIO) runIO.observe(el); else run(el);
+      });
+      each(within(scope, '.sr-tabs'), tabs);
+      faq(scope);
+      each(within(scope, '.sr-side:not(.is-open)'), function (el) { if (!el.hasAttribute('inert')) el.setAttribute('inert', ''); });
+      if (scope !== d && within(scope, '[data-sr-theme-toggle]').length) syncToggles();
+    }
+
+    var pending = [];
+    var timer = null;
+    if (window.MutationObserver) {
+      new MutationObserver(function (records) {
+        records.forEach(function (r) {
+          each(r.addedNodes, function (n) { if (n.nodeType === 1) pending.push(n); });
+        });
+        if (!pending.length || timer) return;
+        timer = setTimeout(function () {
+          var list = pending;
+          pending = [];
+          timer = null;
+          list.forEach(function (n) { if (n.isConnected) scan(n); });
+        }, 60);
+      }).observe(d.body || root, { childList: true, subtree: true });
+    }
+
+    function start() {
+      initNav();
+      initMenu();
+      scan(d);
+    }
+    if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', start); else start();
+
+    window.Seera = {
+      ready: true,
+      setTheme: setTheme,
+      scan: scan,
+      count: count,
+      tabs: tabs,
+      openPanel: openPanel,
+      closePanel: function () { closePanel(); },
+      faq: faq
+    };
+  })();
+</script>
+
+  </body>
+</html>

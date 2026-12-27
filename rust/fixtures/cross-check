@@ -2,7 +2,7 @@
 # The live checks of Rust against this app's Rails that are not frozen yet: each starts Rails and
 # the front door with Rails behind it (rust/rails-server --front-door), and checks that what one
 # writes the other reads (jobs, sessions, rows, cache entries, Solid Cable). CI runs it in its own
-# job (rails_cross_check), next to the `rust` job, which needs no Rails. Step D of
+# job (rails_replay), next to the `rust` job, which needs no Rails. Step D of
 # plans/2026-12-26-remove-ruby.md deletes it with Rails; before that, each check here becomes a
 # Rust test on committed data, as the session's did:
 #

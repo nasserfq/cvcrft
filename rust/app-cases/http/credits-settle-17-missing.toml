@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/credits/complete?purchase_id=3000019999"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "locale=en; _cvcraft_session=Ysj%2FAM6UcoSAcqe0SjU%2BGdFyl04nz9sByqlnFUVICuihl7CN%2F9ATCVnQZmsA6w7AbFlRmWSeFF5Xj62yoXEW0IyGsDofJWrvzJ2owHouyp5unl%2BVNV09rOsf2CsQXV%2BpHGO%2BXx8cj9B1Mg86XEO0mOo2bpfDhBk8cr%2BePvPBiGORx6PCBRSsm8nF%2BmfYKMdxz90fUrhsdWzoPNWfd%2B9NnumoOpC0DqHLFCWPzJPD10cldHP9TExuRWmzhvxMZwDhoW1U7w5Nje8kJgjoAgu6%2Fu9R0WFXEnn1Yf%2FXk7MCgp5195U%2F1ikaEoiSfGMgFZzyU%2FRUfgZ0lePdelGngSXa3L%2B5F7GaegL29yzE0FQyqmE1UbAM6YTAQgNkSiMfuLyQIRRVppYB7qMDHxg7tHuSMT6SDxs%3D--SZs3620isJaxGSap--B169NEiOcrRBJPbV%2F2UKng%3D%3D"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

@@ -1,0 +1,29 @@
+[request]
+method = "DELETE"
+path = "/cv_generations/3000070011"
+body = ""
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=7L0Vad6RQ6%2BjyeoQloe84Tz3AiRGX18LxSRxlyvhb5Wfj4orRaVEjaxR0xSis9qTuSs%2Bt8qtVM%2BHJbRQyRbIDEg4AQ6mQRglJHfLwJpoPkNmfMYFgD%2BCApHKN9WzA48UjFNQbBT60fdsxwEzwgwVl7d3YhShkhsIvHPrHqPrbipRgAga0AxDSV%2BwfmX5WrrGdh2ziMisW1%2Bp9AtFYLh%2BxVF3RUn1ywz0qOx3UAJGFOyXgW6qjioEE1SZgWHKUzBaL1ELHfjYn3ojLPmlqo2zze8%2Fka7VEgX60eCMf5B9w%2FVQ6VP5lrqD9tbDlt7Q53DTS9w%2FJDy465CLMoZ1itZPKo%2BYILNMZUdubjXuoE7GY5ebqQ30yOQfSwGjriSU4QrcK3g6oKryRTKsEsxeTzWgF7qQH34%3D--F2uOZcdWsz01Y7rC--cx9iXCPtB%2BD9hgj5mb4iLA%3D%3D; locale=en"
+X-CSRF-Token = "nB1pyn1592JidNYs0yMfMdJnptvy7Ekr2M1grwIOtsp0LqC2fX1bvJ3QQvbSP0oUNLs59WaGYv72Mo_Xk4F_2Q"
+
+[response]
+status = 204
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

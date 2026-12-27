@@ -1,0 +1,620 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="ROBOTS" content="NOODP">
+  <meta name="viewport" content="initial-scale=1">
+  <title>
+    Edit CvGeneration #3000006001 - Cvcraft
+  </title>
+  
+  <link rel="stylesheet" href="/assets/administrate/application[..]" />
+
+
+
+  <meta name="csrf-param" content="authenticity_token" />
+<meta [..] />
+  <meta name="csp-nonce" />
+  
+  <script src="/assets/administrate/application[..]" data-turbo-track="reload" defer="defer"></script>
+
+
+
+
+</head>
+<body>
+  <svg hidden xmlns="http://www.w3.org/2000/svg">
+  <symbol id="icon-cancel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line>
+  </symbol>
+
+  <symbol id="icon-eyeglass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="11" r="8"></circle>
+    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+  </symbol>
+
+  <symbol id="icon-up-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="18 15 12 9 6 15"></polyline>
+  </symbol>
+
+  <symbol id="icon-question-mark" viewBox="0 0 24 24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+  <symbol>
+</svg>
+
+
+  <div class="app-container">
+    
+<nav class="navigation">
+  <a class="button button--alt button--nav" href="https://127.0.0.1:[..]/">Back to app</a>
+
+    <a class="navigation__link navigation__link--inactive" href="/admin">Users</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/resumes">Resumes</a>
+    <a class="navigation__link navigation__link--active" href="/admin/cv_generations">Cv Generations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/ai_translations">Ai Translations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/skills">Skills</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/work_experiences">Work Experiences</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/certifications">Certifications</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/educations">Educations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/languages">Languages</a>
+
+  <a class="navigation__link navigation__link--inactive" href="/admin/email_load_test">Email load test</a>
+  <a class="navigation__link navigation__link--inactive" href="/admin/health">Health</a>
+</nav>
+
+    <main class="main-content">
+      
+      
+
+<header class="main-content__header">
+  <h1 class="main-content__page-title">
+    Edit CvGeneration #3000006001
+  </h1>
+
+  
+
+  <div>
+    <a class="button" href="/admin/cv_generations/3000006001">Show CvGeneration #3000006001</a>
+  </div>
+
+  
+</header>
+
+
+
+  <section class="main-content__body">
+    
+<form class="form" action="/admin/cv_generations/3000006001" accept-charset="UTF-8" method="post"><input type="hidden" name="_method" value="patch" autocomplete="off" /><input type="hidden" [..] autocomplete="off" />
+
+    <fieldset class="">
+
+        <div class="field-unit field-unit--string field-unit--required">
+          
+<div class="field-unit__label">
+  <label for="cv_generation_ai_model">Ai model</label>
+</div>
+<div class="field-unit__field">
+  <input type="text" value="claude-sonnet" name="cv_generation[ai_model]" id="cv_generation_ai_model" />
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--text field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="cv_generation_generated_content">Generated content</label>
+</div>
+<div class="field-unit__field">
+  <textarea name="cv_generation[generated_content]" id="cv_generation_generated_content">
+</textarea>
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--text field-unit--required">
+          
+<div class="field-unit__label">
+  <label for="cv_generation_job_description">Job description</label>
+</div>
+<div class="field-unit__field">
+  <textarea name="cv_generation[job_description]" id="cv_generation_job_description">
+Job 0</textarea>
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--string field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="cv_generation_metadata">Metadata</label>
+</div>
+<div class="field-unit__field">
+  <input type="text" name="cv_generation[metadata]" id="cv_generation_metadata" />
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--belongs-to field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="cv_generation_resume_id">Resume</label>
+</div>
+<div class="field-unit__field">
+  <select data-controller="select" name="cv_generation[resume_id]" id="cv_generation_resume_id"><option value="" label=" "></option>
+<option selected="selected" value="3000000101">Resume #3000000101</option>
+<option value="3000000102">Resume #3000000102</option>
+<option value="3000000103">Resume #3000000103</option>
+<option value="3000000104">Resume #3000000104</option>
+<option value="3000000105">Resume #3000000105</option>
+<option value="3000000106">Resume #3000000106</option>
+<option value="3000000107">Resume #3000000107</option>
+<option value="3000000108">Resume #3000000108</option>
+<option value="3000000109">Resume #3000000109</option>
+<option value="3000000110">Resume #3000000110</option>
+<option value="3000000111">Resume #3000000111</option>
+<option value="3000000112">Resume #3000000112</option>
+<option value="3000000113">Resume #3000000113</option>
+<option value="3000000114">Resume #3000000114</option>
+<option value="3000000121">Resume #3000000121</option>
+<option value="3000000201">Resume #3000000201</option>
+<option value="3000000311">Resume #3000000311</option>
+<option value="3000000312">Resume #3000000312</option>
+<option value="3000000313">Resume #3000000313</option>
+<option value="3000000314">Resume #3000000314</option>
+<option value="3000000901">Resume #3000000901</option>
+<option value="3000000902">Resume #3000000902</option>
+<option value="3000000903">Resume #3000000903</option>
+<option value="3000000904">Resume #3000000904</option>
+<option value="3000000905">Resume #3000000905</option>
+<option value="3000000906">Resume #3000000906</option>
+<option value="3000000907">Resume #3000000907</option>
+<option value="3000000908">Resume #3000000908</option>
+<option value="3000000909">Resume #3000000909</option>
+<option value="3000000910">Resume #3000000910</option>
+<option value="3000000911">Resume #3000000911</option>
+<option value="3000000912">Resume #3000000912</option>
+<option value="3000000913">Resume #3000000913</option>
+<option value="3000000914">Resume #3000000914</option>
+<option value="3000000915">Resume #3000000915</option>
+<option value="3000000916">Resume #3000000916</option>
+<option value="3000000917">Resume #3000000917</option>
+<option value="3000000918">Resume #3000000918</option>
+<option value="3000000919">Resume #3000000919</option>
+<option value="3000000920">Resume #3000000920</option>
+<option value="3000000921">Resume #3000000921</option>
+<option value="3000000922">Resume #3000000922</option>
+<option value="3000000923">Resume #3000000923</option>
+<option value="3000000924">Resume #3000000924</option>
+<option value="3000000925">Resume #3000000925</option>
+<option value="3000000951">Resume #3000000951</option>
+<option value="3000000952">Resume #3000000952</option>
+<option value="3000000953">Resume #3000000953</option>
+<option value="3000000955">Resume #3000000955</option>
+<option value="3000000956">Resume #3000000956</option>
+<option value="3000000957">Resume #3000000957</option>
+<option value="3000000958">Resume #3000000958</option>
+<option value="3000000959">Resume #3000000959</option>
+<option value="3000000960">Resume #3000000960</option>
+<option value="3000000961">Resume #3000000961</option>
+<option value="3000000962">Resume #3000000962</option>
+<option value="3000000963">Resume #3000000963</option>
+<option value="3000000964">Resume #3000000964</option>
+<option value="3000000965">Resume #3000000965</option>
+<option value="3000000966">Resume #3000000966</option>
+<option value="3000000967">Resume #3000000967</option>
+<option value="3000000968">Resume #3000000968</option>
+<option value="3000000969">Resume #3000000969</option>
+<option value="3000000970">Resume #3000000970</option>
+<option value="3000000971">Resume #3000000971</option>
+<option value="3000000972">Resume #3000000972</option>
+<option value="3000000973">Resume #3000000973</option>
+<option value="3000000974">Resume #3000000974</option>
+<option value="3000000975">Resume #3000000975</option>
+<option value="3000000976">Resume #3000000976</option>
+<option value="3000000977">Resume #3000000977</option>
+<option value="3000000978">Resume #3000000978</option>
+<option value="3000000979">Resume #3000000979</option>
+<option value="3000000980">Resume #3000000980</option>
+<option value="3000000981">Resume #3000000981</option>
+<option value="3000000982">Resume #3000000982</option>
+<option value="3000000983">Resume #3000000983</option>
+<option value="3000000984">Resume #3000000984</option>
+<option value="3000000985">Resume #3000000985</option>
+<option value="3000000986">Resume #3000000986</option>
+<option value="3000000987">Resume #3000000987</option>
+<option value="3000000988">Resume #3000000988</option>
+<option value="3000000998">Resume #3000000998</option>
+<option value="3000001060">Resume #3000001060</option>
+<option value="3000002101">Resume #3000002101</option>
+<option value="3000002102">Resume #3000002102</option>
+<option value="3000002103">Resume #3000002103</option>
+<option value="3000002104">Resume #3000002104</option>
+<option value="3000002105">Resume #3000002105</option>
+<option value="3000002106">Resume #3000002106</option>
+<option value="3000002107">Resume #3000002107</option>
+<option value="3000002108">Resume #3000002108</option>
+<option value="3000002109">Resume #3000002109</option>
+<option value="3000002111">Resume #3000002111</option>
+<option value="3000002112">Resume #3000002112</option>
+<option value="3000002113">Resume #3000002113</option>
+<option value="3000002114">Resume #3000002114</option>
+<option value="3000002115">Resume #3000002115</option>
+<option value="3000002116">Resume #3000002116</option>
+<option value="3000002117">Resume #3000002117</option>
+<option value="3000002118">Resume #3000002118</option>
+<option value="3000002119">Resume #3000002119</option>
+<option value="3000008101">Resume #3000008101</option>
+<option value="3000008102">Resume #3000008102</option>
+<option value="3000008103">Resume #3000008103</option>
+<option value="3000008104">Resume #3000008104</option>
+<option value="3000008105">Resume #3000008105</option>
+<option value="3000008106">Resume #3000008106</option>
+<option value="3000008107">Resume #3000008107</option>
+<option value="3000008108">Resume #3000008108</option>
+<option value="3000008109">Resume #3000008109</option>
+<option value="3000008110">Resume #3000008110</option>
+<option value="3000008111">Resume #3000008111</option>
+<option value="3000008112">Resume #3000008112</option>
+<option value="3000008113">Resume #3000008113</option>
+<option value="3000030001">Resume #3000030001</option>
+<option value="3000030002">Resume #3000030002</option>
+<option value="3000030003">Resume #3000030003</option>
+<option value="3000060001">Resume #3000060001</option>
+<option value="3000060002">Resume #3000060002</option>
+<option value="3000060003">Resume #3000060003</option>
+<option value="3000060004">Resume #3000060004</option>
+<option value="3000060005">Resume #3000060005</option>
+<option value="3000060006">Resume #3000060006</option>
+<option value="3000060007">Resume #3000060007</option>
+<option value="3000060008">Resume #3000060008</option>
+<option value="3000060009">Resume #3000060009</option>
+<option value="3000060010">Resume #3000060010</option>
+<option value="3000060011">Resume #3000060011</option>
+<option value="3000060012">Resume #3000060012</option>
+<option value="3000060013">Resume #3000060013</option>
+<option value="3000060014">Resume #3000060014</option>
+<option value="3000060015">Resume #3000060015</option>
+<option value="3000060016">Resume #3000060016</option>
+<option value="3000060017">Resume #3000060017</option>
+<option value="3000060018">Resume #3000060018</option>
+<option value="3000060019">Resume #3000060019</option>
+<option value="3000060020">Resume #3000060020</option>
+<option value="3000060021">Resume #3000060021</option>
+<option value="3000060022">Resume #3000060022</option>
+<option value="3000060023">Resume #3000060023</option>
+<option value="3000060024">Resume #3000060024</option>
+<option value="3000060025">Resume #3000060025</option>
+<option value="3000060026">Resume #3000060026</option>
+<option value="3000060027">Resume #3000060027</option>
+<option value="3000090037">Resume #3000090037</option>
+<option value="3000090038">Resume #3000090038</option>
+<option value="3000110002">Resume #3000110002</option>
+<option value="3000110003">Resume #3000110003</option>
+<option value="3000110005">Resume #3000110005</option>
+<option value="3000110202">Resume #3000110202</option>
+<option value="3000110203">Resume #3000110203</option>
+<option value="3000110205">Resume #3000110205</option>
+<option value="3000110252">Resume #3000110252</option>
+<option value="3000110253">Resume #3000110253</option>
+<option value="3000110255">Resume #3000110255</option></select>
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--select field-unit--required">
+          
+<div class="field-unit__label">
+  <label for="cv_generation_status">Status</label>
+</div>
+<div class="field-unit__field">
+  <select data-controller="select" name="cv_generation[status]" id="cv_generation_status"><option value="processing">processing</option>
+<option selected="selected" value="completed">completed</option>
+<option value="failed">failed</option>
+<option value="cancelled">cancelled</option>
+<option value="draft">draft</option></select>
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--number field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="cv_generation_tokens_used">Tokens used</label>
+</div>
+<div class="field-unit__field">
+  <input step="any" type="number" value="1000" name="cv_generation[tokens_used]" id="cv_generation_tokens_used" />
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--user-detail-field field-unit--optional">
+          <div class="form-group">
+  <label class="form-label" for="user">user</label>
+  <select name="user" id="user" class="form-control"><option value="">Select a user</option><option selected="selected" value="3000000001">rust-cv-ar@example.test</option>
+<option value="3000000002">rust-cv-en@example.test</option>
+<option value="3000000003">rust-cv-empty@example.test</option>
+<option value="3000000011">rust-billing-new@example.test</option>
+<option value="3000000012">rust-billing-en@example.test</option>
+<option value="3000000013">rust-billing-zero@example.test</option>
+<option value="3000000014">rust-billing-switch@example.test</option>
+<option value="3000000015">rust-billing-edit@example.test</option>
+<option value="3000000016">rust-billing-coupon@example.test</option>
+<option value="3000000017">rust-billing-coupon-en@example.test</option>
+<option value="3000000018">rust-billing-limit@example.test</option>
+<option value="3000000019">rust-billing-coupon-ar@example.test</option>
+<option value="3000000021">rust-ai-ar@example.test</option>
+<option value="3000000022">rust-ai-en@example.test</option>
+<option value="3000000023">rust-ai-coupon@example.test</option>
+<option value="3000000301">rust-coach@example.test</option>
+<option value="3000000302">rust-coach-en@example.test</option>
+<option value="3000000303">rust-coach-jobs@example.test</option>
+<option value="3000000351">page-ar@li5.rust.test</option>
+<option value="3000000352">page-en@li5.rust.test</option>
+<option value="3000000353">up-ok@li5.rust.test</option>
+<option value="3000000354">up-en@li5.rust.test</option>
+<option value="3000000355">up-html@li5.rust.test</option>
+<option value="3000000356">up-fetch@li5.rust.test</option>
+<option value="3000000357">up-arabic@li5.rust.test</option>
+<option value="3000000358">up-blank@li5.rust.test</option>
+<option value="3000000359">up-last@li5.rust.test</option>
+<option value="3000000360">up-limit@li5.rust.test</option>
+<option value="3000000361">up-limit-html@li5.rust.test</option>
+<option value="3000000362">up-limited@li5.rust.test</option>
+<option value="3000000363">up-limited-html@li5.rust.test</option>
+<option value="3000000364">up-under-limit@li5.rust.test</option>
+<option value="3000000365">up-rotated@li5.rust.test</option>
+<option value="3000000366">up-corrupt@li5.rust.test</option>
+<option value="3000000367">up-no-file@li5.rust.test</option>
+<option value="3000000368">up-ledger@li5.rust.test</option>
+<option value="3000000369">up-bad-token@li5.rust.test</option>
+<option value="3000000370">up-analytics@li5.rust.test</option>
+<option value="3000000371">up-traced@li5.rust.test</option>
+<option value="3000000431">full@acct.rust.test</option>
+<option value="3000000432">empty@acct.rust.test</option>
+<option value="3000000435">delete@acct.rust.test</option>
+<option value="3000000436">delete-bad@acct.rust.test</option>
+<option value="3000000601">msg-ok@cw.rust.test</option>
+<option value="3000000602">msg-en@cw.rust.test</option>
+<option value="3000000603">msg-stale@cw.rust.test</option>
+<option value="3000000604">msg-ended@cw.rust.test</option>
+<option value="3000000605">msg-busy@cw.rust.test</option>
+<option value="3000000606">msg-blank@cw.rust.test</option>
+<option value="3000000607">msg-long@cw.rust.test</option>
+<option value="3000000608">msg-none@cw.rust.test</option>
+<option value="3000000609">msg-number@cw.rust.test</option>
+<option value="3000000610">msg-cap@cw.rust.test</option>
+<option value="3000000611">msg-under-cap@cw.rust.test</option>
+<option value="3000000612">msg-limited@cw.rust.test</option>
+<option value="3000000613">msg-limited-json@cw.rust.test</option>
+<option value="3000000614">msg-under-limit@cw.rust.test</option>
+<option value="3000000615">msg-other@cw.rust.test</option>
+<option value="3000000616">msg-missing@cw.rust.test</option>
+<option value="3000000617">msg-bad-token@cw.rust.test</option>
+<option value="3000000618">msg-analytics@cw.rust.test</option>
+<option value="3000000619">msg-traced@cw.rust.test</option>
+<option value="3000000620">msg-html@cw.rust.test</option>
+<option value="3000000621">msg-form@cw.rust.test</option>
+<option value="3000000622">chat-new@cw.rust.test</option>
+<option value="3000000623">chat-new-en@cw.rust.test</option>
+<option value="3000000624">chat-limited@cw.rust.test</option>
+<option value="3000000625">chat-under-limit@cw.rust.test</option>
+<option value="3000000626">chat-import@cw.rust.test</option>
+<option value="3000000627">chat-path@cw.rust.test</option>
+<option value="3000000628">chat-none@cw.rust.test</option>
+<option value="3000000629">prop-reject@cw.rust.test</option>
+<option value="3000000630">prop-reject-dup@cw.rust.test</option>
+<option value="3000000631">prop-reject-missing@cw.rust.test</option>
+<option value="3000000632">prop-accept-missing@cw.rust.test</option>
+<option value="3000000633">prop-accept@cw.rust.test</option>
+<option value="3000000634">prop-reject-number@cw.rust.test</option>
+<option value="3000000635">send-empty@cw.rust.test</option>
+<option value="3000000636">send-empty-en@cw.rust.test</option>
+<option value="3000000637">send-mine@cw.rust.test</option>
+<option value="3000000638">send-new@cw.rust.test</option>
+<option value="3000000639">send-gone@cw.rust.test</option>
+<option value="3000000640">cw-not-tester@cw.rust.test</option>
+<option value="3000000641">apply-pref-new@cw.rust.test</option>
+<option value="3000000642">apply-pref-same@cw.rust.test</option>
+<option value="3000000643">apply-pref-change@cw.rust.test</option>
+<option value="3000000644">apply-pref-en@cw.rust.test</option>
+<option value="3000000645">apply-pref-bad-city@cw.rust.test</option>
+<option value="3000000646">apply-pref-long-title@cw.rust.test</option>
+<option value="3000000647">apply-setup-new@cw.rust.test</option>
+<option value="3000000648">apply-setup-edit@cw.rust.test</option>
+<option value="3000000649">apply-setup-withdrawn@cw.rust.test</option>
+<option value="3000000650">apply-setup-no-consent@cw.rust.test</option>
+<option value="3000000651">apply-setup-bad-phone@cw.rust.test</option>
+<option value="3000000652">apply-setup-limited@cw.rust.test</option>
+<option value="3000000653">apply-setup-http@cw.rust.test</option>
+<option value="3000000654">apply-sending-pause@cw.rust.test</option>
+<option value="3000000655">apply-sending-on@cw.rust.test</option>
+<option value="3000000656">apply-sending-off@cw.rust.test</option>
+<option value="3000000657">apply-sending-none@cw.rust.test</option>
+<option value="3000000658">apply-sending-unconsented@cw.rust.test</option>
+<option value="3000000659">apply-sending-bad@cw.rust.test</option>
+<option value="3000000660">apply-sending-limited@cw.rust.test</option>
+<option value="3000000661">apply-approve@cw.rust.test</option>
+<option value="3000000662">apply-approve-en@cw.rust.test</option>
+<option value="3000000663">apply-approve-stale@cw.rust.test</option>
+<option value="3000000664">apply-skip@cw.rust.test</option>
+<option value="3000000665">apply-skip-stale@cw.rust.test</option>
+<option value="3000000666">apply-approve-other@cw.rust.test</option>
+<option value="3000000667">apply-approve-limited@cw.rust.test</option>
+<option value="3000000701">existing@otp.rust.test</option>
+<option value="3000000751">imp-ok@up4b.rust.test</option>
+<option value="3000000752">imp-en@up4b.rust.test</option>
+<option value="3000000753">imp-arabic@up4b.rust.test</option>
+<option value="3000000754">imp-mixed@up4b.rust.test</option>
+<option value="3000000755">imp-last@up4b.rust.test</option>
+<option value="3000000756">imp-limit@up4b.rust.test</option>
+<option value="3000000757">imp-limited@up4b.rust.test</option>
+<option value="3000000758">imp-under-limit@up4b.rust.test</option>
+<option value="3000000759">imp-type@up4b.rust.test</option>
+<option value="3000000760">imp-rotated@up4b.rust.test</option>
+<option value="3000000761">imp-corrupt@up4b.rust.test</option>
+<option value="3000000762">imp-blank@up4b.rust.test</option>
+<option value="3000000763">imp-no-file@up4b.rust.test</option>
+<option value="3000000764">imp-ledger@up4b.rust.test</option>
+<option value="3000000765">imp-bad-token@up4b.rust.test</option>
+<option value="3000000766">imp-analytics@up4b.rust.test</option>
+<option value="3000000767">imp-traced@up4b.rust.test</option>
+<option value="3000000768">an-ok@up4b.rust.test</option>
+<option value="3000000769">an-ar@up4b.rust.test</option>
+<option value="3000000770">an-html@up4b.rust.test</option>
+<option value="3000000771">an-blank@up4b.rust.test</option>
+<option value="3000000772">an-blank-html@up4b.rust.test</option>
+<option value="3000000773">an-limit@up4b.rust.test</option>
+<option value="3000000774">an-limit-html@up4b.rust.test</option>
+<option value="3000000775">an-limited@up4b.rust.test</option>
+<option value="3000000776">an-language@up4b.rust.test</option>
+<option value="3000000777">an-rotated@up4b.rust.test</option>
+<option value="3000000801">summary-ok@ai4b.rust.test</option>
+<option value="3000000802">summary-en@ai4b.rust.test</option>
+<option value="3000000803">summary-limit@ai4b.rust.test</option>
+<option value="3000000804">summary-rows-limit@ai4b.rust.test</option>
+<option value="3000000805">summary-last@ai4b.rust.test</option>
+<option value="3000000806">summary-blank@ai4b.rust.test</option>
+<option value="3000000807">summary-form@ai4b.rust.test</option>
+<option value="3000000808">summary-short@ai4b.rust.test</option>
+<option value="3000000809">summary-other-resume@ai4b.rust.test</option>
+<option value="3000000810">summary-analytics@ai4b.rust.test</option>
+<option value="3000000811">summary-bad-token@ai4b.rust.test</option>
+<option value="3000000812">summary-traced@ai4b.rust.test</option>
+<option value="3000000813">summary-coupon@ai4b.rust.test</option>
+<option value="3000000814">limited-fetch@ai4b.rust.test</option>
+<option value="3000000815">limited-json@ai4b.rust.test</option>
+<option value="3000000816">limited-referer@ai4b.rust.test</option>
+<option value="3000000817">under-limit@ai4b.rust.test</option>
+<option value="3000000818">jobs-ok@ai4b.rust.test</option>
+<option value="3000000819">jobs-en@ai4b.rust.test</option>
+<option value="3000000820">jobs-missing@ai4b.rust.test</option>
+<option value="3000000821">jobs-empty@ai4b.rust.test</option>
+<option value="3000000822">jobs-limit@ai4b.rust.test</option>
+<option value="3000000823">jobs-not-objects@ai4b.rust.test</option>
+<option value="3000000824">summary-long@ai4b.rust.test</option>
+<option value="3000000825">jobs-word@ai4b.rust.test</option>
+<option value="3000000851">gen-create-ok@ai4b.rust.test</option>
+<option value="3000000852">gen-create-en@ai4b.rust.test</option>
+<option value="3000000853">gen-create-clamp@ai4b.rust.test</option>
+<option value="3000000854">gen-create-no-resume@ai4b.rust.test</option>
+<option value="3000000855">gen-create-draft@ai4b.rust.test</option>
+<option value="3000000856">gen-create-cap@ai4b.rust.test</option>
+<option value="3000000857">gen-create-limit@ai4b.rust.test</option>
+<option value="3000000858">gen-create-rows-limit@ai4b.rust.test</option>
+<option value="3000000859">gen-create-last@ai4b.rust.test</option>
+<option value="3000000860">gen-create-blank-resume@ai4b.rust.test</option>
+<option value="3000000861">gen-create-other-resume@ai4b.rust.test</option>
+<option value="3000000862">gen-create-short@ai4b.rust.test</option>
+<option value="3000000863">gen-create-blank-jd@ai4b.rust.test</option>
+<option value="3000000864">gen-create-html@ai4b.rust.test</option>
+<option value="3000000865">gen-create-limited@ai4b.rust.test</option>
+<option value="3000000866">gen-create-odd-temperature@ai4b.rust.test</option>
+<option value="3000000867">gen-retry-ok@ai4b.rust.test</option>
+<option value="3000000868">gen-retry-en@ai4b.rust.test</option>
+<option value="3000000869">gen-retry-processing@ai4b.rust.test</option>
+<option value="3000000870">gen-retry-limit@ai4b.rust.test</option>
+<option value="3000000871">gen-retry-no-resume@ai4b.rust.test</option>
+<option value="3000000872">gen-retry-other@ai4b.rust.test</option>
+<option value="3000000873">gen-retry-limited@ai4b.rust.test</option>
+<option value="3000000874">gen-cancel-ok@ai4b.rust.test</option>
+<option value="3000000875">gen-cancel-en@ai4b.rust.test</option>
+<option value="3000000876">gen-cancel-done@ai4b.rust.test</option>
+<option value="3000000877">gen-cancel-overage@ai4b.rust.test</option>
+<option value="3000000878">gen-cancel-bad-token@ai4b.rust.test</option>
+<option value="3000000879">gen-cancel-json@ai4b.rust.test</option>
+<option value="3000000880">gen-regen-blocked@ai4b.rust.test</option>
+<option value="3000000881">gen-regen-blocked-en@ai4b.rust.test</option>
+<option value="3000000882">gen-regen-processing@ai4b.rust.test</option>
+<option value="3000000883">gen-regen-no-resume@ai4b.rust.test</option>
+<option value="3000000884">gen-regen-claimed@ai4b.rust.test</option>
+<option value="3000000885">gen-regen-limited@ai4b.rust.test</option>
+<option value="3000000886">gen-regen-json@ai4b.rust.test</option>
+<option value="3000000887">gen-regen-odd-claim@ai4b.rust.test</option>
+<option value="3000000888">gen-regen-other@ai4b.rust.test</option>
+<option value="3000000951">li-update@li4b.rust.test</option>
+<option value="3000000952">li-update-en@li4b.rust.test</option>
+<option value="3000000953">li-update-same@li4b.rust.test</option>
+<option value="3000000954">li-update-pending@li4b.rust.test</option>
+<option value="3000000955">li-update-float@li4b.rust.test</option>
+<option value="3000000956">li-update-missing@li4b.rust.test</option>
+<option value="3000000957">li-update-hash@li4b.rust.test</option>
+<option value="3000000958">li-update-no-filename@li4b.rust.test</option>
+<option value="3000000959">li-update-other@li4b.rust.test</option>
+<option value="3000000960">li-save-existing@li4b.rust.test</option>
+<option value="3000000961">li-save-pending@li4b.rust.test</option>
+<option value="3000000962">li-destroy@li4b.rust.test</option>
+<option value="3000000963">li-destroy-other@li4b.rust.test</option>
+<option value="3000001101">sd-json@cg4b.rust.test</option>
+<option value="3000001102">sd-html@cg4b.rust.test</option>
+<option value="3000001103">sd-processing@cg4b.rust.test</option>
+<option value="3000001104">sd-short@cg4b.rust.test</option>
+<option value="3000001105">rd-json@cg4b.rust.test</option>
+<option value="3000001106">rd-html@cg4b.rust.test</option>
+<option value="3000001107">rd-limit@cg4b.rust.test</option>
+<option value="3000001108">rd-not-draft@cg4b.rust.test</option>
+<option value="3000001109">rd-running@cg4b.rust.test</option>
+<option value="3000001110">rd-no-resume@cg4b.rust.test</option>
+<option value="3000001111">del-html@cg4b.rust.test</option>
+<option value="3000001112">del-json@cg4b.rust.test</option>
+<option value="3000001113">del-processing@cg4b.rust.test</option>
+<option value="3000001114">del-other@cg4b.rust.test</option>
+<option value="3000001115">ats-ok@cg4b.rust.test</option>
+<option value="3000001116">ats-nil-skill@cg4b.rust.test</option>
+<option value="3000001117">pdf-limited@cg4b.rust.test</option>
+<option value="3000001118">pdf-blank@cg4b.rust.test</option>
+<option value="3000001119">pdf-other@cg4b.rust.test</option>
+<option value="3000001301">pg-ar@aip5.rust.test</option>
+<option value="3000001302">pg-en@aip5.rust.test</option>
+<option value="3000001303">pg-none@aip5.rust.test</option>
+<option value="3000001304">pg-drafts@aip5.rust.test</option>
+<option value="3000001305">pg-dups@aip5.rust.test</option>
+<option value="3000001306">w-destroy@aip5.rust.test</option>
+<option value="3000001307">w-destroy-json@aip5.rust.test</option>
+<option value="3000001308">w-destroy-running@aip5.rust.test</option>
+<option value="3000001309">w-destroy-overage@aip5.rust.test</option>
+<option value="3000001310">w-destroy-other@aip5.rust.test</option>
+<option value="3000001311">w-save-draft@aip5.rust.test</option>
+<option value="3000001312">w-save-draft-html@aip5.rust.test</option>
+<option value="3000001313">w-save-draft-completed@aip5.rust.test</option>
+<option value="3000001314">w-resume-draft@aip5.rust.test</option>
+<option value="3000001315">w-resume-draft-json@aip5.rust.test</option>
+<option value="3000001316">w-resume-draft-no-resume@aip5.rust.test</option>
+<option value="3000001317">w-resume-draft-limit@aip5.rust.test</option>
+<option value="3000001318">w-resume-draft-limit-json@aip5.rust.test</option>
+<option value="3000001319">w-resume-draft-done@aip5.rust.test</option>
+<option value="3000001320">w-resume-draft-running@aip5.rust.test</option>
+<option value="3000001321">w-resume-draft-short@aip5.rust.test</option>
+<option value="3000001322">w-regenerate-free@aip5.rust.test</option>
+<option value="3000001323">w-optimize@aip5.rust.test</option>
+<option value="3000001324">w-optimize-blank@aip5.rust.test</option>
+<option value="3000001325">w-optimize-other@aip5.rust.test</option>
+<option value="3000001326">w-export-no-id@aip5.rust.test</option>
+<option value="3000001327">w-export-other@aip5.rust.test</option>
+<option value="3000001328">w-edit-update@aip5.rust.test</option>
+<option value="3000008001">rust-pdf-en@example.test</option>
+<option value="3000008002">rust-pdf-ar@example.test</option>
+<option value="3000008003">rust-pdf-limited@example.test</option>
+<option value="3000000434">coupon@acct.rust.test</option>
+<option value="3000000433">locale@acct.rust.test</option></select>
+</div>
+
+
+        </div>
+    </fieldset>
+
+  <div class="form-actions">
+    <input type="submit" name="commit" value="Update Cv generation" data-disable-with="Update Cv generation" />
+  </div>
+</form>
+  </section>
+
+
+
+    </main>
+  </div>
+</body>
+</html>

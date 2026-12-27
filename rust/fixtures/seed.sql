@@ -1,5 +1,5 @@
 -- rust/fixtures/seed-snapshot write: the recording's rows after the Rails seeds.
--- seeded_at 2026-12-27T05:15:04Z
+-- seeded_at 2026-12-27T06:00:14Z
 --
 -- PostgreSQL database dump
 --
@@ -254,13 +254,13 @@ COPY public.coach_chats (id, user_id, path, draft, created_at, updated_at, propo
 --
 
 COPY public.coach_messages (id, coach_chat_id, role, content, created_at, updated_at, fields) FROM stdin;
-3000000501	3000000401	assistant	{"p":"e9QzyY5epKj0l7a7hvpf/lzP9Z49E2TXZH+GNw==","h":{"iv":"xI4v+0nNvQOboaQO","at":"v0LoezZM2eX/Dn6kzDUubA=="}}	2026-11-02 08:25:30.654321	2026-11-02 08:25:30.654321	[{"type": "text", "label": "الاسم الأول"}, {"type": "text", "label": "Last <name>"}]
-3000000502	3000000401	user	{"p":"BqYouNHNXeQhovJ+1xL4Hbs=","h":{"iv":"0OBxmhAxbp3ug+m1","at":"H3NILbVp55qMVaJ9mz0cXw=="}}	2026-11-02 08:26:30.654321	2026-11-02 08:26:30.654321	[]
-3000000503	3000000401	assistant	{"p":"2Rw1K9poGCLZQDzzIYQudUvrWnn3h5sikkkhE9Yr1MVujxLHkD2Kwp8SQ1jTp+jSAuLe+cy8j8xeK71NVnrwISeJHWAnkd/OC15TUuFehneMvlMpwbPpB6DygNZkSfKAD92scbirSYcMx9GNxuiOu+qqx694hFMY7A0bk2Hv3RQh32hrkmFHxfMVzM9k6sqXkCnlKZOc+Rroz2m9A08kc5wLNyjdPG5Qnq2whoz4X2P4w2HUmCsVamKhr6Ky8dIGfwxqFFHRwYhkhpXlhNBI+0esP6zdHmygygQ3","h":{"iv":"wrFWqhqiR4A73+t+","at":"UBvsaC6m4ynKEVNHm/+sng==","c":true}}	2026-11-02 08:27:30.654321	2026-11-02 08:27:30.654321	[]
-3000000504	3000000401	user	{"p":"Gqlrav0c8A==","h":{"iv":"cKyNBUXq7dBKrxwA","at":"1yE6jcWdV1k5HEmK1jrq/w=="}}	2026-11-02 08:28:30.654321	2026-11-02 08:28:30.654321	[]
-3000000505	3000000401	assistant	{"p":"svoKA7mG39sinQRV","h":{"iv":"ftfWf45eSK7yuvWr","at":"990EPBBAbmm0RIfNR+7ePQ=="}}	2026-11-02 08:29:30.654321	2026-11-02 08:29:30.654321	[{"n": 1, "type": "text", "label": "City"}]
-3000000506	3000000402	user	{"p":"YRwR2ZEoUeIMGhJv8sI7tZNMEg==","h":{"iv":"im3H0r2Ai7/MMiXh","at":"fii8c25Z289mM45RubIT2A==","c":true}}	2026-11-02 08:35:30.654321	2026-11-02 08:36:30.654321	[]
-3000000507	3000000404	assistant	{"p":"+x3zaUMT/trmzOj+vMbco8A=","h":{"iv":"AKjtNzVcDz03CunK","at":"HIfF91iTz8zb4WkMA8Hzvg=="}}	2026-11-02 08:45:30.654321	2026-11-02 08:45:30.654321	[]
+3000000501	3000000401	assistant	{"p":"/b06fmjgxYronPY1Lm7FcyNC5x7c8yi+Uzwv1A==","h":{"iv":"4CHrQWxYXsMnJlmB","at":"Tez0ovNso0yseVZrQacFuQ=="}}	2026-11-02 08:25:30.654321	2026-11-02 08:25:30.654321	[{"type": "text", "label": "الاسم الأول"}, {"type": "text", "label": "Last <name>"}]
+3000000502	3000000401	user	{"p":"lB+4KFf7ptQ8f4SJLrI35cE=","h":{"iv":"GtLIYGm/DRLbhvwO","at":"+JbZ3vAp0Fl42q8g+yakwg=="}}	2026-11-02 08:26:30.654321	2026-11-02 08:26:30.654321	[]
+3000000503	3000000401	assistant	{"p":"GZgEy9knF+P/a0KiOL20b+/SMaCRf3McmoskvfagoFD6USfITw7urRUPtobmAIwh8w3xcSfcgjcSwofeAy8GkgRdgsGzW8VYqVIlplVzHEIFJ5HilEh4ZEXApXM3xNROrEP3yzX/Dpmnr5DG0xmLzWNqEkcvp49Wfcze9EEG5AoJLwH7N5g4ZeE08IqY88YsAWICRPARKoNd2IoaCJwg8BcSfR2nCwjK00mhstvl7cDpAKBpxuCSpHbpkr76xyxu90rW3Pw2IQujUO8/3tChqeUwviyiAGgnpTbz","h":{"iv":"+ySnlpzjWUvFOHn2","at":"m+7MeOuhfVG9lHgl4ys+dg==","c":true}}	2026-11-02 08:27:30.654321	2026-11-02 08:27:30.654321	[]
+3000000504	3000000401	user	{"p":"xoRxT0K7sw==","h":{"iv":"FmKdeqX+QvpdQaOs","at":"lvwQZZ60TLeVmd6EHGyp7A=="}}	2026-11-02 08:28:30.654321	2026-11-02 08:28:30.654321	[]
+3000000505	3000000401	assistant	{"p":"MAbsKnSqpKDu2+ki","h":{"iv":"EQJmdMecEmkXTTN5","at":"LqvEnvwA0TL5JZOeRF9pdg=="}}	2026-11-02 08:29:30.654321	2026-11-02 08:29:30.654321	[{"n": 1, "type": "text", "label": "City"}]
+3000000506	3000000402	user	{"p":"QTTWdE0JHtOAfM2lnUgmAsnZEg==","h":{"iv":"s71fqEXKJ0t7leyL","at":"+6KX1geypfO+s5tBuoN70Q==","c":true}}	2026-11-02 08:35:30.654321	2026-11-02 08:36:30.654321	[]
+3000000507	3000000404	assistant	{"p":"Hsh/NhxRihDI7lfTHFVVlAI=","h":{"iv":"vNEYGq35z2QIbJ7S","at":"TLBD+trzR0YJEz52zHN5RA=="}}	2026-11-02 08:45:30.654321	2026-11-02 08:45:30.654321	[]
 3000000508	3000000403	assistant	Plain text from before encryption	2026-11-02 08:55:30.654321	2026-11-02 08:55:30.654321	[]
 \.
 
@@ -339,10 +339,10 @@ COPY public.credit_purchases (id, user_id, pack, credits, amount_halalas, curren
 --
 
 COPY public.cv_analyses (id, user_id, status, original_filename, extracted_text, analysis_results, error_message, target_job, target_industry, language, ai_model, tokens_used, metadata, created_at, updated_at, progress) FROM stdin;
-1	3000000003	completed	cv-0.pdf	\N	{}	\N	\N	\N	ar	\N	\N	{}	2026-12-27 04:15:04	2026-12-27 04:15:06	0
-2	3000000003	completed	cv-1.pdf	\N	{}	\N	\N	\N	ar	\N	\N	{}	2026-12-27 04:15:03	2026-12-27 04:15:07	0
-3	3000000003	completed	cv-2.pdf	\N	{}	\N	\N	\N	ar	\N	\N	{}	2026-12-27 04:15:02	2026-12-27 04:15:12.25	0
-4	3000000003	failed	cv-3.pdf	\N	{}	\N	\N	\N	ar	\N	\N	{}	2026-12-27 04:15:01	2026-12-27 04:15:02	0
+1	3000000003	completed	cv-0.pdf	\N	{}	\N	\N	\N	ar	\N	\N	{}	2026-12-27 05:00:18	2026-12-27 05:00:20	0
+2	3000000003	completed	cv-1.pdf	\N	{}	\N	\N	\N	ar	\N	\N	{}	2026-12-27 05:00:17	2026-12-27 05:00:21	0
+3	3000000003	completed	cv-2.pdf	\N	{}	\N	\N	\N	ar	\N	\N	{}	2026-12-27 05:00:16	2026-12-27 05:00:26.25	0
+4	3000000003	failed	cv-3.pdf	\N	{}	\N	\N	\N	ar	\N	\N	{}	2026-12-27 05:00:15	2026-12-27 05:00:16	0
 3000012001	3000000021	completed	cv.pdf	\N	{"overall_score": 80}	\N	\N	\N	ar	\N	\N	{}	2026-11-02 08:29:30.654321	2026-11-02 08:29:30.654321	100
 3000012002	3000000021	processing	cv.pdf	\N	\N	\N	\N	\N	en	\N	\N	{}	2026-11-02 08:30:30.654321	2026-11-02 08:30:30.654321	40
 3000012003	3000000021	failed	cv.pdf	\N	\N	تعذر التحليل	\N	\N	\N	\N	\N	{}	2026-11-02 08:31:30.654321	2026-11-02 08:31:30.654321	3

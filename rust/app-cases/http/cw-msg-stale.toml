@@ -1,0 +1,29 @@
+[request]
+method = "POST"
+path = "/coach/chats/3000070003/message"
+body = '{"content":"Are you there?"}'
+
+[request.headers]
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=mfc2QrV1uUFoTnaH%2Fki2w4mIpjBdLiJsRGnooNAlYfuHRL11RM1ggLiAulOMWUjqgbSaHYhnDgULSl7ObX9KqRtc75B38yFZE9KwBu1wzoEUlZEipimTlWvQ6pxxzBPqMnBU3xRmXx1J4Ho82EF8%2BbNxQ1o2riFtJ0Ag0CQyBrZ%2BG%2FF%2BK7o6kIh1SeTWbV8OisJWoEZPfnlvi9iQ4bhMQFQNKwfpqp6pFPAmJ5eUxgnzVY0aMykRpfUVi%2Bo1m71GCO9U1Jf1TonECPsQQB0lqi%2BCk8dt62554wda7AR%2FZgzTY26N9Pf9oENDcIAx1fNyqCTNZEATCIHp8nKa4p7ceT4WCscen5bXXe%2Faa66nc6fJ%2F1Pi0yfkDenSFvZXeMz99J4Leotmm5cCao%2BemPba6CDE9tg%3D--l7fAEOJUVhN8Vaum--FoiAnLw1ivngrGJdP%2B%2BNeQ%3D%3D; locale=ar"
+X-CSRF-Token = "kt_RtXpSdin7k_sHY5KykCJD1wMC6vxd79Ee_KZRuPY_mdzQKWVks7YYxp7Tbutwj3r1N3hTtEYXOgojsTQdMA"
+
+[response]
+status = 202
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

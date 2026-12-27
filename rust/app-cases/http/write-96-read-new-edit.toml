@@ -1,0 +1,28 @@
+[request]
+method = "GET"
+path = "/resumes/3000000501/edit"
+
+[request.headers]
+Cookie = "_cvcraft_session=opkicBBZuUniIsPWa9jmLKSqLt64VjcULHmFbYoUed46%2BZu8KJ33%2F2%2BnqRLONRhM3mP8Dv4o9%2B167707dIZSqyYWk8mtsiiHub5GBWQ82eAV%2FJPQU6hLzimvFo99dO0iftj0tU0KYUb4PrfWBWFXXUbJLK41WfV4oA8wIocC%2BOQT%2B%2Fx1fq43TQ9GdHvoWnGfetYGSxcM38zGs0rb6vGqjou7JWR8Q7%2FnNOO4JTP4MzzJLVkTR62%2B9SIoR%2BN1E4rvImCxw4NlX8mk7DvLWhP4os1FIh2qlbfbZIIX67SWgaL%2F%2Ff21M6H1D4nwXSjCSs3RZBH2AB55ww%2FRAP4es6HZClC8%2BfbGfBXqZvTPIttmSgyn8pqBiswGtPi8%2FJxWs%2BgSRMXlqzpL98RMzm1ndxm35RPY%2FbSbTwVbzhR2pAvlA%2BZBiW9mgzhljcP4%2F2S1tp7tn8vX53lUTLBl6ehAPN9rk16eQJOGTP%2FRrMqdW7S6Ho0gllVbaC%2B8IC20eYBRhSS7--2XRIWljNDv860PP2--k%2F7UUMvpCKfhtf6TCTKunw%3D%3D"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+etag = "[..]"
+link = "</vite-rust-record/assets/resume_form-yyvVvo7P.js>; rel=modulepreload; as=script; crossorigin=anonymous; nopush,</assets/application[..]>; rel=preload; as=style; nopush"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "locale=ar; path=/; expires=[..]; httponly; samesite=lax; secure, [..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

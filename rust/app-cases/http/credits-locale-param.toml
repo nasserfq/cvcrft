@@ -1,0 +1,29 @@
+[request]
+method = "GET"
+path = "/credits?locale=ar"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "_cvcraft_session=pAMgvIPHwA1YfLSQJ%2BcjXV0l4HJ1iGDLG9NRaM6uN59GABXa9QXGdVb%2F6VGjg%2FkkeHjyQhU%2BnH0Nm9jvwdDxx0jWjpKguherm07MdZYWZ8q%2BdCL00g8ItCuHpEav057zPtZJEdeBuRXWtn8eqkL%2BA1nKIAMCkRlBUOH8zHY6SwVwf1wmFFt%2FqQW9j7QdGUY4MzOwzfMpvtXMy2JoCdwOYw7px4jb9aCJTvmc2a6CMkNoDP242CezOEnE1WUyqSHbKQBPKTjV59bIILTn1Bo%2FSGIPaR0gCVKOCNoEPNV8SW%2F1p0tBKOyJ7pK7TMpVhax1kxDkYyaT6DVcrZJ9sANRuIlCEGTqdNFkicGKTaK6vCkn7BurJBv9pyemRLwH03X51RBNmNfGutT8%2B3PeumrOtizrLq0%3D--TI2sgVosQLtjUFjq--0IOcua1JdV7DfXkBSJuAdQ%3D%3D"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+etag = "[..]"
+link = "</assets/application[..]>; rel=preload; as=style; nopush"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "locale=ar; path=/; expires=[..]; httponly; samesite=lax; secure, [..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

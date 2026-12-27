@@ -1,0 +1,31 @@
+[request]
+method = "POST"
+path = "/cv_generations/3000090004/save_draft"
+body = "job_description=short&resume_id=3000002104&complete_name=%D8%B3%D8%A7%D8%B1%D8%A9+%3C%D8%A3%D8%AD%D9%85%D8%AF%3E+%26+Co&email=sara%40example.test&temperature=0.35&max_tokens=8000"
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=6xg8uNbL8pOxAMjhdI8uemnMWsMlcbkOm2TjNKNlZsZp2ax6B5GSJpVpagYCZCUQ0%2FZQAL%2Bsyq%2B579sp%2BmsqOGa18EEtL2D8bgf1skqfHaGulTvE%2FTUMA73OkIiXg%2FLuaJpVUlwaD1mzct6Qmuy1XG31w54HAxSCp8Wp57EzKE4mopmWnpLTqU%2BSMZuapdmlBdgVSlNVwm9VGZaO4o4MVaM%2BJhOn5VxbIuYTHhDbMaidTGfOX0xt4G1Vek%2BH%2BSNKpk%2FtxFEEhYXP22vDcwMxTMwBBztt5gSC5sM8QsUTfFzsr%2FQNsSdesbeygq%2FyZNNGQ6dwlJJy%2BX4BclJ3Q2xO8zXcPDuq6dLTnGWPX1NvXDBXzZ4Vw9YIS3d7lEJY1CyCsbYNbcJY9Y%2BWpqdqJZLjGr28mdM%3D--Z8EBM%2FkGs0F2QPw5--s6kJLBT4OFNdYa2AztLI9A%3D%3D; locale=en"
+X-CSRF-Token = "Uv3jBbTR2F7XPSAgxAmPw_EubgCtyhpztMkTMVomvaX865yoGyLDPerpqXMOlCfYXZcapactzq5mJW8GG1hmeA"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

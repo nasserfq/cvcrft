@@ -1,0 +1,13 @@
+[request]
+method = "HEAD"
+path = "/jobs/?locale=en"
+
+[response]
+status = 301
+optional_headers = []
+
+[response.headers]
+content-type = "text/html"
+location = "/jobs?locale=en"
+vary = "Accept-Encoding"
+x-cache = "miss"

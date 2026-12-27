@@ -1,0 +1,29 @@
+[request]
+method = "POST"
+path = "/coach/chats/3000070010/message"
+body = '{"content":"One more"}'
+
+[request.headers]
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=hQF%2BDkz%2FiMmst%2FzsG%2B9S%2Bpx7hj8j8v%2FJF3m1XE0UOEmFEk%2FbJaN5oCa8mRJhr24s9vkg0xX8lDhaFLH7gpOl86O8Clw6B%2BT0nOzRmLF2%2FhLdKToK4EdT1%2BaSgCEyMpDBfnhd2vojuDiYt%2FmAJqogO6xfTMpW4V1K73ulOI8N%2FdXuSrUw0z%2FaPon60Gvk8%2Btt6H6BdQVz3xm1%2Fhk5TRXL%2BuFEa7r9QRKKvibisVHmOeKVFLu%2BoggDGhx4%2FadKCkVksRnajiOqbqAUXFX62x4pdWJE0tO3t7uXAi%2BgwfMRPEr1BENWi9HNMOoPeoCRUokUX5S9CHhPfAi20hPSNc01Rk9WeJ3P5rNnlc6X68mZFKQPANWpjEMHPTL7OvgfWu7AXAv4Om%2Buy6pcr2Gx4uUo1wr9dWE%3D--qgF9azJCQSF0LzNJ--G6ltPukox5qxyuybB7OKqw%3D%3D; locale=en"
+X-CSRF-Token = "5klB7hX1saCgZ1e-mg3v5YiAnYf7DmgNHDc3ZigWyRL-0PlJ6S-aBnhk11B_oK8DoToUtczifm__eS9KIE-UkQ"
+
+[response]
+status = 429
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

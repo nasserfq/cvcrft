@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/robots.txt?range"
+
+[request.headers]
+Range = "bytes=0-9"
+
+[response]
+status = 206
+optional_headers = []
+
+[response.headers]
+cache-control = "public, max-age=31556952"
+content-range = "bytes 0-9/1418"
+content-type = "text/plain"
+last-modified = "[..]"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"

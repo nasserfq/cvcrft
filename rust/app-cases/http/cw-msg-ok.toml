@@ -1,0 +1,29 @@
+[request]
+method = "POST"
+path = "/coach/chats/3000070001/message"
+body = '{"content":"أريد سيرة ذاتية لوظيفة مهندس \u003cBackend\u003e \u0026 \"Rails\""}'
+
+[request.headers]
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=TbCCvgbmGAj79WXrXse3XEAreQlGanUSoE5o3EqUfSS41XlIxOs3ATItFQLz6A6pWNUdAwcp5qgSzHkkUc2uBnbmyzk7%2FOuW%2B16OpiBjSSpPLEHiqjp3ZIAp%2F3f2%2B4bunyerylfsDB18oTdSzWErjKkxzYWWYgWrT1tIT%2BV6j8rG02VnkMTgmDz5vyMmkRDkJxsbO06mHmuaFTP%2B8NgJu25yLk%2Fo19EzkmMrDDF9Yj%2FvRHFCh8%2BvwiuT%2F3a%2FqeKwobyXBzPO2gEjd3erPmCYjHMwcWA46xCTba22pG1RxkgZXUpjYZ2nR5WqbybwqfbjfwbVfFgOZQwGpSbBfwqDX2VRzO50Fmtw6PyBS%2BHXlEV0sjP7sTbQDofpq38IVZVC%2F6580u1%2FEEWV%2Bxj1P1SJa7vt%2FWE%3D--RzpfNRxO1XvPuuB2--zmQ2vR3XYOTLsiEzPoUdUg%3D%3D; locale=ar"
+X-CSRF-Token = "8nHhMV4mgZR900iCoS_bMFR6zk95ghWjQRobGW3CXfJ1xRGQAHI3R5u3ChpG5SKspRHWWGUM1yWUZOI502WeIw"
+
+[response]
+status = 202
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/coach/chats/3000070035/send_to_seera"
+body = "authenticity_token=odWiQFxgFxwVHeWEAKwY7cQp1WYUatzYOyTeAusavNJ2L2_aWHUjzQPo2eUrxVdph_tNdASNjCNwHyVx9q1f4w"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=JkiPwioDDBOGVxCzuJOraDKq4GDpWfl%2BxFa%2FuvQPkmUzLcKXmBiyVi61J75LztiXg0eTQ%2BuHNZrrtkR786V%2BVEhGVbHl%2BsMgYxyMHI6Gp%2FropO7yUg4oEumQ9CQtpqU8w%2Bx0pjUvZxKYsFB9tUVgISpGVH9VWfgIhJ3lNKt4l6RJnwoNIs2I6S1NpwrIrTxEJX8No3eCT4hDRKA08QGFkfA5OWk86CkAMdbyO9BeB6dhdMgj%2FHt6lAdxgZIjZvdrcEcRwFO9bH9%2B9C3mCnejIhZyCzGBkGmC4f%2FPvBmOt%2FogjZqsscMIj9f7LUH1lrSbJ8lluh%2F%2B5JPbqQKW8psE%2BRjc1eVsJY7%2BwleX5zFXDM3%2FQ5CAHJSPSy4D%2Frwj2JQYlnoY2tGyDZ5Vrkv7VO0f1WOZyus%3D--iPuTXD4Mr9fTMZIc--%2FHvkAz772AIOAfkpy%2Ftw8w%3D%3D; locale=ar"
+
+[response]
+status = 302
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+location = "https://127.0.0.1:[..]/coach/chats/3000070035"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

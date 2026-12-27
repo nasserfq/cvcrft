@@ -1,0 +1,27 @@
+[request]
+method = "GET"
+path = "/resumes/3000000101/experiences"
+
+[request.headers]
+Cookie = "_cvcraft_session=PGsRQPAwd5jCJOy6rWefHaYU4MoJE%2BVa02rvAGLhv8H2KbJWNhw8zrnB%2BMP%2FwlXFgOD39Kc3kau1QjLKtf7AyXpD7tnm4PuakIMYNnEHQ9fjhyifB1GU9uApWUhfRIJSMdoLP1lhelGvTGQpjjjN%2BzweRLoHUqZw7K9Q4lEgRroju8OO1hYK7x7KCsVhC8yXaeVJfbCLQROUIdUr%2FiEwlnII0fM%2BR9BLi3KizqCfGIDgsRyl4whFaN7VlrqkR%2FHG5HRzveKfVdOSfWYUfOIRnsoFgDFXWO4BX5D5cvc3wy%2Fihsbkos43takc%2FATiZHu3qscs0MXCPOoJEJNHTW6bR%2FWhckrZ5q%2FZbRPSXesA%2BUcFoomWII0GovQS4Awp57jmBR7VDjelysoY6VaVRlxt%2B3pfdvzPFZlid%2B%2B9nVTFjXhr57JjtxdZq3nioB6SrsOqcAT9kSCAN2c%3D--h7mIN8JJ%2FFXiJF%2BR--wQfb7wuL4lIog1J7KZNOEg%3D%3D"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "locale=ar; path=/; expires=[..]; httponly; samesite=lax; secure, [..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

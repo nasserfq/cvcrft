@@ -1,0 +1,29 @@
+[request]
+method = "POST"
+path = "/profile/redeem_coupon"
+body = "authenticity_token=bQrs6S1H3pt-zeRzmTSb6REVNJqB6908-o_eTGej7zmz474eMScraXKtWxYtgkRhR6AnArVsTaF_meqrWNS6Zw&code=NOPE"
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=3HZA6874SACVWlNBQyPjJlkJrJhhETLfqwrthRWAZL2w2GcRQcv9G5BRbFkOPR0%2F1C44jBK7Ym3F%2FYDv9zN%2FH%2FfotHKrVYbguW1OCRb1BzLiph7b6%2BamQoeTjRVBaNwfx2ck9VVisMRVmssJ0HWJUMaiT2LPBUodf9f492vBYpHGx7UIPrOt9zonRDL%2FQPGCdGDLhp3VQzmuUmwi%2BcRvWvQAgzfqYkRkD921HoNkeho7Pt%2FezgQ%2FrjWnpCmdE0VVJ3C8%2BAtgNLIoqls%2Bd8Ee6K3njlmpsHLuqjMs7kVCmb6QFZyKzVwETqIiQDRAJlJMYVjR16N%2Bw1RpNTaRJNlvNa4ZKsvA6lOeagDcyCupowCdDpPmsTZqLHO%2FJ%2Ff1SzaEP0APCPYbJ%2FgM2eJDt2cph%2BxuRUw%3D--qJ23HTwOMZPAbaWB--TnM%2B%2FKPkf7X1oUNmH0ZrXA%3D%3D"
+
+[response]
+status = 429
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "locale=ar; path=/; expires=[..]; httponly; samesite=lax; secure, [..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

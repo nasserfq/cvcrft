@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/resumes/3000000101/skills_section"
+
+[request.headers]
+Accept = "*/*"
+Cookie = "_cvcraft_session=x1tN7mMyD1E1UDmgqPLMUBTZZEMadcyRhXCdfaEVUxNKJr8MDCfkCBh3ksT7f03JvAuYubQ4I9ROr71N1uRP%2FJ6BdMjX05tM9Xsxw0%2FS8Fq5MYE4w7ndR5t7eQNaQuaA075wBPOZEcDJxD2oI9WtTZMIrZZq32J%2BBO1tO0j4HZNCrIm8GNsqg9ancd%2FitW3FgNGSIUVBcdP%2BlekBR8xCqlHHacRN4qWv%2BvBzS2cRIwKcftS8pMwAVweuXJ%2BmbD8kKxD5VQZgYd%2FMrU%2FJrEqMBu6lgidWtbrDI%2FYH7QGVwrCkPfb%2F--ZgGRWqTNHvXMS5xj--Mj68FDwJXeTs13KecFDAFA%3D%3D"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

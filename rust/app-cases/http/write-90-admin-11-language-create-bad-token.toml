@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/admin/languages"
+body = "authenticity_token=nope"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Authorization = "Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=RcMn7UK22R7A5K0bGGcOjlBiX25GTYLv55uE0t8O4Cv2XPDq%2Bmzp2qF0EQQUwHHJqJ%2FnONTMtRMzsNlyThOOjk02uRZmXI0OKnJvqTRkLemn%2F8kphvNwekuM%2B%2FSMQS1xivt8Syxahdth8XVvWj7qQyBwNP867am2VhvgG1hNTcTj3QSlzpll0wNfypT1TIfIk0XRLkrNAGA1Q2u2cAeRF6lE9ZWCU4eumQSoVsuoI6CC7%2FcjEs%2F96GS6yCaMcUnahFOj2iwYAAx4ZwVYNlEjE1sinfzXbHPY--nC2TfH4d%2FkosGb9r--DApMs9oj51XDwvsd3r%2B5Xg%3D%3D"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

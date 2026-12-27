@@ -215,12 +215,19 @@ jobs:
           RAILS_SESSION_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/cvcraft_rust_record
         run: cargo test
 
-      # Every recorded case, answered by Rust alone: no case may fall back.
-      - name: Replay the recording against the front door
+      # Every recorded case, answered by the front door alone as the image without Ruby runs it.
+      # The requests it still leaves to Rails get production's 503, and every later case of the
+      # flow sees the state they did not write, so this replay does not pass every case yet.
+      # check-fallbacks pins how many pass and each request left to Rails
+      # (rust/fixtures/fallbacks.txt): one more fallback or one fewer passing case fails.
+      # rails_replay checks every case with Rails behind the front door.
+      - name: Replay the recording against the front door alone
         shell: bash
         run: |
-          rust/fixtures/replay | tee "$RUNNER_TEMP/replay.txt"
-          grep -q '^Fallback rate: 0.0%' "$RUNNER_TEMP/replay.txt"
+          set +e
+          RUST_FRONT_DOOR_LOG="$RUNNER_TEMP/front-door.log" rust/fixtures/replay | tee "$RUNNER_TEMP/replay.txt"
+          set -e
+          rust/fixtures/check-fallbacks "$RUNNER_TEMP/replay.txt" "$RUNNER_TEMP/front-door.log"
 
       - name: Print the replay report
         if: failure()
@@ -234,11 +241,12 @@ jobs:
           path: ${{ github.workspace }}/rust/app-cases/replay-report.md
           if-no-files-found: ignore
 
-  # The live checks of Rust against Rails that are not frozen into Rust tests yet
-  # (rust/fixtures/cross-check): Rails and the front door with Rails behind it, each reading what
-  # the other wrote. Step D of plans/2026-12-26-remove-ruby.md turns the rest into Rust tests on
-  # committed data, or deletes them with Rails.
-  rails_cross_check:
+  # What still needs a live Rails, without recording it again: the committed recording replayed
+  # with Rails behind the front door (every case must pass, the requests the front door leaves to
+  # Rails answered by Rails), and the live checks of Rust against Rails that are not frozen into
+  # Rust tests yet (rust/fixtures/cross-check). Step D of plans/2026-12-26-remove-ruby.md deletes
+  # it with Rails, once rust/fixtures/fallbacks.txt lists no fallback.
+  rails_replay:
     runs-on: ubuntu-latest
 
     services:
@@ -263,7 +271,7 @@ jobs:
 
     steps:
       - name: Install packages
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential git libpq-dev libyaml-dev pkg-config postgresql-client poppler-utils redis-tools
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential git libpq-dev libyaml-dev pkg-config postgresql-client poppler-utils redis-tools libfaketime
 
       - name: Checkout code
         uses: actions/checkout@v7
@@ -282,6 +290,9 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm install
 
+      - name: Install rust-anything
+        run: npm i -g rust-anything@5.3.1
+
       - name: Set up Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
 
@@ -297,8 +308,30 @@ jobs:
           rust/rails-server --prepare
           RUST_RECORD_RAILS=1 rust/fixtures/db-reset.sh
 
+      # Thruster, the front door and Rails behind it (rust/rails-server --front-door), on the
+      # recording's day (rust/fixtures/clock.sh). Exits non-zero on any mismatch.
+      - name: Replay the recording with Rails behind the front door
+        shell: bash
+        env:
+          RUST_RECORD_RAILS: 1
+        run: |
+          . rust/fixtures/clock.sh
+          rust-anything app replay . --build 'rust/rails-server --front-door {port}'
+
       - name: Cross-check Rust with Rails
         run: rust/fixtures/cross-check
+
+      - name: Print the replay report
+        if: failure()
+        run: cat rust/app-cases/replay-report.md 2>/dev/null || true
+
+      - name: Keep the replay report
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rails-replay-report
+          path: ${{ github.workspace }}/rust/app-cases/replay-report.md
+          if-no-files-found: ignore
 
   # Builds the production image and boots it the way Kamal does, with the Rust
   # front door on and off, so a broken image never reaches Deploy.

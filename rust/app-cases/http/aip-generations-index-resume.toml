@@ -1,0 +1,29 @@
+[request]
+method = "GET"
+path = "/cv_generations?resume_id=3000060001"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "_cvcraft_session=Y76KZ3go4Tjsw2WFGGql3gpBVArjBodKCzQgYfIOo4Riczyp0oDKWcLmi9rpEo6hzeLWMznoNtvPDZiP5aOP9O0U%2FEqepAy3q4IzRjSmIh12DySF%2BWNy2tey6OvgMLKdVV%2Fv%2F101YTN3NXkv5wV%2B2y5TnQZqtCa3y1cxPr62PRwGectW7jDqgpHhkZ8ppEZyQIvmklSFgdUYYPDA%2Foi2Wu78GZosKA3gTl3EWZnXElbanRCpwrc0ew16TkX7vwCjLlOBL20Tq4RWepEOs4FuFbefYb4I3BkbzS9ReI%2FIuspa8hsne6KzDWPD0DHPNZO8IX%2BtemeQAbzfsF7NPf2O19FtxTjg%2BpxFe%2Fa446KIRpuzEwDA1rr6yKCZl6WIh4zJqwWXkLQLohxoXTQsSJ3zuCnUwjk%3D--KfwC%2FgMU0J4tY5GK--yClmHE6J%2BVCd0Gu4jkPfmg%3D%3D; locale=ar"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+etag = "[..]"
+link = "</assets/application[..]>; rel=preload; as=style; nopush"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

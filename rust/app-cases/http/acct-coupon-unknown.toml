@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/api/redeem_coupon"
+body = '{"code":"NOPE"}'
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=PbCCSCbLott78hEMUuaDm1a2eSfMTEMt2KHBzkF05TFCvi1iDRPbC4lsRSkue7cRyZ4rb%2BvdQL7vfJ2web5nlSB0d3926wB6FWCLCXThrqWpDmBJmnEmg21dcMnuEHdK4n5x9z3mwh0ryQgWkjlAgro6CKscurg68M6d%2FCT1ZYotZclMrc%2BlXESUFKBV9aFmpTW%2FT4cnRjEc319%2F5hbqO7K%2Fz3YNNQFgOmJaNrExZOCCoIDz3BXDJfBkNilyXK9VW%2B7OJGvTD4S0p7ajC14U5L3RGpVQWruXGvXlnzeIDU7qcPnj9RPlEVfBKMXPmDbEeD8f65J3P5Khcj%2Fz1M5uqFz8RhKk8gytkwm9RzKdheCOG%2FLlBo8H4Tk3RB32XMs9DPjEaLlTH5M3G8WQ%2B3kjzdo7O%2B8%3D--eevSBX0RDvhTySt9--78RGsOigm26%2FxQ8CwgcFhQ%3D%3D; locale=en"
+X-CSRF-Token = "XyQT-ww8z9SCQ9TvtmyBqYR-2eEACohlSjKMUw0KgU5Feq98x457S88IHGQOu94SpBk3ieuam3mRN_3P8Bab3w"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

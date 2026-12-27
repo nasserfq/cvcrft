@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/cv_generations"
+body = "cv_generation%5Bjob_description%5D=%D9%85%D9%87%D9%86%D8%AF%D8%B3+%D8%A8%D8%B1%D9%85%D8%AC%D9%8A%D8%A7%D8%AA+%D8%A3%D9%88%D9%84+%3CRails%3E+%26+Rust%0A%D8%AE%D8%A8%D8%B1%D8%A9+%D8%AE%D9%85%D8%B3+%D8%B3%D9%86%D9%88%D8%A7%D8%AA+%E2%80%93+gen-create-other-resume&cv_generation%5Bresume_id%5D=3000000998&cv_generation%5Bats_template%5D=original_classic&cv_generation%5Btemperature%5D=0.7&cv_generation%5Bmax_tokens%5D=15000&cv_generation%5Bcomplete_name%5D=&cv_generation%5Bemail%5D="
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=Ndz4NSRBpmlY23ZYxyzHjb4Pdtq0k%2Brsr8PvWSGT2AUmAuH9f1RrkiTACH89%2FxWAZlE77I0o6Lq9kiYRLWal8r%2BMqhDuecv1l9XofuTaTMdV4j3sLjJfkqpDGHoHKm6IxREqut9NZltHixC1w0iA3GFuKnQugLrcYU4%2By04h4UxK2AepyA0C5K1ccRumVAeV3tRx4RWbqZx%2Fur2WHz3CUHMj%2FlWHdj0JRbv7mJBfkjPCVMbA89sHvWcqwcMNfGThzGgOKLCtTe78ymEGTgbeeVEuqylibtpwTG%2BzAQFhNHcGMGR3HWO42C9rTb7vsA%2B%2FOLOgMMja83mEqDwn4haYa%2FuMWYV2qdMC058qMiyI9ZhpWSHMCnLTjYWAl8OY2buUAClQ62vt1dRm%2ByqgPVE8YkjmB%2Fc%3D--zhc8CmAOsJNtWsD8--JTQnvp7r9Vhd7uxaVjSPBQ%3D%3D; locale=ar"
+X-CSRF-Token = "Q4l5-yIUmhXY9-7wpFjeUZYfKToATeFKJbYrj1pV4rIaoaiGDm8Uub_MMdGHyOHOzrIN7OV4UklfS34VJqt5rQ"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

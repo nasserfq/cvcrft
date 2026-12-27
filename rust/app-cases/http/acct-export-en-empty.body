@@ -1,0 +1,36 @@
+{
+  "user": {
+    "id": 3000000432,
+    "email": "empty@acct.rust.test",
+    "name": null,
+    "locale": "en",
+    "created_at": "[..] UTC",
+    "updated_at": "[..] UTC",
+    "summary_translations_count": 0,
+    "jobs_translations_count": 0,
+    "job_based_generations_count": 0,
+    "document_ai_count": 0,
+    "credit_balance": 0,
+    "privacy_accepted_at": null,
+    "privacy_policy_version": null
+  },
+  "resumes": [],
+  "cv_analyses": [],
+  "cv_imports": [],
+  "linkedin_imports": [],
+  "cv_generations": [],
+  "ai_translations": [],
+  "coach_chats": [],
+  "credit_ledger_entries": [],
+  "credit_purchases": [],
+  "seera_apply": {
+    "preference": null,
+    "matches": [],
+    "profile": null,
+    "applications": [],
+    "disclosures": []
+  },
+  "identities": [],
+  "exported_at": "[..]",
+  "privacy_policy_version": "2026-10-19"
+}

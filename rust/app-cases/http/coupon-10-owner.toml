@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/profile/redeem_coupon"
+body = "authenticity_token=yUsBLCroRgj6a-cjRrGHNo6sgsoCTKrZraH-4AE5FKyNrbCl_bDgIvHos0H0dQGEImn_EziHWbyIkPZfwCZ4Pw&code=rust-owner"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "locale=en; _cvcraft_session=v98xihZNNLw1B6x6Lzn%2BNEN6no08GjcLaCiJx%2FOt9Xlf7xthj9xEGZeS4MCjJNEOImK2pWnkg2Pl%2BqTjVG2ycA0HvX7lxANvegAoGj0Bj8wAvfMU7XZMeHu%2B0Rg3injDYXgBSEIsn8Jqr1E8ECyidXBbadNrG08CsZD3qngQKlpdrL7yQhkClW9rahhPw%2FkXAyv0lgop2se5Xh7erGwO9gkKhL9ls4CqE1FRVs59rHQ5U9LJol%2F06A36SUZBqeHF1VFZbwwkRenUm5vrwck0SbTu19YgAcch6fEaNvjLA1PQYaffBHIBv705GkaOGgoWtNRmwtCA%2FwWZZ7M3SbtjlktUjrrIvxi8un9AWzN9Mrza94ngCl2cC8KvxGUAnQImoLLcx%2BawuF1J9eqvlJ4z44dPlpA%3D--7OnZEA6ejqQiHGpi--9282qkthMQf5qh5qwTjJfA%3D%3D"
+
+[response]
+status = 302
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+location = "https://127.0.0.1:[..]/profile"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

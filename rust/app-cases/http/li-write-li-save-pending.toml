@@ -1,0 +1,29 @@
+[request]
+method = "POST"
+path = "/linkedin-import/3000040010/save-to-cv"
+body = ""
+
+[request.headers]
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=0liE%2Ft8FtYxDOKcB67UYdFEdfA%2FRZo9ejKR0X6HYkx39U9Uh35oYj%2BBhM4MOJHMTU6Ym5dgdI6PlMQGvjllOy4m%2F5hEx6Rs5WYTFVfNXSxtwTvbxUa7e2HY825XJe2InfkPTtzjKhtG%2B8IOnP1Cl7LrVyUTiW5GoaVFehXy5KvodGAenjo9XC3oQFpRsxju%2FE2YAu5XKFSnx7Qx%2Bl83UhEO%2BF7H24y8UgvWFF0SWTxqTegA5BXcMeP9%2BmIQGprJ6f90pZLfwFA7TNYXSOi3wPdBrqS4bsvdUouNP4tf7bztdwRKNVJ%2BQ3rDerw808QsRWLav6IBWbp2OY0DtdaUWGHWDDxlhgE3zboATfA2RuSIjjnCX99Qz3n0HGDJqzgmcf8F76ERX216IypsYgMIW2nCsIEs%3D--Gmi9kerpFhZknzex--VHlRUMyxkBPapW%2BT1FQ8gw%3D%3D; locale=en"
+X-CSRF-Token = "RhqQPCgmr2H5K-qQLZ3WGPUkJprKYNcFZWgylMeHts2LLC1FCYRpQEiubFV3SR-TJsxgnJ7D3BH_hg8xsVzk0g"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

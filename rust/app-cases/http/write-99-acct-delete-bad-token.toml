@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/profile"
+body = "_method=delete&authenticity_token=nope"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=aC6a65ECI5pa8b78KK7Rw1pZG6v7EnRiUKctggNOfathOVEBbuJrqbh8WUMq7e5927lK1oOp3D76sbpqy3YqxlcUem3Ruwu%2BXsJ0pLcunQPMWjhzsVCL21nTFH5NL5swLTCCfrxksQRloMCQaYqeiCinyhFun5qwenqbWAuA7YwrQjIR1TC1x029vqdOQyXZx2xWgR4TgHH8GX2i7YVisBDUsTuprkHLG7twFITj31M5d5dnLto0NjC2YlLrVkxBZ9HL9JV7%2BVa9l1IQc4XBhk1NSrFWkTvtHFMYvUWFAsp52D2bRR7J7FlwJHQR%2FXy0Z9N3WCRegbHac9KRtWOMddWaLz%2FGRWNs6p4iwWz%2FQ5f3WGs3X9ABpEafipVO%2BgFmMhoPoz%2F6dmLS4A2USQWm0G1IZYE%3D--2E5GexjKKTcJplN9--VsEmnuOKZokJ6HZc89aRKA%3D%3D; locale=en"
+User-Agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

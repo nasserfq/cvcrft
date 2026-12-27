@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/api/translate_professional_summary"
+body = '{"arabic_text":"مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust","resume_id":3000000998}'
+
+[request.headers]
+Accept = "*/*"
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=QseHBVZjpB0CikpLZNB675E2MWiJSa9c9hetFQknFnH18Io0jAtkglBLCk1y8ZuPb4cE7JD%2Bo9ZehWMz0JIdGRrDJ2VFNhHEWoQ1E7uWJ%2FAGKdz%2FoktLQaGt%2BhbD%2FxoVFW7L%2BckXn94J4UdYnlWqSXwCeJHZUAfC%2B1IB5Xdhrfw7b1UdXE2h0yS4MEW8OCPvswDZptDFeTwVAFrqxirhHKbkVsg2Jp2yr%2BrF6EOUmcsl7WecYuVbh8C72q5wk%2FmGYBGvSYukF2mOULA9U6JYlrDoRP8azB7cpdxREEFGnZXK%2BoB3E1Jl1jRdrd5%2FdWtO5RTDN0SrTbIhhO7zOVNGMwcXMtLpQiYpobBNdFnztDPQ3HCzAPn3fjb2CvpoGxQnWNUNh6hPaU%2BdV8QftPsvlegVi14%3D--%2BJovFoD0kN5GqYfZ--2Lce0JWMihsV7AzVOXysrw%3D%3D; locale=ar"
+X-CSRF-Token = "49IDyHn-ZdTeiAM9H8OOcsTO_qJTdwGJ1tUE0bNfNF9PqteQELmGji78k7eo9SdgUZ4DrQUvumtYlpJzRDmzEQ"
+
+[response]
+status = 500
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

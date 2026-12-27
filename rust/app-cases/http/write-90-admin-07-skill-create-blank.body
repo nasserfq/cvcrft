@@ -1,0 +1,333 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="ROBOTS" content="NOODP">
+  <meta name="viewport" content="initial-scale=1">
+  <title>
+      New Skill
+ - Cvcraft
+  </title>
+  
+  <link rel="stylesheet" href="/assets/administrate/application[..]" />
+
+
+
+  <meta name="csrf-param" content="authenticity_token" />
+<meta [..] />
+  <meta name="csp-nonce" />
+  
+  <script src="/assets/administrate/application[..]" data-turbo-track="reload" defer="defer"></script>
+
+
+
+
+</head>
+<body>
+  <svg hidden xmlns="http://www.w3.org/2000/svg">
+  <symbol id="icon-cancel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line>
+  </symbol>
+
+  <symbol id="icon-eyeglass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="11" r="8"></circle>
+    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+  </symbol>
+
+  <symbol id="icon-up-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="18 15 12 9 6 15"></polyline>
+  </symbol>
+
+  <symbol id="icon-question-mark" viewBox="0 0 24 24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+  <symbol>
+</svg>
+
+
+  <div class="app-container">
+    
+<nav class="navigation">
+  <a class="button button--alt button--nav" href="https://127.0.0.1:[..]/">Back to app</a>
+
+    <a class="navigation__link navigation__link--inactive" href="/admin">Users</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/resumes">Resumes</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/cv_generations">Cv Generations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/ai_translations">Ai Translations</a>
+    <a class="navigation__link navigation__link--active" href="/admin/skills">Skills</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/work_experiences">Work Experiences</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/certifications">Certifications</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/educations">Educations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/languages">Languages</a>
+
+  <a class="navigation__link navigation__link--inactive" href="/admin/email_load_test">Email load test</a>
+  <a class="navigation__link navigation__link--inactive" href="/admin/health">Health</a>
+</nav>
+
+    <main class="main-content">
+      
+      
+
+<header class="main-content__header">
+  <h1 class="main-content__page-title">
+      New Skill
+
+  </h1>
+
+  
+
+  <div>
+    <a class="button" href="javascript:history.back()">Back</a>
+  </div>
+
+  
+</header>
+
+
+
+  <section class="main-content__body">
+    
+<form class="form" action="/admin/skills" accept-charset="UTF-8" method="post"><input type="hidden" [..] autocomplete="off" />
+    <div id="error_explanation">
+      <h2>
+        2 errors prohibited this Skill from being saved:
+      </h2>
+
+      <ul>
+          <li class="flash-error">Category can&#39;t be blank</li>
+          <li class="flash-error">Skill names can&#39;t be blank</li>
+      </ul>
+    </div>
+
+    <fieldset class="">
+
+        <div class="field-unit field-unit--string field-unit--required">
+          
+<div class="field-unit__label">
+  <div class="field_with_errors"><label for="skill_category">Category</label></div>
+</div>
+<div class="field-unit__field">
+  <div class="field_with_errors"><input type="text" name="skill[category]" id="skill_category" /></div>
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--string field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="skill_level">Level</label>
+</div>
+<div class="field-unit__field">
+  <input type="text" name="skill[level]" id="skill_level" />
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--string field-unit--required">
+          
+<div class="field-unit__label">
+  <label for="skill_name">Name</label>
+</div>
+<div class="field-unit__field">
+  <input type="text" name="skill[name]" id="skill_name" />
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--belongs-to field-unit--optional">
+          
+<div class="field-unit__label">
+  <label for="skill_resume_id">Resume</label>
+</div>
+<div class="field-unit__field">
+  <select data-controller="select" name="skill[resume_id]" id="skill_resume_id"><option value="" label=" "></option>
+<option value="3000000102">Resume #3000000102</option>
+<option selected="selected" value="3000000103">Resume #3000000103</option>
+<option value="3000000104">Resume #3000000104</option>
+<option value="3000000105">Resume #3000000105</option>
+<option value="3000000106">Resume #3000000106</option>
+<option value="3000000112">Resume #3000000112</option>
+<option value="3000000121">Resume #3000000121</option>
+<option value="3000000201">Resume #3000000201</option>
+<option value="3000000311">Resume #3000000311</option>
+<option value="3000000312">Resume #3000000312</option>
+<option value="3000000313">Resume #3000000313</option>
+<option value="3000000314">Resume #3000000314</option>
+<option value="3000000901">Resume #3000000901</option>
+<option value="3000000902">Resume #3000000902</option>
+<option value="3000000903">Resume #3000000903</option>
+<option value="3000000904">Resume #3000000904</option>
+<option value="3000000905">Resume #3000000905</option>
+<option value="3000000906">Resume #3000000906</option>
+<option value="3000000907">Resume #3000000907</option>
+<option value="3000000908">Resume #3000000908</option>
+<option value="3000000909">Resume #3000000909</option>
+<option value="3000000910">Resume #3000000910</option>
+<option value="3000000911">Resume #3000000911</option>
+<option value="3000000912">Resume #3000000912</option>
+<option value="3000000913">Resume #3000000913</option>
+<option value="3000000914">Resume #3000000914</option>
+<option value="3000000915">Resume #3000000915</option>
+<option value="3000000916">Resume #3000000916</option>
+<option value="3000000917">Resume #3000000917</option>
+<option value="3000000918">Resume #3000000918</option>
+<option value="3000000919">Resume #3000000919</option>
+<option value="3000000920">Resume #3000000920</option>
+<option value="3000000921">Resume #3000000921</option>
+<option value="3000000922">Resume #3000000922</option>
+<option value="3000000923">Resume #3000000923</option>
+<option value="3000000924">Resume #3000000924</option>
+<option value="3000000925">Resume #3000000925</option>
+<option value="3000000951">Resume #3000000951</option>
+<option value="3000000952">Resume #3000000952</option>
+<option value="3000000953">Resume #3000000953</option>
+<option value="3000000955">Resume #3000000955</option>
+<option value="3000000956">Resume #3000000956</option>
+<option value="3000000957">Resume #3000000957</option>
+<option value="3000000958">Resume #3000000958</option>
+<option value="3000000959">Resume #3000000959</option>
+<option value="3000000960">Resume #3000000960</option>
+<option value="3000000961">Resume #3000000961</option>
+<option value="3000000962">Resume #3000000962</option>
+<option value="3000000963">Resume #3000000963</option>
+<option value="3000000964">Resume #3000000964</option>
+<option value="3000000965">Resume #3000000965</option>
+<option value="3000000966">Resume #3000000966</option>
+<option value="3000000967">Resume #3000000967</option>
+<option value="3000000113">Resume #3000000113</option>
+<option value="3000000114">Resume #3000000114</option>
+<option value="3000000968">Resume #3000000968</option>
+<option value="3000000969">Resume #3000000969</option>
+<option value="3000000970">Resume #3000000970</option>
+<option value="3000000971">Resume #3000000971</option>
+<option value="3000000972">Resume #3000000972</option>
+<option value="3000000973">Resume #3000000973</option>
+<option value="3000000974">Resume #3000000974</option>
+<option value="3000000975">Resume #3000000975</option>
+<option value="3000000976">Resume #3000000976</option>
+<option value="3000000977">Resume #3000000977</option>
+<option value="3000000978">Resume #3000000978</option>
+<option value="3000000979">Resume #3000000979</option>
+<option value="3000000980">Resume #3000000980</option>
+<option value="3000000981">Resume #3000000981</option>
+<option value="3000000982">Resume #3000000982</option>
+<option value="3000000983">Resume #3000000983</option>
+<option value="3000000984">Resume #3000000984</option>
+<option value="3000000985">Resume #3000000985</option>
+<option value="3000000986">Resume #3000000986</option>
+<option value="3000000987">Resume #3000000987</option>
+<option value="3000000988">Resume #3000000988</option>
+<option value="3000000998">Resume #3000000998</option>
+<option value="3000001060">Resume #3000001060</option>
+<option value="3000002101">Resume #3000002101</option>
+<option value="3000002102">Resume #3000002102</option>
+<option value="3000002103">Resume #3000002103</option>
+<option value="3000002104">Resume #3000002104</option>
+<option value="3000002105">Resume #3000002105</option>
+<option value="3000002106">Resume #3000002106</option>
+<option value="3000002107">Resume #3000002107</option>
+<option value="3000002108">Resume #3000002108</option>
+<option value="3000002109">Resume #3000002109</option>
+<option value="3000002111">Resume #3000002111</option>
+<option value="3000002112">Resume #3000002112</option>
+<option value="3000002113">Resume #3000002113</option>
+<option value="3000002114">Resume #3000002114</option>
+<option value="3000002115">Resume #3000002115</option>
+<option value="3000002116">Resume #3000002116</option>
+<option value="3000002117">Resume #3000002117</option>
+<option value="3000002118">Resume #3000002118</option>
+<option value="3000002119">Resume #3000002119</option>
+<option value="3000008101">Resume #3000008101</option>
+<option value="3000008102">Resume #3000008102</option>
+<option value="3000008103">Resume #3000008103</option>
+<option value="3000008104">Resume #3000008104</option>
+<option value="3000008105">Resume #3000008105</option>
+<option value="3000008107">Resume #3000008107</option>
+<option value="3000008108">Resume #3000008108</option>
+<option value="3000008109">Resume #3000008109</option>
+<option value="3000008110">Resume #3000008110</option>
+<option value="3000008111">Resume #3000008111</option>
+<option value="3000008112">Resume #3000008112</option>
+<option value="3000008113">Resume #3000008113</option>
+<option value="3000030001">Resume #3000030001</option>
+<option value="3000030002">Resume #3000030002</option>
+<option value="3000030003">Resume #3000030003</option>
+<option value="3000060001">Resume #3000060001</option>
+<option value="3000060002">Resume #3000060002</option>
+<option value="3000060003">Resume #3000060003</option>
+<option value="3000060004">Resume #3000060004</option>
+<option value="3000060005">Resume #3000060005</option>
+<option value="3000060006">Resume #3000060006</option>
+<option value="3000060007">Resume #3000060007</option>
+<option value="3000060009">Resume #3000060009</option>
+<option value="3000060010">Resume #3000060010</option>
+<option value="3000060011">Resume #3000060011</option>
+<option value="3000060012">Resume #3000060012</option>
+<option value="3000060013">Resume #3000060013</option>
+<option value="3000060014">Resume #3000060014</option>
+<option value="3000060015">Resume #3000060015</option>
+<option value="3000060016">Resume #3000060016</option>
+<option value="3000060017">Resume #3000060017</option>
+<option value="3000060018">Resume #3000060018</option>
+<option value="3000060019">Resume #3000060019</option>
+<option value="3000060020">Resume #3000060020</option>
+<option value="3000060021">Resume #3000060021</option>
+<option value="3000060022">Resume #3000060022</option>
+<option value="3000060023">Resume #3000060023</option>
+<option value="3000060024">Resume #3000060024</option>
+<option value="3000060026">Resume #3000060026</option>
+<option value="3000060027">Resume #3000060027</option>
+<option value="3000090037">Resume #3000090037</option>
+<option value="3000090038">Resume #3000090038</option>
+<option value="3000110002">Resume #3000110002</option>
+<option value="3000110003">Resume #3000110003</option>
+<option value="3000110005">Resume #3000110005</option>
+<option value="3000110202">Resume #3000110202</option>
+<option value="3000008106">Resume #3000008106</option>
+<option value="3000110203">Resume #3000110203</option>
+<option value="3000110205">Resume #3000110205</option>
+<option value="3000110252">Resume #3000110252</option>
+<option value="3000110253">Resume #3000110253</option>
+<option value="3000110255">Resume #3000110255</option>
+<option value="3000060025">Resume #3000060025</option>
+<option value="3000000101">Resume #3000000101</option>
+<option value="3000000107">Resume #3000000107</option>
+<option value="3000000500">Resume #3000000500</option>
+<option value="3000000501">Resume #3000000501</option>
+<option value="3000000502">Resume #3000000502</option>
+<option value="3000000503">Resume #3000000503</option>
+<option value="3000000504">Resume #3000000504</option>
+<option value="3000000505">Resume #3000000505</option></select>
+</div>
+
+
+        </div>
+        <div class="field-unit field-unit--text field-unit--required">
+          
+<div class="field-unit__label">
+  <div class="field_with_errors"><label for="skill_skill_names">Skill names</label></div>
+</div>
+<div class="field-unit__field">
+  <div class="field_with_errors"><textarea name="skill[skill_names]" id="skill_skill_names">
+</textarea></div>
+</div>
+
+
+        </div>
+    </fieldset>
+
+  <div class="form-actions">
+    <input type="submit" name="commit" value="Create Skill" data-disable-with="Create Skill" />
+  </div>
+</form>
+  </section>
+
+
+
+    </main>
+  </div>
+</body>
+</html>

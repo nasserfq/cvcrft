@@ -1,0 +1,20 @@
+[request]
+method = "GET"
+path = "/robots.txt"
+
+[request.headers]
+Accept-Encoding = "gzip, deflate, br"
+
+[response]
+status = 200
+binary = true
+optional_headers = []
+
+[response.headers]
+cache-control = "public, max-age=31556952"
+content-encoding = "gzip"
+content-type = "text/plain"
+last-modified = "[..]"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "hit"

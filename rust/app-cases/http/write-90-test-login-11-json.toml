@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/test-login"
+body = "authenticity_token=LCppz61cB38cSa3LJj-JAux7uUAQ4CMMeJMZnRuKKQjgHkqj2BRZgMnpvBYwubP5szbX8XZq83f6ie3eSgTXTw&token=nope"
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=wZ%2FXWn6Ng925bBtzfaoHjF6ZDoKpNEr9xX28C7qXu3iKJ95%2FM3hXE6iSeip8V0tsWzUkIqfNFwpJUc9L%2Bah632IgjTp%2BjVSoQ0O2g8nJuDBdj2qdusjuabJ46BTfuYaA5mSO2XfX8WZQfxoRNCNA%2FhNH6LaGUmbXO7DjNUtSFUNQraLA18D3IvF8DL7TlEVJKS3SsvEcUWuRyMwNB6cJcDa9N0lYWM1V8L6Xwee9WSmiVQe9hcvmgLrQ8HqkY3DRCGE70oD0pnkWdZlzg%2FIN%2F%2Fmzq%2FMYyBNp--GFgIUiiOWNDffKgG--jcusYI3ZqrlljJhTCgG3hA%3D%3D"
+X-Forwarded-For = "198.51.100.79"
+
+[response]
+status = 500
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"
