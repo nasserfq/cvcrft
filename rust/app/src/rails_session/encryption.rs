@@ -80,10 +80,13 @@ impl ArEncryption {
             return None;
         };
         let mut compressed = false;
+        let mut ascii = false;
         for (name, value) in headers {
             match (name.as_str(), value) {
                 ("iv" | "at", Value::String(_)) => {}
                 ("c", Value::Bool(true)) => compressed = true,
+                // Text Ruby held in US-ASCII (`encrypt_encoded`): the same bytes in UTF-8.
+                ("e", Value::String(encoding)) if encoding == "US-ASCII" => ascii = true,
                 _ => return None,
             }
         }
@@ -107,7 +110,18 @@ impl ArEncryption {
         } else {
             plain
         };
+        if ascii && !plain.is_ascii() {
+            return None;
+        }
         String::from_utf8(plain).ok()
+    }
+
+    /// Whether `stored` has a message's shape (a JSON object with a payload and headers), which
+    /// `decrypt` may still refuse (another key, other headers). What has not is text from before
+    /// the column was encrypted, which `support_unencrypted_data` reads as it is.
+    pub fn is_message(stored: &str) -> bool {
+        serde_json::from_str::<Value>(stored)
+            .is_ok_and(|value| value.get("p").is_some() && value.get("h").is_some())
     }
 
     /// `encrypt` as `encrypts :content` stores it: deflated when over 140 bytes, a new IV each
@@ -183,6 +197,32 @@ mod tests {
         let keys = keys();
         for (plain, stored) in RAILS {
             assert_eq!(keys.decrypt(stored).as_deref(), Some(*plain), "{stored}");
+        }
+    }
+
+    #[test]
+    fn reads_back_us_ascii_text() {
+        let keys = keys();
+        let stored = keys.encrypt_encoded("5", Some("US-ASCII"));
+        assert!(stored.contains(r#""e":"US-ASCII""#), "{stored}");
+        assert_eq!(keys.decrypt(&stored).as_deref(), Some("5"));
+        let other = keys.encrypt_encoded("5", Some("ISO-8859-1"));
+        assert_eq!(keys.decrypt(&other), None);
+    }
+
+    #[test]
+    fn tells_messages_from_plain_text() {
+        for (_, stored) in RAILS {
+            assert!(ArEncryption::is_message(stored), "{stored}");
+        }
+        for plain in [
+            "Plain text from before encryption",
+            "{}",
+            "[1]",
+            r#"{"p":"x"}"#,
+            "",
+        ] {
+            assert!(!ArEncryption::is_message(plain), "{plain}");
         }
     }
 
