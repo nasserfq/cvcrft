@@ -13,8 +13,10 @@
 //!
 //! Nothing here is counted, charged or refunded (docs/state-machines.md, CV PDFs).
 //!
-//! Rails answers: a HEAD, a stale PDF (the redraw writes the row), metadata that is not a JSON
-//! object, `pdf_data` that is not strict Base64 once its line breaks are taken out (Ruby's
+//! A HEAD is answered as the GET, without the body.
+//!
+//! Rails answers: a stale PDF (the redraw writes the row; with no Rails, `SEERA_ORIGINAL=none`,
+//! Rust sends the stored one as it is), metadata that is not a JSON object, `pdf_data` that is not strict Base64 once its line breaks are taken out (Ruby's
 //! decoder reads more).
 
 use std::sync::Arc;
@@ -87,9 +89,6 @@ impl CvGenerationPdf {
         path: &str,
         base_url: Option<String>,
     ) -> Option<Response> {
-        if visit.head() {
-            return None;
-        }
         let (id, action) = route(path)?;
         let base_url = base_url?;
         let user = self
@@ -224,7 +223,12 @@ fn stored(status: Option<&str>, ai_model: Option<&str>, metadata: Option<&str>) 
     let generated_true = matches!(generated, Some(Value::Bool(true)))
         || matches!(generated, Some(Value::String(s)) if s == "true");
     let current = matches!(metadata.get("pdf_version"), Some(Value::String(v)) if v == PDF_VERSION);
-    if status == Some("completed") && ai_model != Some("cv_builder") && generated_true && !current {
+    if status == Some("completed")
+        && ai_model != Some("cv_builder")
+        && generated_true
+        && !current
+        && !super::not_found::no_original()
+    {
         return Stored::Rails("stale PDF (redrawn by refresh_if_stale)");
     }
     if !truthy(generated) || !truthy(metadata.get("pdf_data")) {

@@ -11,9 +11,13 @@
 //! `credits_upsell`); `CvImportJob` pushed with the import's id (and the charge key when a credit
 //! paid); the JSON.
 //!
-//! Rails keeps: a PDF `pdf_reader` leaves to it (any construct it does not read as the gem does,
-//! a file the service calls corrupted), a file of another type, over 10 MB or not sent as
-//! `multipart::parse` reads it, and whatever `AiWrites` and `units::writes` leave to it.
+//! The action's own refusals (no `pdf_file`, another type, over 10 MB) and the service's
+//! `CorruptedFileError` (no pages, no text, the gem's `MalformedPDFError`) are answered after the
+//! gate, as 422 JSON.
+//!
+//! Rails keeps: a PDF `pdf_reader` leaves to it (any construct it does not read as the gem does),
+//! a `pdf_file` sent as a plain field, a body `multipart::parse` does not read, and whatever
+//! `AiWrites` and `units::writes` leave to it.
 //!
 //! A write that fails after the row is saved is answered as the action's `rescue` does
 //! (`CvImport.fail_active!` with Rust's error text and its refund, 500 JSON).
@@ -32,7 +36,7 @@ use super::{AiWrites, Refusal, Throttle, Trace, Usage};
 use crate::effects::pg::timestamp;
 use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
-use crate::pdf_reader;
+use crate::pdf_reader::{self, ImportOutcome};
 use crate::units::html::Visit;
 use crate::units::writes::{self, Csrf, Write};
 
@@ -42,11 +46,14 @@ pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CV_IMPORT";
 pub const PATH: &str = "/cv-import";
 
 /// The texts the action prints, checked at start.
-pub(super) const TEXTS: [&str; 5] = [
+pub(super) const TEXTS: [&str; 8] = [
     "ux_credits.get_credits",
     "ux_i18n2.cv_imports.analyzing",
     "ux_i18n2.cv_imports.arabic_content",
+    "ux_i18n2.cv_imports.file_too_large",
     "ux_i18n2.cv_imports.limit_reached",
+    "ux_i18n2.cv_imports.pdf_only",
+    "ux_i18n2.cv_imports.pdf_required",
     "ux_i18n2.cv_imports.unexpected_error",
 ];
 
@@ -93,6 +100,15 @@ pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Requ
     .await
 }
 
+/// What the action's checks of the file end with, read before the gate writes anything.
+enum Checked {
+    Parsed(pdf_reader::Import, String),
+    /// One of the action's own refusals: the text's key, 422 JSON.
+    Refused(&'static str),
+    /// `CorruptedFileError`'s message, 422 JSON with `error_type`.
+    Corrupted(String),
+}
+
 async fn create(
     up: &Uploads,
     mut write: Write,
@@ -103,12 +119,33 @@ async fn create(
     if write.method != Method::POST {
         return None;
     }
-    let file = pdf_file(&write)?;
-    if file.content_type.as_deref() != Some("application/pdf") || file.data.len() > MAX_PDF {
-        return None;
-    }
-    let parsed = pdf_reader::import_text(&file.data).ok()??;
-    let filename = file.filename.clone();
+    let checked = match pdf_file(&write) {
+        // `params[:pdf_file]` a plain field: blank, or a String the action calls `content_type` on.
+        None if write
+            .params
+            .get("pdf_file")
+            .is_some_and(|v| v.as_str() != Some("")) =>
+        {
+            return None;
+        }
+        None => Checked::Refused("ux_i18n2.cv_imports.pdf_required"),
+        Some(file) if file.content_type.as_deref() != Some("application/pdf") => {
+            Checked::Refused("ux_i18n2.cv_imports.pdf_only")
+        }
+        Some(file) if file.data.len() > MAX_PDF => {
+            Checked::Refused("ux_i18n2.cv_imports.file_too_large")
+        }
+        Some(file) => match pdf_reader::import_outcome(&file.data).ok()? {
+            ImportOutcome::Parsed(parsed) => Checked::Parsed(parsed, file.filename.clone()),
+            ImportOutcome::NoPages => Checked::Corrupted("الملف فارغ أو تالف".into()),
+            ImportOutcome::NoText => Checked::Corrupted(
+                "لم نتمكن من استخراج النص من الملف. قد يكون الملف عبارة عن صورة أو محمي".into(),
+            ),
+            ImportOutcome::Malformed(message) => {
+                Checked::Corrupted(format!("الملف تالف أو محمي: {message}"))
+            }
+        },
+    };
     let user = ai.user(&mut write, SWITCH).await?;
     let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;
     let pool = ai.db.primary();
@@ -121,6 +158,25 @@ async fn create(
         Err(refused) => return Some(refused),
     };
     // From here Rust answers whatever happens: the counter is written.
+    let (parsed, filename) = match checked {
+        Checked::Parsed(parsed, filename) => (parsed, filename),
+        Checked::Refused(key) => {
+            let error = ai.site.views.text(visit.locale, key).ok()?;
+            return ai.json(
+                visit,
+                &json!({ "success": false, "error": error }),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+        }
+        // `rescue CvPdfImportService::CorruptedFileError`.
+        Checked::Corrupted(error) => {
+            return ai.json(
+                visit,
+                &json!({ "success": false, "error": error, "error_type": "corrupted_file" }),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+        }
+    };
     if parsed.language == "ar" {
         let error = ai
             .site

@@ -173,10 +173,32 @@ fn answer_with(site: &Site, req: &Request) -> Option<Response> {
     };
     let read = rebuilt(req, unreadable)?;
     let fullpath = original_fullpath(req.uri());
+    signed_out(
+        site,
+        headers,
+        &read,
+        &fullpath,
+        method == Method::GET,
+        json_path,
+    )
+}
+
+/// `authenticate_user!`'s answer once Rust has read the visitor as signed out: `read` is the
+/// request `Visit` reads (`rebuilt`), `fullpath` the request's own, `store` whether
+/// `store_location_for_custom_auth` keeps it (a GET that is not XHR), `json` a JSON path (or an
+/// XHR, which also gets the JSON answer).
+fn signed_out(
+    site: &Site,
+    headers: &axum::http::HeaderMap,
+    read: &Request,
+    fullpath: &str,
+    store: bool,
+    json_path: bool,
+) -> Option<Response> {
     let json_visit = if json_path {
-        Some(Visit::read_anonymous_json(&read, site.keys(), true, &[])?)
+        Some(Visit::read_anonymous_json(read, site.keys(), true, &[])?)
     } else {
-        Visit::read_anonymous_json(&read, site.keys(), false, &[])
+        Visit::read_anonymous_json(read, site.keys(), false, &[])
     };
     if let Some(visit) = json_visit {
         let text = site.views.text(visit.locale, LOGIN_REQUIRED).ok()?;
@@ -186,15 +208,200 @@ fn answer_with(site: &Site, req: &Request) -> Option<Response> {
         }));
         return visit.respond_json_status(site, body, StatusCode::UNAUTHORIZED);
     }
-    let (mut visit, _flash) = Visit::read_flashed(&read, site.keys(), &[])?;
+    let (mut visit, _flash) = Visit::read_flashed(read, site.keys(), &[])?;
     let text = site.views.text(visit.locale, LOGIN_REQUIRED).ok()?;
-    if method == Method::GET {
-        visit.put("user_return_to", Json::String(fullpath.clone()));
+    if store {
+        visit.put("user_return_to", Json::String(fullpath.to_string()));
     }
     visit.set_flash("alert", text);
     let base_url = html::base_url(headers)?;
-    let location = format!("{base_url}/login?return_to={}", cgi_escape(&fullpath));
+    let location = format!("{base_url}/login?return_to={}", cgi_escape(fullpath));
     visit.redirect(site, &location)
+}
+
+/// The routes `WRITE_ROUTES` lists whose controller does not run `authenticate_user!` first
+/// (`AuthController` but `logout`, `LocalesController`, `TestLoginsController`).
+const OPEN_WRITES: &[&str] = &["/auth/send_otp", "/auth/verify_otp", "/test-login"];
+
+/// With no Rails behind the front door (`SEERA_ORIGINAL=none`), what `answer` leaves to Rails on
+/// a route behind `authenticate_user!`, answered as Rails does:
+///
+/// - a session naming a user Warden cannot find (gone, or a stale salt): `SessionSerializer#fetch`
+///   deletes the key, and the visit goes on signed out;
+/// - an XHR (`request.xhr?`): the JSON 401, and no return path stored;
+/// - a write (`forgery_passed`: a route of `writes::WRITE_ROUTES` whose forgery check passed, or
+///   the sign-out, which skips it), with the method Rack::MethodOverride gives it: no return path
+///   stored (`request.get?` is false), and the `locale` parameter read from the body too.
+///
+/// `None` when the session's user is found (the units answer a signed-in visitor), a
+/// remember-me cookie may sign someone in, or the request is not one Rust reads as Rails would.
+pub async fn answer_without_rails(
+    sent: &crate::units::writes::Sent,
+    forgery_passed: bool,
+) -> Option<Response> {
+    if !crate::units::not_found::no_original() {
+        return None;
+    }
+    let site = SITE.get()?.as_ref()?;
+    let parts = &sent.parts;
+    let headers = &parts.headers;
+    let path = parts.uri.path();
+    let xhr = headers.contains_key("x-requested-with");
+    let (route_path, json_path) = route(path)?;
+    let mut locale = None;
+    let get = if parts.method == Method::GET || parts.method == Method::HEAD {
+        if !ROUTES.iter().any(|pattern| matches(pattern, route_path)) {
+            return None;
+        }
+        parts.method == Method::GET
+    } else {
+        let (method, params) = crate::units::writes::read_params(sent)?;
+        let logout = method == Method::DELETE && route_path == crate::units::logout::PATH;
+        if !(logout || forgery_passed && !OPEN_WRITES.contains(&route_path)) {
+            return None;
+        }
+        locale = match params.get("locale") {
+            None => None,
+            Some(Json::String(locale)) => Some(locale.clone()),
+            Some(_) => return None,
+        };
+        false
+    };
+    if has_cookie(headers, "remember_user_token") {
+        return None;
+    }
+    // The session as the cookie store loads it: one that does not decrypt is an empty one.
+    let now = SystemTime::now();
+    let mut session = match rails_session::request_cookie(headers, SESSION_COOKIE) {
+        None => None,
+        Some(raw) => match site.keys().read_encrypted(SESSION_COOKIE, &raw, now) {
+            None => Some(serde_json::Map::new()),
+            Some(read) => Some(match read.value {
+                Json::Object(session) => session,
+                _ => return None,
+            }),
+        },
+    };
+    // A session with no `session_id` is one the cookie store does not load (`session_exists?`
+    // is false): an empty session, whatever it holds.
+    let had_user = session
+        .as_ref()
+        .is_some_and(|data| data.contains_key(WARDEN_USER_KEY));
+    if let Some(data) = session.as_mut()
+        && !data.contains_key("session_id")
+    {
+        data.clear();
+    }
+    if let Some(data) = session.as_mut()
+        && data.contains_key(WARDEN_USER_KEY)
+    {
+        let warden = rails_session::WardenUser::from_session(data)?;
+        match users().session_user(&warden).await {
+            Ok(None) => {
+                data.shift_remove(WARDEN_USER_KEY);
+            }
+            Ok(Some(_)) => return None,
+            Err(why) => {
+                eprintln!("front door: {SWITCH}: finding the session's user: {why}");
+                return None;
+            }
+        }
+    } else if get && !xhr && !had_user {
+        // `answer` serves a signed-out GET already; what it declined stays declined.
+        return None;
+    }
+    let read = rebuilt_as(parts, session.as_ref(), locale.as_deref(), site, now)?;
+    let fullpath = original_fullpath(&parts.uri);
+    signed_out(
+        site,
+        headers,
+        &read,
+        &fullpath,
+        get && !xhr,
+        json_path || xhr,
+    )
+}
+
+/// The read-only pool `answer_without_rails` finds the session's user with.
+fn users() -> &'static rails_session::PgUsers {
+    static USERS: OnceLock<rails_session::PgUsers> = OnceLock::new();
+    USERS.get_or_init(rails_session::PgUsers::from_env)
+}
+
+/// The request `Visit` reads for `answer_without_rails`: a GET (HEAD stays HEAD) of the path with
+/// only the `locale` parameter (the query's, else `body_locale`), no body, no XHR, and the
+/// session cookie written again from `session` (left out for none).
+fn rebuilt_as(
+    parts: &axum::http::request::Parts,
+    session: Option<&serde_json::Map<String, Json>>,
+    body_locale: Option<&str>,
+    site: &Site,
+    now: SystemTime,
+) -> Option<Request> {
+    let mut locale: Vec<String> = parts
+        .uri
+        .query()
+        .unwrap_or("")
+        .split(['&', ';'])
+        .filter(|pair| pair.split('=').next() == Some("locale"))
+        .map(str::to_string)
+        .collect();
+    if locale.is_empty()
+        && let Some(body_locale) = body_locale
+    {
+        locale.push(format!(
+            "locale={}",
+            crate::units::writes::cgi_escape(body_locale)
+        ));
+    }
+    let target = if locale.is_empty() {
+        parts.uri.path().to_string()
+    } else {
+        format!("{}?{}", parts.uri.path(), locale.join("&"))
+    };
+    let method = if parts.method == Method::HEAD {
+        Method::HEAD
+    } else {
+        Method::GET
+    };
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(target.parse::<Uri>().ok()?);
+    for (name, value) in &parts.headers {
+        if name == header::COOKIE
+            || name == header::CONTENT_TYPE
+            || name == header::CONTENT_LENGTH
+            || name == header::TRANSFER_ENCODING
+            || name.as_str() == "x-requested-with"
+        {
+            continue;
+        }
+        builder = builder.header(name, value);
+    }
+    let mut cookies: Vec<String> = parts
+        .headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .map(str::trim)
+        .filter(|pair| !pair.is_empty() && pair.split('=').next() != Some(SESSION_COOKIE))
+        .map(str::to_string)
+        .collect();
+    if let Some(session) = session
+        && !session.is_empty()
+    {
+        let raw = site.keys().write_encrypted(
+            SESSION_COOKIE,
+            &Json::Object(session.clone()),
+            Some(now + std::time::Duration::from_secs(3600)),
+        );
+        cookies.push(format!("{SESSION_COOKIE}={}", rails_session::escape(&raw)));
+    }
+    if !cookies.is_empty() {
+        builder = builder.header(header::COOKIE, cookies.join("; "));
+    }
+    builder.body(axum::body::Body::empty()).ok()
 }
 
 /// The path without its `(.:format)`, and whether that format is JSON. `None` for a path the

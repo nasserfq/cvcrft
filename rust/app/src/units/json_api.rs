@@ -46,21 +46,41 @@ pub fn object(row: &str) -> Result<Map<String, Json>, String> {
 }
 
 /// A value Ruby decoded from a `json` or `jsonb` column and `ActiveSupport::JSON.encode` prints
-/// as serde does: no float (Ruby and serde print some differently, and serde reads integers past
-/// `u64` as floats) and no deeper than `JSON.parse` reads.
+/// as `rails_session::as_json_encode` does (floats as Ruby spells them): no number serde reads as a
+/// float that Ruby might read as an Integer (past `u64`, so 1e19 or more), no deeper than
+/// `JSON.parse` reads.
 pub fn plain(value: Json) -> Result<Json, String> {
-    fn check(value: &Json, depth: usize) -> Result<(), String> {
+    plain_as(value, false)
+}
+
+/// `plain` with no float at all, for a value serde prints (`JSON.pretty_generate`'s, say).
+pub fn plain_integers(value: Json) -> Result<Json, String> {
+    plain_as(value, true)
+}
+
+fn plain_as(value: Json, no_floats: bool) -> Result<Json, String> {
+    fn check(value: &Json, depth: usize, no_floats: bool) -> Result<(), String> {
         match value {
-            Json::Number(n) if !(n.is_i64() || n.is_u64()) => Err("a float".into()),
+            Json::Number(n) if !(n.is_i64() || n.is_u64()) && no_floats => Err("a float".into()),
+            Json::Number(n)
+                if !(n.is_i64() || n.is_u64())
+                    && !n.as_f64().is_some_and(|f| f.is_finite() && f.abs() < 1e19) =>
+            {
+                Err("a number past u64 read as a float".into())
+            }
             Json::Array(_) | Json::Object(_) if depth >= MAX_NESTING => {
                 Err("nested deeper than JSON.parse reads".into())
             }
-            Json::Array(items) => items.iter().try_for_each(|v| check(v, depth + 1)),
-            Json::Object(fields) => fields.values().try_for_each(|v| check(v, depth + 1)),
+            Json::Array(items) => items
+                .iter()
+                .try_for_each(|v| check(v, depth + 1, no_floats)),
+            Json::Object(fields) => fields
+                .values()
+                .try_for_each(|v| check(v, depth + 1, no_floats)),
             _ => Ok(()),
         }
     }
-    check(&value, 0)?;
+    check(&value, 0, no_floats)?;
     Ok(value)
 }
 
@@ -135,7 +155,8 @@ mod tests {
     #[test]
     fn plain_values_only() {
         assert!(plain(serde_json::json!({"a": [1, "x", null, {"b": true}]})).is_ok());
-        assert!(plain(serde_json::json!({"a": 0.5})).is_err());
+        assert!(plain(serde_json::json!({"a": 0.5})).is_ok());
+        assert!(plain(serde_json::json!({"a": 1e19})).is_err());
         let mut deep = Json::Null;
         for _ in 0..100 {
             deep = Json::Array(vec![deep]);

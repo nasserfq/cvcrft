@@ -7,9 +7,8 @@
 //! that is not a JSON object, a step `current_draft_step` reads otherwise, a value whose
 //! `to_s` Rust does not write as Ruby 3.3 does (a float, a nested string with control or format
 //! characters, `"`, `\`, `#` or `|`), JSON text that `JSON.parse` might read otherwise (with a
-//! `/`, which may be a comment), two drafts of a group updated at the same instant (`max_by` then
-//! keeps the database's first), or a draft to destroy that has AI translations or generated CVs
-//! (models with callbacks of their own). Nothing is destroyed before every group is known.
+//! `/`, which may be a comment), or two drafts of a group updated at the same instant (`max_by`
+//! then keeps the database's first). Nothing is destroyed before every group is known.
 
 use std::collections::HashMap;
 
@@ -113,10 +112,6 @@ pub async fn call(writer: &PgPool, user_id: i64, unit: &str) -> Option<usize> {
             Ok(resume_writes::Destroyed::NotFound) => {
                 let _ = tx.rollback().await;
                 removed += 1;
-            }
-            Ok(resume_writes::Destroyed::Rails) => {
-                let _ = tx.rollback().await;
-                return None;
             }
             Err(why) => {
                 eprintln!("front door: {unit}: destroying draft {id}: {why}");

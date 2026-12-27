@@ -289,19 +289,8 @@ pub(super) fn unwrap(
 /// (`escape_html_entities_in_json` is on by default). Those characters only occur inside strings
 /// in serde_json's output, so replacing them everywhere is exact.
 pub fn as_json_encode(value: &Value) -> String {
-    let json = serde_json::to_string(value).expect("a serde_json::Value always serializes");
-    let mut out = String::with_capacity(json.len());
-    for c in json.chars() {
-        match c {
-            '<' => out.push_str("\\u003c"),
-            '>' => out.push_str("\\u003e"),
-            '&' => out.push_str("\\u0026"),
-            '\u{2028}' => out.push_str("\\u2028"),
-            '\u{2029}' => out.push_str("\\u2029"),
-            c => out.push(c),
-        }
-    }
-    out
+    // Floats as Ruby's `Float#to_s` spells them (`1.0e+20`, where serde writes `1e20`).
+    crate::effects::as_json::encode(value)
 }
 
 /// `SerializerWithFallback[:json].load`, as the cookie jars call it: Marshal (`\x04\x08`) is

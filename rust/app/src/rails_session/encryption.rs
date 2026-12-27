@@ -113,6 +113,12 @@ impl ArEncryption {
     /// `encrypt` as `encrypts :content` stores it: deflated when over 140 bytes, a new IV each
     /// time, the headers in Rails' order (`iv`, `at`, then `c`).
     pub fn encrypt(&self, text: &str) -> String {
+        self.encrypt_encoded(text, None)
+    }
+
+    /// `encrypt` of a text Ruby holds in another encoding than UTF-8: its name in the `e` header,
+    /// after `at`.
+    pub fn encrypt_encoded(&self, text: &str, encoding: Option<&str>) -> String {
         let (data, compressed) = if text.len() > COMPRESS_OVER {
             use std::io::Write;
             let mut encoder =
@@ -134,6 +140,9 @@ impl ArEncryption {
         let mut headers = serde_json::Map::new();
         headers.insert("iv".into(), Value::String(strict_encode(&iv)));
         headers.insert("at".into(), Value::String(strict_encode(&tag)));
+        if let Some(encoding) = encoding {
+            headers.insert("e".into(), Value::String(encoding.into()));
+        }
         if compressed {
             headers.insert("c".into(), Value::Bool(true));
         }

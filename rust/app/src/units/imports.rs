@@ -10,11 +10,12 @@
 //!   `Accept`, a browser's, `application/json`, `*/*` or `text/html` all get it (with
 //!   `Vary: Accept` when Rails read `Accept`); LinkedIn's `status` renders JSON only for the JSON
 //!   format (`.json` or `application/json`), its HTML page stays in Rails.
-//! - the row: `current_user.<imports>.find(id)`. A CV import that is not the user's is Rails'
-//!   JSON 404 (`{"success":false,"error":"Import not found"}`); a LinkedIn one redirects with a
-//!   flash, which Rails keeps.
-//! - `parsed_data` (`jsonb`) as Ruby decodes and encodes it; a float in it, or nesting deeper than
-//!   `JSON.parse` reads, leaves the request to Rails.
+//! - the row: `current_user.<imports>.find(id)` (a CV import's id cast as Active Record casts it,
+//!   with no Rails). A CV import that is not the user's is Rails' JSON 404
+//!   (`{"success":false,"error":"Import not found"}`); a LinkedIn one redirects to the page with
+//!   the alert.
+//! - `parsed_data` (`jsonb`) as Ruby decodes and encodes it (`json_api::plain`); what it might read
+//!   otherwise leaves the request to Rails.
 //!
 //! The uploads (`POST /cv-import`, `POST /linkedin-import`) are `ai_writes::cv_import` and
 //! `ai_writes::linkedin_import`; `units::linkedin_pages::routes` routes the LinkedIn paths.
@@ -73,6 +74,7 @@ impl Imports {
         req_visit: (Visit, rails_session::WardenUser),
         endpoint: Endpoint,
         id: i64,
+        base_url: Option<String>,
     ) -> Option<Response> {
         let (mut visit, user) = req_visit;
         // LinkedinImportsController#status: `respond_to` renders JSON for the JSON format only.
@@ -92,9 +94,12 @@ impl Imports {
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the import: {why}"))
             .ok()?;
         let Some(row) = row else {
-            // `set_cv_import`'s JSON 404; LinkedIn's redirect with a flash stays in Rails.
+            // `set_cv_import`'s JSON 404; `set_linkedin_import`'s redirect with the alert.
             return match endpoint {
-                Endpoint::LinkedinStatus => None,
+                Endpoint::LinkedinStatus => {
+                    visit.set_flash("alert", "Import not found".to_string());
+                    visit.redirect(&self.site, &format!("{}/linkedin-import", base_url?))
+                }
                 _ => visit.respond_json_status(
                     &self.site,
                     rails_session::as_json_encode(&serde_json::json!({
@@ -198,12 +203,14 @@ fn route(path: &str) -> Option<(Endpoint, i64, bool)> {
                 Some((Endpoint::CvImportShow, id, json))
             }
             Some((id, action)) => {
-                let id = json_api::plain_id(id)?;
-                Some((
-                    Endpoint::CvImportStatus,
-                    id,
-                    json_api::action(action, "status")?,
-                ))
+                // `find` casts the id as Active Record does (`12abc` is 12); `status` renders
+                // JSON whatever the format, so `.xml` is as `.json`.
+                let id = super::resume_show::record_id(id)?;
+                let json = match action {
+                    "status.xml" => true,
+                    action => json_api::action(action, "status")?,
+                };
+                Some((Endpoint::CvImportStatus, id, json))
             }
         };
     }
@@ -224,8 +231,9 @@ pub async fn serve(
 ) -> Response {
     if let Some((endpoint, id, json)) = route(req.uri().path()) {
         // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
+        let base_url = super::html::base_url(req.headers());
         if let Some(read) = Visit::read_signed_in_json(&req, imports.site.keys(), json)
-            && let Some(response) = imports.answer(read, endpoint, id).await
+            && let Some(response) = imports.answer(read, endpoint, id, base_url).await
         {
             return response;
         }
@@ -259,9 +267,11 @@ mod tests {
             route("/linkedin-import/5/status.json"),
             Some((Endpoint::LinkedinStatus, 5, true))
         );
+        assert_eq!(
+            route("/cv-import/5/status.xml"),
+            Some((Endpoint::CvImportStatus, 5, true))
+        );
         for path in [
-            "/cv-import/5/status.xml",
-            "/cv-import/5abc/status",
             "/cv-import/5/edit",
             "/linkedin-import/5",
             "/linkedin-import/5/save-to-cv",
@@ -297,6 +307,15 @@ mod tests {
         let float =
             object(r#"{"status":"completed","error_message":null,"parsed_data":{"x":0.5}}"#)
                 .expect("row");
-        assert!(render(Endpoint::CvImportShow, &float).is_err());
+        let (_, body) = render(Endpoint::CvImportShow, &float).expect("body");
+        assert_eq!(
+            rails_session::as_json_encode(&body),
+            r#"{"success":true,"parsed_data":{"x":0.5}}"#
+        );
+        let big = object(
+            r#"{"status":"completed","error_message":null,"parsed_data":{"x":100000000000000000000}}"#,
+        )
+        .expect("row");
+        assert!(render(Endpoint::CvImportShow, &big).is_err());
     }
 }

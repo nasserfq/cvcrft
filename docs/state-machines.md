@@ -273,7 +273,8 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   encrypted), `allow!` under `cv_import:<id>` (a free use, a credit, or blocked: the row destroyed,
   429 with `credits_upsell`), `CvImportJob` pushed with the id (and the charge key when a credit
   paid); a failed push is `fail_active!` and its refund. The PDF is read by
-  `rust/app/src/pdf_reader/` or the request goes to Rails. A change to `create`, `charge_key`,
+  `rust/app/src/pdf_reader/` or the request goes to Rails. The action's refusals (no file, not a PDF,
+  over 10 MB, `CorruptedFileError`) come after the rate limit and save no row, charge nothing. A change to `create`, `charge_key`,
   `fail_active!`, the job's arguments or `sidekiq_options` must change it too.
 - The same for the pending LinkedIn import (`rust/app/src/units/ai_writes/linkedin_import.rs`, switch
   `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT`): `UsageGate.available?` (a free use, or billing on and
@@ -306,8 +307,8 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 
 - With no Rails (`SEERA_ORIGINAL=none`) the Rust front door runs `ResumeDraftDeduplicator` itself before
   the résumé list and `new` (`rust/app/src/units/draft_dedup.rs`): each doomed draft destroyed as
-  `destroy` does, in its own transaction; a group with an `updated_at` tie or a doomed draft that has a
-  translation or a CV generation is left alone (503). Its `save_draft` answers the `rescue`'s 422 for
+  `destroy` does (its sections, AI translations and CV generations deleted with it: none of those
+  models has a callback), in its own transaction; a group with an `updated_at` tie is left alone (503). Its `save_draft` answers the `rescue`'s 422 for
   `RecordNotFound` and `RecordInvalid`, writing nothing. No status, nothing charged.
 - `save_draft` never turns a finished resume back into a draft. Saving renders no PDF; PDFs are drawn
   on request by `Api::TranslationsController#export_pdf` → `CvBuilderPdfJob#perform` (inline).

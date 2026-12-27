@@ -4,9 +4,9 @@
 //! Who Rust serves is who `units::writes` reads (session, user, locale, CSRF);
 //! `track_event("resume_deleted")` goes through `effects::posthog`. `@resume.destroy` runs its `dependent:` callbacks: the five sections are
 //! deleted (their models have no callbacks), LinkedIn and CV imports let go of the résumé
-//! (`nullify`), then the row, in one transaction under its lock. A résumé with AI translations or
-//! generated CVs (models with callbacks of their own) goes to Rails. Another user's résumé or none:
-//! Rails' 404 page for HTML; JSON goes to Rails.
+//! (`nullify`), then the row, in one transaction under its lock; AI translations and generated CVs
+//! are deleted with the sections. Another user's résumé or none: Rails' 404 page, or
+//! PublicExceptions' JSON.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -16,21 +16,24 @@ use axum::response::Response;
 use sqlx::PgPool;
 
 use super::html::{self, Format, Site};
-use super::resume_show;
 use super::writes::Write;
+use super::{not_found, resume_show};
 use crate::rails_session::PgUsers;
 
 /// Kill switch: `RUST_ANYTHING_UNIT_RESUME_WRITES=original` leaves the résumé's writes to Rails.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_WRITES";
 
-/// The sections `has_many ..., dependent: :destroy` deletes, in the model's order, then the
+/// The sections, AI translations and generated CVs `has_many ..., dependent: :destroy` deletes
+/// (none of their models has a callback or a dependent of its own), in the model's order, then the
 /// imports `dependent: :nullify` lets go of the résumé.
-const DEPENDENTS: [&str; 7] = [
+const DEPENDENTS: [&str; 9] = [
     "DELETE FROM \"work_experiences\" WHERE \"work_experiences\".\"resume_id\" = $1",
     "DELETE FROM \"skills\" WHERE \"skills\".\"resume_id\" = $1",
     "DELETE FROM \"educations\" WHERE \"educations\".\"resume_id\" = $1",
     "DELETE FROM \"certifications\" WHERE \"certifications\".\"resume_id\" = $1",
     "DELETE FROM \"languages\" WHERE \"languages\".\"resume_id\" = $1",
+    "DELETE FROM \"ai_translations\" WHERE \"ai_translations\".\"resume_id\" = $1",
+    "DELETE FROM \"cv_generations\" WHERE \"cv_generations\".\"resume_id\" = $1",
     "UPDATE \"linkedin_imports\" SET \"resume_id\" = NULL WHERE \"linkedin_imports\".\"resume_id\" = $1",
     "UPDATE \"cv_imports\" SET \"resume_id\" = NULL WHERE \"cv_imports\".\"resume_id\" = $1",
 ];
@@ -94,18 +97,21 @@ impl ResumeWrites {
             Ok(Destroyed::Yes) => {}
             Ok(Destroyed::NotFound) => {
                 let _ = tx.rollback().await;
-                return (visit.format == Format::Html).then(|| {
-                    html::not_found(
+                return Some(match visit.format {
+                    Format::Json => not_found::exception(
+                        axum::http::StatusCode::NOT_FOUND,
+                        not_found::ExceptionFormat::Json,
+                        false,
+                        Some(visit.request_id()),
+                        visit.started(),
+                    ),
+                    Format::Html | Format::Any => html::not_found(
                         self.not_found.page(&visit),
                         false,
                         Some(visit.request_id()),
                         visit.started(),
-                    )
+                    ),
                 });
-            }
-            Ok(Destroyed::Rails) => {
-                let _ = tx.rollback().await;
-                return None;
             }
             Err(why) => {
                 eprintln!("front door: {SWITCH}: destroying résumé {id}: {why}");
@@ -140,8 +146,6 @@ impl ResumeWrites {
 pub(super) enum Destroyed {
     Yes,
     NotFound,
-    /// Something only Rails' callbacks handle: roll back and let Rails answer.
-    Rails,
 }
 
 pub(super) async fn destroy_locked(
@@ -159,16 +163,6 @@ pub(super) async fn destroy_locked(
     .await?;
     if found.is_none() {
         return Ok(Destroyed::NotFound);
-    }
-    let others = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM \"ai_translations\" WHERE \"resume_id\" = $1) \
-         OR EXISTS (SELECT 1 FROM \"cv_generations\" WHERE \"resume_id\" = $1)",
-    )
-    .bind(id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if others {
-        return Ok(Destroyed::Rails);
     }
     for sql in DEPENDENTS {
         sqlx::query(sql).bind(id).execute(&mut *tx).await?;

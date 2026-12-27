@@ -62,10 +62,15 @@ impl Logout {
     /// body is not `Sync`): the visit, the session's user and where to redirect. `None` when Rails
     /// should answer. `body` is the request's whole body.
     fn read(&self, req: &Request, body: &[u8]) -> Option<(Visit, WardenUser, String, Analytics)> {
-        if req.uri().path() != PATH || !form_ok(req.method(), req.headers(), body) {
+        if req.uri().path() != PATH {
             return None;
         }
-        let (visit, warden) = Visit::read_signed_in_form(req, self.site.keys())?;
+        let no_original = super::not_found::no_original();
+        let body_locale = form_locale(req.method(), req.headers(), body, no_original)?;
+        let (mut visit, warden) = Visit::read_signed_in_form(req, self.site.keys())?;
+        if let Some(locale) = body_locale {
+            visit.take_param_locale(locale);
+        }
         let base_url = html::base_url(req.headers())?;
         // `track_event("user_logged_out")` for a visitor who consented to analytics.
         let analytics = Analytics::read(&RequestFacts {
@@ -189,17 +194,31 @@ fn cut_off() -> Response {
 
 /// The request is the logout form as Rails reads it: a POST whose form body holds `_method`
 /// (DELETE in any case) and at most an `authenticity_token`, each once, or a DELETE with no body.
+#[cfg(test)]
 fn form_ok(method: &Method, headers: &HeaderMap, body: &[u8]) -> bool {
+    form_locale(method, headers, body, false).is_some()
+}
+
+/// `form_ok`, and the body's `locale` (`params[:locale]`, which `switch_locale` reads). With no
+/// Rails behind the front door (`any_keys`), other plain keys are taken too: the action reads
+/// none of them.
+fn form_locale(
+    method: &Method,
+    headers: &HeaderMap,
+    body: &[u8],
+    any_keys: bool,
+) -> Option<Option<String>> {
     if headers.contains_key("x-http-method-override") {
-        return false;
+        return None;
     }
     if method == Method::DELETE {
-        return body.is_empty()
+        return (body.is_empty()
             && !headers.contains_key(header::CONTENT_TYPE)
-            && !headers::has_body(headers);
+            && !headers::has_body(headers))
+        .then_some(None);
     }
     if method != Method::POST {
-        return false;
+        return None;
     }
     let mut types = headers.get_all(header::CONTENT_TYPE).iter();
     let form_type = match (types.next(), types.next()) {
@@ -211,30 +230,29 @@ fn form_ok(method: &Method, headers: &HeaderMap, body: &[u8]) -> bool {
         _ => false,
     };
     if !form_type {
-        return false;
+        return None;
     }
-    let Ok(text) = std::str::from_utf8(body) else {
-        return false;
-    };
+    let text = std::str::from_utf8(body).ok()?;
     if text.contains([';', ' ', '#']) {
-        return false;
+        return None;
     }
-    let (mut method_override, mut token) = (0, 0);
+    let (mut method_override, mut token, mut locale) = (0, 0, None);
     for part in text.split('&').filter(|part| !part.is_empty()) {
-        let Some((key, value)) = part.split_once('=') else {
-            return false;
-        };
-        let Some(value) = headers::form_decode(value).and_then(|v| String::from_utf8(v).ok())
-        else {
-            return false;
-        };
+        let (key, value) = part.split_once('=')?;
+        let value = headers::form_decode(value).and_then(|v| String::from_utf8(v).ok())?;
         match key {
             "_method" if value.eq_ignore_ascii_case("delete") => method_override += 1,
             "authenticity_token" => token += 1,
-            _ => return false,
+            "locale" if any_keys => locale = Some(value),
+            _ if any_keys
+                && !key.is_empty()
+                && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && key != "_method"
+                && key != "format" => {}
+            _ => return None,
         }
     }
-    method_override == 1 && token <= 1
+    (method_override == 1 && token <= 1).then_some(locale)
 }
 
 /// The redirect Rust gives a signed-in session, for `rust/fixtures`: the `Set-Cookie` lines

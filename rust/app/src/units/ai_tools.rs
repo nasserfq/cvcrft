@@ -10,10 +10,11 @@
 //! (HTML redirects), `translation_status` for any (it renders JSON without `respond_to`),
 //! a generation's `status` and `stats` for JSON only (their HTML comes first, so `*/*` is the
 //! page), `count` for JSON and `*/*` (anything else is a 406, which Rust answers for an HTML `Accept`
-//! only with no Rails behind it). Anything else goes to Rails, as do
-//! records that are not the user's (a redirect with a flash, or PublicExceptions' JSON 404), a
-//! float or deep nesting in a JSON value the answer prints, and two translations with the same
-//! job id and creation time (Postgres may order them either way).
+//! only with no Rails behind it). An analysis' `status` in HTML redirects to it; one that is not
+//! the user's redirects to the upload page with the alert, a generation that is not the user's is
+//! PublicExceptions' JSON 404. Anything else goes to Rails, as do a JSON value the answer prints
+//! that Ruby might read otherwise (`json_api::plain`), and two translations with the same job id
+//! and creation time (Postgres may order them either way).
 //!
 //! `translation_status` prints the user's remaining free translations (`UserUsageLimits`): Rust
 //! counts them as Rails does, the bonuses of the coupons the user redeemed (config/coupons.yml,
@@ -81,8 +82,9 @@ impl Endpoint {
     /// Whether the action renders JSON for this format.
     fn renders_json(&self, format: Format) -> bool {
         match self {
-            Endpoint::TranslationStatus(_) => true,
-            Endpoint::AnalysisStatus(_) | Endpoint::GenerationCount => {
+            // `format.html` redirects to the analysis (`html_status`).
+            Endpoint::TranslationStatus(_) | Endpoint::AnalysisStatus(_) => true,
+            Endpoint::GenerationCount => {
                 matches!(format, Format::Json | Format::Any)
             }
             Endpoint::GenerationStatus(_) | Endpoint::GenerationStats => format == Format::Json,
@@ -105,13 +107,14 @@ fn route(path: &str) -> Option<(Endpoint, bool)> {
             Some(id) => (id, true),
             None => (rest, false),
         };
-        // Rails reads the id percent-decoded and up to a `.`: only plain ids here.
+        // Rails reads the id percent-decoded and up to a `.`: printable ASCII ids here.
+        let id = percent_decoded(id)?;
         let plain = !id.is_empty()
             && id.len() <= 64
             && id
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-        return plain.then(|| (Endpoint::TranslationStatus(id.to_string()), json));
+                .all(|b| b.is_ascii_graphic() && b != b'.' && b != b'/');
+        return plain.then_some((Endpoint::TranslationStatus(id), json));
     }
     let rest = path.strip_prefix("/cv_generations/")?;
     match rest.split_once('/') {
@@ -130,6 +133,24 @@ fn route(path: &str) -> Option<(Endpoint, bool)> {
             ))
         }
     }
+}
+
+/// The path segment percent-decoded as the router decodes it; `None` for a broken escape.
+fn percent_decoded(segment: &str) -> Option<String> {
+    let bytes = segment.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(at + 1..at + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// The coupons of config/coupons.yml and their redemptions in Redis (CouponRedemptionStore).
@@ -246,6 +267,7 @@ impl AiTools {
         &self,
         read: (Visit, rails_session::WardenUser),
         endpoint: Endpoint,
+        base_url: Option<String>,
     ) -> Option<Response> {
         let (mut visit, user) = read;
         // `count`'s `respond_to` has JSON alone: an HTML `Accept` raises `UnknownFormat` after
@@ -268,11 +290,42 @@ impl AiTools {
             return visit.head_status(&self.site, StatusCode::NOT_ACCEPTABLE);
         }
         let answer = match &endpoint {
-            Endpoint::AnalysisStatus(id) => self.analysis_status(user.id, *id).await,
+            Endpoint::AnalysisStatus(id) => {
+                let answer = self.analysis_status(user.id, *id).await;
+                match answer {
+                    // `set_cv_analysis`' rescue, whatever the format.
+                    Ok(None) => {
+                        let alert = self
+                            .site
+                            .views
+                            .text(visit.locale, "ux_i18n.cv_analyses.not_found")
+                            .ok()?;
+                        visit.set_flash("alert", alert);
+                        return visit.redirect(&self.site, &format!("{}/cv-analysis", base_url?));
+                    }
+                    Ok(Some(_)) if visit.format == Format::Html => {
+                        return visit
+                            .redirect(&self.site, &format!("{}/cv-analysis/{id}", base_url?));
+                    }
+                    answer => answer,
+                }
+            }
             Endpoint::TranslationStatus(job_id) => {
                 self.translation_status(user.id, &user.email, job_id).await
             }
-            Endpoint::GenerationStatus(id) => self.generation_status(user.id, *id).await,
+            Endpoint::GenerationStatus(id) => match self.generation_status(user.id, *id).await {
+                // `current_user.cv_generations.find`'s `RecordNotFound`: PublicExceptions' JSON.
+                Ok(None) => {
+                    return Some(super::not_found::exception(
+                        StatusCode::NOT_FOUND,
+                        super::not_found::ExceptionFormat::Json,
+                        visit.head(),
+                        Some(visit.request_id()),
+                        visit.started(),
+                    ));
+                }
+                answer => answer,
+            },
             Endpoint::GenerationCount => self.generation_count(user.id).await,
             Endpoint::GenerationStats => self.generation_stats(user.id, visit.locale).await,
         };
@@ -662,8 +715,9 @@ pub async fn serve(
 ) -> Response {
     if let Some((endpoint, json)) = route(req.uri().path()) {
         // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
+        let base_url = super::html::base_url(req.headers());
         if let Some(read) = Visit::read_signed_in_json(&req, tools.site.keys(), json)
-            && let Some(response) = tools.answer(read, endpoint).await
+            && let Some(response) = tools.answer(read, endpoint, base_url).await
         {
             return response;
         }
@@ -697,8 +751,13 @@ mod tests {
             route("/cv_generations/stats.json"),
             Some((Endpoint::GenerationStats, true))
         );
+        assert_eq!(
+            route("/api/translation_status/a%27b"),
+            Some((Endpoint::TranslationStatus("a'b".into()), false))
+        );
         for path in [
-            "/api/translation_status/a%27b",
+            "/api/translation_status/a%2",
+            "/api/translation_status/a%20b",
             "/api/translation_status/a.b",
             "/api/translation_status/",
             "/cv_generations/9",
@@ -733,7 +792,11 @@ mod tests {
         );
         assert!(parsed_jobs("[1]").is_err());
         assert!(parsed_jobs("/* c */ {\"jobs\": []}").is_err());
-        assert!(parsed_jobs(r#"{"jobs":[0.5]}"#).is_err());
+        assert_eq!(
+            parsed_jobs(r#"{"jobs":[0.5]}"#),
+            Ok(serde_json::json!([0.5]))
+        );
+        assert!(parsed_jobs(r#"{"jobs":[100000000000000000000]}"#).is_err());
     }
 
     #[test]
@@ -762,7 +825,12 @@ mod tests {
             client_metadata(&Json::Null).map(|j| rails_session::as_json_encode(&j)),
             Ok("{}".to_string())
         );
-        assert!(client_metadata(&serde_json::json!({"pdf_size": 1.5})).is_err());
+        assert_eq!(
+            client_metadata(&serde_json::json!({"pdf_size": 1.5}))
+                .map(|j| rails_session::as_json_encode(&j)),
+            Ok(r#"{"pdf_size":1.5}"#.to_string())
+        );
+        assert!(client_metadata(&serde_json::json!({"pdf_size": 1e19})).is_err());
         assert!(client_metadata(&serde_json::json!(["x"])).is_err());
     }
 }

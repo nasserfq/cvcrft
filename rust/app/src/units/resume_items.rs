@@ -4,14 +4,15 @@
 //! `PATCH`/`PUT`/`DELETE /resumes/:resume_id/skills/:id`), forms sending `_method` included.
 //!
 //! Who Rust serves is who `units::writes` reads (session, user, locale, CSRF: these controllers
-//! skip no check), with a form body or none: a JSON body goes to Rails, whose ParamsWrapper would
-//! also read its keys as the item's. Every answer is `redirect_to @resume` with an English
+//! skip no check), with a form body, none, or a JSON body that has the item's key (ParamsWrapper
+//! leaves it alone; another JSON body, whose keys it would wrap, goes to Rails). Every answer is `redirect_to @resume` with an English
 //! `notice` or `alert` in the flash, whatever the format.
 //!
-//! - `params.require(:work_experience)` / `(:skill)` must be a non-empty hash; the permitted keys
+//! - `params.require(:work_experience)` / `(:skill)` must be a non-empty hash (none or an empty
+//!   value is `ParameterMissing`: public/400.html, or PublicExceptions' JSON); the permitted keys
 //!   (`work_experience_params`, `skill_params`) must hold text, the others are dropped as
-//!   `permit` drops them. Anything else (400, 500, a value `permit` drops) goes to Rails, as does
-//!   `ats_keywords` (a `json` column casts text its own way).
+//!   `permit` drops them. Anything else (500, a value `permit` drops) goes to Rails. Text in
+//!   `ats_keywords` is stored as a JSON string, as the `json` column casts it.
 //! - update: the attributes assigned, the model's validations run on the whole row (ported below),
 //!   then only the columns whose value changed and `updated_at` are written, as partial updates
 //!   do; nothing at all when nothing changed. A skill's `skill_names` is `serialize ..., coder:
@@ -49,7 +50,7 @@ pub const PATHS: [&str; 3] = [
     "/resumes/{resume_id}/skills/{id}",
 ];
 
-/// `work_experience_params`, without `ats_keywords` (Rails keeps it).
+/// `work_experience_params`, without `ats_keywords` (`ats_keywords` reads it).
 const EXPERIENCE_FIELDS: [&str; 6] = [
     "company",
     "position",
@@ -69,7 +70,8 @@ const FIND_RESUME: &str = "SELECT \"resumes\".\"id\" FROM \"resumes\" WHERE \"re
      AND \"resumes\".\"id\" = $2 LIMIT 1";
 
 const FIND_EXPERIENCE: &str = "SELECT \"company\", \"position\", \"job_title\", \"start_date\", \
-     \"end_date\", \"arabic_description\", \"english_description\" FROM \"work_experiences\" \
+     \"end_date\", \"arabic_description\", \"english_description\", \"ats_keywords\"::text \
+     FROM \"work_experiences\" \
      WHERE \"work_experiences\".\"resume_id\" = $1 AND \"work_experiences\".\"id\" = $2 LIMIT 1 \
      FOR UPDATE";
 
@@ -80,7 +82,8 @@ const UPDATE_EXPERIENCE: &str = "UPDATE \"work_experiences\" SET \
      \"end_date\" = CASE WHEN $8 THEN $9 ELSE \"end_date\" END, \
      \"arabic_description\" = CASE WHEN $10 THEN $11 ELSE \"arabic_description\" END, \
      \"english_description\" = CASE WHEN $12 THEN $13 ELSE \"english_description\" END, \
-     \"updated_at\" = $14::timestamp WHERE \"work_experiences\".\"id\" = $1";
+     \"ats_keywords\" = CASE WHEN $14 THEN $15::json ELSE \"ats_keywords\" END, \
+     \"updated_at\" = $16::timestamp WHERE \"work_experiences\".\"id\" = $1";
 
 const DELETE_EXPERIENCE: &str =
     "DELETE FROM \"work_experiences\" WHERE \"work_experiences\".\"id\" = $1";
@@ -132,20 +135,27 @@ fn route(path: &str, method: &Method) -> Option<(i64, Item, Action)> {
     Some((resume, item, action))
 }
 
-/// `params.require(key).permit(*fields)`: the permitted fields given, as text. `None` when Rails
-/// answers otherwise (no hash, an empty one) or Rust leaves it (a permitted key holding anything
-/// but text, a NUL Postgres refuses, `ats_keywords`).
-fn permitted(
-    params: &Map<String, Json>,
-    key: &str,
-    fields: &[&'static str],
-) -> Option<Vec<(&'static str, String)>> {
-    let Some(Json::Object(given)) = params.get(key) else {
-        return None;
+/// What `params.require(key).permit(*fields)` gives.
+#[derive(Debug, PartialEq)]
+enum Permitted {
+    /// The permitted fields given, as text.
+    Fields(Vec<(&'static str, String)>),
+    /// `ActionController::ParameterMissing`: no `key`, or an empty value. Rails' 400.
+    Missing,
+    /// Rust leaves it to Rails: a value `require` returns but `permit` cannot take (text), a
+    /// permitted key holding anything but text, a NUL Postgres refuses.
+    Rails,
+}
+
+fn permitted(params: &Map<String, Json>, key: &str, fields: &[&'static str]) -> Permitted {
+    let given = match params.get(key) {
+        None | Some(Json::Null) => return Permitted::Missing,
+        Some(Json::String(text)) if blank(Some(text)) => return Permitted::Missing,
+        Some(Json::Array(items)) if items.is_empty() => return Permitted::Missing,
+        Some(Json::Object(given)) if given.is_empty() => return Permitted::Missing,
+        Some(Json::Object(given)) => given,
+        Some(_) => return Permitted::Rails,
     };
-    if given.is_empty() || given.contains_key("ats_keywords") {
-        return None;
-    }
     let mut out = Vec::new();
     for field in fields {
         match given.get(*field) {
@@ -153,10 +163,10 @@ fn permitted(
             Some(Json::String(text)) if !text.contains('\0') => {
                 out.push((*field, text.clone()));
             }
-            Some(_) => return None,
+            Some(_) => return Permitted::Rails,
         }
     }
-    Some(out)
+    Permitted::Fields(out)
 }
 
 /// One column: what the row holds and what the form assigns.
@@ -236,7 +246,7 @@ pub(super) fn experience_valid(columns: &[(&str, Column)], this_month: &str) -> 
 
 /// A skill's names, and the text Active Record writes back when the stored text is not what the
 /// coder writes for them (`None` when it is).
-type Names = (Vec<String>, Option<String>);
+type Names = (Vec<Json>, Option<String>);
 
 /// `skill_names` as the JSON coder reads it: `Ok(None)` for none or blank text (nil), the list
 /// and its rewrite, or `Err` for any other value (Rust leaves it to Rails).
@@ -247,10 +257,12 @@ fn skill_names(raw: Option<&str>) -> Result<Option<Names>, ()> {
     let Ok(Json::Array(items)) = serde_json::from_str::<Json>(raw) else {
         return Err(());
     };
+    // Text, whole numbers, booleans and nil, which the JSON gem writes as serde_json does.
     let names = items
         .into_iter()
         .map(|item| match item {
-            Json::String(name) => Ok(name),
+            Json::String(_) | Json::Bool(_) | Json::Null => Ok(item),
+            Json::Number(ref n) if n.is_i64() || n.is_u64() => Ok(item),
             _ => Err(()),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -261,7 +273,7 @@ fn skill_names(raw: Option<&str>) -> Result<Option<Names>, ()> {
 }
 
 /// `Skill#valid?` after the assignment.
-fn skill_valid(name: &Column, level: &Column, category: &Column, names: &[String]) -> bool {
+fn skill_valid(name: &Column, level: &Column, category: &Column, names: &[Json]) -> bool {
     !blank(category.value())
         && !names.is_empty()
         && blank_or_within(name.value(), 2, 50)
@@ -273,6 +285,8 @@ enum Outcome {
     /// `redirect_to @resume` with this flash.
     Redirect(&'static str, &'static str),
     NotFound,
+    /// `ParameterMissing`: public/400.html, or PublicExceptions' JSON.
+    BadRequest,
     /// Rails answers.
     Rails,
 }
@@ -283,22 +297,34 @@ pub struct ResumeItems {
     writer: PgPool,
     /// public/404.html, Rails' answer to `RecordNotFound`.
     not_found: html::NotFoundPages,
+    /// public/400.html, Rails' answer to `ParameterMissing`.
+    bad_request: axum::body::Bytes,
 }
 
 impl ResumeItems {
     pub fn load(root: &Path, site: Arc<Site>, db: PgUsers, writer: PgPool) -> Result<Self, String> {
         let not_found = html::NotFoundPages::load(root)?;
+        let path = root.join("public/400.html");
+        let bad_request = std::fs::read(&path)
+            .map(axum::body::Bytes::from)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Self {
             site,
             db,
             writer,
             not_found,
+            bad_request,
         })
     }
 
     async fn answer(&self, mut write: Write, path: &str) -> Option<Response> {
         let (resume, item, action) = route(path, &write.method)?;
-        if write.json_body {
+        // ParamsWrapper leaves a JSON body alone when it already has the item's key.
+        let key = match item {
+            Item::Experience => "work_experience",
+            Item::Skill => "skill",
+        };
+        if write.json_body && !matches!(write.params.get(key), Some(Json::Object(_))) {
             return None;
         }
         let user = self
@@ -351,6 +377,22 @@ impl ResumeItems {
                     visit.started(),
                 )
             }),
+            Outcome::BadRequest => Some(match visit.format {
+                Format::Json => super::not_found::exception(
+                    StatusCode::BAD_REQUEST,
+                    super::not_found::ExceptionFormat::Json,
+                    false,
+                    Some(visit.request_id()),
+                    visit.started(),
+                ),
+                Format::Html | Format::Any => html::public_exception(
+                    StatusCode::BAD_REQUEST,
+                    &self.bad_request,
+                    false,
+                    Some(visit.request_id()),
+                    visit.started(),
+                ),
+            }),
             Outcome::Rails => None,
         }
     }
@@ -375,8 +417,9 @@ async fn act(
     }
     match (item, action) {
         (Item::Skill, Action::Create) => Ok(match permitted(params, "skill", &SKILL_FIELDS) {
-            Some(_) => Outcome::Redirect("alert", "Failed to add skill."),
-            None => Outcome::Rails,
+            Permitted::Fields(_) => Outcome::Redirect("alert", "Failed to add skill."),
+            Permitted::Missing => Outcome::BadRequest,
+            Permitted::Rails => Outcome::Rails,
         }),
         (Item::Experience, Action::Update(id)) => update_experience(tx, params, resume, id).await,
         (Item::Skill, Action::Update(id)) => update_skill(tx, params, resume, id).await,
@@ -428,7 +471,32 @@ type ExperienceRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
 );
+
+/// `ats_keywords` assigned as text: the `json` type casts it to itself (`deserialize(serialize)`),
+/// so it is stored as a JSON string (`ActiveSupport::JSON.encode`), and changed unless the row
+/// already holds that string. `Ok(None)` when not given; `Err` for another value (Rails).
+fn ats_keywords(
+    params: &Map<String, Json>,
+    stored: Option<&str>,
+) -> Result<Option<(bool, String)>, ()> {
+    let Some(Json::Object(given)) = params.get("work_experience") else {
+        return Ok(None);
+    };
+    match given.get("ats_keywords") {
+        None => Ok(None),
+        Some(Json::String(text)) if !text.contains('\0') => {
+            let changed = stored.and_then(|t| serde_json::from_str::<Json>(t).ok())
+                != Some(Json::String(text.clone()));
+            Ok(Some((
+                changed,
+                crate::rails_session::as_json_encode(&Json::String(text.clone())),
+            )))
+        }
+        Some(_) => Err(()),
+    }
+}
 
 async fn update_experience(
     tx: &mut sqlx::PgConnection,
@@ -441,12 +509,19 @@ async fn update_experience(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
-    let Some((company, position, job_title, start_date, end_date, arabic, english)) = row else {
+    let Some((company, position, job_title, start_date, end_date, arabic, english, ats)) = row
+    else {
         return Ok(Outcome::NotFound);
     };
-    let Some(assigned) = permitted(params, "work_experience", &EXPERIENCE_FIELDS) else {
+    let assigned = match permitted(params, "work_experience", &EXPERIENCE_FIELDS) {
+        Permitted::Fields(assigned) => assigned,
+        Permitted::Missing => return Ok(Outcome::BadRequest),
+        Permitted::Rails => return Ok(Outcome::Rails),
+    };
+    let Ok(ats) = ats_keywords(params, ats.as_deref()) else {
         return Ok(Outcome::Rails);
     };
+    let ats_changed = ats.as_ref().is_some_and(|(changed, _)| *changed);
     let column = |name: &str, stored: Option<String>| {
         let assigned = assigned
             .iter()
@@ -475,7 +550,7 @@ async fn update_experience(
             "Failed to update work experience.",
         ));
     }
-    if named.iter().any(|(_, c)| c.changed()) {
+    if ats_changed || named.iter().any(|(_, c)| c.changed()) {
         let mut query = sqlx::query(UPDATE_EXPERIENCE).bind(id);
         for field in EXPERIENCE_FIELDS {
             let (_, c) = named
@@ -484,7 +559,12 @@ async fn update_experience(
                 .expect("every permitted field has a column");
             query = query.bind(c.changed()).bind(c.assigned.clone());
         }
-        query.bind(now.column()).execute(&mut *tx).await?;
+        query
+            .bind(ats_changed)
+            .bind(ats.map(|(_, encoded)| encoded))
+            .bind(now.column())
+            .execute(&mut *tx)
+            .await?;
     }
     Ok(Outcome::Redirect(
         "notice",
@@ -513,8 +593,10 @@ async fn update_skill(
     let Some((name, level, category, raw_names)) = row else {
         return Ok(Outcome::NotFound);
     };
-    let Some(assigned) = permitted(params, "skill", &SKILL_FIELDS) else {
-        return Ok(Outcome::Rails);
+    let assigned = match permitted(params, "skill", &SKILL_FIELDS) {
+        Permitted::Fields(assigned) => assigned,
+        Permitted::Missing => return Ok(Outcome::BadRequest),
+        Permitted::Rails => return Ok(Outcome::Rails),
     };
     let Ok(names) = skill_names(raw_names.as_deref()) else {
         return Ok(Outcome::Rails);
@@ -580,6 +662,7 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn routes_as_rails_does() {
@@ -625,7 +708,7 @@ mod tests {
                 "skill",
                 &SKILL_FIELDS
             ),
-            Some(vec![("name", "Go".to_string())])
+            Permitted::Fields(vec![("name", "Go".to_string())])
         );
         assert_eq!(
             permitted(
@@ -633,12 +716,23 @@ mod tests {
                 "skill",
                 &SKILL_FIELDS
             ),
-            Some(vec![])
+            Permitted::Fields(vec![])
         );
-        for refused in [
+        for missing in [
             serde_json::json!({}),
-            serde_json::json!({"skill": "Go"}),
+            serde_json::json!({"skill": ""}),
+            serde_json::json!({"skill": " "}),
+            serde_json::json!({"skill": []}),
             serde_json::json!({"skill": {}}),
+        ] {
+            assert_eq!(
+                permitted(&params(missing.clone()), "skill", &SKILL_FIELDS),
+                Permitted::Missing,
+                "{missing}"
+            );
+        }
+        for refused in [
+            serde_json::json!({"skill": "Go"}),
             serde_json::json!({"skill": {"name": ["Go"]}}),
             serde_json::json!({"skill": {"name": {"a": "b"}}}),
             serde_json::json!({"skill": {"name": null}}),
@@ -646,17 +740,25 @@ mod tests {
         ] {
             assert_eq!(
                 permitted(&params(refused.clone()), "skill", &SKILL_FIELDS),
-                None,
+                Permitted::Rails,
                 "{refused}"
             );
         }
+        let given = params(serde_json::json!({"work_experience": {"ats_keywords": "[\"x\"] <a>"}}));
         assert_eq!(
-            permitted(
-                &params(serde_json::json!({"work_experience": {"ats_keywords": "[]"}})),
-                "work_experience",
-                &EXPERIENCE_FIELDS
+            ats_keywords(&given, None),
+            Ok(Some((true, r#""[\"x\"] \u003ca\u003e""#.to_string())))
+        );
+        assert_eq!(
+            ats_keywords(&given, Some(r#""[\"x\"] <a>""#)),
+            Ok(Some((false, r#""[\"x\"] \u003ca\u003e""#.to_string())))
+        );
+        assert_eq!(
+            ats_keywords(
+                &params(serde_json::json!({"work_experience": {"ats_keywords": ["x"]}})),
+                None
             ),
-            None
+            Err(())
         );
     }
 
@@ -727,32 +829,37 @@ mod tests {
         assert_eq!(skill_names(Some("  ")), Ok(None));
         assert_eq!(
             skill_names(Some("[\"Ruby\",\"<SQL> & \\\"x\\\"\"]")),
-            Ok(Some((
-                vec!["Ruby".to_string(), "<SQL> & \"x\"".to_string()],
-                None
-            )))
+            Ok(Some((vec![json!("Ruby"), json!("<SQL> & \"x\"")], None)))
         );
         // Spacing or escapes the coder would not write: rewritten in place.
         assert_eq!(
             skill_names(Some("[\"Ruby\", \"Rust\"]")),
             Ok(Some((
-                vec!["Ruby".into(), "Rust".into()],
+                vec![json!("Ruby"), json!("Rust")],
                 Some("[\"Ruby\",\"Rust\"]".into())
             )))
         );
         assert_eq!(
             skill_names(Some("[\"\\u00e9\\/\"]")),
-            Ok(Some((vec!["é/".into()], Some("[\"é/\"]".into()))))
+            Ok(Some((vec![json!("é/")], Some("[\"é/\"]".into()))))
         );
         assert_eq!(skill_names(Some("[]")), Ok(Some((vec![], None))));
-        for refused in ["\"Ruby\"", "[1]", "[null]", "{}", "[\"a\"", "nil"] {
+        // A stored list of numbers and text (the recording's `[1, "One"]`): rewritten compact.
+        assert_eq!(
+            skill_names(Some("[1, \"One\", null, true]")),
+            Ok(Some((
+                vec![json!(1), json!("One"), json!(null), json!(true)],
+                Some("[1,\"One\",null,true]".into())
+            )))
+        );
+        for refused in ["\"Ruby\"", "[1.5]", "[[1]]", "{}", "[\"a\"", "nil"] {
             assert_eq!(skill_names(Some(refused)), Err(()), "{refused}");
         }
         let column = |stored: Option<&str>, assigned: Option<&str>| Column {
             stored: stored.map(Into::into),
             assigned: assigned.map(Into::into),
         };
-        let names = vec!["Ruby".to_string()];
+        let names = vec![json!("Ruby")];
         let ok = column(None, Some("Tools"));
         assert!(skill_valid(
             &column(None, None),

@@ -20,12 +20,131 @@ fn drawable_char(ch: char) -> bool {
         || CP1252_EXTRA.contains(ch)
 }
 
-/// `PdfText.sanitize(value)` for text it keeps: tabs become spaces. `Err` for anything else.
+/// `PdfText.sanitize(value)` for text it keeps: tabs become spaces. `Err` for anything else,
+/// unless no Rails is behind the front door (`no_original`): then the text `sanitize` makes, if
+/// Rust draws it.
 pub fn drawable(text: &str) -> Result<String> {
-    let text = text.replace('\t', " ");
+    drawable_with(text, crate::units::not_found::no_original())
+}
+
+fn drawable_with(text: &str, sanitized: bool) -> Result<String> {
+    let text = if sanitized {
+        sanitize(text)
+    } else {
+        text.replace('\t', " ")
+    };
     match text.chars().find(|ch| !drawable_char(*ch)) {
         None => Ok(text),
         Some(ch) => Err(Unsupported(format!("U+{:04X} in the text", u32::from(ch)))),
+    }
+}
+
+/// `PdfText::REPLACEMENTS`, for characters Windows-1252 lacks.
+const REPLACEMENTS: [(char, &str); 40] = [
+    ('Ł', "L"),
+    ('ł', "l"),
+    ('ı', "i"),
+    ('İ', "I"),
+    ('ß', "ss"),
+    ('→', "->"),
+    ('⇒', "=>"),
+    ('⟶', "->"),
+    ('←', "<-"),
+    ('⇐', "<="),
+    ('↔', "<->"),
+    ('✓', "-"),
+    ('✔', "-"),
+    ('☑', "-"),
+    ('✗', "-"),
+    ('✘', "-"),
+    ('◦', "-"),
+    ('▪', "-"),
+    ('▫', "-"),
+    ('▸', "-"),
+    ('►', "-"),
+    ('▶', "-"),
+    ('●', "-"),
+    ('○', "-"),
+    ('■', "-"),
+    ('□', "-"),
+    ('◆', "-"),
+    ('◇', "-"),
+    ('⁃', "-"),
+    ('∙', "-"),
+    ('‐', "-"),
+    ('‑', "-"),
+    ('‒', "-"),
+    ('―', "-"),
+    ('−', "-"),
+    ('′', "'"),
+    ('″', "\""),
+    ('‛', "'"),
+    ('‟', "\""),
+    ('\u{2028}', "\n"),
+];
+
+/// `PdfText.encodable?` of one character: Ruby's Windows-1252 has it (ASCII, Latin-1's upper
+/// half, the 27 extra punctuation and letters).
+fn encodable(ch: char) -> bool {
+    ch.is_ascii() || ('\u{a0}'..='\u{ff}').contains(&ch) || CP1252_EXTRA.contains(ch)
+}
+
+/// `PdfText.sanitize(value)`: NFC, tabs as spaces, and when Windows-1252 cannot hold it all, the
+/// spaces it lacks as plain ones and each character through `replace`.
+pub fn sanitize(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let text: String = text.nfc().collect::<String>().replace('\t', " ");
+    if text.chars().all(encodable) {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        let ch = if matches!(
+            ch,
+            '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+        ) {
+            ' '
+        } else {
+            ch
+        };
+        replace(ch, &mut out);
+    }
+    out
+}
+
+/// `PdfText.replace(char)`: itself, a replacement, its NFKC fold (each part replaced),
+/// `I18n.transliterate(char, replacement: "")`, or itself without combining marks, else nothing.
+fn replace(ch: char, out: &mut String) {
+    use unicode_normalization::UnicodeNormalization;
+    use unicode_normalization::char::is_combining_mark;
+    if encodable(ch) {
+        out.push(ch);
+        return;
+    }
+    if ch == '\u{2029}' {
+        out.push('\n');
+        return;
+    }
+    if let Some((_, to)) = REPLACEMENTS.iter().find(|(from, _)| *from == ch) {
+        out.push_str(to);
+        return;
+    }
+    let one = ch.to_string();
+    let folded: String = one.nfkc().collect();
+    if folded != one {
+        for part in folded.chars() {
+            replace(part, out);
+        }
+        return;
+    }
+    let transliterated = crate::units::resume_pdf::transliterate_or_nothing(ch);
+    if !blank(transliterated) && transliterated.chars().all(encodable) {
+        out.push_str(transliterated);
+        return;
+    }
+    let stripped: String = one.nfd().filter(|c| !is_combining_mark(*c)).collect();
+    if !blank(&stripped) && stripped != one && stripped.chars().all(encodable) {
+        out.push_str(&stripped);
     }
 }
 
@@ -141,6 +260,19 @@ mod tests {
         assert!(drawable("soft\u{ad}hyphen").is_err());
         assert!(drawable("cr\r\n").is_err());
         assert!(drawable("Ł").is_err());
+    }
+
+    #[test]
+    fn sanitizes_as_pdf_text_does() {
+        // What PdfText.sanitize printed for these (Ruby 3.3.6, i18n 1.14.8).
+        assert_eq!(
+            sanitize("سيرة Ahmed ﬁ Ｊ ✓ x\u{ad} y\u{1} Łódź\tq — ǅ ① ẞ ő ⁂ ﷺ \u{301}a ᾅ"),
+            " Ahmed fi J - x\u{ad} y\u{1} Lódz q — Dž 1 SS o      a "
+        );
+        assert_eq!(sanitize("a\u{2003}b\u{2029}c ″"), "a b\nc \"");
+        assert_eq!(sanitize("plain\ttext é"), "plain text é");
+        assert_eq!(drawable_with("مرحبا Sara", true).unwrap(), " Sara");
+        assert!(drawable_with("soft\u{ad}hyphen", true).is_err());
     }
 
     #[test]
