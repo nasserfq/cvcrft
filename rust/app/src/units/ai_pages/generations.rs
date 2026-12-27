@@ -7,7 +7,8 @@
 //!   Vite) mounts on, with the ATS templates (`ats_template_options_for_cv_generation`) and the
 //!   `template` and `job_title` the link brought.
 //! - `GET /cv_generations/:id` (`#show`): one of the user's generations; another's or none is
-//!   Rails' 404 page (`RecordNotFound`).
+//!   Rails' 404 page (`RecordNotFound`). With no Rails behind the front door, also
+//!   `GET /cv_generations/:id/status` as HTML (`#status`'s `render :show`).
 //! - `GET /cv_generations/:id/edit` and `PATCH`/`PUT /cv_generations/:id`: the routes exist
 //!   (`resources :cv_generations`) but the controller has no `edit` or `update`, so Rails answers
 //!   `ActionNotFound` with its 404 page before any callback (no session is read or written).
@@ -412,6 +413,11 @@ fn read(page: &AppPage, req: &Request) -> Option<Read> {
         ("", _) if get => (Action::Index, &["resume_id"]),
         (_, ["new"]) if get => (Action::New, &["template", "job_title", "cv_generation_id"]),
         (_, [id]) if get => (Action::Show(app_page::plain_id(id)?), &[]),
+        // `status`'s `format.html { render :show }` (show.html.erb reads no `@resume`), with no
+        // Rails behind the front door.
+        (_, [id, "status"]) if get && crate::units::not_found::no_original() => {
+            (Action::Show(app_page::plain_id(id)?), &[])
+        }
         (_, [id, "edit"]) if get => {
             app_page::plain_id(id)?;
             (Action::Missing, &[])
