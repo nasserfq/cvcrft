@@ -122,7 +122,7 @@ impl Otp {
     /// AuthController's `rescue_from ActionController::InvalidAuthenticityToken` (a login page
     /// left open, its form token stale), with no Rails behind the front door: the "page expired"
     /// alert and `/login`, in `extract_locale`'s language, no locale cookie (`switch_locale` has
-    /// not run). `None` for a post that passes the check or that Rust does not read.
+    /// not run), for a visitor signed in or not. `None` for a post that passes the check or that Rust does not read.
     pub(crate) fn page_expired(
         &self,
         req: &Request,
@@ -133,6 +133,7 @@ impl Otp {
         if !crate::units::not_found::no_original() {
             return None;
         }
+        // A signed-in visitor's stale form too: the rescue runs before anything reads the user.
         let (mut visit, base) = Posted::forgery(
             req,
             body,
@@ -140,7 +141,17 @@ impl Otp {
             fields,
             &self.site,
             Visit::read_anonymous_form,
-        )?;
+        )
+        .or_else(|| {
+            Posted::forgery(
+                req,
+                body,
+                path,
+                fields,
+                &self.site,
+                Visit::read_signed_in_form_flashed,
+            )
+        })?;
         visit.without_locale_cookie();
         self.redirect(visit, &base, "alert", "ux_i18n.auth.page_expired", "/login")
     }

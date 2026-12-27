@@ -55,6 +55,17 @@ async fn front_door() {
         original::Original::start().await
     };
     let app = units::router().with_state(original.clone());
+    // With no Rails, a write's trailing slashes go before the routes match, as in Rails' router:
+    // around the router, as a layer on it would run after routing.
+    let app = if units::not_found::no_original() {
+        axum::Router::new()
+            .fallback_service(app)
+            .layer(axum::middleware::from_fn(
+                units::trailing_slash::route_without,
+            ))
+    } else {
+        app
+    };
     // Signed-out visits to signed-in pages: the login redirect (`original::proxy` asks first).
     sign_in::init(std::path::Path::new(original::ROOT));
     let port = std::env::var("PORT")

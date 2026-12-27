@@ -361,7 +361,12 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         match site().and_then(|site| resumes::Resumes::load(root, site, db.clone())) {
             Ok(resumes) => {
                 let resumes = Arc::new(resumes);
-                for path in resumes::PATHS {
+                let json_paths: &[&str] = if not_found::no_original() {
+                    &resumes::JSON_PATHS
+                } else {
+                    &[]
+                };
+                for path in resumes::PATHS.iter().chain(json_paths).copied() {
                     let resumes = resumes.clone();
                     router = router.route(
                         path,
@@ -653,6 +658,20 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     }
     let generation_writes = ai_writes.clone();
     let generate = ai_writes.clone().zip(templates);
+    if let Some(tools) = &tools
+        && not_found::no_original()
+    {
+        // `index` as JSON; other methods get the 404 the router's fallback gives.
+        let (tools, pages) = (
+            tools.clone(),
+            html::NotFoundPages::load(root).ok().map(Arc::new),
+        );
+        router = router.route(
+            "/cv_generations.json",
+            axum::routing::get(move |state, req| ai_tools::serve(tools, state, req))
+                .fallback(move |req| not_found::serve(pages.clone(), req)),
+        );
+    }
     if let Some(tools) = &tools {
         for path in ai_tools::PATHS {
             if generate.is_some() && path == "/cv_generations/{id}/{action}" {

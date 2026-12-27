@@ -4,8 +4,9 @@
 //!   which the résumé builder polls (`pollTranslation`);
 //! - CvGenerationsController#status, #count and #stats as JSON (`GET /cv_generations/:id/status`,
 //!   `/cv_generations/count`, `/cv_generations/stats`); with no Rails behind the front door also
-//!   #show as JSON (`CvGeneration#as_json`) and #index with `recent_with_pdf=true` (the newest
-//!   completed AI CV with a PDF, else its 404; `ensure_user_has_resume` first).
+//!   #show as JSON (`CvGeneration#as_json`), #index with `recent_with_pdf=true` (the newest
+//!   completed AI CV with a PDF, else its 404; `ensure_user_has_resume` first) and #index as JSON
+//!   (`/cv_generations.json`, by a plain `resume_id` or none).
 //!
 //! Who Rust serves is who the résumé sections serve (`Visit::read_signed_in_json`). Each action's
 //! `respond_to` decides which formats get JSON: `status` of an analysis for JSON and `*/*`
@@ -82,6 +83,8 @@ enum Endpoint {
     GenerationShow(i64),
     /// `index` with `recent_with_pdf=true` (no Rails behind the front door only).
     GenerationRecent,
+    /// `index` as JSON, filtered by a `resume_id` (no Rails behind the front door only).
+    GenerationIndex(Option<i64>),
 }
 
 impl Endpoint {
@@ -95,7 +98,8 @@ impl Endpoint {
             }
             Endpoint::GenerationStatus(_)
             | Endpoint::GenerationStats
-            | Endpoint::GenerationShow(_) => format == Format::Json,
+            | Endpoint::GenerationShow(_)
+            | Endpoint::GenerationIndex(_) => format == Format::Json,
             // `render json:` with no `respond_to` (only `ensure_user_has_resume` has one).
             Endpoint::GenerationRecent => true,
         }
@@ -159,6 +163,25 @@ fn recent_path(path: &str) -> Option<bool> {
         "/cv_generations.json" => Some(true),
         _ => None,
     }
+}
+
+/// `index`'s query when it is not `recent_with_pdf`: none, or only `resume_id` (blank, which
+/// `present?` skips, or plain digits), with the request without it. `None` for any other query.
+fn index_query(req: &Request) -> Option<(Option<i64>, Option<Request>)> {
+    if req.uri().query().is_none_or(str::is_empty) {
+        return Some((None, None));
+    }
+    let (value, rest) = super::html::take_query_key(req, "resume_id")?;
+    if rest.uri().query().is_some() {
+        return None;
+    }
+    let value = value.unwrap_or_default();
+    let resume_id = if super::app_page::blank(&value) {
+        None
+    } else {
+        Some(json_api::plain_id(&value)?)
+    };
+    Some((resume_id, Some(rest)))
 }
 
 /// The path segment percent-decoded as the router decodes it; `None` for a broken escape.
@@ -313,7 +336,14 @@ impl AiTools {
             .ok()??;
         visit.sign_in_as(user.id, &user.locale).await?;
         if not_acceptable {
-            return visit.head_status(&self.site, StatusCode::NOT_ACCEPTABLE);
+            // ShowExceptions: no session or locale cookie, no controller headers.
+            return Some(super::not_found::exception(
+                StatusCode::NOT_ACCEPTABLE,
+                super::not_found::ExceptionFormat::Html,
+                visit.head(),
+                Some(visit.request_id()),
+                visit.started(),
+            ));
         }
         let answer = match &endpoint {
             Endpoint::AnalysisStatus(id) => {
@@ -377,6 +407,19 @@ impl AiTools {
                 }
                 if has_resume {
                     self.generation_recent(user.id).await
+                } else {
+                    self.need_resume(visit.locale)
+                }
+            }
+            Endpoint::GenerationIndex(resume_id) => {
+                // `ensure_user_has_resume` first: its `format.json` (the 422).
+                let has_resume = self
+                    .has_resume(user.id)
+                    .await
+                    .map_err(|why| eprintln!("front door: {SWITCH}: {endpoint:?}: {why}"))
+                    .ok()?;
+                if has_resume {
+                    self.generation_index(user.id, *resume_id).await
                 } else {
                     self.need_resume(visit.locale)
                 }
@@ -650,6 +693,39 @@ impl AiTools {
         Ok(Some((StatusCode::OK, generation_json(row)?)))
     }
 
+    /// `index` as JSON: `render json: @cv_generations`, the user's AI generations newest first
+    /// (`ai_generated.recent.without_pdf_data`, `metadata` selected last and without `pdf_data`),
+    /// `.where(resume_id:)` when one is given. Generations made at the same instant come in the
+    /// order Postgres returns them for the same query.
+    async fn generation_index(&self, user_id: i64, resume_id: Option<i64>) -> Answer {
+        let rows = sqlx::query_scalar::<_, String>(
+            "SELECT row_to_json(t)::text FROM (SELECT id, user_id, resume_id, job_description, \
+             generated_content, ai_model, status, tokens_used, created_at, updated_at, is_draft, \
+             draft_data, (cv_generations.metadata::jsonb - 'pdf_data')::json AS metadata \
+             FROM cv_generations WHERE user_id = $1 \
+             AND (cv_generations.ai_model IS DISTINCT FROM 'cv_builder') \
+             AND ($2::bigint IS NULL OR resume_id = $2) \
+             ORDER BY created_at DESC) t",
+        )
+        .bind(user_id)
+        .bind(resume_id)
+        .fetch_all(self.db.pool())
+        .await
+        .map_err(|e| e.to_string())?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let Json::Object(mut json) = generation_json(&object(row)?)? else {
+                return Err("a generation that is not an object".into());
+            };
+            // The select puts `metadata` after the other columns.
+            if let Some(metadata) = json.shift_remove("metadata") {
+                json.insert("metadata".into(), metadata);
+            }
+            out.push(Json::Object(json));
+        }
+        Ok(Some((StatusCode::OK, Json::Array(out))))
+    }
+
     /// CvGenerationsController#stats as JSON, after `ensure_user_has_resume`.
     async fn generation_stats(&self, user_id: i64, locale: &str) -> Answer {
         if !self.has_resume(user_id).await? {
@@ -862,6 +938,19 @@ pub async fn serve(
         let base_url = super::html::base_url(req.headers());
         if let Some(read) = Visit::read_signed_in_json(&req, tools.site.keys(), json)
             && let Some(response) = tools.answer(read, endpoint, base_url).await
+        {
+            return response;
+        }
+    } else if let Some(json) = recent_path(req.uri().path())
+        && let Some((resume_id, rest)) = index_query(&req)
+    {
+        let base_url = super::html::base_url(req.headers());
+        let read =
+            Visit::read_signed_in_json(rest.as_ref().unwrap_or(&req), tools.site.keys(), json);
+        if let Some(read) = read
+            && let Some(response) = tools
+                .answer(read, Endpoint::GenerationIndex(resume_id), base_url)
+                .await
         {
             return response;
         }

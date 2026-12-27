@@ -131,10 +131,13 @@ pub fn json_not_found(head: bool, request_id: Option<HeaderValue>, started: Inst
 pub enum ExceptionFormat {
     Json,
     Xml,
+    /// HTML for a status with no page in public/ (406): no body.
+    Html,
 }
 
 /// PublicExceptions' answer to an exception with `status` (`{ status:, error: }` as JSON or XML,
-/// `error` the status's reason phrase), as `json_not_found` sends the 404.
+/// `error` the status's reason phrase; for HTML with no public/<status>.html, an empty body), as
+/// `json_not_found` sends the 404.
 pub fn exception(
     status: StatusCode,
     format: ExceptionFormat,
@@ -155,6 +158,7 @@ pub fn exception(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<hash>\n  <status type=\"integer\">{code}</status>\n  <error>{reason}</error>\n</hash>\n"
             ),
         ),
+        ExceptionFormat::Html => ("text/html; charset=UTF-8", String::new()),
     };
     let length = body.len();
     let mut response = Response::new(if head {

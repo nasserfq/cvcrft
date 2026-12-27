@@ -20,6 +20,9 @@
 //!   and encodes them; a float anywhere in them (Ruby and serde print some differently), an
 //!   unknown column or type, or anything else unexpected leaves the request to Rails.
 //!
+//! With no Rails, the routes with `.json` too (`JSON_PATHS`): the same JSON, and PublicExceptions'
+//! JSON 404 for a résumé that is not the user's.
+//!
 //! Rails keeps each section in `Rails.cache` for 10 minutes (Solid Cache in production) and
 //! nothing clears it when the résumé changes, so for up to 10 minutes after an edit Rails may
 //! answer an older copy where Rust answers what the database holds now.
@@ -45,6 +48,16 @@ pub const PATHS: [&str; 5] = [
     "/resumes/{id}/educations",
     "/resumes/{id}/certifications_section",
     "/resumes/{id}/languages_section",
+];
+
+/// The same routes with `.json` (the routes' `(.:format)`), which Rust serves only with no Rails
+/// behind the front door: `render json:` answers whatever the format.
+pub const JSON_PATHS: [&str; 5] = [
+    "/resumes/{id}/experiences.json",
+    "/resumes/{id}/skills_section.json",
+    "/resumes/{id}/educations.json",
+    "/resumes/{id}/certifications_section.json",
+    "/resumes/{id}/languages_section.json",
 ];
 
 /// `ActiveRecord::RecordNotFound` from `set_resume` (another user's résumé, or none), with no
@@ -275,6 +288,13 @@ impl Resumes {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the résumé: {why}"))
             .ok()?;
+        if !owned && visit.format == html::Format::Json {
+            return Some(super::not_found::json_not_found(
+                visit.head(),
+                Some(visit.request_id()),
+                visit.started(),
+            ));
+        }
         if !owned {
             return Some(html::not_found(
                 self.not_found.page(&visit),
@@ -328,11 +348,22 @@ pub async fn serve(
         &[]
     };
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    let read = Visit::read_signed_in_with(
-        lenient.as_ref().unwrap_or(&req),
-        resumes.site.keys(),
-        harmless,
-    );
+    let json_path = no_original && req.uri().path().ends_with(".json");
+    let read = if json_path {
+        Visit::read_signed_in_json_flashed_with(
+            lenient.as_ref().unwrap_or(&req),
+            resumes.site.keys(),
+            true,
+            harmless,
+        )
+        .map(|(visit, user, _)| (visit, user))
+    } else {
+        Visit::read_signed_in_with(
+            lenient.as_ref().unwrap_or(&req),
+            resumes.site.keys(),
+            harmless,
+        )
+    };
     if let Some((visit, user)) = read {
         let path = req.uri().path().to_string();
         if let Some(response) = resumes.answer(visit, user, &path).await {
@@ -350,6 +381,11 @@ fn route(path: &str) -> Option<(i64, Section)> {
     if id.contains('.') {
         return None;
     }
+    // With no Rails, the `.json` routes (`JSON_PATHS`).
+    let endpoint = match endpoint.strip_suffix(".json") {
+        Some(plain) if super::not_found::no_original() => plain,
+        _ => endpoint,
+    };
     Some((super::resume_show::record_id(id)?, section(endpoint)?))
 }
 
@@ -499,6 +535,17 @@ mod tests {
         ] {
             assert!(route(path).is_none(), "{path}");
         }
+    }
+
+    #[test]
+    fn routes_json_paths_with_no_rails() {
+        crate::units::not_found::without_original_on_this_thread();
+        assert_eq!(
+            route("/resumes/12/experiences.json").map(|(id, s)| (id, s.table)),
+            Some((12, "work_experiences"))
+        );
+        assert!(route("/resumes/12/experiences.xml").is_none());
+        assert!(route("/resumes/12.json/experiences").is_none());
     }
 
     #[test]
