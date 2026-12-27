@@ -204,6 +204,36 @@ pub struct Flash {
 }
 
 impl Flash {
+    /// The flash the login page prints with no Rails behind the front door, whatever the session
+    /// holds: `flash[:notice]` and `flash[:alert]` as ERB prints them (`to_s`: a text, a number,
+    /// `true`/`false`; `nil` prints nothing), and the rest dropped, as `commit_flash` drops every
+    /// key once the page has loaded the flash. A value of another shape is not shown.
+    pub fn lenient(value: Option<&Json>) -> Self {
+        let flashes = value
+            .and_then(|value| value.get("flashes"))
+            .and_then(Json::as_object);
+        let discard: Vec<&str> = value
+            .and_then(|value| value.get("discard"))
+            .and_then(Json::as_array)
+            .map(|list| list.iter().filter_map(Json::as_str).collect())
+            .unwrap_or_default();
+        let text = |key: &str| -> Option<String> {
+            if discard.contains(&key) {
+                return None;
+            }
+            match flashes?.get(key)? {
+                Json::String(text) => Some(text.clone()),
+                Json::Number(number) => Some(number.to_string()),
+                Json::Bool(flag) => Some(flag.to_string()),
+                _ => None,
+            }
+        };
+        Self {
+            notice: text("notice"),
+            alert: text("alert"),
+        }
+    }
+
     /// The session's `flash` as Rails 8.1 stores it (`{"discard": [...], "flashes": {...}}`),
     /// or `None` when it holds anything but `notice` and `alert` texts. With no Rails behind the
     /// front door, other keys (Devise's `timedout: true`) are taken too, whatever they hold: no
@@ -292,13 +322,22 @@ impl Visit {
     /// session (`Sessions::Flashed`), and the query keys in `harmless`, which `param` reads. The
     /// flash is taken out of the session, as `commit_flash` does once the page has read it.
     pub fn read_flashed(req: &Request, keys: &Keys, harmless: &[&str]) -> Option<(Self, Flash)> {
-        let (mut visit, _) = Self::read_as(req, keys, Sessions::Flashed, harmless, Accepts::Html)?;
+        Self::read_flashed_why(req, keys, harmless).ok()
+    }
+
+    /// `read_flashed`, or why Rails should answer: a fixed word for the fallback log.
+    pub fn read_flashed_why(
+        req: &Request,
+        keys: &Keys,
+        harmless: &[&str],
+    ) -> Result<(Self, Flash), Why> {
+        let (mut visit, _) = Self::read_why(req, keys, Sessions::Flashed, harmless, Accepts::Html)?;
         let flash = match visit.session.shift_remove("flash") {
-            Some(value) => Flash::from_session(&value)?,
+            Some(value) => Flash::from_session(&value).ok_or("session-flash")?,
             None => Flash::default(),
         };
-        visit.real_token = Some(RealToken::from_session(&mut visit.session)?);
-        Some((visit, flash))
+        visit.real_token = Some(RealToken::from_session(&mut visit.session).ok_or("csrf-token")?);
+        Ok((visit, flash))
     }
 
     /// A form a signed-in user posts (`button_to ... method: :delete`): as `read_signed_in`, but a

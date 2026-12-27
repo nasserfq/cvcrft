@@ -935,7 +935,7 @@ Rails migration in db/migrate that has not run (`seera migrate` stops), and rewr
 `SEERA_LOG_FALLBACKS=on` prints one stdout line for each request the front door hands to Rails:
 
 ```
-front door: fallback method=POST route=/resumes/:id unit=resume_update reason=params status=302
+front door: fallback method=POST route=/resumes/:id unit=resume_update reason=params why=params status=302
 ```
 
 `route` is the unit's route pattern, or the path with numbers as `:id` and token-like segments as
@@ -943,8 +943,9 @@ front door: fallback method=POST route=/resumes/:id unit=resume_update reason=pa
 `-` with `reason=no-unit` for a path no unit routes. Reasons: `declined` (a case the unit leaves
 to Rails), `method`, `body`, `params`, `other-route`, `unit-off`, `shadow-only`, and for `/cable`
 `not-a-handshake`, `no-user`, `no-upgrade`. Any other value, or none, is off.
-The public pages (home, `/privacy`, `/terms`, SEO) add what they could not serve to a decline,
-before `status`: `why=` one of `route`, `method`, `body`, `upgrade`, `browser`, `xhr`, `accept`,
+Every line has `why=`: for a decline, what the unit could not serve, else the reason again
+(`no-unit` for a path no unit routes). The public pages (home, `/privacy`, `/terms`, SEO) and
+`/login` name what they could not serve, one of `route`, `method`, `body`, `upgrade`, `browser`, `xhr`, `accept`,
 `query`, `cookies`, `remember-me`, `session-unreadable`, `session-rotated`, `session-signed-in`,
 `session-flash`, `session-keys`, `if-none-match`, `request-id`, `csrf-token`, `locale-cookie`,
 `users-count`, `render`. With `SEERA_ORIGINAL=none` the line is still printed, with `status=503`.

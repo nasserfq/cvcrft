@@ -178,7 +178,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     if on(login::SWITCH) {
         match site().and_then(|site| login::Login::load(site, |name| std::env::var(name).ok())) {
             Ok(login) => {
-                let login = Arc::new(login);
+                let login = Arc::new(login.with_door(door.clone()));
                 router = router.route(
                     login::PATH,
                     any(move |state, req| login::serve(login.clone(), state, req)),
