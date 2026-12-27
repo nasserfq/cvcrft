@@ -107,18 +107,6 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", robots::SWITCH),
         }
     }
-    if on(sitemap::SWITCH) {
-        match Rails::from_env().and_then(|rails| sitemap::Sitemap::load(root, rails)) {
-            Ok(sitemap) => {
-                let sitemap = Arc::new(sitemap);
-                router = router.route(
-                    sitemap::PATH,
-                    any(move |state, req| sitemap::serve(sitemap.clone(), state, req)),
-                );
-            }
-            Err(why) => eprintln!("front door: {} off: {why}", sitemap::SWITCH),
-        }
-    }
     // The HTML page units share one `Site` (templates, locales, keys), loaded once.
     let mut site: Option<Result<Arc<Site>, String>> = None;
     let mut site = move || {
@@ -150,6 +138,18 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     } else {
         None
     };
+    if on(sitemap::SWITCH) {
+        match Rails::from_env().and_then(|rails| sitemap::Sitemap::load(root, rails)) {
+            Ok(sitemap) => {
+                let sitemap = Arc::new(sitemap.with_door(door.clone()));
+                router = router.route(
+                    sitemap::PATH,
+                    any(move |state, req| sitemap::serve(sitemap.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", sitemap::SWITCH),
+        }
+    }
     if on(pages::SWITCH) {
         match site().and_then(pages::Pages::load) {
             Ok(pages) => {

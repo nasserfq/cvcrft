@@ -1093,6 +1093,25 @@ impl Visit {
         self.respond_as(site, body, JSON, PRIVATE, None, StatusCode::OK)
     }
 
+    /// `render layout: false` of an XML template (`respond_to { |format| format.xml }`), with what
+    /// `respond_json` adds around a body.
+    pub fn respond_xml(self, site: &Site, body: String) -> Option<Response> {
+        self.respond_as(
+            site,
+            body,
+            "application/xml; charset=utf-8",
+            PRIVATE,
+            None,
+            StatusCode::OK,
+        )
+    }
+
+    /// Whether the session holds nothing (no cookie, or one that did not decrypt): the cookie
+    /// store then writes none.
+    pub fn session_empty(&self) -> bool {
+        self.session.is_empty()
+    }
+
     fn respond_as(
         self,
         site: &Site,
