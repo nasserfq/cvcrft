@@ -981,8 +981,14 @@ code for a write: a POST, PATCH, PUT or DELETE (or `_method`) to a route `config
 whose CSRF check fails (`verified_request?` against the session's `_csrf_token`), gets Rails' 422
 (`public/422.html`, or the JSON error for a JSON request) and changes nothing
 (`units/writes.rs`, `forgery`). Controllers that skip the check (`/resumes`, `/cv_generations` for
-JSON and `create`, logout, admin) are left as they are. `/robots.txt`, `/sitemap.xml` and the
-Moyasar callback's other methods get Rails' routing 404 (HTML, JSON or XML as PublicExceptions picks).
+JSON and `create`, logout, admin) are left as they are. Then `allow_browser`
+(`units/html/old_browser.rs`): a browser it surely turns away (`allow_browser::refuses`) on a
+`GET` route of an ApplicationController controller, a write whose check passed, or the sign-out,
+gets `public/406-unsupported-browser.html` with 406, the session written back when the request
+had one. Then the routing 404 for a method no route has on a path config/routes.rb routes
+(`GET /auth/logout`, `POST /resumes/:id/experiences`). `/robots.txt`, `/sitemap.xml` and the
+Moyasar callback's other methods get Rails' routing 404 too (HTML, JSON or XML as
+PublicExceptions picks).
 `RUST_ANYTHING_FALLBACK_LOG` is a file of request lines (query included) that grows for ever.
 It is for record and replay only: never set it in production.
 

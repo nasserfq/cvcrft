@@ -71,6 +71,28 @@ pub fn allows(agent: &[u8]) -> bool {
     }
 }
 
+/// True only when Rails surely turns a request with this `User-Agent` value away with 406: the
+/// opposite of `allows` where Rust is sure, false where it is not.
+pub fn refuses(agent: &[u8]) -> bool {
+    if !agent
+        .iter()
+        .all(|&b| b == b'\t' || (b' '..=b'~').contains(&b))
+    {
+        return false;
+    }
+    let Ok(agent) = std::str::from_utf8(agent) else {
+        return false;
+    };
+    if agent.bytes().all(is_space) {
+        return false;
+    }
+    let lower = agent.to_ascii_lowercase();
+    if LINK_PREVIEW_CRAWLERS.iter().any(|c| lower.contains(c)) {
+        return false;
+    }
+    blocked(&parse(agent)) == Some(true)
+}
+
 /// `BrowserBlocker#blocked?`, or `None` when Rails would raise or Rust is unsure.
 fn blocked(agents: &[Agent<'_>]) -> Option<bool> {
     let Some(browser) = Browser::of(agents)? else {
@@ -690,6 +712,29 @@ mod tests {
         assert!(disagree.is_empty(), "{}", disagree.join("\n"));
         assert!(counts.get(&("allowed", true)).copied().unwrap_or(0) > 150);
         assert!(counts.get(&("blocked", false)).copied().unwrap_or(0) > 50);
+    }
+
+    #[test]
+    fn refuses_only_what_rails_blocks() {
+        let fixtures = fixtures();
+        let verdicts = fixtures["verdicts"].as_array().expect("verdicts");
+        let mut refused = 0;
+        for verdict in verdicts {
+            let agent = verdict["user_agent"].as_str().expect("user_agent");
+            if refuses(agent.as_bytes()) {
+                refused += 1;
+                assert_eq!(verdict["rails"], "blocked", "Rust refuses {agent:?}");
+                assert!(!allows(agent.as_bytes()));
+            }
+        }
+        assert!(refused > 50, "{refused} refused");
+        assert!(refuses(
+            b"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Safari/605.1.15"
+        ));
+        assert!(!refuses(
+            b"facebookexternalhit/1.1 Version/15.6 Safari/605.1.15"
+        ));
+        assert!(!refuses(b""));
     }
 
     #[test]

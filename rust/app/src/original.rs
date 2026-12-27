@@ -515,9 +515,10 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
         return response;
     }
     if original.base.is_empty() {
-        // No Rails: a write that fails the forgery check gets Rails' 422, whichever unit declined.
+        // No Rails: a write that fails the forgery check gets Rails' 422, and a browser
+        // `allow_browser` turns away its 406, whichever unit declined.
         let req = match crate::sign_in::site() {
-            Some(site) => match crate::units::writes::forgery_answer(req, site.keys()).await {
+            Some(site) => match crate::units::writes::forgery_answer(req, site).await {
                 Ok(Ok(response)) => return response,
                 Ok(Err(req)) => req,
                 Err(response) => return response,

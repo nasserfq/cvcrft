@@ -54,14 +54,22 @@ pub struct Write {
 
 /// The request as it came: what a unit hands back to Rails.
 pub struct Sent {
-    parts: Parts,
-    body: Bytes,
+    pub(crate) parts: Parts,
+    pub(crate) body: Bytes,
 }
 
 impl Sent {
     pub fn into_request(self) -> Request {
         Request::from_parts(self.parts, Body::from(self.body))
     }
+}
+
+/// What the forgery check does to a write (`forgery`).
+pub(crate) enum Forgery {
+    /// It raises: Rails' 422.
+    Fails(Response),
+    /// It passes, or the controller skips it for this request.
+    Passes,
 }
 
 /// Whether the controller runs `verify_authenticity_token` on a JSON request.
@@ -232,20 +240,11 @@ enum ErrorFormat {
     Json,
 }
 
-/// With no Rails behind the front door (`SEERA_ORIGINAL=none`): what Rails answers a write that
-/// fails the forgery check. `verify_authenticity_token` is the first callback of every
-/// controller (`protect_from_forgery with: :exception`, from ActionController::Base), so a failed
-/// check raises `InvalidAuthenticityToken` before `allow_browser`, `authenticate_user!` or the
-/// action: ShowExceptions answers 422 with public/422.html, or PublicExceptions' JSON for a JSON
-/// request, with no cookie (the exception skips the session's commit). `None` when the route is
-/// not one of `WRITE_ROUTES`, the check passes or the controller skips it, or the request has a
-/// shape Rust does not read as Rails does: a body that is not a form, JSON object or multipart
-/// form, a `format` parameter, a method override Rack reads otherwise, a session cookie Rust
-/// cannot read, an `Accept` whose format Rust does not pick as Rails.
-fn forgery(sent: &Sent, keys: &Keys) -> Option<Response> {
-    if !super::not_found::no_original() {
-        return None;
-    }
+/// The request's method after Rack's `_method` override and its params (query and body), as
+/// Rails reads them. `None` for a shape Rust does not read as Rails does: `X-Http-Method-Override`
+/// or `X-Requested-With`, a body that is not a form, JSON object or multipart form, a `format`
+/// parameter, a `_method` Rack reads otherwise.
+pub(crate) fn read_params(sent: &Sent) -> Option<(Method, Map<String, Json>)> {
     let parts = &sent.parts;
     let headers = &parts.headers;
     if headers.contains_key("x-http-method-override") || headers.contains_key("x-requested-with") {
@@ -289,13 +288,32 @@ fn forgery(sent: &Sent, keys: &Keys) -> Option<Response> {
         },
         _ => return None,
     };
+    Some((method, params))
+}
+
+/// With no Rails behind the front door (`SEERA_ORIGINAL=none`): what Rails answers a write that
+/// fails the forgery check. `verify_authenticity_token` is the first callback of every
+/// controller (`protect_from_forgery with: :exception`, from ActionController::Base), so a failed
+/// check raises `InvalidAuthenticityToken` before `allow_browser`, `authenticate_user!` or the
+/// action: ShowExceptions answers 422 with public/422.html, or PublicExceptions' JSON for a JSON
+/// request, with no cookie (the exception skips the session's commit). `Passes` when the check
+/// passes or the controller skips it. `None` when the route is not one of `WRITE_ROUTES` or the
+/// request has a shape Rust does not read as Rails does (`read_params`, a session cookie Rust
+/// cannot read, an `Accept` whose format Rust does not pick as Rails).
+fn forgery(sent: &Sent, keys: &Keys) -> Option<Forgery> {
+    if !super::not_found::no_original() {
+        return None;
+    }
+    let (method, params) = read_params(sent)?;
+    let parts = &sent.parts;
+    let headers = &parts.headers;
     if method == Method::GET || method == Method::HEAD {
         return None;
     }
     let csrf = routed(&method, parts.uri.path())?;
     let format = error_format(parts.uri.path(), headers)?;
     if csrf == Csrf::SkippedForJson && format == ErrorFormat::Json {
-        return None;
+        return Some(Forgery::Passes);
     }
     // The skip's `only: [:create]` is a condition of its own (`Csrf`): `create` skips the check
     // for any format.
@@ -304,7 +322,7 @@ fn forgery(sent: &Sent, keys: &Keys) -> Option<Response> {
         && method == Method::POST
         && matches!(collection, "/resumes" | "/cv_generations")
     {
-        return None;
+        return Some(Forgery::Passes);
     }
     let base_url = html::base_url(headers)?;
     let origin = match one(headers, header::ORIGIN)? {
@@ -337,11 +355,11 @@ fn forgery(sent: &Sent, keys: &Keys) -> Option<Response> {
     )
     .ok()?;
     if verified {
-        return None;
+        return Some(Forgery::Passes);
     }
     let started = std::time::Instant::now();
     let request_id = headers::request_id(headers);
-    Some(match format {
+    Some(Forgery::Fails(match format {
         ErrorFormat::Html => {
             let page = FORGERY_PAGE
                 .get_or_init(|| {
@@ -379,7 +397,7 @@ fn forgery(sent: &Sent, keys: &Keys) -> Option<Response> {
             out.insert("x-runtime", headers::runtime(started));
             response
         }
-    })
+    }))
 }
 
 /// The write routes of config/routes.rb whose controllers run the forgery check, as
@@ -387,7 +405,7 @@ fn forgery(sent: &Sent, keys: &Keys) -> Option<Response> {
 /// (ResumesController and CvGenerationsController, `Csrf::SkippedForJson`). Any other method or
 /// path is Rails' routing 404, which comes before the check; the admin panel and the sign-out
 /// are left out.
-const WRITE_ROUTES: &[(&str, &str, Csrf)] = &[
+pub(crate) const WRITE_ROUTES: &[(&str, &str, Csrf)] = &[
     ("POST", "/api/redeem_coupon", Csrf::Always),
     ("POST", "/api/translate_job_descriptions", Csrf::Always),
     ("POST", "/api/translate_professional_summary", Csrf::Always),
@@ -512,12 +530,13 @@ fn error_format(path: &str, headers: &HeaderMap) -> Option<ErrorFormat> {
     }
 }
 
-/// With no Rails behind the front door, what `original::proxy` asks before its 503: the forgery
-/// check's 422 (`forgery`) for a write no unit answered, else the request as it came. `Err` when
-/// the body cannot be read whole.
+/// With no Rails behind the front door, what `original::proxy` asks before its 503 for a request
+/// no unit answered: the forgery check's 422 (`forgery`), else `allow_browser`'s 406
+/// (`html::old_browser`), else the routing 404 for a method config/routes.rb has no route for
+/// on a path it routes (`html::old_browser::unrouted`), else the request as it came. `Err` when the body cannot be read whole.
 pub async fn forgery_answer(
     req: Request,
-    keys: &Keys,
+    site: &html::Site,
 ) -> Result<Result<Response, Request>, Response> {
     use axum::response::IntoResponse;
     let (parts, body) = req.into_parts();
@@ -529,10 +548,21 @@ pub async fn forgery_answer(
             .into_response());
     };
     let sent = Sent { parts, body };
-    Ok(match forgery(&sent, keys) {
-        Some(response) => Ok(response),
-        None => Err(sent.into_request()),
-    })
+    let passes = match forgery(&sent, site.keys()) {
+        Some(Forgery::Fails(response)) => return Ok(Ok(response)),
+        Some(Forgery::Passes) => true,
+        None => false,
+    };
+    if let Some(response) = html::old_browser::answer(&sent, site, passes) {
+        return Ok(Ok(response));
+    }
+    if let Some((method, _)) = read_params(&sent)
+        && html::old_browser::unrouted(&method, sent.parts.uri.path())
+    {
+        let pages = super::not_found::pages();
+        return Ok(Ok(super::not_found::serve(pages, sent.into_request()).await));
+    }
+    Ok(Err(sent.into_request()))
 }
 
 /// A header sent at most once: `Some(None)` when absent, `None` when repeated.
@@ -938,6 +968,14 @@ pub fn redirect_for_fixtures(
 
 #[cfg(test)]
 mod tests {
+    /// `forgery`'s 422, `None` when the check passes or Rust leaves it to Rails.
+    fn failed(sent: &Sent, keys: &Keys) -> Option<Response> {
+        match forgery(sent, keys)? {
+            Forgery::Fails(response) => Some(response),
+            Forgery::Passes => None,
+        }
+    }
+
     use super::*;
 
     const PAGE: &str = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
@@ -1024,7 +1062,7 @@ mod tests {
             ("accept", "application/json"),
             ("content-type", "application/json"),
         ];
-        let check = |sent: Sent| forgery(&sent, &keys).map(|r| r.status().as_u16());
+        let check = |sent: Sent| failed(&sent, &keys).map(|r| r.status().as_u16());
         let path = "/credits/purchase";
 
         // A wrong token, none, or no session: 422, HTML or JSON as asked.
@@ -1035,7 +1073,7 @@ mod tests {
             &html,
             "authenticity_token=x&pack=a",
         );
-        let response = forgery(&bad, &keys).expect("a 422");
+        let response = failed(&bad, &keys).expect("a 422");
         assert_eq!(response.status().as_u16(), 422);
         assert_eq!(
             response.headers()["content-type"],
@@ -1043,7 +1081,7 @@ mod tests {
         );
         assert!(response.headers().get(header::SET_COOKIE).is_none());
         assert_eq!(check(sent(None, "POST", path, &html, "pack=a")), Some(422));
-        let response = forgery(
+        let response = failed(
             &sent(
                 Some(&stored),
                 "POST",
