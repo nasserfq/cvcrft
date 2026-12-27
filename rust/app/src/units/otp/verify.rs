@@ -111,11 +111,17 @@ fn plan(otp: &Otp, req: &Request, body: &[u8]) -> Option<Plan> {
             true,
         ),
     };
-    // `redirect_to safe_return_to(return_to)` must not raise once the user is signed in.
-    if let Some(path) = return_to.as_deref().and_then(safe_return_to)
-        && !path.bytes().all(|b| (0x21..0x7f).contains(&b))
-    {
-        return None;
+    // `redirect_to safe_return_to(return_to)` must not raise once the user is signed in. With no
+    // Rails behind the front door, the NUL, CR and LF `redirect_to` deletes are read too.
+    if let Some(path) = return_to.as_deref().and_then(safe_return_to) {
+        let path = if super::super::not_found::no_original() {
+            redirect_path(path)
+        } else {
+            path.to_string()
+        };
+        if !path.bytes().all(|b| (0x21..0x7f).contains(&b)) {
+            return None;
+        }
     }
     Some(Plan {
         posted,
@@ -201,8 +207,8 @@ async fn answer(otp: &Otp, plan: Plan) -> Option<Response> {
             );
             let path = return_to
                 .and_then(safe_return_to)
-                .unwrap_or(NEW_RESUME_PATH);
-            otp.redirect(visit, &base, "notice", "ux_i18n.auth.signed_in", path)
+                .map_or_else(|| NEW_RESUME_PATH.to_string(), redirect_path);
+            otp.redirect(visit, &base, "notice", "ux_i18n.auth.signed_in", &path)
         }
         Err(why) => {
             eprintln!("front door: {SWITCH}: OTP Verification Error: {why}");
@@ -365,6 +371,13 @@ pub(crate) fn devise_password() -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// The location `redirect_to path` sends: `_compute_redirect_to_location(...).delete("\0\r\n")`.
+fn redirect_path(path: &str) -> String {
+    path.chars()
+        .filter(|c| !matches!(c, '\0' | '\r' | '\n'))
+        .collect()
+}
+
 /// LoginRedirect#safe_return_to: a same-site path (`/x`, not `//host` or `/\host`).
 pub(crate) fn safe_return_to(path: &str) -> Option<&str> {
     let mut bytes = path.bytes();
@@ -386,6 +399,11 @@ mod tests {
     #[test]
     fn return_paths_as_login_redirect_reads_them() {
         assert_eq!(safe_return_to("/resumes"), Some("/resumes"));
+        assert_eq!(
+            safe_return_to("/a\nb").map(redirect_path).as_deref(),
+            Some("/ab")
+        );
+        assert_eq!(redirect_path("/a\0b\r\n"), "/ab");
         assert_eq!(safe_return_to("/"), Some("/"));
         assert_eq!(safe_return_to("//evil.test"), None);
         assert_eq!(safe_return_to("/\\evil.test"), None);

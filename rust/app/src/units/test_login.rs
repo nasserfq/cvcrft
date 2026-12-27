@@ -33,7 +33,12 @@
 //! before the rate limit's write. The token is never logged.
 //!
 //! With no Rails (`SEERA_ORIGINAL=none`), a post the forgery check refuses (a stale form, another
-//! origin) gets what `ActionController::InvalidAuthenticityToken` gets, public/422.html.
+//! origin) gets what `ActionController::InvalidAuthenticityToken` gets, public/422.html. With no
+//! Rails also: `show` for any visit `html::public::Door` reads (a flash, which the page never
+//! reads and so stays, other query keys, a remember-me cookie) that asks for HTML; a post with
+//! other plain fields (ignored, `otp::Posted`); and a post that asks for JSON or XML, whose form
+//! (`render :show` after a wrong token or the rate limit) has no such template:
+//! `ActionView::MissingTemplate`, PublicExceptions' 500, after the counter's write.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -46,7 +51,9 @@ use axum::response::Response;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+use super::html::public::{Door, Entry};
 use super::html::{self, Site, Visit};
+use super::not_found::ExceptionFormat;
 use super::otp::verify::{devise_password, sign_up_name};
 use super::otp::{Posted, privacy_policy_version, read_body, valid_email};
 use crate::effects::pg::{Databases, timestamp};
@@ -92,6 +99,9 @@ struct Plan {
     given: String,
     /// The `test-login-ip` counter's key.
     key: String,
+    /// The format of a request that does not ask for HTML (no Rails behind the front door):
+    /// `render :show` raises `ActionView::MissingTemplate` for it.
+    no_template: Option<ExceptionFormat>,
 }
 
 pub struct TestLogin {
@@ -112,6 +122,8 @@ pub struct TestLogin {
     /// The users `switch_locale` finds for a signed-in visitor: only with no Rails behind the
     /// front door (Rails answers signed-in visitors otherwise).
     users: Option<PgUsers>,
+    /// With no Rails behind the front door: the visits `show` reads as public pages do.
+    door: Option<Arc<Door>>,
 }
 
 /// Why the test login is off (`TestLogin.enabled?` false): not a port problem. `load` then gives
@@ -149,6 +161,7 @@ impl TestLogin {
                 forgery_page: Bytes::new(),
                 enabled: false,
                 users: None,
+                door: None,
             });
         }
         if !valid_email(&email) {
@@ -178,7 +191,35 @@ impl TestLogin {
             forgery_page: Bytes::from(forgery_page),
             enabled: true,
             users: super::not_found::no_original().then(PgUsers::from_env),
+            door: None,
         })
+    }
+
+    /// Answers what Rails would take when no Rails is behind the front door.
+    pub fn with_door(mut self, door: Option<Arc<Door>>) -> Self {
+        self.door = door;
+        self
+    }
+
+    /// `show` for a visit only `Door` reads, with no Rails behind the front door. `None` for a
+    /// visit that does not ask for HTML (Rails' answer is not ported).
+    async fn show_lenient(&self, door: &Door, req: Request) -> Option<Response> {
+        let mut lenient = match door.read(&req) {
+            Entry::Answer(response) => return Some(response),
+            Entry::Visit(lenient) => lenient,
+        };
+        drop(req);
+        if door.not_acceptable(&lenient).is_some() {
+            return None;
+        }
+        if let Err(response) = door.current_user(&mut lenient).await {
+            return Some(response);
+        }
+        let mut visit = lenient.visit;
+        if let Err(response) = door.print_tokens(&mut visit) {
+            return Some(response);
+        }
+        self.form(visit, None, StatusCode::OK)
     }
 
     /// `TestLogin.valid_token?(given)`: the digests compared in constant time.
@@ -315,13 +356,18 @@ impl TestLogin {
             ..
         } = posted;
         // The form a failure renders prints the request's `Vary`: decided before any write.
-        visit.render_html_from_form(req.headers())?;
+        let no_template = match visit.render_html_from_form(req.headers()) {
+            Some(()) => None,
+            None if super::not_found::no_original() => Some(template_less(req.headers())?),
+            None => return None,
+        };
         Some(Plan {
             visit,
             base,
             remote_ip,
             given,
             key,
+            no_template,
         })
     }
 
@@ -333,6 +379,7 @@ impl TestLogin {
             remote_ip,
             given,
             key,
+            no_template,
         } = plan;
         // `switch_locale` runs around the action, before the rate limit.
         if let Err(response) = self.settle(&mut visit).await {
@@ -343,6 +390,20 @@ impl TestLogin {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: rate limit: {why}"))
             .ok()??;
+        let refused = count > LIMIT || !self.valid_token(&given);
+        if let (true, Some(format)) = (refused, no_template) {
+            if count <= LIMIT {
+                eprintln!("front door: {SWITCH}: [test-login] rejected token from ip={remote_ip}");
+            }
+            // `render :show` finds no template for the format.
+            return Some(super::not_found::exception(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format,
+                false,
+                Some(visit.request_id()),
+                visit.started(),
+            ));
+        }
         if count > LIMIT {
             let text = self.text(visit.locale, "ux_i18n.auth.too_many_attempts");
             return self.form(visit, Some(text), StatusCode::TOO_MANY_REQUESTS);
@@ -496,12 +557,38 @@ pub async fn serve(
         }
         return original::fallback("test_login", "declined", State(original), req).await;
     }
-    if let Some(visit) = unit.read_show(&req)
-        && let Some(response) = unit.show(visit).await
+    if let Some(visit) = unit.read_show(&req) {
+        if let Some(response) = unit.show(visit).await {
+            return response;
+        }
+    } else if let Some(door) = &unit.door
+        && req.method() == axum::http::Method::GET
     {
-        return response;
+        let (parts, body) = req.into_parts();
+        let copy = Request::from_parts(parts.clone(), axum::body::Body::empty());
+        if let Some(response) = unit.show_lenient(door, copy).await {
+            return response;
+        }
+        return original::fallback(
+            "test_login",
+            "declined",
+            State(original),
+            Request::from_parts(parts, body),
+        )
+        .await;
     }
     original::fallback("test_login", "declined", State(original), req).await
+}
+
+/// The format of a post whose `Accept` is exactly JSON or XML, which `render :show` has no
+/// template for (`None`: any other, not ported).
+fn template_less(headers: &axum::http::HeaderMap) -> Option<ExceptionFormat> {
+    let mut accepts = headers.get_all(header::ACCEPT).iter();
+    match (accepts.next()?.to_str().ok()?, accepts.next()) {
+        ("application/json", None) => Some(ExceptionFormat::Json),
+        ("application/xml" | "text/xml", None) => Some(ExceptionFormat::Xml),
+        _ => None,
+    }
 }
 
 /// `head :not_found` for a request `Visit::read` does not read, with no Rails behind the front
@@ -621,5 +708,63 @@ mod tests {
             .expect("the forgery check's page");
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert!(response.headers().get(header::SET_COOKIE).is_none());
+    }
+
+    #[tokio::test]
+    async fn shows_the_form_to_what_the_door_reads_without_rails() {
+        super::super::not_found::without_original_on_this_thread();
+        let site = Arc::new(Site::for_tests("test-login-not-a-secret"));
+        let door = Arc::new(Door::for_tests(site));
+        let unit = Arc::new(
+            unit(&"x".repeat(32), "tester@example.com")
+                .expect("on")
+                .with_door(Some(door)),
+        );
+        let keys = crate::rails_session::Keys::derive("test-login-not-a-secret");
+        let session = serde_json::json!({
+            "session_id": "abc123",
+            "flash": {"discard": [], "flashes": {"alert": "Kept"}},
+        });
+        let raw = keys.write_encrypted("_cvcraft_session", &session, None);
+        let cookie = format!("_cvcraft_session={}", crate::rails_session::escape(&raw));
+        let get = |target: &str, accept: &str| {
+            axum::http::Request::builder()
+                .uri(target)
+                .header(header::COOKIE, cookie.as_str())
+                .header(header::HOST, "localhost")
+                .header(header::ACCEPT, accept)
+                .body(axum::body::Body::empty())
+                .expect("a request")
+        };
+        let browser = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+        for target in [PATH, "/test-login?token=x"] {
+            let response = serve(unit.clone(), State(Original::none()), get(target, browser)).await;
+            assert_eq!(response.status(), StatusCode::OK, "{target}");
+            assert_eq!(response.headers()[header::CACHE_CONTROL], NO_STORE);
+            // The page never reads the flash: the session written again still holds it.
+            let written = response
+                .headers()
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .filter_map(|c| c.to_str().ok())
+                .find(|c| c.starts_with("_cvcraft_session="))
+                .and_then(|c| c.split(';').next())
+                .expect("the session")
+                .to_string();
+            let mut sent = axum::http::HeaderMap::new();
+            sent.insert(header::COOKIE, written.parse().expect("a header"));
+            let read = keys
+                .read_session(&sent, std::time::SystemTime::now())
+                .expect("a session Rails can read");
+            assert_eq!(read.data["flash"]["flashes"]["alert"], "Kept");
+        }
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+        assert!(matches!(
+            template_less(&headers),
+            Some(ExceptionFormat::Json)
+        ));
+        headers.insert(header::ACCEPT, HeaderValue::from_static("text/plain"));
+        assert!(template_less(&headers).is_none());
     }
 }

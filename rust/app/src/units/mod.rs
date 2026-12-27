@@ -260,7 +260,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         });
         match loaded {
             Ok(unit) => {
-                let unit = Arc::new(unit);
+                let unit = Arc::new(unit.with_door(door.clone()));
                 router = router.route(
                     test_login::PATH,
                     any(move |state, req| test_login::serve(unit.clone(), state, req)),

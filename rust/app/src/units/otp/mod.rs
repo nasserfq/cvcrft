@@ -191,7 +191,14 @@ impl Posted {
         fields: &[&'static str],
         site: &Site,
     ) -> Option<Self> {
-        Self::read_with(req, body, path, fields, site, Visit::read_anonymous_form)
+        // Every answer of the email code's actions sets a flash, which replaces one the session
+        // holds: with no Rails behind the front door, such a session is read too.
+        let reader = if super::not_found::no_original() {
+            Visit::read_flashed_form
+        } else {
+            Visit::read_anonymous_form
+        };
+        Self::read_with(req, body, path, fields, site, reader)
     }
 
     /// `read` with another reader of the visit (`Visit::read_social_form`).
@@ -250,7 +257,8 @@ impl Posted {
         if req.uri().path() != path || headers.contains_key("x-http-method-override") {
             return None;
         }
-        let form = read_form(headers, body, fields)?;
+        // With no Rails behind the front door, other plain keys are ignored as Rails ignores them.
+        let form = read_form_with(headers, body, fields, super::not_found::no_original())?;
         let visit = read_visit(req, site.keys())?;
         let base = html::base_url(headers)?;
         let mut origins = headers.get_all(header::ORIGIN).iter();
@@ -325,6 +333,18 @@ pub(crate) fn read_form(
     body: &[u8],
     fields: &[&'static str],
 ) -> Option<Vec<(&'static str, String)>> {
+    read_form_with(headers, body, fields, false)
+}
+
+/// `read_form`, and with `others` any other plain key the action never reads (`commit=Send`, a
+/// submit button's name) skipped, as Rails ignores it: a key not written plainly (`%`, brackets),
+/// or one Rails reads before the action (`_method`, `format`, `locale`), is still `None`.
+fn read_form_with(
+    headers: &HeaderMap,
+    body: &[u8],
+    fields: &[&'static str],
+    others: bool,
+) -> Option<Vec<(&'static str, String)>> {
     let mut types = headers.get_all(header::CONTENT_TYPE).iter();
     let form_type = match (types.next(), types.next()) {
         (Some(value), None) => value.to_str().is_ok_and(|v| {
@@ -344,7 +364,17 @@ pub(crate) fn read_form(
     let mut form: Vec<(&'static str, String)> = Vec::new();
     for part in text.split('&').filter(|part| !part.is_empty()) {
         let (key, value) = part.split_once('=')?;
-        let key = *fields.iter().find(|field| **field == key)?;
+        let Some(key) = fields.iter().find(|field| **field == key).copied() else {
+            let plain = !key.is_empty()
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+            if others && plain && !matches!(key, "_method" | "format" | "locale") {
+                crate::headers::form_decode(value)?;
+                continue;
+            }
+            return None;
+        };
         if form.iter().any(|(seen, _)| *seen == key) {
             return None;
         }
@@ -357,11 +387,25 @@ pub(crate) fn read_form(
 /// `value.to_s.strip.downcase` (and `&.strip&.downcase`) for an email: `None` when Ruby's
 /// answer could differ from ASCII's (a control character, anything not ASCII).
 fn strip_downcase(value: Option<&str>) -> Option<String> {
+    strip_downcase_with(value, super::not_found::no_original())
+}
+
+/// `strip_downcase`, with `unicode` (no Rails behind the front door) also for text that is not
+/// ASCII: Ruby's `downcase` is Unicode's full lower-case mapping, as Rust's `to_lowercase`, but
+/// for the final sigma, which Rust maps by context and Ruby never does (`None`).
+fn strip_downcase_with(value: Option<&str>, unicode: bool) -> Option<String> {
     let value = value.unwrap_or("");
-    if !value.bytes().all(|b| (0x20..0x7f).contains(&b)) {
+    let plain = |c: char| (' '..='~').contains(&c);
+    if !value
+        .chars()
+        .all(|c| plain(c) || (unicode && !c.is_ascii() && !c.is_control()))
+    {
         return None;
     }
-    Some(value.trim_matches(' ').to_ascii_lowercase())
+    if value.contains('\u{3a3}') {
+        return None;
+    }
+    Some(value.trim_matches(' ').to_lowercase())
 }
 
 /// `URI::MailTo::EMAIL_REGEXP` (Ruby 3.3):
@@ -475,6 +519,28 @@ mod tests {
         assert_eq!(form("email=a;b=c"), None);
         assert_eq!(form("%65mail=a"), None);
         assert_eq!(read_form(&HeaderMap::new(), b"email=a", &["email"]), None);
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded"
+                .parse()
+                .expect("a value"),
+        );
+        let others = |body: &str| read_form_with(&headers, body.as_bytes(), &["email"], true);
+        assert_eq!(
+            others("email=a&commit=Send&commit=x"),
+            Some(vec![("email", "a".into())])
+        );
+        for refused in [
+            "email=a&_method=delete",
+            "email=a&locale=en",
+            "format=json",
+            "a[b]=c",
+            "%65mail=b",
+            "x=%zz",
+        ] {
+            assert_eq!(others(refused), None, "{refused}");
+        }
     }
 
     #[test]
@@ -486,6 +552,12 @@ mod tests {
         assert_eq!(strip_downcase(None).as_deref(), Some(""));
         assert_eq!(strip_downcase(Some("\tab@x.com")), None);
         assert_eq!(strip_downcase(Some("é@x.com")), None);
+        assert_eq!(
+            strip_downcase_with(Some(" É@X.com"), true).as_deref(),
+            Some("é@x.com")
+        );
+        assert_eq!(strip_downcase_with(Some("ΑΣ@x"), true), None);
+        assert_eq!(strip_downcase_with(Some("\u{85}@x"), true), None);
         for good in [
             "a@b",
             "a.b+c@example.com",
