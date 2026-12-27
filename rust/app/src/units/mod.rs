@@ -865,7 +865,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         match site()
             .and_then(|site| linkedin_pages::LinkedinPages::load(root, site, db.clone(), &vars))
         {
-            Ok(pages) => linkedin_units.pages = Some(Arc::new(pages)),
+            Ok(pages) => linkedin_units.pages = Some(Arc::new(pages.with_door(door.clone()))),
             Err(why) => eprintln!("front door: {} off: {why}", linkedin_pages::SWITCH),
         }
     }
