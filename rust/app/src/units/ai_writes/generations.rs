@@ -968,7 +968,9 @@ async fn regenerate(
     } else if !claimable(&generation.status, generation.metadata.as_ref(), unix_now())? {
         Regeneration::Claimed
     } else if let (Err(why), true) = (&ai.inline, crate::units::not_found::no_original()) {
-        log(format!("regenerating {id}: the model is out of reach ({why})"));
+        log(format!(
+            "regenerating {id}: the model is out of reach ({why})"
+        ));
         Regeneration::Unreachable(why.clone())
     } else if charge::would_be_available(pool, payer, Usage::JobBasedGeneration, ai.signup_bonus)
         .await
