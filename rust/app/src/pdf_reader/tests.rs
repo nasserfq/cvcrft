@@ -71,6 +71,21 @@ fn reads_every_fixture_as_pdf_reader() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// With no Rails, the fixtures Rust leaves to Rails otherwise read as Ruby read them: Ruby's
+/// `sort!` is stable (glibc's `qsort_r`), so equal runs stay in the order they came in.
+#[test]
+fn reads_the_rails_fixtures_with_no_rails() {
+    crate::units::not_found::without_original_on_this_thread();
+    let expected: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
+        &std::fs::read_to_string(root().join("rust/fixtures/pdf_text/expected.json")).unwrap(),
+    )
+    .unwrap();
+    for (path, _) in RAILS_READS {
+        let rust = outcome(&std::fs::read(root().join(path)).unwrap());
+        assert_eq!(rust, expected[path], "{path}");
+    }
+}
+
 /// For `fixtures/pdf-text-cross-check`: Rust's outcome for every PDF in `PDF_TEXT_DIR`, as JSON
 /// in `PDF_TEXT_OUT`.
 #[test]

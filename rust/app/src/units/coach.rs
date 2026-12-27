@@ -9,8 +9,14 @@
 //!
 //! Rails keeps: what `units::app_page` and `html::Visit` leave to it (signed out, a flash, other
 //! query keys, methods, browsers, Billing on), an id that is not plain digits, a message whose
-//! content Rust cannot decrypt (plain text from before encryption), a float in a `jsonb` column,
-//! two résumés updated at the same instant (their order in the picker is the database's).
+//! content Rust cannot decrypt (plain text from before encryption), an integer past `u64` in a
+//! `jsonb` column, two résumés updated at the same instant (their order in the picker is the
+//! database's).
+//!
+//! With no Rails (`SEERA_ORIGINAL=none`) Rust also answers any plain query key (neither action
+//! reads one), an id as `find` casts it (`12abc` is 12), plain text from before encryption (as
+//! `support_unencrypted_data` reads it), and a JSON request (PublicExceptions' 404, else the
+//! 406 of an action with only an HTML template).
 //!
 //! The writes are `units::ai_writes::coach`; the Action Cable stream (`/cable`,
 //! `Coach::ChatChannel`) is `units::cable` (off by default), and `Coach::TurnJob` the worker's.
@@ -92,10 +98,7 @@ impl Coach {
         base_url: String,
         fullpath: String,
     ) -> Option<Response> {
-        let chat = match visit.path.as_str() {
-            "/coach" => None,
-            path => Some(app_page::plain_id(path.strip_prefix("/coach/chats/")?)?),
-        };
+        let chat = route(&visit.path)?;
         let viewer = self.page.viewer(SWITCH, &mut visit, &user).await?;
         if !viewer.coach {
             return Some(self.page.not_found(&visit));
@@ -116,6 +119,53 @@ impl Coach {
             }
             Some(id) => self.show(visit, viewer, id, page).await,
         }
+    }
+
+    /// A JSON request with no Rails behind the front door: `authenticate_user!`, `switch_locale`,
+    /// `require_coach!` and `set_chat` (each refusal PublicExceptions' JSON 404), then the action,
+    /// whose implicit render finds only an HTML template: `UnknownFormat`, the JSON 406.
+    async fn answer_json(
+        &self,
+        mut visit: Visit,
+        user: rails_session::WardenUser,
+    ) -> Option<Response> {
+        let chat = route(&visit.path)?;
+        let user = self
+            .page
+            .db
+            .session_user(&user)
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
+            .ok()??;
+        let coach = self.page.coach_on(&user.email)?;
+        visit.sign_in_as(user.id, &user.locale).await?;
+        let found = match chat {
+            _ if !coach => false,
+            None => true,
+            Some(id) => sqlx::query_scalar::<_, i64>(
+                "SELECT \"coach_chats\".\"id\" FROM \"coach_chats\" WHERE \"coach_chats\".\"user_id\" \
+                 = $1 AND \"coach_chats\".\"id\" = $2 LIMIT 1",
+            )
+            .bind(user.id)
+            .bind(id)
+            .fetch_optional(self.page.db.pool())
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: finding chat {id}: {why}"))
+            .ok()?
+            .is_some(),
+        };
+        let status = if found {
+            StatusCode::NOT_ACCEPTABLE
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        Some(super::not_found::exception(
+            status,
+            super::not_found::ExceptionFormat::Json,
+            visit.head(),
+            Some(visit.request_id()),
+            visit.started(),
+        ))
     }
 
     /// `create`'s `import_failed`: `flash.now[:alert] = message`, then `render :index, status:`
@@ -224,9 +274,19 @@ impl Coach {
             .is_some_and(|(_, role, _, _, ended, recent)| role == "user" && !ended && *recent);
         let mut messages = Vec::with_capacity(rows.len());
         for (message_id, role, content, fields, _, _) in rows {
-            let Some(content) = self.encryption.decrypt(&content) else {
-                eprintln!("front door: {SWITCH}: message {message_id}: content Rust cannot read");
-                return None;
+            // `support_unencrypted_data`: Rails reads what is no message as the text itself
+            // (rows from before encryption). Rust does so only with no Rails behind it.
+            let content = match self.encryption.decrypt(&content) {
+                Some(text) => text,
+                None if super::not_found::no_original() && !ArEncryption::is_message(&content) => {
+                    content
+                }
+                None => {
+                    eprintln!(
+                        "front door: {SWITCH}: message {message_id}: content Rust cannot read"
+                    );
+                    return None;
+                }
             };
             let mut message = Map::new();
             message.insert("id".into(), Json::from(message_id));
@@ -286,8 +346,25 @@ impl Coach {
 }
 
 pub async fn serve(coach: Arc<Coach>, State(original): State<Original>, req: Request) -> Response {
+    let no_original = super::not_found::no_original();
+    // With no Rails behind the front door any plain query key is read as Rails reads it: neither
+    // action reads one.
+    let harmless: &[&str] = if no_original {
+        &[html::ANY_QUERY_KEY]
+    } else {
+        &[]
+    };
+    // A JSON request with no Rails: the actions run, then find no JSON template.
+    if no_original
+        && let Some((visit, user, _)) =
+            Visit::read_signed_in_json_flashed_with(&req, coach.page.site.keys(), false, harmless)
+        && visit.format == html::Format::Json
+        && let Some(response) = coach.answer_json(visit, user).await
+    {
+        return response;
+    }
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    let read = Visit::read_signed_in_flashed(&req, coach.page.site.keys(), &[]);
+    let read = Visit::read_signed_in_flashed(&req, coach.page.site.keys(), harmless);
     let base_url = html::base_url(req.headers());
     if let (Some((visit, user, flash)), Some(base_url)) = (read, base_url) {
         let fullpath = app_page::original_fullpath(req.uri());
@@ -299,6 +376,19 @@ pub async fn serve(coach: Arc<Coach>, State(original): State<Original>, req: Req
         }
     }
     original::fallback("coach", "declined", State(original), req).await
+}
+
+/// The chat a path names (`None` for the index), as `find(params[:id])` reads the id; `None`
+/// (outside) for what Rust leaves to Rails.
+fn route(path: &str) -> Option<Option<i64>> {
+    if path == "/coach" {
+        return Some(None);
+    }
+    let id = path.strip_prefix("/coach/chats/")?;
+    if id.contains(['/', '.']) {
+        return None;
+    }
+    Some(Some(super::resume_show::record_id(id)?))
 }
 
 /// The picker's label before the date: `resume.title.presence || resume.complete_name` (list),
@@ -359,6 +449,18 @@ mod tests {
         );
         assert_eq!(jsonb("[123456789012345678901234567890]"), None);
         assert_eq!(jsonb("[]"), Some(Json::Array(vec![])));
+    }
+
+    #[test]
+    fn routes_as_rails_finds_the_chat() {
+        assert_eq!(route("/coach"), Some(None));
+        assert_eq!(route("/coach/chats/12"), Some(Some(12)));
+        assert_eq!(route("/coach/chats/12.json"), None);
+        assert_eq!(route("/coach/chats/12/x"), None);
+        assert_eq!(route("/coach/chats/12abc"), None);
+        crate::units::not_found::without_original_on_this_thread();
+        assert_eq!(route("/coach/chats/12abc"), Some(Some(12)));
+        assert_eq!(route("/coach/chats/abc"), Some(Some(0)));
     }
 
     #[test]

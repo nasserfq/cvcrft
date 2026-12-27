@@ -290,7 +290,8 @@ impl Run {
     }
 }
 
-/// Ruby's `sort` on runs, where the order it gives equal elements cannot matter.
+/// Ruby's `sort` on runs, where the order it gives equal elements cannot matter (with Rails behind
+/// the front door) or is the order they came in (glibc's stable merge sort, with no Rails).
 fn sort_runs(runs: &mut [Run]) -> R<()> {
     let mut failed = None;
     runs.sort_by(|a, b| match a.cmp(b) {
@@ -302,6 +303,11 @@ fn sort_runs(runs: &mut [Run]) -> R<()> {
     });
     if let Some(e) = failed {
         return Err(e);
+    }
+    // Ruby's `sort` is glibc's `qsort_r`, a merge sort: stable, as `sort_by`. Rust relies on that
+    // only with no Rails behind the front door; with Rails, such runs are left to it.
+    if crate::units::not_found::no_original() {
+        return Ok(());
     }
     for pair in runs.windows(2) {
         if pair[0].cmp(&pair[1])? == Ordering::Equal && !pair[0].identical(&pair[1]) {
@@ -336,8 +342,13 @@ fn exclude_redundant_runs(runs: Vec<Run>) -> R<Vec<Run>> {
         return Err(e);
     }
     // Equal positions: two starts of the same text, one of which would drop the other, must
-    // be the same run whichever Ruby takes first.
-    let mut group_start = 0;
+    // be the same run whichever Ruby takes first. With no Rails, Rust takes them in the order
+    // Ruby's stable `sort!` leaves them (`sort_runs`).
+    let mut group_start = if crate::units::not_found::no_original() {
+        events.len()
+    } else {
+        0
+    };
     while group_start < events.len() {
         let mut end = group_start + 1;
         while end < events.len() && events[end].0.eq(events[group_start].0)? {

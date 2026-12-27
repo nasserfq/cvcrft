@@ -24,8 +24,8 @@
 //!   deleted (the model has no dependents and no callbacks), the redirect to the résumés with
 //!   `ux_i18n2.cv_generations.deleted`, or 204 for JSON.
 //!
-//! Rails keeps, decided before the first write: another user's generation or none (its 404),
-//! parameters that are not plain text, `draft_data` or `metadata` Rust would not read or print
+//! Rails keeps, decided before the first write: another user's generation or none (its 404,
+//! which Rust answers with no Rails behind the front door), parameters that are not plain text, `draft_data` or `metadata` Rust would not read or print
 //! back as Ruby does, and what `AiWrites` and
 //! `units::writes` leave to it. A free use is never given back (docs/state-machines.md).
 //!
@@ -222,10 +222,14 @@ fn raised(ai: &AiWrites, visit: Visit, switch: &str, why: &str) -> Option<Respon
 
 async fn destroy(ai: &AiWrites, write: Write, user_id: i64, id: i64) -> Option<Response> {
     let pool = ai.db.primary();
-    let generation = find(pool, user_id, id)
+    let Some(generation) = find(pool, user_id, id)
         .await
         .map_err(|why| log(DESTROY_SWITCH, why))
-        .ok()??;
+        .ok()?
+    else {
+        // `set_cv_generation`'s `RecordNotFound`: Rust answers it with no Rails.
+        return ai.record_not_found(&write.visit);
+    };
     let Write {
         visit, base_url, ..
     } = write;

@@ -88,9 +88,90 @@ pub fn ruby_float(f: f64) -> String {
     }
 }
 
+/// `JSON.generate` (the JSON gem, what a `json` column stores and Sidekiq pushes): compact,
+/// strings escaped as serde escapes them (no HTML escapes), floats as `json_gem_float` spells
+/// them. `None` for NaN or an infinity (`GeneratorError`), which a parsed value never holds.
+pub fn json_gem_generate(value: &Value) -> Option<String> {
+    let mut out = String::new();
+    write_gem(value, &mut out)?;
+    Some(out)
+}
+
+fn write_gem(value: &Value, out: &mut String) -> Option<()> {
+    match value {
+        Value::Number(n) if n.is_f64() => out.push_str(&json_gem_float(n.as_f64()?)?),
+        Value::Array(items) => {
+            out.push('[');
+            for (i, v) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_gem(v, out)?;
+            }
+            out.push(']');
+        }
+        Value::Object(map) => {
+            out.push('{');
+            for (i, (k, v)) in map.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::from(k.as_str()).to_string());
+                out.push(':');
+                write_gem(v, out)?;
+            }
+            out.push('}');
+        }
+        other => out.push_str(&other.to_string()),
+    }
+    Some(())
+}
+
+/// A float as the JSON gem's generator spells it (`effects::fpconv`); `None` for NaN and the
+/// infinities.
+pub fn json_gem_float(f: f64) -> Option<String> {
+    super::fpconv::json_gem_float(f)
+}
+
+/// Whether serde writes `f` as the JSON gem does (`0.7`, `1.0`; not `1e-7`, `0.0000001` there).
+pub fn serde_spells_as_json_gem(f: f64) -> bool {
+    json_gem_float(f).is_some_and(|gem| serde_json::to_string(&f).is_ok_and(|serde| serde == gem))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floats_as_the_json_gem_spells_them() {
+        for (f, gem) in [
+            (0.7, Some("0.7")),
+            (1.0, Some("1.0")),
+            (0.0, Some("0.0")),
+            (1e-5, Some("0.00001")),
+            (1.5e-6, Some("0.0000015")),
+            (0.1234567, Some("0.1234567")),
+            (100.0, Some("100.0")),
+            (-2.5, Some("-2.5")),
+            (1e20, Some("1e+20")),
+            (1e-7, Some("0.0000001")),
+            (1e15, Some("1e+15")),
+            (0.0182834, Some("0.018283400000000002")),
+            (-7.79922e20, Some("-7.799219999999999e+20")),
+            (5e-324, Some("5e-324")),
+            (f64::NAN, None),
+        ] {
+            assert_eq!(json_gem_float(f).as_deref(), gem, "{f}");
+        }
+        assert!(serde_spells_as_json_gem(0.7));
+        assert!(!serde_spells_as_json_gem(1e-7));
+        assert!(!serde_spells_as_json_gem(0.0182834));
+        assert_eq!(
+            json_gem_generate(&serde_json::json!({"t": 1e-5, "s": "<a>", "n": [1, true]}))
+                .as_deref(),
+            Some(r#"{"t":0.00001,"s":"<a>","n":[1,true]}"#)
+        );
+    }
 
     #[test]
     fn floats_as_ruby_spells_them() {

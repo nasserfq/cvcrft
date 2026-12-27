@@ -366,7 +366,10 @@ impl Job<'_> {
             Value::Object(trace_propagation_headers),
         );
         item.insert("enqueued_at".into(), Value::from(millis));
-        Value::Object(item).to_string()
+        // `Sidekiq.dump_json` is `JSON.generate`: floats as the JSON gem spells them, which serde
+        // spells alike but for the small ones (`0.00001`).
+        let item = Value::Object(item);
+        crate::effects::as_json::json_gem_generate(&item).unwrap_or_else(|| item.to_string())
     }
 }
 
@@ -417,7 +420,10 @@ impl NativeJob<'_> {
             Value::Object(trace_propagation_headers),
         );
         item.insert("enqueued_at".into(), Value::from(millis));
-        Value::Object(item).to_string()
+        // `Sidekiq.dump_json` is `JSON.generate`: floats as the JSON gem spells them, which serde
+        // spells alike but for the small ones (`0.00001`).
+        let item = Value::Object(item);
+        crate::effects::as_json::json_gem_generate(&item).unwrap_or_else(|| item.to_string())
     }
 }
 

@@ -138,6 +138,12 @@ impl AppPage {
         })
     }
 
+    /// `Coach.enabled_for?` for this email, `None` for a flag Rust cannot read: for the answers
+    /// that print no page (a JSON request to the coach's pages).
+    pub fn coach_on(&self, email: &str) -> Option<bool> {
+        self.coach.on(email)
+    }
+
     /// Rails' 404 page, as `html::not_found` sends it.
     pub fn not_found(&self, visit: &Visit) -> Response {
         html::not_found(
