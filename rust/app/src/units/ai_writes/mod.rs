@@ -422,6 +422,11 @@ impl Refusal {
         if visit.format == Format::Json {
             return Some(Self::Json);
         }
+        // With no Rails, `redirect_back` as `units::buy` reads it: the `Referer` on the request's
+        // host (`_url_host_allowed?`), else `/`.
+        if crate::units::not_found::no_original() {
+            return crate::units::buy::back_location(headers, base_url).map(Self::Back);
+        }
         let mut referers = headers.get_all(header::REFERER).iter();
         match (referers.next(), referers.next()) {
             (None, _) => Some(Self::Back(format!("{base_url}/"))),
