@@ -572,11 +572,16 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     if on(linkedin_writes::SWITCH) {
         match site() {
             Ok(site) => {
-                linkedin = Some(Arc::new(linkedin_writes::LinkedinWrites::new(
+                match linkedin_writes::LinkedinWrites::new(
                     site,
                     db.clone(),
                     crate::effects::pg::Databases::from_env(),
-                )));
+                )
+                .with_pages(root)
+                {
+                    Ok(loaded) => linkedin = Some(Arc::new(loaded)),
+                    Err(why) => eprintln!("front door: {} off: {why}", linkedin_writes::SWITCH),
+                }
             }
             Err(why) => eprintln!("front door: {} off: {why}", linkedin_writes::SWITCH),
         }
