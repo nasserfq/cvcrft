@@ -3,7 +3,9 @@
 //! - Api::TranslationsController#translation_status (`GET /api/translation_status/:job_id`),
 //!   which the résumé builder polls (`pollTranslation`);
 //! - CvGenerationsController#status, #count and #stats as JSON (`GET /cv_generations/:id/status`,
-//!   `/cv_generations/count`, `/cv_generations/stats`).
+//!   `/cv_generations/count`, `/cv_generations/stats`); with no Rails behind the front door also
+//!   #show as JSON (`CvGeneration#as_json`) and #index with `recent_with_pdf=true` (the newest
+//!   completed AI CV with a PDF, else its 404; `ensure_user_has_resume` first).
 //!
 //! Who Rust serves is who the résumé sections serve (`Visit::read_signed_in_json`). Each action's
 //! `respond_to` decides which formats get JSON: `status` of an analysis for JSON and `*/*`
@@ -76,6 +78,10 @@ enum Endpoint {
     GenerationStatus(i64),
     GenerationCount,
     GenerationStats,
+    /// `show` as JSON (no Rails behind the front door only).
+    GenerationShow(i64),
+    /// `index` with `recent_with_pdf=true` (no Rails behind the front door only).
+    GenerationRecent,
 }
 
 impl Endpoint {
@@ -87,7 +93,11 @@ impl Endpoint {
             Endpoint::GenerationCount => {
                 matches!(format, Format::Json | Format::Any)
             }
-            Endpoint::GenerationStatus(_) | Endpoint::GenerationStats => format == Format::Json,
+            Endpoint::GenerationStatus(_)
+            | Endpoint::GenerationStats
+            | Endpoint::GenerationShow(_) => format == Format::Json,
+            // `render json:` with no `respond_to` (only `ensure_user_has_resume` has one).
+            Endpoint::GenerationRecent => true,
         }
     }
 }
@@ -123,6 +133,8 @@ fn route(path: &str) -> Option<(Endpoint, bool)> {
             "count" => Some((Endpoint::GenerationCount, false)),
             "stats.json" => Some((Endpoint::GenerationStats, true)),
             "stats" => Some((Endpoint::GenerationStats, false)),
+            _ if super::not_found::no_original() => json_api::record_id(rest)
+                .map(|(id, json)| (Endpoint::GenerationShow(id), json)),
             _ => None,
         },
         Some((id, action)) => {
@@ -132,6 +144,19 @@ fn route(path: &str) -> Option<(Endpoint, bool)> {
                 json_api::action(action, "status")?,
             ))
         }
+    }
+}
+
+/// `/cv_generations(.json)`, for `index` with `recent_with_pdf=true`, with no Rails behind the
+/// front door: whether the path named `.json`.
+fn recent_path(path: &str) -> Option<bool> {
+    if !super::not_found::no_original() {
+        return None;
+    }
+    match path {
+        "/cv_generations" => Some(false),
+        "/cv_generations.json" => Some(true),
+        _ => None,
     }
 }
 
@@ -313,7 +338,10 @@ impl AiTools {
             Endpoint::TranslationStatus(job_id) => {
                 self.translation_status(user.id, &user.email, job_id).await
             }
-            Endpoint::GenerationStatus(id) => match self.generation_status(user.id, *id).await {
+            Endpoint::GenerationStatus(id) | Endpoint::GenerationShow(id) => match match &endpoint {
+                Endpoint::GenerationShow(_) => self.generation_show(user.id, *id).await,
+                _ => self.generation_status(user.id, *id).await,
+            } {
                 // `current_user.cv_generations.find`'s `RecordNotFound`: PublicExceptions' JSON.
                 Ok(None) => {
                     return Some(super::not_found::exception(
@@ -328,6 +356,28 @@ impl AiTools {
             },
             Endpoint::GenerationCount => self.generation_count(user.id).await,
             Endpoint::GenerationStats => self.generation_stats(user.id, visit.locale).await,
+            Endpoint::GenerationRecent => {
+                let has_resume = self
+                    .has_resume(user.id)
+                    .await
+                    .map_err(|why| eprintln!("front door: {SWITCH}: {endpoint:?}: {why}"))
+                    .ok()?;
+                if !has_resume && visit.format != Format::Json {
+                    // `ensure_user_has_resume`'s `format.html` (first for `*/*`).
+                    let alert = self
+                        .site
+                        .views
+                        .text(visit.locale, "resume.need_resume_for_job")
+                        .ok()?;
+                    visit.set_flash("alert", alert);
+                    return visit.redirect(&self.site, &format!("{}/resumes/new", base_url?));
+                }
+                if has_resume {
+                    self.generation_recent(user.id).await
+                } else {
+                    self.need_resume(visit.locale)
+                }
+            }
         };
         let (status, body) = answer
             .map_err(|why| eprintln!("front door: {SWITCH}: {endpoint:?}: {why}"))
@@ -523,8 +573,8 @@ impl AiTools {
         )))
     }
 
-    /// CvGenerationsController#stats as JSON, after `ensure_user_has_resume`.
-    async fn generation_stats(&self, user_id: i64, locale: &str) -> Answer {
+    /// `ensure_user_has_resume`'s test: `current_user.resumes.not_drafts.exists?`.
+    async fn has_resume(&self, user_id: i64) -> Result<bool, String> {
         let has_resume: Option<i32> = sqlx::query_scalar(
             "SELECT 1 FROM resumes WHERE user_id = $1 AND is_draft = FALSE LIMIT 1",
         )
@@ -532,15 +582,75 @@ impl AiTools {
         .fetch_optional(self.db.pool())
         .await
         .map_err(|e| e.to_string())?;
-        if has_resume.is_none() {
-            let error = self
-                .site
-                .views
-                .text(locale, "ux_i18n2.cv_generations.need_resume_first")?;
-            let mut out = Map::new();
-            out.insert("error".into(), Json::String(error));
-            out.insert("redirect_url".into(), Json::String("/resumes/new".into()));
-            return Ok(Some((StatusCode::UNPROCESSABLE_ENTITY, Json::Object(out))));
+        Ok(has_resume.is_some())
+    }
+
+    /// `ensure_user_has_resume`'s `format.json`.
+    fn need_resume(&self, locale: &str) -> Answer {
+        let error = self
+            .site
+            .views
+            .text(locale, "ux_i18n2.cv_generations.need_resume_first")?;
+        let mut out = Map::new();
+        out.insert("error".into(), Json::String(error));
+        out.insert("redirect_url".into(), Json::String("/resumes/new".into()));
+        Ok(Some((StatusCode::UNPROCESSABLE_ENTITY, Json::Object(out))))
+    }
+
+    /// CvGenerationsController#show as JSON: `render json: @cv_generation` (`CvGeneration#as_json`).
+    async fn generation_show(&self, user_id: i64, id: i64) -> Answer {
+        let row = self
+            .row(
+                "SELECT row_to_json(t)::text FROM (SELECT id, user_id, resume_id, job_description, \
+                 generated_content, ai_model, status, tokens_used, metadata, created_at, \
+                 updated_at, is_draft, draft_data \
+                 FROM cv_generations WHERE user_id = $1 AND id = $2 LIMIT 1) t",
+                user_id,
+                id,
+            )
+            .await?;
+        row.map(|row| generation_json(&row).map(|json| (StatusCode::OK, json)))
+            .transpose()
+    }
+
+    /// `index` with `recent_with_pdf=true`: the user's newest completed AI CV with a PDF, or the
+    /// 404. Two with the same `created_at` (Postgres may return either) go to Rails.
+    async fn generation_recent(&self, user_id: i64) -> Answer {
+        let rows = sqlx::query_scalar::<_, String>(
+            "SELECT row_to_json(t)::text FROM (SELECT id, user_id, resume_id, job_description, \
+             generated_content, ai_model, status, tokens_used, metadata, created_at, updated_at, \
+             is_draft, draft_data FROM cv_generations WHERE user_id = $1 \
+             AND (cv_generations.ai_model IS DISTINCT FROM 'cv_builder') \
+             AND status = 'completed' AND (metadata->>'pdf_generated' = 'true') \
+             ORDER BY created_at DESC LIMIT 2) t",
+        )
+        .bind(user_id)
+        .fetch_all(self.db.pool())
+        .await
+        .map_err(|e| e.to_string())?;
+        let rows = rows
+            .iter()
+            .map(|row| object(row))
+            .collect::<Result<Vec<_>, _>>()?;
+        let Some(row) = rows.first() else {
+            return Ok(Some((
+                StatusCode::NOT_FOUND,
+                serde_json::json!({ "error": "No completed CV with PDF found" }),
+            )));
+        };
+        if rows
+            .get(1)
+            .is_some_and(|next| next.get("created_at") == row.get("created_at"))
+        {
+            return Err("two CVs with the same created_at".into());
+        }
+        Ok(Some((StatusCode::OK, generation_json(row)?)))
+    }
+
+    /// CvGenerationsController#stats as JSON, after `ensure_user_has_resume`.
+    async fn generation_stats(&self, user_id: i64, locale: &str) -> Answer {
+        if !self.has_resume(user_id).await? {
+            return self.need_resume(locale);
         }
         let (total, completed, failed, processing, cancelled, tokens): (
             i64,
@@ -691,6 +801,37 @@ fn parsed_jobs(text: &str) -> Result<Json, String> {
 }
 
 /// `(metadata || {}).slice(*CLIENT_METADATA_KEYS)` of a `json` column.
+/// `CvGeneration#as_json`: the columns in table order, `metadata` as `client_metadata`.
+fn generation_json(row: &Map<String, Json>) -> Result<Json, String> {
+    let mut out = Map::new();
+    for name in ["id", "user_id", "resume_id"] {
+        out.insert(name.into(), json_api::integer_or_null(row, name)?);
+    }
+    for name in ["job_description", "generated_content", "ai_model", "status"] {
+        out.insert(name.into(), json_api::text_or_null(row, name)?);
+    }
+    out.insert(
+        "tokens_used".into(),
+        json_api::integer_or_null(row, "tokens_used")?,
+    );
+    out.insert(
+        "metadata".into(),
+        client_metadata(json_api::field(row, "metadata")?)?,
+    );
+    for name in ["created_at", "updated_at"] {
+        out.insert(name.into(), json_api::timestamp(row, name)?);
+    }
+    match json_api::field(row, "is_draft")? {
+        value @ Json::Bool(_) => out.insert("is_draft".into(), value.clone()),
+        other => return Err(format!("is_draft: {other}")),
+    };
+    out.insert(
+        "draft_data".into(),
+        json_api::json_column(row, "draft_data")?,
+    );
+    Ok(Json::Object(out))
+}
+
 fn client_metadata(metadata: &Json) -> Result<Json, String> {
     let metadata = match metadata {
         Json::Null => return Ok(Json::Object(Map::new())),
@@ -718,6 +859,18 @@ pub async fn serve(
         let base_url = super::html::base_url(req.headers());
         if let Some(read) = Visit::read_signed_in_json(&req, tools.site.keys(), json)
             && let Some(response) = tools.answer(read, endpoint, base_url).await
+        {
+            return response;
+        }
+    } else if let Some(json) = recent_path(req.uri().path())
+        && let Some((Some(value), rest)) = super::html::take_query_key(&req, "recent_with_pdf")
+        && value == "true"
+    {
+        let base_url = super::html::base_url(req.headers());
+        if let Some(read) = Visit::read_signed_in_json(&rest, tools.site.keys(), json)
+            && let Some(response) = tools
+                .answer(read, Endpoint::GenerationRecent, base_url)
+                .await
         {
             return response;
         }
