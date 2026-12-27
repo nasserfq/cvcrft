@@ -127,6 +127,7 @@ impl Login {
         let page = Page {
             return_to: param("return_to"),
             email: param("email"),
+            email_shown: param("email"),
             otp_step: param("otp_sent") == Some("true"),
         };
         let body = self.render(&visit, &flash, &page).ok_or("render")?;
@@ -156,6 +157,7 @@ impl Login {
             otp_step => page.otp_step,
             return_to => page.return_to,
             email => page.email,
+            email_shown => page.email_shown,
             flash_notice => flash.notice.as_deref(),
             flash_alert => flash.alert.as_deref(),
             notice_present => flash.notice.as_deref().is_some_and(|text| !ruby_blank(text)),
@@ -187,7 +189,12 @@ impl Login {
             Err(response) => return response,
         };
         let return_to = lenient.param("return_to").map(str::to_string);
-        let email = lenient.param("email").map(str::to_string);
+        let mut email = lenient.param("email").map(str::to_string);
+        let mut email_shown = email.clone();
+        if let Some((value, shown)) = email_array(&lenient.query) {
+            email = Some(value);
+            email_shown = Some(shown);
+        }
         let otp_step = lenient.param("otp_sent") == Some("true");
         if viewer.is_some() {
             // `redirect_if_authenticated`: `params[:return_to].presence ||
@@ -226,6 +233,7 @@ impl Login {
         let page = Page {
             return_to: return_to.as_deref(),
             email: email.as_deref(),
+            email_shown: email_shown.as_deref(),
             otp_step,
         };
         match self.render(&visit, &flash, &page) {
@@ -238,8 +246,42 @@ impl Login {
 /// What the page reads from the query (`params[:return_to]`, `[:email]`, `[:otp_sent]`).
 struct Page<'a> {
     return_to: Option<&'a str>,
+    /// `params[:email]` as `hidden_field_tag` prints it.
     email: Option<&'a str>,
+    /// `params[:email]` as `<%= %>` and `t(..., email:)` print it (`to_s`).
+    email_shown: Option<&'a str>,
     otp_step: bool,
+}
+
+/// `params[:email]` when the query sends it as an array (only `email[]=` keys): what
+/// `hidden_field_tag` prints (the values joined with spaces, `nil` as nothing) and what `to_s`
+/// prints (`Array#inspect`). `None` for any other query, or values `inspect` would escape in ways
+/// not ported.
+fn email_array(query: &[(String, Option<String>)]) -> Option<(String, String)> {
+    let mut values = Vec::new();
+    for (key, value) in query {
+        if key == "email[]" {
+            values.push(value.clone());
+        } else if key == "email" || key.starts_with("email[") {
+            return None;
+        }
+    }
+    if values.is_empty() {
+        return None;
+    }
+    let joined = values
+        .iter()
+        .map(|value| value.as_deref().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let json = serde_json::Value::Array(
+        values
+            .into_iter()
+            .map(|value| value.map_or(serde_json::Value::Null, serde_json::Value::String))
+            .collect(),
+    );
+    let shown = super::admin::ruby_inspect_json(&json.to_string())?;
+    Some((joined, shown))
 }
 
 /// The login page Rust renders for `target` with `cookie`, for `rust/fixtures`: its `Set-Cookie`
@@ -398,6 +440,30 @@ mod tests {
         );
         assert!(real.valid_authenticity_token(&form, "/auth/send_otp", "POST"));
         assert!(!page.contains("action=\"/users/auth/"));
+    }
+
+    #[test]
+    fn reads_an_email_array_as_rails_prints_it() {
+        let q = |pairs: &[(&str, Option<&str>)]| {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), v.map(str::to_string)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            email_array(&q(&[
+                ("otp_sent", Some("true")),
+                ("email[]", Some("a@example.com"))
+            ])),
+            Some(("a@example.com".into(), "[\"a@example.com\"]".into()))
+        );
+        assert_eq!(
+            email_array(&q(&[("email[]", Some("a")), ("email[]", None)])),
+            Some(("a ".into(), "[\"a\", nil]".into()))
+        );
+        assert_eq!(email_array(&q(&[("email", Some("a"))])), None);
+        assert_eq!(email_array(&q(&[("email[x]", Some("a"))])), None);
+        assert_eq!(email_array(&q(&[("otp_sent", Some("true"))])), None);
     }
 
     #[test]

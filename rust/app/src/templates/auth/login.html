@@ -122,7 +122,7 @@
                           autocomplete="email"
                           required
                           dir="ltr"
-                          value="{{ email }}"
+                          value="{{ email_shown }}"
                           class="{{ field_class }}"
                           placeholder="{{ t('auth.email_placeholder') }}"
                         />
@@ -153,7 +153,7 @@
                         </span>
                         <div class="min-w-0">
                           <p class="m-0 text-[15px] font-semibold">{{ t('auth.code_sent') }}</p>
-                          <p class="m-0 text-sm break-all" style="color: var(--sr-ink-2)">{{ t('auth.code_sent_to', email=email) }}</p>
+                          <p class="m-0 text-sm break-all" style="color: var(--sr-ink-2)">{{ t('auth.code_sent_to', email=email_shown) }}</p>
                         </div>
                       </div>
 

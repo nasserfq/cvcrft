@@ -29,7 +29,8 @@
 //!   under its lock, the last `MAX_SAVED_ANSWERS` kept; the redirect with `saved`.
 //!
 //! Rails keeps: what the models refuse (the preference's titles or cities, the profile's
-//! validations, a missing consent: Rails' 422 or alert), a `linkedin_url` Rust does not parse as
+//! validations, a missing consent: Rails' 422 or alert; with no Rails, `SEERA_ORIGINAL=none`, Rust
+//! answers them, the setup form again through `units::my_jobs`), a `linkedin_url` Rust does not parse as
 //! `URI.parse` does (anything but a plain `https://host/path`), values that are not text, a NUL,
 //! answers sent as JSON or not as a hash, an application row the worker did not write as it does,
 //! and whatever `AiWrites` and `units::writes` leave to it.
@@ -50,7 +51,7 @@ use crate::effects::solid_cache;
 use crate::original::{self, Original};
 use crate::units::app_page::plain_id;
 use crate::units::html::{self, Format, Visit};
-use crate::units::my_jobs::{constant_integer, constant_string, constant_words};
+use crate::units::my_jobs::{MyJobs, SetupForm, constant_integer, constant_string, constant_words};
 use crate::units::resume_edit::Flag;
 use crate::units::writes::{self, Csrf, Write};
 
@@ -118,6 +119,8 @@ pub struct ApplyWrites {
     approvals_required: i64,
     /// `Profile::MAX_SAVED_ANSWERS`.
     max_saved_answers: usize,
+    /// The setup page, which `update` renders again when it refuses the answers (no Rails).
+    setup_page: Option<Arc<MyJobs>>,
 }
 
 impl ApplyWrites {
@@ -143,7 +146,14 @@ impl ApplyWrites {
             max_saved_answers: usize::try_from(constant_integer("MAX_SAVED_ANSWERS")?)
                 .map_err(|e| e.to_string())?,
             ai,
+            setup_page: None,
         })
+    }
+
+    /// The setup page `update` renders again with no Rails behind the front door.
+    pub fn with_setup_page(mut self, page: Option<Arc<MyJobs>>) -> Self {
+        self.setup_page = page;
+        self
     }
 }
 
@@ -352,11 +362,19 @@ async fn preferences(
     };
     let titles = params.titles.unwrap_or_else(|| old_titles.clone());
     let cities = params.cities.unwrap_or_else(|| old_cities.clone());
-    let valid = titles.len() <= MAX_TITLES
-        && titles.iter().all(|t| t.chars().count() <= MAX_TITLE_LENGTH)
-        && cities.iter().all(|c| apply.cities.contains(c));
-    if !valid {
-        return None;
+    let titles_valid =
+        titles.len() <= MAX_TITLES && titles.iter().all(|t| t.chars().count() <= MAX_TITLE_LENGTH);
+    let cities_valid = cities.iter().all(|c| apply.cities.contains(c));
+    if !(titles_valid && cities_valid) {
+        // `save` fails: nothing written, the alert naming the fields. With Rails behind the front
+        // door, Rails answers.
+        if !crate::units::not_found::no_original() {
+            return None;
+        }
+        let mut visit = write.visit;
+        let text = apply.invalid_alert(visit.locale, !titles_valid, !cities_valid)?;
+        visit.set_flash("alert", text);
+        return visit.redirect(&ai.site, &format!("{}/my-jobs", write.base_url));
     }
     let titles_changed = titles != old_titles;
     let cities_changed = cities != old_cities;
@@ -501,6 +519,37 @@ async fn find_profile(pool: &sqlx::PgPool, user_id: i64) -> Option<Option<(i64, 
 }
 
 impl ApplyWrites {
+    /// `t("seera_apply.flash.invalid", fields: fields.to_sentence)` for a preference whose titles
+    /// or cities `save` refused: `field_label` of each (the titles' heading, the cities' names
+    /// joined with " · "), joined as English's `support.array` joins them (Arabic falls back on it,
+    /// `config.i18n.fallbacks`).
+    fn invalid_alert(&self, locale: &str, titles: bool, cities: bool) -> Option<String> {
+        let views = &self.ai.site.views;
+        let mut fields = Vec::new();
+        if titles {
+            fields.push(views.text(locale, "seera_apply.titles").ok()?);
+        }
+        if cities {
+            let names = self
+                .cities
+                .iter()
+                .map(|city| {
+                    views
+                        .text(locale, &format!("seera_apply.cities.{city}"))
+                        .ok()
+                })
+                .collect::<Option<Vec<_>>>()?;
+            fields.push(names.join(" · "));
+        }
+        views
+            .text_with(
+                locale,
+                "seera_apply.flash.invalid",
+                &[("fields", fields.join(" and "))],
+            )
+            .ok()
+    }
+
     /// `consented?`.
     fn consented(&self, profile: &Profile) -> bool {
         profile.consent_version.as_deref() == Some(self.consent_version.as_str())
@@ -509,24 +558,49 @@ impl ApplyWrites {
 
     /// `valid?`: `None` when Rust cannot tell (a `linkedin_url` outside what it parses).
     fn valid(&self, profile: &Profile) -> Option<bool> {
+        Some(self.errors(profile)?.is_empty())
+    }
+
+    /// `errors.attribute_names.uniq` after `valid?`, in the validations' order. `None` when Rust
+    /// cannot tell (a `linkedin_url` outside what it parses).
+    fn errors(&self, profile: &Profile) -> Option<Vec<&'static str>> {
         let nationality = profile.nationality.as_deref();
         let inside = |value: &Option<String>, list: &[String]| {
             value
                 .as_deref()
                 .is_some_and(|v| list.iter().any(|item| item == v))
         };
-        let linkedin = linkedin_valid(profile.linkedin_url.as_deref().unwrap_or(""))?;
-        Some(
-            !writes::blank(nationality)
-                && nationality.is_some_and(|n| n.chars().count() <= MAX_NATIONALITY)
-                && inside(&profile.visa_status, &self.visa_statuses)
-                && inside(&profile.notice_period, &self.notice_periods)
-                && STATES.contains(&profile.state.as_str())
-                && profile
+        let linkedin = linkedin_check(profile.linkedin_url.as_deref().unwrap_or(""))?;
+        let checks = [
+            (
+                "nationality",
+                !writes::blank(nationality)
+                    && nationality.is_some_and(|n| n.chars().count() <= MAX_NATIONALITY),
+            ),
+            (
+                "visa_status",
+                inside(&profile.visa_status, &self.visa_statuses),
+            ),
+            (
+                "notice_period",
+                inside(&profile.notice_period, &self.notice_periods),
+            ),
+            ("state", STATES.contains(&profile.state.as_str())),
+            (
+                "expected_salary_sar",
+                profile
                     .expected_salary_sar
-                    .is_none_or(|s| s > 0 && s < 10_000_000)
-                && phone_valid(profile.phone.as_deref().unwrap_or(""))
-                && linkedin,
+                    .is_none_or(|s| s > 0 && s < 10_000_000),
+            ),
+            ("phone", phone_valid(profile.phone.as_deref().unwrap_or(""))),
+            ("linkedin_url", linkedin),
+        ];
+        Some(
+            checks
+                .into_iter()
+                .filter(|(_, ok)| !ok)
+                .map(|(name, _)| name)
+                .collect(),
         )
     }
 }
@@ -535,6 +609,19 @@ impl ApplyWrites {
 fn phone_valid(phone: &str) -> bool {
     let digits = phone.strip_prefix('+').unwrap_or(phone);
     (8..=16).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit() || b == b' ')
+}
+
+/// `linkedin_url_is_linkedin`: text that does not start with `https:` (any case) is never a
+/// `URI::HTTPS` (another scheme, a relative reference, or `URI::InvalidURIError`), so invalid;
+/// else as `linkedin_valid` reads it.
+fn linkedin_check(url: &str) -> Option<bool> {
+    if !url
+        .get(..6)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https:"))
+    {
+        return Some(false);
+    }
+    linkedin_valid(url)
 }
 
 /// `linkedin_url_is_linkedin` for a plain `https://host[/path]` (no user, port, query or
@@ -683,9 +770,56 @@ async fn setup(
         });
     let mut profile = old.clone();
     assign_profile(&write.params, &mut profile)?;
-    // Missing consent or an invalid profile renders the form again (422): Rails.
-    if write.params.get("consent") != Some(&Json::String("1".into())) || !apply.valid(&profile)? {
-        return None;
+    let consent_missing = write.params.get("consent") != Some(&Json::String("1".into()));
+    let errors = apply.errors(&profile)?;
+    // Missing consent or an invalid profile renders the form again (422): Rails, or with no
+    // Rails behind the front door the setup page (`units::my_jobs`), after the rate limit.
+    if consent_missing || !errors.is_empty() {
+        let page = apply.setup_page.as_ref()?;
+        if !crate::units::not_found::no_original() || errors.contains(&"state") {
+            return None;
+        }
+        let visit = match ai
+            .gate(
+                write.visit,
+                refusal,
+                &PROFILE_THROTTLE,
+                user_id,
+                &Busy::unread(),
+                SWITCH,
+            )
+            .await?
+        {
+            Ok(visit) => visit,
+            Err(refused) => return Some(refused),
+        };
+        let form = SetupForm {
+            consented: apply.consented(&profile),
+            nationality: profile.nationality,
+            visa_status: profile.visa_status,
+            notice_period: profile.notice_period,
+            expected_salary_sar: profile.expected_salary_sar,
+            phone: profile.phone,
+            linkedin_url: profile.linkedin_url,
+            consent_param: !consent_missing,
+            consent_missing,
+            errors,
+        };
+        let (request_id, started) = (visit.request_id(), visit.started());
+        return Some(
+            page.setup_refused(visit, write.base_url, form)
+                .await
+                .unwrap_or_else(|| {
+                    eprintln!("front door: {SWITCH}: the setup form could not be rendered");
+                    html::public_exception(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        &ai.error_page,
+                        false,
+                        Some(request_id),
+                        started,
+                    )
+                }),
+        );
     }
     let visit = match ai
         .gate(
@@ -1247,6 +1381,7 @@ async fn remember_answers(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::my_jobs::to_sentence;
 
     #[test]
     fn routes() {
@@ -1391,6 +1526,23 @@ mod tests {
         assert_eq!(linkedin_valid("http://linkedin.com"), None);
         assert_eq!(linkedin_valid("https://linkedin.com/in/x?a=1"), None);
         assert_eq!(linkedin_valid(""), None);
+        assert_eq!(linkedin_check("http://linkedin.com"), Some(false));
+        assert_eq!(linkedin_check(""), Some(false));
+        assert_eq!(linkedin_check("linkedin.com/in/x"), Some(false));
+        assert_eq!(linkedin_check("HTTPS://linkedin.com"), None);
+        assert_eq!(linkedin_check("https://linkedin.com/in/x"), Some(true));
+    }
+
+    #[test]
+    fn profile_errors_in_the_validations_order() {
+        assert_eq!(
+            to_sentence(&["Phone".to_string(), "LinkedIn URL".to_string()]),
+            "Phone and LinkedIn URL"
+        );
+        assert_eq!(
+            to_sentence(&["a".to_string(), "b".to_string(), "c".to_string()]),
+            "a, b, and c"
+        );
     }
 
     #[test]

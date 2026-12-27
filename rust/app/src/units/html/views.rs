@@ -98,6 +98,10 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/linkedin_imports/show.html"),
     ),
     (
+        "linkedin_imports/status.html",
+        include_str!("../../templates/linkedin_imports/status.html"),
+    ),
+    (
         "pages/privacy.html",
         include_str!("../../templates/pages/privacy.html"),
     ),

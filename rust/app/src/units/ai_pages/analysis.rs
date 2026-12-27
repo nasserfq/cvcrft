@@ -18,7 +18,8 @@
 //! with Rails, such a visit stays with it.
 //!
 //! Rails keeps: what `units::app_page` and `html::Visit` leave to it (signed out, other query
-//! keys, browsers, Billing on), an id that is not plain digits, a float in `analysis_results`
+//! keys, browsers, Billing on), an id that is not plain digits (with no Rails, read as the integer
+//! cast reads it: `12abc` is 12), a float in `analysis_results`
 //! (`units::resumes::attribute`).
 
 use axum::extract::Request;
@@ -229,6 +230,15 @@ impl Analysis {
     }
 }
 
+/// The id `show` finds: plain digits, and with no Rails what the integer cast makes of any other
+/// one segment without a format (`12abc` is 12, `resume_show::record_id`).
+fn show_id(segment: &str) -> Option<i64> {
+    if segment.contains(['/', '.']) {
+        return None;
+    }
+    app_page::plain_id(segment).or_else(|| super::super::resume_show::record_id(segment))
+}
+
 /// What the answer needs from the request, read without holding it across an `await`.
 fn read(page: &AppPage, req: &Request) -> Option<Read> {
     if req.method() != Method::GET && req.method() != Method::HEAD {
@@ -242,7 +252,7 @@ fn read(page: &AppPage, req: &Request) -> Option<Read> {
     let path = req.uri().path();
     let id = match path.strip_prefix("/cv-analysis") {
         Some("") => None,
-        Some(rest) => Some(app_page::plain_id(rest.strip_prefix('/')?)?),
+        Some(rest) => Some(show_id(rest.strip_prefix('/')?)?),
         None => return None,
     };
     // With no Rails, also a session holding a flash (`verify_otp`'s, or `not_found`'s redirect
@@ -271,4 +281,21 @@ fn read(page: &AppPage, req: &Request) -> Option<Read> {
         base_url,
         fullpath: app_page::original_fullpath(req.uri()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_show_ids_as_rails_casts_them_with_no_rails() {
+        assert_eq!(show_id("3000080001"), Some(3_000_080_001));
+        assert_eq!(show_id("3000080001abc"), None);
+        crate::units::not_found::without_original_on_this_thread();
+        assert_eq!(show_id("3000080001abc"), Some(3_000_080_001));
+        assert_eq!(show_id("abc"), Some(0));
+        for left in ["12/status", "12.json", "-1", "", "99999999999999999999"] {
+            assert_eq!(show_id(left), None, "{left}");
+        }
+    }
 }

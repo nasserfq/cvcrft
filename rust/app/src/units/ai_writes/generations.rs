@@ -29,7 +29,11 @@
 //! Rails keeps: `resume_draft`
 //! (`generation_writes`), another user's generation or résumé (404), `metadata` Rust would not
 //! print back as Active Support does (floats outside plain decimals), parameters Rails reads
-//! differently, and what `AiWrites` and `units::writes` leave to it.
+//! differently, and what `AiWrites` and `units::writes` leave to it. With no Rails
+//! (`SEERA_ORIGINAL=none`) Rust answers the 404s (after the rate limit, as Rails), a
+//! temperature `to_f` reads whole (`1e-5`; the column and the job's arguments written as the JSON
+//! gem spells floats, `effects::fpconv`) and a
+//! `regenerating_at` held as text (`to_i`).
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -253,9 +257,18 @@ fn params(write: &Write) -> Option<Params> {
     if complete_name.iter().chain(&email).any(|t| t.contains('\0')) {
         return None;
     }
-    // `(temperature.presence || 0.7).to_f.clamp(0.0, 1.0)`, for plain decimals only.
+    // `(temperature.presence || 0.7).to_f.clamp(0.0, 1.0)`, for plain decimals only; with no
+    // Rails, any float `to_f` reads whole (`1e-5`), written as the JSON gem spells it.
     let temperature = match text("temperature")? {
-        Some(t) if !writes::blank(Some(&t)) => plain_decimal(&t)?.clamp(0.0, 1.0),
+        Some(t) if !writes::blank(Some(&t)) => match plain_decimal(&t) {
+            Some(t) => t.clamp(0.0, 1.0),
+            None if crate::units::not_found::no_original() => {
+                let t = ruby_float_text(&t)?.clamp(0.0, 1.0);
+                crate::effects::as_json::json_gem_float(t)?;
+                t
+            }
+            None => return None,
+        },
         _ => 0.7,
     };
     // `(max_tokens.presence || 10000).to_i.clamp(1000, 10000)`.
@@ -286,6 +299,29 @@ pub(super) fn plain_decimal(text: &str) -> Option<f64> {
         && digits(fraction))
     .then(|| text.parse().ok())
     .flatten()
+}
+
+/// `String#to_f` of a float written out whole: an optional sign, digits with an optional
+/// fraction (either side may be empty, not both), an optional exponent. `None` for anything
+/// else (underscores, trailing text), which Ruby reads by rules of its own.
+fn ruby_float_text(text: &str) -> Option<f64> {
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let body = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let (number, exponent) = match body.split_once(['e', 'E']) {
+        Some((number, exponent)) => (number, Some(exponent)),
+        None => (body, None),
+    };
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    let number_ok =
+        (!whole.is_empty() || !fraction.is_empty()) && digits(whole) && digits(fraction);
+    let exponent_ok = exponent.is_none_or(|e| {
+        let e = e.strip_prefix(['+', '-']).unwrap_or(e);
+        !e.is_empty() && e.len() <= 4 && digits(e)
+    });
+    (number_ok && exponent_ok && text.len() <= 64)
+        .then(|| text.parse::<f64>().ok())
+        .flatten()
+        .filter(|f| f.is_finite())
 }
 
 /// `job_description_error`: the model's first error on `job_description`, in English (no
@@ -364,9 +400,9 @@ async fn create(
     .map_err(|why| eprintln!("front door: {SWITCH}: reading: {why}"))
     .ok()?;
     let (has_resume, owned) = read;
-    // Another user's résumé: `find` raises after the checks (Rails' 404). With no saved résumé,
-    // `ensure_user_has_resume` answers first.
-    if has_resume && !owned {
+    // Another user's résumé: `find` raises after the checks (Rails' 404; Rust answers it with no
+    // Rails behind the front door). With no saved résumé, `ensure_user_has_resume` answers first.
+    if has_resume && !owned && !crate::units::not_found::no_original() {
         return None;
     }
     // `ensure_user_has_resume` halts before `refuse_when_ai_busy` reads the breaker.
@@ -465,6 +501,10 @@ async fn create(
             ("alert", "/cv_generations/new", error.clone()),
         );
     };
+    if !owned {
+        // `current_user.resumes.find`'s `RecordNotFound`, before anything is charged.
+        return ai.record_not_found(&visit);
+    }
     if let Some(error) = job_description_error(&params.job_description) {
         return reply(
             visit,
@@ -511,6 +551,9 @@ async fn create(
         options.insert("email".into(), Json::String(email));
     }
     options.insert("temperature".into(), json!(params.temperature));
+    // A temperature serde spells otherwise than the JSON gem (`0.0000001`, where serde writes
+    // `1e-7`): the column written as the JSON gem writes it (`params` read it only then).
+    let gem_column = !crate::effects::as_json::serde_spells_as_json_gem(params.temperature);
     options.insert("max_tokens".into(), json!(params.max_tokens));
     options.insert(
         "ats_template".into(),
@@ -521,7 +564,11 @@ async fn create(
     if let Some(key) = &overage_key {
         options.insert("overage_key".into(), Json::String(key.clone()));
     }
-    let metadata = json_column(&Json::Object(options.clone()));
+    let metadata = if gem_column {
+        crate::effects::as_json::json_gem_generate(&Json::Object(options.clone()))?
+    } else {
+        json_column(&Json::Object(options.clone()))
+    };
     let now = timestamp(SystemTime::now());
     let id: i64 = match sqlx::query_scalar(
         "INSERT INTO \"cv_generations\" (\"user_id\", \"resume_id\", \"job_description\", \
@@ -700,10 +747,13 @@ async fn retry(
 ) -> Option<Response> {
     let user_id = payer.id;
     let pool = ai.db.primary();
-    let generation = find(pool, user_id, id)
+    let Some(generation) = find(pool, user_id, id)
         .await
         .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
-        .ok()??;
+        .ok()?
+    else {
+        return missing(ai, write, user_id, &refusal).await;
+    };
     // `require_saved_resume` halts before `refuse_when_ai_busy` reads the breaker.
     let busy = if generation.resume_id.is_some() {
         ai.busy("default", SystemTime::now(), SWITCH).await?
@@ -845,6 +895,31 @@ enum Regeneration {
     /// Claimed, then `UsageGate.allow!` blocked (no free use left, no credit to pay with):
     /// released.
     Blocked,
+    /// No Rails and no model Rust can ask (`ai.inline` failed to load, e.g. `AI_PROVIDER` is not
+    /// bedrock): what Rails does when `CvGeneratorJob` raises before writing anything.
+    Unreachable(String),
+}
+
+/// `set_cv_generation` finding none of the user's for `retry` or `regenerate`: the rate limit
+/// counted the request first (it may refuse it), then `RecordNotFound`. With no Rails only.
+async fn missing(ai: &AiWrites, write: Write, user_id: i64, refusal: &Refusal) -> Option<Response> {
+    if !crate::units::not_found::no_original() {
+        return None;
+    }
+    match ai
+        .gate(
+            write.visit,
+            refusal,
+            &THROTTLE,
+            user_id,
+            &Busy::unread(),
+            SWITCH,
+        )
+        .await?
+    {
+        Ok(visit) => ai.record_not_found(&visit),
+        Err(refused) => Some(refused),
+    }
 }
 
 /// `claim_regeneration!`'s test on the row: completed, and `metadata&.dig("regenerating_at").to_i`
@@ -853,6 +928,10 @@ fn claimable(status: &str, metadata: Option<&Map<String, Json>>, now: i64) -> Op
     let claimed_at = match metadata.and_then(|m| m.get("regenerating_at")) {
         None | Some(Json::Null) => 0,
         Some(Json::Number(n)) => n.as_i64()?,
+        // `String#to_i`, read so with no Rails behind the front door.
+        Some(Json::String(text)) if crate::units::not_found::no_original() => {
+            super::ruby_to_i(text)?
+        }
         Some(_) => return None,
     };
     Some(status == "completed" && claimed_at < now - REGENERATE_CLAIM_TTL)
@@ -879,13 +958,20 @@ async fn regenerate(
     let user_id = payer.id;
     let pool = ai.db.primary();
     let log = |why: String| eprintln!("front door: {SWITCH}: {why}");
-    let generation = find(pool, user_id, id).await.map_err(log).ok()??;
+    let Some(generation) = find(pool, user_id, id).await.map_err(log).ok()? else {
+        return missing(ai, write, user_id, &refusal).await;
+    };
     let step = if generation.status != "completed" {
         Regeneration::NotCompleted
     } else if generation.resume_id.is_none() {
         Regeneration::NoResume
     } else if !claimable(&generation.status, generation.metadata.as_ref(), unix_now())? {
         Regeneration::Claimed
+    } else if let (Err(why), true) = (&ai.inline, crate::units::not_found::no_original()) {
+        log(format!(
+            "regenerating {id}: the model is out of reach ({why})"
+        ));
+        Regeneration::Unreachable(why.clone())
     } else if charge::would_be_available(pool, payer, Usage::JobBasedGeneration, ai.signup_bonus)
         .await
         .map_err(log)
@@ -922,6 +1008,40 @@ async fn regenerate(
             return visit.redirect(&ai.site, &format!("{base_url}/cv_generations/new"));
         }
         Regeneration::Claimed => "ux_i18n2.cv_generations.show.processing_title",
+        Regeneration::Unreachable(why) => match claim(pool, id, unix_now()).await {
+            Err(e) => {
+                log(format!("claiming {id}: {e}"));
+                return Some(html_error(ai, &visit));
+            }
+            Ok(false) => "ux_i18n2.cv_generations.show.processing_title",
+            Ok(true) => {
+                // `regenerate_pdf`: charged, the job raises, `refund_generation` gives a credit
+                // back (a free use stays used), the claim is released and the error shown.
+                let key = format!("regenerate:{id}:{}", charge::uuid());
+                let usage = Usage::JobBasedGeneration;
+                let charged = charge::allow(pool, payer, usage, &key, ai.signup_bonus).await;
+                let back = match &charged {
+                    Ok(Charge::Credit { .. }) => {
+                        charge::refund(pool, user_id, usage, &key).await.map(|_| ())
+                    }
+                    _ => Ok(()),
+                };
+                let released = release(pool, id).await;
+                match (charged, back, released) {
+                    (Ok(Charge::Blocked), Ok(()), Ok(())) => {
+                        "ux_i18n2.cv_generations.job_credits_used"
+                    }
+                    (Ok(_), Ok(()), Ok(())) => {
+                        visit.set_flash("alert", format!("Failed to regenerate PDF: {why}"));
+                        return visit.redirect(&ai.site, &show);
+                    }
+                    (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
+                        log(format!("regenerating {id}: {e}"));
+                        return Some(html_error(ai, &visit));
+                    }
+                }
+            }
+        },
         Regeneration::Blocked => match claim(pool, id, unix_now()).await {
             Err(why) => {
                 log(format!("claiming {id}: {why}"));
@@ -1036,10 +1156,15 @@ pub(super) fn html_error(ai: &AiWrites, visit: &Visit) -> Response {
 
 async fn cancel(ai: &AiWrites, write: Write, user_id: i64, id: i64) -> Option<Response> {
     let pool = ai.db.primary();
-    find(pool, user_id, id)
+    if find(pool, user_id, id)
         .await
         .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
-        .ok()??;
+        .ok()?
+        .is_none()
+    {
+        // `set_cv_generation`'s `RecordNotFound` (no rate limit on `cancel`).
+        return ai.record_not_found(&write.visit);
+    }
     let Write {
         mut visit,
         base_url,

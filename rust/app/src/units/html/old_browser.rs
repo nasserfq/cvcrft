@@ -8,7 +8,8 @@
 //! `switch_locale`, `authenticate_user!` and the action, so the record a path names, the user
 //! and the feature flags do not matter: a browser it surely turns away gets
 //! `render file: public/406-unsupported-browser.html, status: :not_acceptable` as the file's
-//! `text/html`, whatever the `Accept`. The controller's headers, `no-cache`, no body for `HEAD`.
+//! `text/html`, whatever the `Accept`. The controller's headers, `no-cache`, `Vary: Accept` when
+//! the formats came from `Accept`, no body for `HEAD`.
 //! The session the cookie store loaded is written back (`expire_after` forces it): a request
 //! with a session cookie gets `Set-Cookie`, one without gets none.
 //!
@@ -131,6 +132,17 @@ pub(crate) fn answer(sent: &Sent, site: &Site, forgery_passes: bool) -> Option<R
     if !routed || !plain_accept(headers) {
         return None;
     }
+    // `render file:` reads `request.formats`: `Vary: Accept` when they came from `Accept`
+    // (`should_apply_vary_header?`), for an XHR whatever it accepts. Not for `/sitemap.xml`.
+    let xhr = headers
+        .get("x-requested-with")
+        .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"XMLHttpRequest"));
+    let accept_present = headers
+        .get(header::ACCEPT)
+        .and_then(|accept| accept.to_str().ok())
+        .is_some_and(|accept| !accept.trim().is_empty());
+    let vary =
+        !path.contains('.') && accept_present && (xhr || crate::units::up::vary_accept(headers)?);
     let keys = site.keys();
     let set_cookie = match rails_session::request_cookie(headers, SESSION_COOKIE) {
         None => None,
@@ -177,6 +189,9 @@ pub(crate) fn answer(sent: &Sent, site: &Site, forgery_passes: bool) -> Option<R
         .controller_headers(StatusCode::NOT_ACCEPTABLE, out);
     if let Some(cookie) = set_cookie {
         out.insert(header::SET_COOKIE, cookie);
+    }
+    if vary {
+        out.insert(header::VARY, HeaderValue::from_static("Accept"));
     }
     out.insert("x-request-id", request_id);
     out.insert("x-runtime", headers::runtime(started));
@@ -326,6 +341,14 @@ mod tests {
         assert_eq!(out[header::CACHE_CONTROL], "no-cache");
         assert!(out.contains_key(header::CONTENT_SECURITY_POLICY));
         assert!(out.get(header::SET_COOKIE).is_none());
+        assert!(out.get(header::VARY).is_none(), "a browser's Accept");
+
+        let mut any = sent("GET", "/coach", OLD_SAFARI, None, "");
+        any.parts
+            .headers
+            .insert(header::ACCEPT, HeaderValue::from_static("*/*"));
+        let response = answer(&any, &site, false).expect("a 406");
+        assert_eq!(response.headers()[header::VARY], "Accept");
 
         let cookie = session_cookie(
             &site,

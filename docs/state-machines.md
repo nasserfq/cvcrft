@@ -316,11 +316,15 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   nothing is charged; it counts in the `pdf` rate limit (10 a minute per user, Solid Cache, plain-text
   429). A preview of a résumé with draft data first saves the draft into it (`ResumeDraftSync`). The
   Rust front door (`rust/app/src/units/resume_pdf.rs`, switch `RUST_ANYTHING_UNIT_RESUME_PDF`) draws it
-  too, counting the same rate limit, and leaves that preview to Rails.
+  too, counting the same rate limit, and leaves that preview to Rails; with no Rails it runs the sync
+  itself for a draft whose sections make no row (the header picked, every section's rows deleted,
+  written after the count and the drawing), and leaves any other to Rails.
 - Background writers (translation job) must not fail on a draft's missing fields; see AI translation.
 - The Rust front door (`rust/app/src/units/resume_drafts.rs`, switch `RUST_ANYTHING_UNIT_RESUME_DRAFTS`)
   also serves autosave and open a draft, with the same lock, 409 rule and model validations, and sends
-  anything else to Rails. A change to `Resume#save_draft`, its validations or `resume_draft` must change
+  anything else to Rails. With no Rails it also serves `POST /resumes/new/save_draft`:
+  `find_or_create_draft_resume` (the newest empty starter draft with the form's header assigned, or a
+  new draft, `save(validate: false)`, written before the lock as Rails does), then the same autosave. A change to `Resume#save_draft`, its validations or `resume_draft` must change
   it too, or set the switch to `original` (rust/README.md, Résumé writes).
 - `ResumesController#new` is served by the front door too (`rust/app/src/units/resume_index.rs`, switch
   `RUST_ANYTHING_UNIT_RESUME_INDEX`) for a user with at most one draft: the empty starter redirect or a

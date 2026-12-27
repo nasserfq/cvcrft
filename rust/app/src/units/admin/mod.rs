@@ -17,6 +17,12 @@
 //! `per_page`, a show page's own table params, an id that is not plain digits, and every write go
 //! to Rails, as do the other resources, the forms and the Sidekiq web UI.
 //!
+//! With no Rails behind the front door (`SEERA_ORIGINAL=none`) Rust also answers what Rails would
+//! for: credentials with no `:` (the whole text is the name, the password `""`), an index's
+//! `per_page`, the users' `search`, a `_page` that is not a number (kaminari's `to_i`), an order by
+//! a column the index does not list, a JSON index (PublicExceptions' 500: no JSON template), and a
+//! user's page at an id `find` casts (`12abc`) or with its tables' `<field>[page]`.
+//!
 //! Rows are read with the queries Administrate runs, minus its N+1: the users list counts résumés
 //! and CV generations for the whole page in one grouped query each (Rails runs two counts per
 //! user), and the résumés list reads its users in one query.
@@ -170,10 +176,14 @@ fn authorize(credentials: &Credentials, headers: &HeaderMap) -> Auth {
     let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(param) else {
         return Auth::Unsure;
     };
-    let Some(colon) = decoded.iter().position(|&b| b == b':') else {
-        return Auth::Unsure;
+    // `split(":", 2)`: with no colon the whole text is the name and the password is nil, which
+    // `to_s` compares as "". Only with no Rails behind the front door (`SEERA_ORIGINAL=none`).
+    let (name, password) = match decoded.iter().position(|&b| b == b':') {
+        Some(colon) => (&decoded[..colon], &decoded[colon + 1..]),
+        None if super::not_found::no_original() => (&decoded[..], &b""[..]),
+        None => return Auth::Unsure,
     };
-    if credentials.matches(&decoded[..colon], &decoded[colon + 1..]) {
+    if credentials.matches(name, password) {
         Auth::Granted
     } else {
         Auth::Denied
@@ -319,6 +329,20 @@ impl Admin {
     }
 }
 
+/// `name` under the Rails root, read once into `cell` (`None` when it cannot be read).
+fn public_file(
+    cell: &'static std::sync::OnceLock<Option<axum::body::Bytes>>,
+    name: &str,
+) -> Option<&'static axum::body::Bytes> {
+    cell.get_or_init(|| {
+        std::fs::read(Path::new(crate::original::ROOT).join(name))
+            .map_err(|e| eprintln!("front door: admin: {name}: {e}"))
+            .ok()
+            .map(axum::body::Bytes::from)
+    })
+    .as_ref()
+}
+
 /// An admin route.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Route {
@@ -355,6 +379,25 @@ fn plain_id(text: &str) -> Option<i64> {
     if plain { text.parse().ok() } else { None }
 }
 
+/// A show page's id: `plain_id`, and for a user with no Rails behind the front door also what
+/// `find` casts any other segment to (`12abc` is user 12).
+fn show_id(resource: &crud::Resource, segment: &str) -> Option<i64> {
+    if resource.route == "users" {
+        crate::units::resume_show::record_id(segment)
+    } else {
+        plain_id(segment)
+    }
+}
+
+/// The has-many tables of a user's show page, in its order.
+const USER_HAS_MANY: [&str; 5] = [
+    "resumes",
+    "cv_generations",
+    "ai_translations",
+    "skills",
+    "work_experiences",
+];
+
 /// Which route a path is; `None` for one Rails reads otherwise (an id like `12abc`, a format).
 pub fn route(path: &str) -> Option<Route> {
     if path == "/admin" {
@@ -388,7 +431,7 @@ pub fn route(path: &str) -> Option<Route> {
     let route = match (parts.next(), parts.next()) {
         (None, _) => Route::Index(resource),
         (Some("new"), None) => Route::New(resource),
-        (Some(id), None) => Route::Show(resource, plain_id(id)?),
+        (Some(id), None) => Route::Show(resource, show_id(resource, id)?),
         (Some(id), Some("edit")) => Route::Edit(resource, plain_id(id)?),
         _ => return None,
     };
@@ -468,6 +511,7 @@ pub async fn serve(admin: Arc<Admin>, State(original): State<Original>, req: Req
 
 /// A request Rust answers: Rails' 401, or a page to render.
 enum Read {
+    /// Rails' 401, or an answer made before the page (a JSON 500).
     Denied(Response),
     Page(Box<PageRequest>),
 }
@@ -478,6 +522,8 @@ struct PageRequest {
     root_url: String,
     route: Route,
     query: Vec<(String, String)>,
+    /// The path's last segment (a show page's id as given).
+    segment: String,
 }
 
 impl Admin {
@@ -502,6 +548,19 @@ impl Admin {
         if let Err(denied) = self.check_auth(req, started)? {
             return Some(Read::Denied(denied));
         }
+        if let Route::Index(_) = route
+            && super::not_found::no_original()
+            && json_accept(req.headers())
+        {
+            // `render` finds no JSON template: PublicExceptions' JSON 500, no cookie.
+            return Some(Read::Denied(super::not_found::exception(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                super::not_found::ExceptionFormat::Json,
+                req.method() == Method::HEAD,
+                headers::request_id(req.headers()),
+                started,
+            )));
+        }
         let (visit, flash) = Visit::read_admin_flashed(req, self.site.keys())?;
         Some(Read::Page(Box::new(PageRequest {
             visit,
@@ -509,6 +568,7 @@ impl Admin {
             root_url: format!("{}/", html::base_url(req.headers())?),
             route,
             query: parse_query(req.uri().query())?,
+            segment: req.uri().path().rsplit('/').next()?.to_string(),
         })))
     }
 
@@ -519,6 +579,7 @@ impl Admin {
             root_url,
             route,
             query,
+            segment,
         } = request;
         let body = match route {
             Route::Health => {
@@ -529,11 +590,20 @@ impl Admin {
                 self.layout(&visit, &root_url, "health", "Health", &flash, &main)?
             }
             Route::Show(resource, id) => {
-                if !query.is_empty() {
+                // With no Rails, the users page also takes its tables' page params.
+                let users = resource.route == "users" && super::not_found::no_original();
+                if !query.is_empty() && !users {
                     return None;
                 }
                 let main = match resource.route {
-                    "users" => self.user_show(&visit, id).await,
+                    "users" => {
+                        let links = if users {
+                            ShowLinks::read("users", &segment, &query, &USER_HAS_MANY)?
+                        } else {
+                            ShowLinks::plain(&format!("/admin/users/{id}"), id)
+                        };
+                        self.user_show(&visit, id, &links).await
+                    }
                     "resumes" => self.resume_show(&visit, id).await,
                     _ => match self.record(resource, id).await {
                         Err(()) => Ok(None),
@@ -611,6 +681,79 @@ impl Admin {
 /// `find` raised `ActiveRecord::RecordNotFound`.
 struct NotFound;
 
+/// One `Accept` header, exactly `application/json` (`request.format` is JSON).
+fn json_accept(headers: &HeaderMap) -> bool {
+    let mut accepts = headers.get_all(header::ACCEPT).iter();
+    matches!(
+        (accepts.next(), accepts.next()),
+        (Some(accept), None) if accept.as_bytes() == b"application/json"
+    )
+}
+
+/// What a show page's has-many tables link with: the path and `params[:id]` as the request gave
+/// them (`/admin/users/12abc` shows user 12 and links to `12abc`), and the `<field>[page]` params
+/// taken (each table's page; the others' carry on in its links).
+struct ShowLinks {
+    path: String,
+    id: String,
+    pages: Vec<(String, u64)>,
+}
+
+impl ShowLinks {
+    /// A show page with no query, at its plain path.
+    fn plain(path: &str, id: i64) -> Self {
+        Self {
+            path: path.to_string(),
+            id: id.to_string(),
+            pages: Vec::new(),
+        }
+    }
+
+    /// The links of `/admin/<resource>/<segment>`, with the query's `<field>[page]` keys for the
+    /// `fields` listed: a plain page number each, at most once. `None` for any other key or value.
+    fn read(
+        resource: &str,
+        segment: &str,
+        query: &[(String, String)],
+        fields: &[&str],
+    ) -> Option<Self> {
+        let mut pages: Vec<(String, u64)> = Vec::new();
+        for (key, value) in query {
+            let field = key.strip_suffix("[page]")?;
+            let plain = !value.is_empty()
+                && value.len() <= 6
+                && value.bytes().all(|b| b.is_ascii_digit())
+                && !value.starts_with('0');
+            if !plain || !fields.contains(&field) || pages.iter().any(|(f, _)| f == field) {
+                return None;
+            }
+            pages.push((field.to_string(), value.parse().ok()?));
+        }
+        Some(Self {
+            path: format!("/admin/{resource}/{segment}"),
+            id: segment.to_string(),
+            pages,
+        })
+    }
+
+    /// The page asked for `field`'s table (1 when none).
+    fn page(&self, field: &str) -> u64 {
+        self.pages
+            .iter()
+            .find(|(f, _)| f == field)
+            .map_or(1, |(_, page)| *page)
+    }
+
+    /// The other tables' page params, as the query gave them.
+    fn other_pages(&self, field: &str) -> Vec<(String, String)> {
+        self.pages
+            .iter()
+            .filter(|(f, _)| f != field)
+            .map(|(f, page)| (format!("{f}[page]"), page.to_string()))
+            .collect()
+    }
+}
+
 /// The query as `parse_nested_query` reads it, for the keys Rust takes: `(name, value)` pairs,
 /// decoded. `None` when Rails might read it otherwise (a bad `%`, not UTF-8, `;`).
 fn parse_query(query: Option<&str>) -> Option<Vec<(String, String)>> {
@@ -631,32 +774,52 @@ fn parse_query(query: Option<&str>) -> Option<Vec<(String, String)>> {
 }
 
 /// An index page's params: `_page`, `<resource>[order]` and `<resource>[direction]`, each at most
-/// once, kept as given for the links that carry them on.
+/// once, kept as given for the links that carry them on. With no Rails behind the front door
+/// (`SEERA_ORIGINAL=none`) also `per_page`, the users' `search`, a `_page` that is not a plain
+/// number (kaminari's `to_i`) and an order by a column the table does not list.
 struct IndexParams {
     page: u64,
+    /// `records_per_page`.
+    per_page: u64,
     /// The params as given, for kaminari's links (all of them) and the order links (`_page`).
     page_param: Option<String>,
     order_param: Option<String>,
     direction_param: Option<String>,
+    per_page_param: Option<String>,
+    search_param: Option<String>,
     order: Order,
 }
 
 impl IndexParams {
     fn read(pairs: &[(String, String)], dashboard: &Dashboard) -> Option<Self> {
+        Self::read_as(pairs, dashboard, super::not_found::no_original())
+    }
+
+    /// `read`; `more` takes the keys only Rust with no Rails takes.
+    fn read_as(pairs: &[(String, String)], dashboard: &Dashboard, more: bool) -> Option<Self> {
         let order_key = format!("{}[order]", dashboard.resource);
         let direction_key = format!("{}[direction]", dashboard.resource);
         let (mut page_param, mut order_param, mut direction_param) = (None, None, None);
+        let (mut per_page_param, mut search_param) = (None, None);
         for (key, value) in pairs {
             let slot = if key == "_page" {
-                let plain = !value.is_empty()
-                    && value.len() <= 6
-                    && value.bytes().all(|b| b.is_ascii_digit())
-                    && !value.starts_with('0');
-                plain.then_some(&mut page_param)?
+                (plain_number(value) || (more && kaminari_page(value).is_some()))
+                    .then_some(&mut page_param)?
             } else if *key == order_key {
-                dashboard.sortable(value).then_some(&mut order_param)?
+                (dashboard.sortable(value) || (more && column_name(value)))
+                    .then_some(&mut order_param)?
             } else if *key == direction_key {
                 (value == "asc" || value == "desc").then_some(&mut direction_param)?
+            } else if more && key == "per_page" {
+                plain_number(value).then_some(&mut per_page_param)?
+            } else if more && key == "search" {
+                // Ruby's `strip` and `split` take ASCII whitespace and NUL; Rust reads no other.
+                let odd = value
+                    .chars()
+                    .any(|c| matches!(c, '\0' | '\x0b') || (c.is_whitespace() && !c.is_ascii()));
+                (!odd)
+                    .then(|| dashboard.search_columns().map(|_| &mut search_param))
+                    .flatten()?
             } else {
                 return None;
             };
@@ -666,7 +829,10 @@ impl IndexParams {
             *slot = Some(value.clone());
         }
         Some(Self {
-            page: page_param.as_deref().map_or(Some(1), |p| p.parse().ok())?,
+            page: page_param.as_deref().map_or(Some(1), kaminari_page)?,
+            per_page: per_page_param
+                .as_deref()
+                .map_or(Some(PER_PAGE), |p| p.parse().ok())?,
             order: Order {
                 attribute: order_param.clone(),
                 descending: direction_param.as_deref() == Some("desc"),
@@ -674,6 +840,8 @@ impl IndexParams {
             page_param,
             order_param,
             direction_param,
+            per_page_param,
+            search_param,
         })
     }
 
@@ -688,6 +856,62 @@ impl IndexParams {
         }
         pairs
     }
+
+    /// `per_page` and `search` as given, for the links that carry them on.
+    fn kept_pairs(&self, search: bool) -> Vec<(String, String)> {
+        let mut pairs = Vec::new();
+        if let Some(per_page) = &self.per_page_param {
+            pairs.push(("per_page".to_string(), per_page.clone()));
+        }
+        if let Some(term) = self.search_param.as_ref().filter(|_| search) {
+            pairs.push(("search".to_string(), term.clone()));
+        }
+        pairs
+    }
+
+    /// `Search::Query#terms`: the words of `params[:search]`, one space apart (`""` for none).
+    fn search_terms(&self) -> String {
+        self.search_param.as_deref().map_or(String::new(), |term| {
+            term.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
+        })
+    }
+}
+
+/// Digits with no leading zero, at most six.
+fn plain_number(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 6
+        && value.bytes().all(|b| b.is_ascii_digit())
+        && !value.starts_with('0')
+}
+
+/// The page kaminari's `page(num)` shows: `num.to_i`, below 1 the first. `None` for what Rust
+/// does not read as `to_i` does (a sign, whitespace, `_` after the digits, more than six digits).
+fn kaminari_page(value: &str) -> Option<u64> {
+    let digits = value.bytes().take_while(u8::is_ascii_digit).count();
+    let rest = &value[digits..];
+    if value.starts_with(char::is_whitespace)
+        || value.starts_with(['+', '-'])
+        || rest.starts_with('_')
+    {
+        return None;
+    }
+    let digits = value[..digits].trim_start_matches('0');
+    if digits.len() > 6 {
+        return None;
+    }
+    Some(digits.parse::<u64>().unwrap_or(0).max(1))
+}
+
+/// A name that can be a column (`Order#apply` orders by a column of the table it is not listed
+/// for; `index` checks that it is one).
+fn column_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 63
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        && !value.starts_with(|c: char| c.is_ascii_digit())
 }
 
 /// How a column is read from its row.
@@ -730,20 +954,47 @@ impl Dashboard {
         self.columns.iter().any(|c| c.name == name)
     }
 
+    /// `search_attributes`: the dashboard's searchable fields (`Field::String`, in
+    /// `ATTRIBUTE_TYPES` order). Only the users' are here: Rails searches the others.
+    fn search_columns(&self) -> Option<&'static [&'static str]> {
+        match self.table {
+            "users" => Some(&[
+                "email",
+                "encrypted_password",
+                "name",
+                "reset_password_token",
+            ]),
+            _ => None,
+        }
+    }
+
+    /// `Search#search_results`' `WHERE` for `terms` (none when blank), `$1` the pattern.
+    fn search_sql(&self, terms: &str) -> String {
+        let Some(columns) = self.search_columns().filter(|_| !terms.is_empty()) else {
+            return String::new();
+        };
+        let t = self.table;
+        let tests: Vec<String> = columns
+            .iter()
+            .map(|c| format!("LOWER(CAST(\"{t}\".\"{c}\" AS CHAR(256))) LIKE $1"))
+            .collect();
+        format!(" WHERE ({})", tests.join(" OR "))
+    }
+
     fn order_sql(&self, order: &Order) -> String {
         let Some(name) = order.attribute.as_deref() else {
             return String::new();
         };
-        let (index, _) = self
+        // A column the table does not list orders as itself (`IndexParams` checked its name).
+        let source = self
             .columns
             .iter()
-            .enumerate()
-            .find(|(_, c)| c.name == name)
-            .expect("a sortable column");
-        let column = match self.sources[index] {
-            Source::Count => return String::new(),
-            Source::User => "user_id",
-            Source::Resume => "resume_id",
+            .position(|c| c.name == name)
+            .map(|index| self.sources[index]);
+        let column = match source {
+            Some(Source::Count) => return String::new(),
+            Some(Source::User) => "user_id",
+            Some(Source::Resume) => "resume_id",
             _ => name,
         };
         let direction = if order.descending { "DESC" } else { "ASC" };
@@ -1002,6 +1253,53 @@ impl Admin {
         }
     }
 
+    /// `rows` with text binds.
+    async fn text_rows(&self, sql: &str, binds: &[&str]) -> Option<Vec<TextRow>> {
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()));
+        for bind in binds {
+            query = query.bind(*bind);
+        }
+        let rows = query
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(|e| eprintln!("front door: admin: {e}"))
+            .ok()?;
+        rows.iter()
+            .map(|row| {
+                (0..row.len())
+                    .map(|i| row.try_get::<Option<String>, _>(i).ok())
+                    .collect::<Option<TextRow>>()
+            })
+            .collect()
+    }
+
+    /// `scalar` with text binds.
+    async fn text_scalar(&self, sql: &str, binds: &[&str]) -> Option<i64> {
+        let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.to_string()));
+        for bind in binds {
+            query = query.bind(*bind);
+        }
+        query
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(|e| eprintln!("front door: admin: {e}"))
+            .ok()
+    }
+
+    /// Whether `table` has the column `name` (`columns_hash`).
+    async fn has_column(&self, table: &str, name: &str) -> Option<bool> {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.columns \
+             WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2)",
+        )
+        .bind(table)
+        .bind(name)
+        .fetch_one(self.db.pool())
+        .await
+        .map_err(|e| eprintln!("front door: admin: {e}"))
+        .ok()
+    }
+
     /// `COUNT(*)` of `user_id`s in `table` for each user, in one grouped query.
     async fn counts(&self, table: &str, ids: &[i64]) -> Option<HashMap<i64, i64>> {
         let sql = format!(
@@ -1133,25 +1431,43 @@ impl Admin {
         params: &IndexParams,
     ) -> Option<String> {
         let t = dashboard.table;
-        let offset = (params.page - 1) * PER_PAGE;
+        if let Some(name) = params.order.attribute.as_deref()
+            && !dashboard.sortable(name)
+            && !self.has_column(t, name).await?
+        {
+            // Not a column: an association (ordered by its count) or nothing. Rails answers.
+            return None;
+        }
+        let per_page = params.per_page;
+        let offset = (params.page - 1) * per_page;
+        let terms = params.search_terms();
+        let filter = dashboard.search_sql(&terms);
+        let pattern = format!("%{}%", terms.to_lowercase());
+        let binds: Vec<&str> = if filter.is_empty() {
+            Vec::new()
+        } else {
+            vec![pattern.as_str()]
+        };
         let sql = format!(
-            "SELECT {} FROM \"{t}\"{} LIMIT {PER_PAGE} OFFSET {offset}",
+            "SELECT {} FROM \"{t}\"{filter}{} LIMIT {per_page} OFFSET {offset}",
             dashboard.select(),
             dashboard.order_sql(&params.order)
         );
-        let rows = self.rows(&sql, &[]).await?;
+        let rows = self.text_rows(&sql, &binds).await?;
         let rows = self.table_rows(dashboard, rows).await?;
         let total = self
-            .scalar(&format!("SELECT COUNT(*) FROM \"{t}\""), &[])
+            .text_scalar(&format!("SELECT COUNT(*) FROM \"{t}\"{filter}"), &binds)
             .await?;
-        let total_pages = u64::try_from(total).ok()?.div_ceil(PER_PAGE);
+        let total_pages = u64::try_from(total).ok()?.div_ceil(per_page);
         let resource = dashboard.resource;
-        // `sanitized_order_params`: `_page` and the table's params, which the link replaces.
-        let link_params: Vec<(String, String)> = params
+        // `sanitized_order_params`: `search`, `_page`, `per_page` and the table's params, which
+        // the link replaces.
+        let mut link_params: Vec<(String, String)> = params
             .page_param
             .iter()
             .map(|page| ("_page".to_string(), page.clone()))
             .collect();
+        link_params.extend(params.kept_pairs(true));
         let table = Table {
             resource,
             field_name: resource,
@@ -1164,8 +1480,11 @@ impl Admin {
         }
         .render(&|path| visit.form_token(path, "delete"))?;
         let order_pairs = params.order_pairs(resource);
+        // kaminari's links: every param, `_page` set (dropped for the first page).
+        let mut page_pairs = order_pairs.clone();
+        page_pairs.extend(params.kept_pairs(true));
         let pagination = page::paginate(params.page, total_pages, &|n| {
-            let mut pairs = order_pairs.clone();
+            let mut pairs = page_pairs.clone();
             if n > 1 {
                 pairs.push(("_page".into(), n.to_string()));
             }
@@ -1176,39 +1495,57 @@ impl Admin {
         } else {
             pagination
         };
+        // `clear_search_params`: `per_page` and the table's order.
+        let mut clear_pairs = order_pairs.clone();
+        clear_pairs.extend(params.kept_pairs(false));
         let header = page::index_header(
             dashboard.plural,
             &dashboard.resource.replace('_', " "),
             &format!("{}/new", dashboard.path),
-            &page::url(dashboard.index_path, &order_pairs),
+            &page::url(dashboard.index_path, &clear_pairs),
+            params.search_param.as_deref().map_or("", |term| {
+                term.trim_matches(|c: char| c.is_ascii_whitespace())
+            }),
         );
         Some(page::index_main(&header, &table, &pagination))
     }
 
-    /// A `Field::HasMany` on `owner`'s show page: its first page (5 rows, no order) from `from`
-    /// (the association's `FROM ... WHERE`, `$1` the owner's id), with kaminari's links past 5.
+    /// A `Field::HasMany` on `owner`'s show page: its page (5 rows, no order; the first unless
+    /// `links` names another) from `from` (the association's `FROM ... WHERE`, `$1` the owner's
+    /// id), with kaminari's links past 5. `None` for a page past the last (Rails answers).
     async fn has_many(
         &self,
         visit: &Visit,
-        owner_path: &str,
+        links: &ShowLinks,
         owner_id: i64,
         field: &str,
         dashboard: &Dashboard,
         from: &str,
     ) -> Option<String> {
+        let owner_path = links.path.as_str();
+        let current = links.page(field);
         let total = self
             .scalar(&format!("SELECT COUNT(*) {from}"), &[owner_id])
             .await?;
+        let total = u64::try_from(total).ok()?;
+        let total_pages = total.div_ceil(HAS_MANY_LIMIT);
+        if current > total_pages.max(1) {
+            return None;
+        }
         if total == 0 {
             return Some(page::has_many_show(None, None));
         }
         let sql = format!(
-            "SELECT {} {from} LIMIT {HAS_MANY_LIMIT} OFFSET 0",
-            dashboard.select()
+            "SELECT {} {from} LIMIT {HAS_MANY_LIMIT} OFFSET {}",
+            dashboard.select(),
+            (current - 1) * HAS_MANY_LIMIT
         );
         let rows = self.rows(&sql, &[owner_id]).await?;
         let rows = self.table_rows(dashboard, rows).await?;
-        let link_params = vec![("id".to_string(), owner_id.to_string())];
+        // The order links keep the other tables' params and `id`, and replace this table's.
+        let others = links.other_pages(field);
+        let mut link_params = others.clone();
+        link_params.push(("id".to_string(), links.id.clone()));
         let order = Order::default();
         let table = Table {
             resource: dashboard.resource,
@@ -1221,19 +1558,28 @@ impl Admin {
             rows: &rows,
         }
         .render(&|path| visit.form_token(path, "delete"))?;
-        let total = u64::try_from(total).ok()?;
         let pagination = (total > HAS_MANY_LIMIT).then(|| {
-            page::paginate(1, total.div_ceil(HAS_MANY_LIMIT), &|n| {
-                // kaminari sets `<field>[page]` to nil for page 1, which `to_query` keeps.
-                let value = if n > 1 { n.to_string() } else { String::new() };
-                page::url(owner_path, &[(format!("{field}[page]"), value)])
+            page::paginate(current, total_pages, &|n| {
+                // kaminari merges `<field>[page]` into the params, nil for page 1, which
+                // `to_query` writes as the key alone.
+                let mut pairs: Vec<(String, Option<String>)> = others
+                    .iter()
+                    .map(|(key, value)| (key.clone(), Some(value.clone())))
+                    .collect();
+                pairs.push((format!("{field}[page]"), (n > 1).then(|| n.to_string())));
+                page::url_with_nil(owner_path, &pairs)
             })
         });
         Some(page::has_many_show(Some(&table), pagination.as_deref()))
     }
 
     /// `/admin/users/:id`.
-    async fn user_show(&self, visit: &Visit, id: i64) -> Result<Option<String>, NotFound> {
+    async fn user_show(
+        &self,
+        visit: &Visit,
+        id: i64,
+        links: &ShowLinks,
+    ) -> Result<Option<String>, NotFound> {
         let sql = format!(
             "SELECT \"users\".\"name\"::text, \"users\".\"email\"::text, \
              to_char(\"users\".\"created_at\", {TIME_FORMAT}), to_char(\"users\".\"updated_at\", {TIME_FORMAT}) \
@@ -1245,10 +1591,16 @@ impl Admin {
         let Some(row) = rows.into_iter().next() else {
             return Err(NotFound);
         };
-        Ok(self.user_show_page(visit, id, row).await)
+        Ok(self.user_show_page(visit, id, links, row).await)
     }
 
-    async fn user_show_page(&self, visit: &Visit, id: i64, row: TextRow) -> Option<String> {
+    async fn user_show_page(
+        &self,
+        visit: &Visit,
+        id: i64,
+        links: &ShowLinks,
+        row: TextRow,
+    ) -> Option<String> {
         let path = format!("/admin/users/{id}");
         let mut row = row.into_iter();
         let (name, email, created_at, updated_at) =
@@ -1307,7 +1659,7 @@ impl Admin {
         ];
         for (field, label, dashboard, from) in &associations {
             let shown = self
-                .has_many(visit, &path, id, field, dashboard, from)
+                .has_many(visit, links, id, field, dashboard, from)
                 .await?;
             let column = Column {
                 name: field,
@@ -1452,7 +1804,14 @@ impl Admin {
                 )),
                 Attr::Many(field, label, dashboard) => {
                     let shown = self
-                        .has_many(visit, &path, id, field, dashboard, &own(dashboard.table))
+                        .has_many(
+                            visit,
+                            &ShowLinks::plain(&path, id),
+                            id,
+                            field,
+                            dashboard,
+                            &own(dashboard.table),
+                        )
                         .await?;
                     let column = Column {
                         name: field,
@@ -1618,6 +1977,24 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_name_without_a_colon_with_no_rails() {
+        crate::units::not_found::without_original_on_this_thread();
+        assert_eq!(auth(&basic("rust-admin")), Auth::Denied);
+        let empty = Credentials::from_env(|name| match name {
+            "ADMIN_USERNAME" => Some("rust-admin".into()),
+            "ADMIN_PASSWORD" => Some(String::new()),
+            _ => None,
+        })
+        .expect("credentials");
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_str(&basic("rust-admin")).expect("a value"),
+        );
+        assert_eq!(authorize(&empty, &headers), Auth::Granted);
+    }
+
+    #[test]
     fn routes_plain_ids_only() {
         let (users, resumes) = (&crud::USERS, &crud::RESUMES);
         assert_eq!(route("/admin"), Some(Route::Index(users)));
@@ -1668,6 +2045,101 @@ mod tests {
             }),
             " ORDER BY \"resumes\".\"user_id\" ASC"
         );
+    }
+
+    #[test]
+    fn reads_more_index_params_with_no_rails() {
+        let read = |query: &str| {
+            IndexParams::read_as(&parse_query(Some(query)).expect("a query"), &USERS, true)
+        };
+        let params = read("_page=two&per_page=5&search=+Rust++CV+").expect("params");
+        assert_eq!((params.page, params.per_page), (1, 5));
+        assert_eq!(params.search_terms(), "Rust CV");
+        assert_eq!(
+            params.kept_pairs(true),
+            [
+                ("per_page".to_string(), "5".to_string()),
+                ("search".to_string(), " Rust  CV ".to_string())
+            ]
+        );
+        assert_eq!(params.kept_pairs(false).len(), 1);
+        assert_eq!(read("_page=3x").expect("params").page, 3);
+        assert_eq!(read("_page=0").expect("params").page, 1);
+        assert!(read("_page=-1").is_none());
+        assert!(read("_page=1_0").is_none());
+        assert!(read("per_page=0").is_none());
+        assert!(read("search=a&search=b").is_none());
+        let order = read("user%5Border%5D=created_at").expect("params");
+        assert_eq!(
+            USERS.order_sql(&order.order),
+            " ORDER BY \"users\".\"created_at\" ASC"
+        );
+        assert!(read("user%5Border%5D=Created").is_none());
+        assert!(
+            IndexParams::read_as(&parse_query(Some("search=x")).expect("q"), &RESUMES, true)
+                .is_none()
+        );
+        // Rails behind the front door reads these itself.
+        let rails = |query: &str| {
+            IndexParams::read_as(&parse_query(Some(query)).expect("a query"), &USERS, false)
+        };
+        assert!(rails("_page=two").is_none());
+        assert!(rails("per_page=5").is_none());
+        assert!(rails("search=rust").is_none());
+        assert!(rails("user%5Border%5D=created_at").is_none());
+        assert_eq!(
+            USERS.search_sql("rust"),
+            " WHERE (LOWER(CAST(\"users\".\"email\" AS CHAR(256))) LIKE $1 OR \
+             LOWER(CAST(\"users\".\"encrypted_password\" AS CHAR(256))) LIKE $1 OR \
+             LOWER(CAST(\"users\".\"name\" AS CHAR(256))) LIKE $1 OR \
+             LOWER(CAST(\"users\".\"reset_password_token\" AS CHAR(256))) LIKE $1)"
+        );
+        assert_eq!(USERS.search_sql(""), "");
+    }
+
+    #[test]
+    fn reads_a_user_page_as_given_with_no_rails() {
+        crate::units::not_found::without_original_on_this_thread();
+        let users = &crud::USERS;
+        assert_eq!(
+            route("/admin/users/3000000001abc"),
+            Some(Route::Show(users, 3_000_000_001))
+        );
+        assert_eq!(route("/admin/languages/12abc"), None);
+        let query = parse_query(Some("cv_generations%5Bpage%5D=2")).expect("a query");
+        let links = ShowLinks::read("users", "12abc", &query, &USER_HAS_MANY).expect("links");
+        assert_eq!(
+            (links.path.as_str(), links.id.as_str()),
+            ("/admin/users/12abc", "12abc")
+        );
+        assert_eq!(
+            (links.page("cv_generations"), links.page("resumes")),
+            (2, 1)
+        );
+        assert_eq!(
+            links.other_pages("resumes"),
+            [("cv_generations[page]".to_string(), "2".to_string())]
+        );
+        assert!(links.other_pages("cv_generations").is_empty());
+        for bad in ["educations%5Bpage%5D=2", "skills%5Bpage%5D=0", "x=1"] {
+            let query = parse_query(Some(bad)).expect("a query");
+            assert!(ShowLinks::read("users", "1", &query, &USER_HAS_MANY).is_none());
+        }
+        assert_eq!(
+            page::url_with_nil(
+                "/admin/users/1",
+                &[
+                    ("skills[page]".into(), Some("2".into())),
+                    ("cv_generations[page]".into(), None)
+                ]
+            ),
+            "/admin/users/1?cv_generations%5Bpage%5D&skills%5Bpage%5D=2"
+        );
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+        assert!(json_accept(&headers));
+        headers.insert(header::ACCEPT, HeaderValue::from_static("*/*"));
+        assert!(!json_accept(&headers));
     }
 
     #[test]

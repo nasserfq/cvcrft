@@ -171,6 +171,11 @@ impl Door {
         crate::units::not_found::serve(Some(Arc::new(self.not_found.clone())), req).await
     }
 
+    /// The templates, keys and headers the door answers with.
+    pub fn site(&self) -> &Site {
+        &self.site
+    }
+
     /// `Billing::SIGNUP_BONUS`, when the ledger loaded.
     pub fn signup_bonus(&self) -> Option<i32> {
         self.ledger.as_ref().map(|ledger| ledger.signup_bonus)
@@ -312,6 +317,39 @@ impl Door {
     /// else Devise's remember-me cookie, with the locale settled (and saved on the user when it
     /// changed) and the flags read. `Err` is the 500 page (the database did not answer).
     pub async fn sign_in(&self, lenient: &mut Lenient) -> Result<Option<Viewer>, Response> {
+        let Some(user) = self.current_user(lenient).await? else {
+            return Ok(None);
+        };
+        let visit = &lenient.visit;
+        let billing = self.billing.on_for(&user.email);
+        let credit_balance = if billing {
+            let Some(ledger) = &self.ledger else {
+                return Err(self.fail(visit, "billing is on but the ledger did not load"));
+            };
+            ledger
+                .header_balance(user.id)
+                .await
+                .map_err(|why| self.fail(visit, &format!("the credit balance: {why}")))?
+                .map(|balance| billing::delimit(i64::from(balance)))
+        } else {
+            None
+        };
+        Ok(Some(Viewer {
+            coach: self.coach.on_for(&user.email),
+            jobs: self.jobs.on_for(&user.email),
+            billing,
+            credit_balance,
+            email: user.email,
+        }))
+    }
+
+    /// `switch_locale`'s `current_user` alone, for an answer that prints no header (the sitemap):
+    /// the session's user, else Devise's remember-me cookie, with the locale settled (and saved on
+    /// the user when it changed). `Err` is the 500 page (the database did not answer).
+    pub async fn current_user(
+        &self,
+        lenient: &mut Lenient,
+    ) -> Result<Option<rails_session::SessionUser>, Response> {
         let visit = &mut lenient.visit;
         let mut found = None;
         if let Some(user) = lenient.user.take() {
@@ -357,26 +395,7 @@ impl Door {
             true,
             visit.now,
         );
-        let billing = self.billing.on_for(&user.email);
-        let credit_balance = if billing {
-            let Some(ledger) = &self.ledger else {
-                return Err(self.fail(visit, "billing is on but the ledger did not load"));
-            };
-            ledger
-                .header_balance(user.id)
-                .await
-                .map_err(|why| self.fail(visit, &format!("the credit balance: {why}")))?
-                .map(|balance| billing::delimit(i64::from(balance)))
-        } else {
-            None
-        };
-        Ok(Some(Viewer {
-            coach: self.coach.on_for(&user.email),
-            jobs: self.jobs.on_for(&user.email),
-            billing,
-            credit_balance,
-            email: user.email,
-        }))
+        Ok(Some(user))
     }
 
     /// Devise's Rememberable strategy for `raw`: the user it signs in, or `None` (the cookie

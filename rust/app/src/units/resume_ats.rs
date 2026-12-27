@@ -14,8 +14,8 @@
 //! `updated_at`; a résumé that does not validate is not written, and the action still says it
 //! worked, as Rails' does. Then the redirect to the résumé with the flash.
 //!
-//! Rails keeps: a résumé that is not the user's (404), JSON requests, and what `units::writes`
-//! leaves to it.
+//! Rails keeps: a résumé that is not the user's (404; without Rails, public/404.html), JSON
+//! requests, and what `units::writes` leaves to it.
 
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -28,6 +28,8 @@ use sqlx::PgPool;
 
 use super::html::{Format, Site};
 use super::json_api::plain_id;
+use super::not_found::no_original;
+use super::resumes;
 use super::writes::{self, Csrf, Write};
 use crate::effects::pg::timestamp;
 use crate::original::{self, Original};
@@ -106,11 +108,16 @@ impl ResumeAts {
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
         write.visit.sign_in_as(user.id, &user.locale).await?;
-        let resume = self
+        let found = self
             .read(user.id, id)
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
-            .ok()??;
+            .ok()?;
+        let resume = match found {
+            Some(resume) => resume?,
+            None if no_original() => return resumes::record_not_found(&write.visit),
+            None => return None,
+        };
         let Write {
             mut visit,
             base_url,
@@ -146,18 +153,21 @@ impl ResumeAts {
         visit.redirect(&self.site, &format!("{base_url}/resumes/{id}"))
     }
 
-    /// The résumé and its sections as the service reads them. `Ok(None)` sends the request to
-    /// Rails: not the user's, or values Rust does not read as Ruby does.
-    async fn read(&self, user_id: i64, id: i64) -> Result<Option<Resume>, sqlx::Error> {
+    /// The résumé and its sections as the service reads them: `Ok(None)` when it is not the
+    /// user's; `Ok(Some(None))` sends the request to Rails (values Rust does not read as Ruby
+    /// does).
+    async fn read(&self, user_id: i64, id: i64) -> Result<Option<Option<Resume>>, sqlx::Error> {
         let pool = self.db.pool();
         let row: Option<String> = sqlx::query_scalar(RESUME_SQL)
             .bind(user_id)
             .bind(id)
             .fetch_optional(pool)
             .await?;
-        let Some(Ok(Json::Object(row))) = row.map(|text| serde_json::from_str::<Json>(&text))
-        else {
+        let Some(row) = row else {
             return Ok(None);
+        };
+        let Ok(Json::Object(row)) = serde_json::from_str::<Json>(&row) else {
+            return Ok(Some(None));
         };
         // The same statements Rails sends (no ORDER BY), so the rows come in its order.
         let experiences: Vec<(Option<String>, Option<String>)> = sqlx::query_as(
@@ -174,7 +184,7 @@ impl ResumeAts {
         .bind(id)
         .fetch_all(pool)
         .await?;
-        Ok(Resume::read(row, experiences, skills))
+        Ok(Some(Resume::read(row, experiences, skills)))
     }
 
     /// `@resume.update(...)`: the validations, then the changed columns and `updated_at`.

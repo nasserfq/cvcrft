@@ -107,18 +107,6 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", robots::SWITCH),
         }
     }
-    if on(sitemap::SWITCH) {
-        match Rails::from_env().and_then(|rails| sitemap::Sitemap::load(root, rails)) {
-            Ok(sitemap) => {
-                let sitemap = Arc::new(sitemap);
-                router = router.route(
-                    sitemap::PATH,
-                    any(move |state, req| sitemap::serve(sitemap.clone(), state, req)),
-                );
-            }
-            Err(why) => eprintln!("front door: {} off: {why}", sitemap::SWITCH),
-        }
-    }
     // The HTML page units share one `Site` (templates, locales, keys), loaded once.
     let mut site: Option<Result<Arc<Site>, String>> = None;
     let mut site = move || {
@@ -150,6 +138,18 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     } else {
         None
     };
+    if on(sitemap::SWITCH) {
+        match Rails::from_env().and_then(|rails| sitemap::Sitemap::load(root, rails)) {
+            Ok(sitemap) => {
+                let sitemap = Arc::new(sitemap.with_door(door.clone()));
+                router = router.route(
+                    sitemap::PATH,
+                    any(move |state, req| sitemap::serve(sitemap.clone(), state, req)),
+                );
+            }
+            Err(why) => eprintln!("front door: {} off: {why}", sitemap::SWITCH),
+        }
+    }
     if on(pages::SWITCH) {
         match site().and_then(pages::Pages::load) {
             Ok(pages) => {
@@ -260,7 +260,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         });
         match loaded {
             Ok(unit) => {
-                let unit = Arc::new(unit);
+                let unit = Arc::new(unit.with_door(door.clone()));
                 router = router.route(
                     test_login::PATH,
                     any(move |state, req| test_login::serve(unit.clone(), state, req)),
@@ -361,7 +361,12 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         match site().and_then(|site| resumes::Resumes::load(root, site, db.clone())) {
             Ok(resumes) => {
                 let resumes = Arc::new(resumes);
-                for path in resumes::PATHS {
+                let json_paths: &[&str] = if not_found::no_original() {
+                    &resumes::JSON_PATHS
+                } else {
+                    &[]
+                };
+                for path in resumes::PATHS.iter().chain(json_paths).copied() {
                     let resumes = resumes.clone();
                     router = router.route(
                         path,
@@ -378,6 +383,8 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     if let Err(why) = &ledger {
         eprintln!("front door: billing off: {why}");
     }
+    // The builder's page, which `update` renders again for a form it refuses (no Rails).
+    let mut edit_page = None;
     if on(resume_edit::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
         let ledger = ledger.clone().ok();
@@ -386,6 +393,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         {
             Ok(edit) => {
                 let edit = Arc::new(edit);
+                edit_page = Some(edit.clone());
                 router = router.route(
                     resume_edit::PATH,
                     any(move |state, req| resume_edit::serve(edit.clone(), state, req)),
@@ -419,11 +427,10 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     if on(resume_update::SWITCH) {
         match site() {
             Ok(site) => {
-                resume_update = Some(Arc::new(resume_update::ResumeUpdate::load(
-                    site,
-                    db.clone(),
-                    writer.clone(),
-                )))
+                resume_update = Some(Arc::new(
+                    resume_update::ResumeUpdate::load(site, db.clone(), writer.clone())
+                        .with_edit_page(edit_page.clone()),
+                ))
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_update::SWITCH),
         }
@@ -572,11 +579,16 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     if on(linkedin_writes::SWITCH) {
         match site() {
             Ok(site) => {
-                linkedin = Some(Arc::new(linkedin_writes::LinkedinWrites::new(
+                match linkedin_writes::LinkedinWrites::new(
                     site,
                     db.clone(),
                     crate::effects::pg::Databases::from_env(),
-                )));
+                )
+                .with_pages(root)
+                {
+                    Ok(loaded) => linkedin = Some(Arc::new(loaded)),
+                    Err(why) => eprintln!("front door: {} off: {why}", linkedin_writes::SWITCH),
+                }
             }
             Err(why) => eprintln!("front door: {} off: {why}", linkedin_writes::SWITCH),
         }
@@ -646,6 +658,20 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     }
     let generation_writes = ai_writes.clone();
     let generate = ai_writes.clone().zip(templates);
+    if let Some(tools) = &tools
+        && not_found::no_original()
+    {
+        // `index` as JSON; other methods get the 404 the router's fallback gives.
+        let (tools, pages) = (
+            tools.clone(),
+            html::NotFoundPages::load(root).ok().map(Arc::new),
+        );
+        router = router.route(
+            "/cv_generations.json",
+            axum::routing::get(move |state, req| ai_tools::serve(tools, state, req))
+                .fallback(move |req| not_found::serve(pages.clone(), req)),
+        );
+    }
     if let Some(tools) = &tools {
         for path in ai_tools::PATHS {
             if generate.is_some() && path == "/cv_generations/{id}/{action}" {
@@ -707,20 +733,20 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", coach::SWITCH),
         }
     }
-    // Seera Apply's writes: `/my-jobs/setup` is the setup page too, so GET and HEAD go to the page.
-    let mut apply: Option<Arc<ai_writes::apply::ApplyWrites>> = None;
-    if let Some(writes) = ai_writes.clone().filter(|_| apply_writes_on) {
-        match ai_writes::apply::ApplyWrites::load(root, writes, |name| std::env::var(name).ok()) {
-            Ok(loaded) => apply = Some(Arc::new(loaded)),
-            Err(why) => eprintln!("front door: {} off: {why}", ai_writes::apply::SWITCH),
-        }
-    }
     let mut jobs_unit: Option<Arc<my_jobs::MyJobs>> = None;
     if on(my_jobs::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
         match site().and_then(|site| my_jobs::MyJobs::load(root, site, db.clone(), &vars)) {
             Ok(jobs) => jobs_unit = Some(Arc::new(jobs)),
             Err(why) => eprintln!("front door: {} off: {why}", my_jobs::SWITCH),
+        }
+    }
+    // Seera Apply's writes: `/my-jobs/setup` is the setup page too, so GET and HEAD go to the page.
+    let mut apply: Option<Arc<ai_writes::apply::ApplyWrites>> = None;
+    if let Some(writes) = ai_writes.clone().filter(|_| apply_writes_on) {
+        match ai_writes::apply::ApplyWrites::load(root, writes, |name| std::env::var(name).ok()) {
+            Ok(loaded) => apply = Some(Arc::new(loaded.with_setup_page(jobs_unit.clone()))),
+            Err(why) => eprintln!("front door: {} off: {why}", ai_writes::apply::SWITCH),
         }
     }
     if let Some(jobs) = &jobs_unit {
@@ -860,7 +886,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         match site()
             .and_then(|site| linkedin_pages::LinkedinPages::load(root, site, db.clone(), &vars))
         {
-            Ok(pages) => linkedin_units.pages = Some(Arc::new(pages)),
+            Ok(pages) => linkedin_units.pages = Some(Arc::new(pages.with_door(door.clone()))),
             Err(why) => eprintln!("front door: {} off: {why}", linkedin_pages::SWITCH),
         }
     }

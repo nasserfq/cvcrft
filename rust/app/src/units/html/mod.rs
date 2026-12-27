@@ -1093,6 +1093,25 @@ impl Visit {
         self.respond_as(site, body, JSON, PRIVATE, None, StatusCode::OK)
     }
 
+    /// `render layout: false` of an XML template (`respond_to { |format| format.xml }`), with what
+    /// `respond_json` adds around a body.
+    pub fn respond_xml(self, site: &Site, body: String) -> Option<Response> {
+        self.respond_as(
+            site,
+            body,
+            "application/xml; charset=utf-8",
+            PRIVATE,
+            None,
+            StatusCode::OK,
+        )
+    }
+
+    /// Whether the session holds nothing (no cookie, or one that did not decrypt): the cookie
+    /// store then writes none.
+    pub fn session_empty(&self) -> bool {
+        self.session.is_empty()
+    }
+
     fn respond_as(
         self,
         site: &Site,
@@ -1416,8 +1435,13 @@ impl Visit {
     /// The cookies, the controller's headers, the request id and the runtime on an answer.
     fn finish(self, site: &Site, status: StatusCode, mut response: Response) -> Option<Response> {
         let out = response.headers_mut();
-        for cookie in &self.extra_cookies {
-            out.append(header::SET_COOKIE, HeaderValue::from_str(cookie).ok()?);
+        // Rails' cookie jar writes the cookies it sets (the locale, then the session) before the
+        // ones it deletes (the remember-me cookie): with no Rails, in that order.
+        let deletes_last = super::not_found::no_original();
+        if !deletes_last {
+            for cookie in &self.extra_cookies {
+                out.append(header::SET_COOKIE, HeaderValue::from_str(cookie).ok()?);
+            }
         }
         if let Some(cookie) = &self.set_locale {
             out.append(header::SET_COOKIE, HeaderValue::from_str(cookie).ok()?);
@@ -1425,6 +1449,11 @@ impl Visit {
         if let Some(session) = self.session_to_write().filter(|_| !self.skip_session) {
             let cookie = site.keys.session_set_cookie(&session, self.now);
             out.append(header::SET_COOKIE, HeaderValue::from_str(&cookie).ok()?);
+        }
+        if deletes_last {
+            for cookie in &self.extra_cookies {
+                out.append(header::SET_COOKIE, HeaderValue::from_str(cookie).ok()?);
+            }
         }
         site.rails.controller_headers(status, out);
         out.insert("x-request-id", self.request_id);

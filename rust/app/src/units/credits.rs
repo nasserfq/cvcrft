@@ -11,7 +11,7 @@
 //! Who Rust serves is who the résumé edit page serves (`units::resume_edit`): a readable signed-in
 //! session without a flash (the page prints `flash[:notice]` and `[:alert]`, which `complete` and
 //! `purchase` leave; with no Rails, `SEERA_ORIGINAL=none`, Rust prints them too), the user's saved locale, Coach and Seera Apply off for the user (their header
-//! links are left to Rails; with no Rails, `SEERA_ORIGINAL=none`, Rust prints them), no query but the harmless keys, HTML, browsers `allow_browser` lets
+//! links are left to Rails; with no Rails, `SEERA_ORIGINAL=none`, Rust prints them), no query (with no Rails, any plain key), HTML, browsers `allow_browser` lets
 //! through. Signed-out visits get Rails' redirect to the login page.
 
 use std::path::Path;
@@ -215,7 +215,14 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
-    let read = Visit::read_signed_in_flashed(&req, credits.site.keys(), &[]);
+    // With no Rails behind the front door any plain query key is read as Rails reads it: the
+    // action reads none.
+    let harmless: &[&str] = if super::not_found::no_original() {
+        &[html::ANY_QUERY_KEY]
+    } else {
+        &[]
+    };
+    let read = Visit::read_signed_in_flashed(&req, credits.site.keys(), harmless);
     let base_url = html::base_url(req.headers());
     if let (Some((visit, user, flash)), Some(base_url)) = (read, base_url)
         && let Some(response) = credits

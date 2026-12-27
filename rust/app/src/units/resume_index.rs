@@ -162,7 +162,7 @@ impl ResumeIndex {
         let starter = if super::not_found::no_original() {
             super::draft_dedup::call(&self.writer, user.id, SWITCH).await?;
             if new {
-                self.empty_starter(user.id).await?
+                empty_starter(&self.writer, SWITCH, user.id).await?
             } else {
                 None
             }
@@ -201,50 +201,6 @@ impl ResumeIndex {
         let page = (header, flash_alert);
         self.create(visit, user.id, user.email, page, base_url, fullpath)
             .await
-    }
-
-    /// `find_empty_starter_draft`: the most recently updated draft that is an
-    /// `empty_starter_draft?`, with its step. `None` when Rails should answer (a draft Rust cannot
-    /// read as Ruby would, or two updated at the same instant before the one found).
-    async fn empty_starter(&self, user_id: i64) -> Option<Option<(i64, i64)>> {
-        let rows = sqlx::query_as::<
-            _,
-            (
-                i64,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                bool,
-                String,
-            ),
-        >(ORDERED_DRAFTS_SQL)
-        .bind(user_id)
-        .fetch_all(&self.writer)
-        .await
-        .map_err(|why| eprintln!("front door: {SWITCH}: reading the drafts: {why}"))
-        .ok()?;
-        let mut seen: Vec<&str> = Vec::new();
-        for (id, data, summary, english, has_rows, updated) in &rows {
-            if seen.contains(&updated.as_str()) {
-                return None;
-            }
-            seen.push(updated);
-            let draft: Draft = (
-                *id,
-                data.clone(),
-                summary.clone(),
-                english.clone(),
-                *has_rows,
-            );
-            if let Some(step) = empty_starter_step(&draft)? {
-                // Another draft updated at this same instant would come first as often.
-                if rows.iter().filter(|row| &row.5 == updated).count() > 1 {
-                    return None;
-                }
-                return Some(Some((*id, step)));
-            }
-        }
-        Some(None)
     }
 
     /// `new`'s draft, and the page for it.
@@ -302,6 +258,55 @@ impl ResumeIndex {
             }
         }
     }
+}
+
+/// `find_empty_starter_draft`: the most recently updated draft that is an
+/// `empty_starter_draft?`, with its step. `None` when Rails should answer (a draft Rust cannot
+/// read as Ruby would, or two updated at the same instant before the one found). Also
+/// `save_draft`'s for `new` (`units::resume_drafts`).
+pub(super) async fn empty_starter(
+    pool: &PgPool,
+    unit: &str,
+    user_id: i64,
+) -> Option<Option<(i64, i64)>> {
+    let rows = sqlx::query_as::<
+        _,
+        (
+            i64,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            bool,
+            String,
+        ),
+    >(ORDERED_DRAFTS_SQL)
+    .bind(user_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|why| eprintln!("front door: {unit}: reading the drafts: {why}"))
+    .ok()?;
+    let mut seen: Vec<&str> = Vec::new();
+    for (id, data, summary, english, has_rows, updated) in &rows {
+        if seen.contains(&updated.as_str()) {
+            return None;
+        }
+        seen.push(updated);
+        let draft: Draft = (
+            *id,
+            data.clone(),
+            summary.clone(),
+            english.clone(),
+            *has_rows,
+        );
+        if let Some(step) = empty_starter_step(&draft)? {
+            // Another draft updated at this same instant would come first as often.
+            if rows.iter().filter(|row| &row.5 == updated).count() > 1 {
+                return None;
+            }
+            return Some(Some((*id, step)));
+        }
+    }
+    Some(None)
 }
 
 /// A draft: id, `draft_data` as stored, the two summaries, whether any section has a row.

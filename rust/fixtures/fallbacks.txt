@@ -1,40 +1,4 @@
 # Written by rust/fixtures/check-fallbacks --write from a Rails-free replay of
 # rust/app-cases/http: the cases the front door alone answers as Rails did, then each
 # request it left to Rails (count, method, route, unit, why).
-passed 136/1226
-      1 GET /admin admin declined
-     10 GET /admin/{*rest} admin declined
-      1 GET /coach coach declined
-      3 GET /coach/chats/{id} coach declined
-      1 GET /credits credits declined
-      1 GET /cv_generations ai_tools declined
-      2 GET /cv_generations/{id} ai_tools declined
-      1 GET /cv_generations/{id}/{action} ai_tools declined
-      1 GET /linkedin-import - no-unit
-      1 GET /linkedin-import/{id} - no-unit
-      2 GET /linkedin-import/{id}/{action} imports declined
-      1 GET /my-jobs/setup my_jobs declined
-      2 GET /resumes/{id}/generate_pdf resume_pdf declined
-      2 GET /sitemap.xml sitemap declined
-      2 GET /test-login test_login declined
-      4 PATCH /linkedin-import/{id} linkedin_writes declined
-      2 PATCH /resumes/{id} resume_update declined
-      5 POST /admin/{*rest} admin declined
-      1 POST /api/translate_job_descriptions ai_writes/translations declined
-      2 POST /api/translate_professional_summary ai_writes/translations declined
-      3 POST /auth/send_otp otp/send declined
-      1 POST /auth/verify_otp otp/verify declined
-      2 POST /coach/chats ai_writes/coach declined
-      2 POST /coach/chats/{id}/{action} ai_writes/coach declined
-      1 POST /cv-analysis.json ai_writes/cv_analysis declined
-      1 POST /cv-import ai_writes/cv_import declined
-      2 POST /cv_generations ai_writes/generations declined
-      1 POST /cv_generations/{id} ai_tools declined
-      3 POST /cv_generations/{id}/{action} ai_writes/generations declined
-      1 POST /linkedin-import ai_writes/linkedin_import declined
-      2 POST /my-jobs/preferences ai_writes/apply declined
-      3 POST /my-jobs/setup ai_writes/apply declined
-      1 POST /resumes/{id} resume_update declined
-      1 POST /resumes/{id}/optimize_ats resume_ats declined
-      1 POST /resumes/{id}/save_draft resume_drafts declined
-      2 POST /test-login test_login declined
+passed 1168/1226

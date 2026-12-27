@@ -11,8 +11,11 @@
 //! - `update`: `Import not completed` (422 JSON) unless completed; else
 //!   `params.require(:parsed_data).permit(...)` (`permit`), and `update` writes `parsed_data`
 //!   (`jsonb`) and `updated_at` only when the permitted hash differs from the stored one (Ruby's
-//!   `==`, which for JSON with no floats is `jsonb` equality); `{"success":true,...}`. Rails
-//!   answers what Rust would not read as it does: a missing or blank `parsed_data`, a key such as
+//!   `==`, which for JSON with no floats is `jsonb` equality); `{"success":true,...}`. Without
+//!   Rails: a missing or blank `parsed_data` is public/400.html (or PublicExceptions' JSON), a
+//!   blank `original_filename` the 422 with `errors`, a hash where a list is declared filtered
+//!   as Rails does, and a stored float compared as Ruby does. Otherwise Rails answers what Rust
+//!   would not read as it does: a missing or blank `parsed_data`, a key such as
 //!   `name(1i)` (multiparameter attributes), a hash where a list is declared, a stored value with a
 //!   float, a NUL in a string (`jsonb` refuses it), a blank `original_filename` (the validation).
 //! - `save_to_cv`: `Import not completed` (422 JSON) unless completed; under the row lock
@@ -25,16 +28,20 @@
 //! The encrypted `extracted_text` is never read or written: Rails does not write it here either
 //! (`update` saves only changed attributes).
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
+
+use axum::body::Bytes;
 
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
-use super::html::{Site, Visit};
+use super::html::{self, Format, Site, Visit};
 use super::json_api;
+use super::not_found::{self, no_original};
 use super::writes::{self, Csrf, Write};
 use crate::effects::pg::{Databases, timestamp};
 use crate::original::{self, Original};
@@ -51,6 +58,8 @@ pub struct LinkedinWrites {
     site: Arc<Site>,
     users: PgUsers,
     db: Databases,
+    /// public/400.html (`with_pages`).
+    bad_request: Option<Bytes>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +87,20 @@ struct Import {
 
 impl LinkedinWrites {
     pub fn new(site: Arc<Site>, users: PgUsers, db: Databases) -> Self {
-        Self { site, users, db }
+        Self {
+            site,
+            users,
+            db,
+            bad_request: None,
+        }
+    }
+
+    /// public/400.html under the Rails root, the answer to `ParameterMissing` without Rails.
+    pub fn with_pages(mut self, root: &Path) -> Result<Self, String> {
+        let path = root.join("public/400.html");
+        let page = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.bad_request = Some(Bytes::from(page));
+        Ok(self)
     }
 
     async fn answer(&self, mut write: Write, action: Action) -> Option<Response> {
@@ -143,14 +165,29 @@ impl LinkedinWrites {
                 StatusCode::UNPROCESSABLE_ENTITY,
             );
         }
+        let lenient = no_original();
         // `require`: present (a non-empty hash here; anything else raises in Rails).
-        let Some(Json::Object(given)) = params.get("parsed_data") else {
-            return None;
+        let given = match params.get("parsed_data") {
+            Some(Json::Object(given)) if !given.is_empty() => given,
+            // `ParameterMissing`: absent, nil, or blank.
+            value if lenient && value.is_none_or(json_blank) => {
+                return self.bad_request(visit);
+            }
+            _ => return None,
         };
-        if given.is_empty() || writes::blank(import.original_filename.as_deref()) {
+        let invalid = writes::blank(import.original_filename.as_deref());
+        if invalid && !lenient {
             return None;
         }
-        let permitted = permit_parsed_data(given)?;
+        let permitted = permit(given, &PARSED_DATA, lenient)?;
+        if invalid {
+            // The validation, before anything is written.
+            return self.json(
+                visit,
+                &json!({ "success": false, "errors": ["Original filename can't be blank"] }),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+        }
         if has_nul(&permitted) {
             return None;
         }
@@ -158,11 +195,12 @@ impl LinkedinWrites {
             None => Json::Null,
             Some(text) => serde_json::from_str::<Json>(text).ok()?,
         };
-        if has_float(&stored) {
+        let permitted = Json::Object(permitted);
+        // A float the request sends would be written as Ruby prints it.
+        if has_float(&permitted) || (has_float(&stored) && !lenient) {
             return None;
         }
-        let permitted = Json::Object(permitted);
-        if stored != permitted {
+        if !ruby_eq(&stored, &permitted)? {
             let written = sqlx::query(
                 "UPDATE \"linkedin_imports\" SET \"parsed_data\" = $1::jsonb, \"updated_at\" = \
                  $2::timestamp WHERE \"linkedin_imports\".\"id\" = $3",
@@ -245,6 +283,26 @@ impl LinkedinWrites {
         }
         visit.set_flash("notice", "Import deleted".into());
         visit.redirect(&self.site, &format!("{base_url}/linkedin-import"))
+    }
+
+    /// `ParameterMissing`: public/400.html, or PublicExceptions' JSON.
+    fn bad_request(&self, visit: Visit) -> Option<Response> {
+        Some(match visit.format {
+            Format::Json => not_found::exception(
+                StatusCode::BAD_REQUEST,
+                not_found::ExceptionFormat::Json,
+                false,
+                Some(visit.request_id()),
+                visit.started(),
+            ),
+            Format::Html | Format::Any => html::public_exception(
+                StatusCode::BAD_REQUEST,
+                self.bad_request.as_ref()?,
+                false,
+                Some(visit.request_id()),
+                visit.started(),
+            ),
+        })
     }
 
     /// `render json: body, status:` (with the ETag of a 200).
@@ -342,14 +400,21 @@ const PARSED_DATA: [(&str, Filter); 11] = [
     ("languages", Filter::Hashes(&LANGUAGE)),
 ];
 
+/// `parsed_data_params`' filters as Rust reads them with Rails behind the door.
+#[cfg(test)]
 fn permit_parsed_data(given: &Map<String, Json>) -> Option<Map<String, Json>> {
-    permit(given, &PARSED_DATA)
+    permit(given, &PARSED_DATA, false)
 }
 
 /// `permit` (actionpack 8.1, `explicit_arrays: false`) for JSON parameters. `None` where Rust
-/// would not filter as Rails does: a multiparameter key (`name(1i)`), or a hash where a list of
-/// hashes is declared (`fields_for` style, or filtered as one hash).
-fn permit(given: &Map<String, Json>, filters: &[(&str, Filter)]) -> Option<Map<String, Json>> {
+/// would not filter as Rails does: a multiparameter key (`name(1i)`), or, unless `hashes`, a hash
+/// where a list of hashes is declared (with `hashes`, as Rails filters it: its `fields_for` style
+/// entries, or the hash itself).
+fn permit(
+    given: &Map<String, Json>,
+    filters: &[(&str, Filter)],
+    hashes: bool,
+) -> Option<Map<String, Json>> {
     if given.keys().any(|key| multiparameter(key)) {
         return None;
     }
@@ -381,10 +446,34 @@ fn permit(given: &Map<String, Json>, filters: &[(&str, Filter)]) -> Option<Map<S
                     let mut kept = Vec::new();
                     for item in items {
                         if let Json::Object(fields) = item {
-                            kept.push(Json::Object(permit(fields, inner)?));
+                            kept.push(Json::Object(permit(fields, inner, hashes)?));
                         }
                     }
                     out.insert((*name).into(), Json::Array(kept));
+                }
+                Json::Object(fields) if hashes => {
+                    let nested = |(key, value): (&String, &Json)| {
+                        numeric_key(key) && matches!(value, Json::Object(_))
+                    };
+                    let kept = if fields.iter().any(nested) {
+                        // `each_nested_attribute`: the numbered hashes, each permitted.
+                        let mut kept = Map::new();
+                        for (key, value) in fields {
+                            if let Json::Object(item) = value
+                                && numeric_key(key)
+                            {
+                                kept.insert(
+                                    key.clone(),
+                                    Json::Object(permit(item, inner, hashes)?),
+                                );
+                            }
+                        }
+                        kept
+                    } else {
+                        // `permit_hash`: the hash itself.
+                        permit(fields, inner, hashes)?
+                    };
+                    out.insert((*name).into(), Json::Object(kept));
                 }
                 Json::Object(_) => return None,
                 // A scalar is not `non_scalar?`: dropped.
@@ -393,6 +482,68 @@ fn permit(given: &Map<String, Json>, filters: &[(&str, Filter)]) -> Option<Map<S
         }
     }
     Some(out)
+}
+
+/// `/\A-?\d+\z/`, a `fields_for` style key.
+fn numeric_key(key: &str) -> bool {
+    let digits = key.strip_prefix('-').unwrap_or(key);
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `blank?` for a parameter: nil, a blank string, an empty hash or list.
+fn json_blank(value: &Json) -> bool {
+    match value {
+        Json::Null => true,
+        Json::String(text) => writes::blank(Some(text)),
+        Json::Array(items) => items.is_empty(),
+        Json::Object(fields) => fields.is_empty(),
+        _ => false,
+    }
+}
+
+/// Ruby's `==` on the parsed JSON: `1 == 1.0`. `None` for an integer too large to compare with
+/// a float through `f64`.
+fn ruby_eq(a: &Json, b: &Json) -> Option<bool> {
+    Some(match (a, b) {
+        (Json::Number(x), Json::Number(y)) => match (x.as_i64(), y.as_i64()) {
+            (Some(x), Some(y)) => x == y,
+            _ if x.is_f64() || y.is_f64() => {
+                const EXACT: f64 = 9_007_199_254_740_992.0;
+                let (x, y) = (x.as_f64()?, y.as_f64()?);
+                if x.fract() == 0.0 && y.fract() == 0.0 && (x.abs() > EXACT || y.abs() > EXACT) {
+                    return None;
+                }
+                x == y
+            }
+            _ => x == y,
+        },
+        (Json::Array(x), Json::Array(y)) => {
+            if x.len() != y.len() {
+                return Some(false);
+            }
+            for (x, y) in x.iter().zip(y) {
+                if !ruby_eq(x, y)? {
+                    return Some(false);
+                }
+            }
+            true
+        }
+        (Json::Object(x), Json::Object(y)) => {
+            if x.len() != y.len() {
+                return Some(false);
+            }
+            for (key, x) in x {
+                let Some(y) = y.get(key) else {
+                    return Some(false);
+                };
+                if !ruby_eq(x, y)? {
+                    return Some(false);
+                }
+            }
+            true
+        }
+        _ => a == b,
+    })
 }
 
 fn scalar(value: &Json) -> bool {
@@ -504,5 +655,28 @@ mod tests {
         assert_eq!(stored, given);
         assert!(has_float(&json!({ "gpa": 3.5 })));
         assert!(!has_float(&json!({ "gpa": 3 })));
+        assert_eq!(
+            ruby_eq(&json!({ "score": 3.0 }), &json!({ "score": 3 })),
+            Some(true)
+        );
+        assert_eq!(ruby_eq(&json!([3.5]), &json!([3.5])), Some(true));
+        assert_eq!(ruby_eq(&json!({ "score": 3.5 }), &json!({})), Some(false));
+        assert_eq!(ruby_eq(&json!(1e300), &json!(1e300)), None);
+    }
+
+    #[test]
+    fn permits_hashes_where_lists_are_declared_without_rails() {
+        let nested = object(json!({ "educations": { "0": { "degree": "MSc", "x": 1 }, "a": 2 } }));
+        assert_eq!(
+            Json::Object(permit(&nested, &PARSED_DATA, true).expect("permitted")),
+            json!({ "educations": { "0": { "degree": "MSc" } } })
+        );
+        let single = object(json!({ "educations": { "degree": "MSc", "x": 1 } }));
+        assert_eq!(
+            Json::Object(permit(&single, &PARSED_DATA, true).expect("permitted")),
+            json!({ "educations": { "degree": "MSc" } })
+        );
+        assert!(json_blank(&json!(" ")) && json_blank(&json!({})) && json_blank(&json!([])));
+        assert!(!json_blank(&json!(false)) && !json_blank(&json!({ "a": 1 })));
     }
 }

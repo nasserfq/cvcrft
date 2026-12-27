@@ -10,6 +10,13 @@
 //! or `analytics_consent` (a session or remember-me cookie signs a user in, and a signed-in user's
 //! locale is saved), a query other than plain `key=value` pairs, and an `X-Request-Id` Rails
 //! would empty.
+//!
+//! With no Rails behind the front door (`SEERA_ORIGINAL=none`), `html::public::Door` reads what
+//! this declines as Rails reads it: a query Rack cannot parse (400), a browser `allow_browser`
+//! turns away (406), a nested `locale` (`params[:locale]` an Array or Hash: present, never valid,
+//! so `switch_locale` saves the cookie of the locale it falls back on), any cookie (a session that
+//! does not decrypt is empty and not written again; a Warden user or a remember-me cookie signs
+//! the user in, with the locale saved on the user when it changed, and the session written again).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -22,6 +29,7 @@ use axum::response::Response;
 use sha2::{Digest, Sha256};
 use yaml_rust2::{Yaml, YamlLoader};
 
+use super::html::public::{Door, Entry};
 use crate::headers::{self, Rails};
 use crate::original::{self, Original};
 
@@ -33,6 +41,9 @@ pub const PATH: &str = "/sitemap.xml";
 /// `ApplicationHelper::SITE_URL`.
 const SITE_URL: &str = "https://cvcrft.com";
 
+/// What stands for `params[:locale].to_s` of a nested `locale`: not blank, not a locale.
+const NESTED_LOCALE: &str = "[]";
+
 /// `I18n.available_locales` (config/application.rb).
 const LOCALES: [&str; 2] = ["ar", "en"];
 
@@ -40,6 +51,7 @@ pub struct Sitemap {
     body: Bytes,
     etag: HeaderValue,
     rails: Rails,
+    door: Option<Arc<Door>>,
 }
 
 impl Sitemap {
@@ -63,7 +75,46 @@ impl Sitemap {
             body: Bytes::from(body),
             etag,
             rails,
+            door: None,
         })
+    }
+
+    /// Answers what Rails would take when no Rails is behind the front door.
+    pub fn with_door(mut self, door: Option<Arc<Door>>) -> Self {
+        self.door = door;
+        self
+    }
+
+    /// What Rails answers a GET or HEAD `answer` leaves to it, when there is no Rails.
+    async fn lenient(&self, door: &Door, req: Request) -> Response {
+        let mut lenient = match door.read(&req) {
+            Entry::Answer(response) => return response,
+            Entry::Visit(lenient) => lenient,
+        };
+        // `locale[]=en` or `locale[k]=v`: `params[:locale].to_s` is never a locale, but the
+        // parameter is present (Rack refuses a mix of plain and nested `locale`: the 400 above).
+        if lenient
+            .query
+            .iter()
+            .any(|(key, _)| key.starts_with("locale["))
+        {
+            lenient.visit.take_param_locale(NESTED_LOCALE.to_string());
+        }
+        lenient.set_path_format("xml");
+        if let Err(response) = door.current_user(&mut lenient).await {
+            return response;
+        }
+        let mut visit = lenient.visit;
+        if visit.session_empty() {
+            visit.skip_session();
+        }
+        let (head, request_id, started) = (visit.head(), visit.request_id(), visit.started());
+        visit
+            .respond_xml(
+                door.site(),
+                String::from_utf8_lossy(&self.body).into_owned(),
+            )
+            .unwrap_or_else(|| door.server_error(head, request_id, started))
     }
 
     /// The answer a visitor gets today, or `None` when Rails should give it.
@@ -134,16 +185,17 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
-    match sitemap.answer(&req) {
-        Some(response) => response,
+    if let Some(response) = sitemap.answer(&req) {
+        return response;
+    }
+    let read = req.method() == Method::GET || req.method() == Method::HEAD;
+    match &sitemap.door {
+        Some(door) if read => sitemap.lenient(door, req).await,
         // The route takes GET (and HEAD) only: with no Rails, the routing 404 for the others.
-        None if req.method() != Method::GET
-            && req.method() != Method::HEAD
-            && super::not_found::no_original() =>
-        {
+        _ if !read && super::not_found::no_original() => {
             super::not_found::serve(super::not_found::pages(), req).await
         }
-        None => original::fallback("sitemap", "declined", State(original), req).await,
+        _ => original::fallback("sitemap", "declined", State(original), req).await,
     }
 }
 
@@ -568,5 +620,62 @@ mod tests {
         assert_eq!(set(Some("fr"), Some("fr")).as_deref(), Some(ar));
         assert_eq!(set(None, Some(" ")), None, "a blank parameter");
         assert_eq!(set(None, Some("")), None);
+    }
+
+    #[tokio::test]
+    async fn without_rails_reads_what_it_declines() {
+        let site = Arc::new(super::super::html::Site::for_tests(
+            "sitemap-test-not-a-secret",
+        ));
+        let door = Arc::new(Door::for_tests(site));
+        let sitemap = Arc::new(sitemap().with_door(Some(door)));
+        let answer = |target: &str, headers: &[(&str, &str)]| {
+            serve(
+                sitemap.clone(),
+                State(Original::none()),
+                request(Method::GET, target, headers),
+            )
+        };
+        let cookies = |response: &Response| -> Vec<String> {
+            response
+                .headers()
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .filter_map(|c| c.to_str().ok().map(str::to_string))
+                .collect()
+        };
+        // `params[:locale]` is `["en"]`: present but no locale, so the default's cookie.
+        let nested = answer("/sitemap.xml?locale[]=en", &[]).await;
+        assert_eq!(nested.status(), StatusCode::OK);
+        assert_eq!(
+            nested.headers()["content-type"],
+            "application/xml; charset=utf-8"
+        );
+        assert!(!nested.headers().contains_key("vary"));
+        let set = cookies(&nested);
+        assert_eq!(set.len(), 1, "{set:?}");
+        assert!(set[0].starts_with("locale=ar; path=/; expires="), "{set:?}");
+        // A session that does not decrypt is empty, and the cookie store writes none.
+        let unreadable = answer(
+            "/sitemap.xml",
+            &[("cookie", "_cvcraft_session=not-a-session")],
+        )
+        .await;
+        assert_eq!(unreadable.status(), StatusCode::OK);
+        assert!(cookies(&unreadable).is_empty());
+        let etag = unreadable.headers()["etag"].clone();
+        assert_eq!(etag, sitemap.etag);
+        let fresh = answer(
+            "/sitemap.xml",
+            &[
+                ("cookie", "_cvcraft_session=x"),
+                ("if-none-match", etag.to_str().expect("text")),
+            ],
+        )
+        .await;
+        assert_eq!(fresh.status(), StatusCode::NOT_MODIFIED);
+        // Rack refuses a bad `%`: public/400.html.
+        let bad = answer("/sitemap.xml?locale=%zz&x[]=1", &[]).await;
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
     }
 }

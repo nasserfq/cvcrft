@@ -3,7 +3,8 @@
 //! (`POST /resumes/:id/resume_draft`, which reopens a draft in the builder).
 //!
 //! Who Rust serves is who `units::writes` reads (session, user, locale, CSRF), and:
-//! - `save_draft` for a résumé of the user's (not `new`, which may create one): the draft fields
+//! - `save_draft` for a résumé of the user's (with no Rails, `new` too: `find_or_create_draft_resume`
+//!   finds the starter draft or makes one, written first, then saves it as any other): the draft fields
 //!   as text, a list of text (not the summaries) or absent, `base_updated_at` absent, with no
 //!   digit (`Time.iso8601` raises, `stale_draft?` rescues it) or as the builder writes it
 //!   (`Time.iso8601` of `YYYY-MM-DDTHH:MM:SS[.frac](Z|+HH:MM)`). Under the row's lock (`with_lock`) it answers 409
@@ -95,7 +96,13 @@ impl ResumeDrafts {
         if write.method != Method::POST {
             return None;
         }
-        let (id, action) = route(path)?;
+        // With no Rails, `new` too: the starter draft found or made, then saved as any other.
+        let new = no_original() && new_draft(path);
+        let (id, action) = match route(path) {
+            Some(found) => found,
+            None if new => (0, Action::SaveDraft),
+            None => return None,
+        };
         let user = self
             .db
             .session_user(&write.user)
@@ -105,8 +112,122 @@ impl ResumeDrafts {
         write.visit.sign_in_as(user.id, &user.locale).await?;
         match action {
             Action::ResumeDraft => self.resume_draft(write, user.id, id).await,
-            Action::SaveDraft => self.save_draft(write, user.id, id).await,
+            Action::SaveDraft if new => self.save_draft(write, user.id, None, &user.email).await,
+            Action::SaveDraft => self.save_draft(write, user.id, Some(id), &user.email).await,
         }
+    }
+
+    /// `find_or_create_draft_resume`: the newest `empty_starter_draft?` with `draft_resume_attributes`
+    /// assigned (its changed columns and `updated_at` written), else a new draft with them
+    /// (`save(validate: false)`: the other columns' defaults). Written before the lock, as Rails
+    /// does. `None` when Rails should answer: a draft Rust cannot read as Ruby would, a value
+    /// that is not text.
+    async fn find_or_create(
+        &self,
+        user_id: i64,
+        user_email: &str,
+        params: &Map<String, Json>,
+    ) -> Option<i64> {
+        let text = |key: &str| -> Option<Option<String>> {
+            match params.get(key) {
+                None | Some(Json::Null) => Some(None),
+                Some(Json::String(text)) => Some(Some(text.clone())),
+                Some(_) => None,
+            }
+        };
+        let presence = |value: Option<String>| value.filter(|text| !writes::blank(Some(text)));
+        // `current_user.email&.split("@")&.first`.
+        let local = user_email.split('@').next().unwrap_or_default().to_string();
+        let english = text("professional_summary_english")?;
+        let assigned: [(&str, Option<String>); 7] = [
+            (
+                "complete_name",
+                Some(presence(text("complete_name")?).unwrap_or(local)),
+            ),
+            (
+                "email",
+                Some(presence(text("email")?).unwrap_or(user_email.to_string())),
+            ),
+            ("phone_number", text("phone_number")?),
+            ("city", text("city")?),
+            ("country", text("country")?),
+            ("professional_summary", english.clone()),
+            ("professional_summary_english", english),
+        ];
+        let now = Stamp::now();
+        let pool = &self.writer;
+        let fail = |why: sqlx::Error| eprintln!("front door: {SWITCH}: the draft for new: {why}");
+        let Some((id, _)) = super::resume_index::empty_starter(pool, SWITCH, user_id).await? else {
+            let id = sqlx::query_scalar::<_, i64>(
+                "INSERT INTO \"resumes\" (\"user_id\", \"complete_name\", \"email\", \
+                 \"phone_number\", \"city\", \"country\", \"professional_summary\", \
+                 \"professional_summary_english\", \"is_draft\", \"created_at\", \"updated_at\") \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9::timestamp, $9::timestamp) \
+                 RETURNING \"id\"",
+            )
+            .bind(user_id)
+            .bind(&assigned[0].1)
+            .bind(&assigned[1].1)
+            .bind(&assigned[2].1)
+            .bind(&assigned[3].1)
+            .bind(&assigned[4].1)
+            .bind(&assigned[5].1)
+            .bind(&assigned[6].1)
+            .bind(now.column())
+            .fetch_one(pool)
+            .await
+            .map_err(fail)
+            .ok()?;
+            return Some(id);
+        };
+        let stored: Vec<Option<String>> = sqlx::query_scalar(
+            "SELECT ARRAY[\"complete_name\", \"email\", \"phone_number\", \"city\", \
+             \"country\", \"professional_summary\", \"professional_summary_english\"]::text[] \
+             FROM \"resumes\" WHERE \"resumes\".\"id\" = $1 LIMIT 1",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .map_err(fail)
+        .ok()?;
+        if stored.len() != assigned.len() {
+            return None;
+        }
+        let changed: Vec<&(&str, Option<String>)> = assigned
+            .iter()
+            .zip(&stored)
+            .filter(|((_, value), before)| value != *before)
+            .map(|(assigned, _)| assigned)
+            .collect();
+        if changed.is_empty() {
+            return Some(id);
+        }
+        let mut sets: Vec<String> = changed
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _))| format!("\"{name}\" = ${}", i + 1))
+            .collect();
+        sets.push(format!(
+            "\"updated_at\" = ${}::timestamp",
+            changed.len() + 1
+        ));
+        let sql = format!(
+            "UPDATE \"resumes\" SET {} WHERE \"resumes\".\"id\" = ${}",
+            sets.join(", "),
+            changed.len() + 2
+        );
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+        for (_, value) in &changed {
+            query = query.bind(value.clone());
+        }
+        query
+            .bind(now.column())
+            .bind(id)
+            .execute(pool)
+            .await
+            .map_err(fail)
+            .ok()?;
+        Some(id)
     }
 
     /// `resume_draft`: the builder's step for a draft, or "can't be resumed".
@@ -198,8 +319,15 @@ impl ResumeDrafts {
         }
     }
 
-    /// `save_draft` for an existing résumé, in one transaction under the row's lock.
-    async fn save_draft(&self, write: Write, user_id: i64, id: i64) -> Option<Response> {
+    /// `save_draft` for an existing résumé (`None`: `new`'s, found or made first), in one
+    /// transaction under the row's lock.
+    async fn save_draft(
+        &self,
+        write: Write,
+        user_id: i64,
+        id: Option<i64>,
+        user_email: &str,
+    ) -> Option<Response> {
         let now = Stamp::now();
         let draft = draft_data(&write.params, now)?;
         let base = match write.params.get("base_updated_at") {
@@ -213,6 +341,13 @@ impl ResumeDrafts {
                 None => return None,
             },
             Some(_) => return None,
+        };
+        let id = match id {
+            Some(id) => id,
+            None => {
+                self.find_or_create(user_id, user_email, &write.params)
+                    .await?
+            }
         };
         let mut tx = self
             .writer
@@ -506,6 +641,11 @@ fn route(path: &str) -> Option<(i64, Action)> {
     Some((plain_id(id)?, action))
 }
 
+/// `POST /resumes/new/save_draft`, which `find_or_create_draft_resume` answers.
+fn new_draft(path: &str) -> bool {
+    path == "/resumes/new/save_draft"
+}
+
 pub async fn serve(
     drafts: Arc<ResumeDrafts>,
     State(original): State<Original>,
@@ -536,6 +676,9 @@ mod tests {
 
     #[test]
     fn routes_plain_ids_only() {
+        assert!(new_draft("/resumes/new/save_draft"));
+        assert!(!new_draft("/resumes/new/resume_draft"));
+        assert!(!new_draft("/resumes/new/save_draft.json"));
         assert_eq!(
             route("/resumes/12/save_draft"),
             Some((12, Action::SaveDraft))

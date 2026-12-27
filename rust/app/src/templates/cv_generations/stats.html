@@ -1,0 +1,47 @@
+{#
+  packs/ai_tools/app/views/cv_generations/stats.html.erb (CvGenerationsController#stats). cards:
+  label, value, bar, rd, bd as the view prints them; total_tokens and average_tokens with and
+  without number_with_delimiter; success_rate as Ruby prints it.
+#}
+
+<div class="sr-page relative overflow-clip leading-relaxed" style="color: var(--sr-ink); animation-name: sr-riseUp">
+  <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pt-10 pb-20 flex flex-col gap-8">
+    <header class="flex flex-wrap items-end justify-between gap-4">
+      <h1 class="m-0 font-semibold" style="font-size: clamp(30px, 4vw, 44px); line-height: 1.15; letter-spacing: -0.02em">CV Generation Statistics</h1>
+      <a class="sr-btn sr-outline js-hover-target" data-hoverable="true" href="/cv_generations">Back to CV Generations</a>
+    </header>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {% for card in cards %}
+        <section class="glass sr-stat sr-rv" style="--sr-rd: {{ card.rd }}s">
+          <span class="sr-stat-k">{{ card.label }}</span>
+          <span class="sr-stat-v" dir="ltr" data-sr-count="{{ card.value }}">{{ card.value }}</span>
+          <div class="sr-bar"><i style="--v: {{ card.bar }}%; --bd: {{ card.bd }}s"></i></div>
+        </section>
+      {% endfor %}
+    </div>
+
+    <section class="glass sr-rv p-6 flex flex-wrap items-end justify-between gap-6">
+      <div class="flex flex-col gap-2">
+        <h2 class="m-0 text-[20px] font-semibold">Token Usage</h2>
+        <span class="text-sm text-ink-muted">Total Tokens Used</span>
+        <span class="sr-stat-v" dir="ltr" data-sr-count="{{ total_tokens }}">{{ total_tokens_delimited }}</span>
+      </div>
+      <div class="flex flex-col gap-2 text-end">
+        <span class="text-sm text-ink-muted">Average per Generation</span>
+        <span class="sr-mono text-[20px] font-semibold text-action-ink" dir="ltr" data-sr-count="{{ average_tokens }}">{{ average_tokens_delimited }}</span>
+      </div>
+    </section>
+
+    <section class="glass sr-rv p-6 flex flex-col gap-4">
+      <h2 class="m-0 text-[20px] font-semibold">Success Rate</h2>
+      <div class="flex items-center gap-6">
+        <div class="sr-bar flex-1"><i style="--v: {{ success_rate }}%"></i></div>
+        <div class="flex flex-col items-end gap-1">
+          <span class="sr-mono text-[24px] font-semibold text-action-ink" dir="ltr" data-sr-count="{{ success_rate }}">{{ success_rate }}%</span>
+          <span class="text-sm text-ink-muted">Success Rate</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>

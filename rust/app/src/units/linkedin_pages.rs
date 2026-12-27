@@ -8,7 +8,9 @@
 //! `/linkedin-import` with the `Import not found` alert) and a redirect to the import's status page
 //! until it is `completed`. The view prints `parsed_data.to_json` raw into a script; a value Rust
 //! would print otherwise than Ruby (a float, nesting past `JSON.parse`'s depth) leaves the page to
-//! Rails (`json_api::plain`), as does an id Rails would cast (`12abc`).
+//! Rails (`json_api::plain`), as does an id Rails would cast (`12abc`). Without Rails, that id is
+//! read as `find` casts it, `new` asked for in a format it has no template for is the 406, and
+//! `status` as HTML (its page, a document of its own in the layout) is answered here.
 //!
 //! The routes are shared: `/linkedin-import` with the upload (`ai_writes::linkedin_import`), the
 //! member routes with the writes (`units::linkedin_writes`) and the status poller
@@ -28,6 +30,7 @@ use serde_json::{Value as Json, json};
 use super::ai_writes::uploads::Uploads;
 use super::app_page::{self, AppPage, Page, Viewer};
 use super::html::assets::ViteTag;
+use super::html::public::{Door, Entry};
 use super::html::{self, Site, Visit};
 use super::{ai_writes, imports, json_api, linkedin_writes};
 use crate::original::{self, Original};
@@ -68,6 +71,8 @@ pub struct LinkedinPages {
     page: AppPage,
     /// `vite_javascript_tag 'entrypoints/linkedin_import.jsx'`, the editor.
     editor: ViteTag,
+    /// With no Rails behind the front door: the reader of what the pages would leave to Rails.
+    door: Option<Arc<Door>>,
 }
 
 impl LinkedinPages {
@@ -87,7 +92,17 @@ impl LinkedinPages {
                     .text(locale, &format!("linkedin_import.{key}"))?;
             }
         }
-        Ok(Self { page, editor })
+        Ok(Self {
+            page,
+            editor,
+            door: None,
+        })
+    }
+
+    /// Reads, with no Rails behind the front door, what the pages would leave to Rails.
+    pub fn with_door(mut self, door: Option<Arc<Door>>) -> Self {
+        self.door = door;
+        self
     }
 
     async fn answer(
@@ -210,6 +225,92 @@ impl LinkedinPages {
     }
 }
 
+/// `set_linkedin_import` for `status`: what its HTML page reads.
+const STATUS_SQL: &str = "SELECT \"status\", \"error_message\" FROM \"linkedin_imports\" \
+     WHERE \"linkedin_imports\".\"user_id\" = $1 AND \"linkedin_imports\".\"id\" = $2 LIMIT 1";
+
+impl LinkedinPages {
+    /// Without Rails: `GET /linkedin-import/:id/status` as HTML (`respond_to`'s `format.html`),
+    /// status.html.erb in the app layout. `None` for what Rust does not read (the JSON poller is
+    /// `units::imports`).
+    async fn status_page(&self, req: Request) -> Result<Response, Box<Request>> {
+        if self.door.is_none() {
+            return Err(Box::new(req));
+        }
+        let Some(id) = status_id(req.uri().path()) else {
+            return Err(Box::new(req));
+        };
+        let read = Visit::read_signed_in(&req, self.page.site.keys())
+            .filter(|(visit, _)| visit.format != html::Format::Json);
+        let (Some((visit, user)), Some(base_url)) = (read, html::base_url(req.headers())) else {
+            return Err(Box::new(req));
+        };
+        let fullpath = app_page::original_fullpath(req.uri());
+        let (parts, body) = req.into_parts();
+        match self.status(visit, user, id, base_url, fullpath).await {
+            Some(response) => Ok(response),
+            None => Err(Box::new(Request::from_parts(parts, body))),
+        }
+    }
+
+    async fn status(
+        &self,
+        mut visit: Visit,
+        user: WardenUser,
+        id: i64,
+        base_url: String,
+        fullpath: String,
+    ) -> Option<Response> {
+        let viewer = self.page.viewer(SWITCH, &mut visit, &user).await?;
+        let row: Option<(String, Option<String>)> = sqlx::query_as(STATUS_SQL)
+            .bind(viewer.user.id)
+            .bind(id)
+            .fetch_optional(self.page.db.pool())
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: the import: {why}"))
+            .ok()?;
+        let Some((status, error_message)) = row else {
+            visit.set_flash("alert", "Import not found".into());
+            return visit.redirect(&self.page.site, &format!("{base_url}{PATH}"));
+        };
+        visit.print_tokens()?;
+        let error_message = error_message.filter(|text| !app_page::blank(text));
+        let content = self
+            .page
+            .site
+            .views
+            .render(
+                "linkedin_imports/status.html",
+                visit.context(minijinja::context! {
+                    import => minijinja::context! {
+                        id => id,
+                        failed => status == "failed",
+                        error_message => error_message,
+                    },
+                }),
+            )
+            .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
+            .ok()?;
+        let page = Page {
+            route: "LinkedinImportsController#status",
+            title: String::new(),
+            content,
+            base_url,
+            fullpath,
+            view_links: &[self.page.site.views.preload_link.as_str()],
+        };
+        self.page.respond(visit, viewer, page)
+    }
+}
+
+/// The id of `/linkedin-import/:id/status` (no format).
+fn status_id(path: &str) -> Option<i64> {
+    let id = path
+        .strip_prefix("/linkedin-import/")?
+        .strip_suffix("/status")?;
+    app_page::plain_id(id)
+}
+
 /// Which page a GET asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
@@ -231,6 +332,23 @@ fn action(path: &str) -> Option<Action> {
     app_page::plain_id(id).map(Action::Show)
 }
 
+/// [`action`] with the id as ActiveRecord casts it (`String#to_i`) where Rust reads the cast the
+/// same: digits, then anything but a digit, `_`, `.` (the format) or an escape.
+fn cast_action(path: &str) -> Option<Action> {
+    let rest = path.strip_prefix("/linkedin-import/")?;
+    let id = match rest.split_once('/') {
+        None => rest,
+        Some((id, "edit")) => id,
+        Some(_) => return None,
+    };
+    let digits = id.len() - id.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let (number, suffix) = id.split_at(digits);
+    if suffix.is_empty() || suffix.starts_with('_') || suffix.contains(['.', '%']) {
+        return None;
+    }
+    app_page::plain_id(number).map(Action::Show)
+}
+
 pub async fn serve(
     pages: Arc<LinkedinPages>,
     State(original): State<Original>,
@@ -238,15 +356,45 @@ pub async fn serve(
 ) -> Response {
     let read = Visit::read_signed_in(&req, pages.page.site.keys());
     let base_url = html::base_url(req.headers());
-    if let (Some(action), Some((visit, user)), Some(base_url)) =
-        (action(req.uri().path()), read, base_url)
-    {
+    let path = req.uri().path();
+    // Without Rails, an id as `find` casts it (`12abc` is 12).
+    let found = action(path).or_else(|| pages.door.as_ref().and_then(|_| cast_action(path)));
+    let unread = read.is_none();
+    if let (Some(action), Some((visit, user)), Some(base_url)) = (found, read, base_url) {
         let fullpath = app_page::original_fullpath(req.uri());
         if let Some(response) = pages.answer(visit, user, action, base_url, fullpath).await {
             return response;
         }
     }
+    if unread
+        && found == Some(Action::New)
+        && let Some(door) = &pages.door
+    {
+        let (parts, body) = req.into_parts();
+        let copy = Request::from_parts(parts.clone(), axum::body::Body::empty());
+        if let Some(response) = not_acceptable(door, copy).await {
+            return response;
+        }
+        return original::proxy(State(original), Request::from_parts(parts, body)).await;
+    }
     original::proxy(State(original), req).await
+}
+
+/// Without Rails: `new` for a signed-in user whose formats it has no template for, Rails' 406
+/// (`ActionController::UnknownFormat`). `None` for any other request.
+async fn not_acceptable(door: &Door, req: Request) -> Option<Response> {
+    let mut lenient = match door.read(&req) {
+        Entry::Answer(response) => return Some(response),
+        Entry::Visit(lenient) => lenient,
+    };
+    drop(req);
+    let refused = door.not_acceptable(&lenient)?;
+    match door.current_user(&mut lenient).await {
+        Err(response) => Some(response),
+        Ok(Some(_)) => Some(refused),
+        // `authenticate_user!` first: not ported.
+        Ok(None) => None,
+    }
 }
 
 /// ActionView's `escape_javascript` (`j`), before ERB's HTML escape.
@@ -337,7 +485,14 @@ async fn dispatch(units: Arc<Units>, state: State<Original>, req: Request) -> Re
         (_, Some(create), _, _) if collection && req.method() == Method::POST => {
             ai_writes::linkedin_import::serve(create.clone(), state, req).await
         }
-        (_, _, Some(imports_unit), _) if read && !collection && !member => {
+        (pages, _, Some(imports_unit), _) if read && !collection && !member => {
+            let req = match pages {
+                Some(pages) => match pages.status_page(req).await {
+                    Ok(response) => return response,
+                    Err(req) => *req,
+                },
+                None => req,
+            };
             imports::serve(imports_unit.clone(), state, req).await
         }
         (_, _, _, Some(writes)) if !collection && !read => {
@@ -365,6 +520,29 @@ mod tests {
             "/linkedin-import/",
         ] {
             assert_eq!(action(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn casts_the_id_as_active_record_without_rails() {
+        assert_eq!(
+            cast_action("/linkedin-import/12abc"),
+            Some(Action::Show(12))
+        );
+        assert_eq!(
+            cast_action("/linkedin-import/12abc/edit"),
+            Some(Action::Show(12))
+        );
+        for other in [
+            "/linkedin-import/12",
+            "/linkedin-import/12_3",
+            "/linkedin-import/12a.json",
+            "/linkedin-import/12%20",
+            "/linkedin-import/abc",
+            "/linkedin-import/012a",
+            "/linkedin-import/12a/status",
+        ] {
+            assert_eq!(cast_action(other), None, "{other}");
         }
     }
 
