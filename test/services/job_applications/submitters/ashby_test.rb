@@ -14,7 +14,7 @@ class JobApplications::Submitters::AshbyTest < ActiveSupport::TestCase
     @user = users(:one)
     CouponRedemptionStore.stubs(:redeemed_codes_for).returns([])
     response = Net::HTTPOK.new("1.1", "200", "OK")
-    response.stubs(:body).returns(file_fixture("ats_forms/ashby_questions.json").read)
+    response.stubs(:body).returns(Rails.root.join("rust/fixtures/ats_forms/ashby_questions.json").read)
     Net::HTTP.stubs(:start).with("jobs.ashbyhq.com", 443, has_entries(use_ssl: true, open_timeout: 5, read_timeout: 20)).returns(response)
     posting = JobApplications::Posting.new(employer: JobApplications::Employer.new(ats: "ashby", identifier: "acme"), external_id: "3f2a1c9e")
     @questions = Ashby.questions(posting)

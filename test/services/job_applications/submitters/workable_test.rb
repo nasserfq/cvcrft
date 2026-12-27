@@ -13,7 +13,7 @@ class JobApplications::Submitters::WorkableTest < ActiveSupport::TestCase
     @user = users(:one)
     CouponRedemptionStore.stubs(:redeemed_codes_for).returns([])
     response = Net::HTTPOK.new("1.1", "200", "OK")
-    response.stubs(:body).returns(file_fixture("ats_forms/workable_questions.json").read)
+    response.stubs(:body).returns(Rails.root.join("rust/fixtures/ats_forms/workable_questions.json").read)
     Net::HTTP.stubs(:start).with("apply.workable.com", 443, has_entries(use_ssl: true, open_timeout: 5, read_timeout: 20)).returns(response)
     @questions = Workable.questions(JobApplications::Posting.new(employer: JobApplications::Employer.new(ats: "workable", identifier: "acme"), external_id: "AB12CD"))
     answers = { "firstname" => "Sara", "lastname" => "Ali", "email" => "sara@example.com", "resume" => "cv_pdf",

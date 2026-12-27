@@ -13,7 +13,7 @@ class JobApplications::Submitters::LeverTest < ActiveSupport::TestCase
     @user = users(:one)
     CouponRedemptionStore.stubs(:redeemed_codes_for).returns([])
     response = Net::HTTPOK.new("1.1", "200", "OK")
-    response.stubs(:body).returns(file_fixture("ats_forms/lever_form.html").read)
+    response.stubs(:body).returns(Rails.root.join("rust/fixtures/ats_forms/lever_form.html").read)
     Net::HTTP.stubs(:start).with("jobs.lever.co", 443, has_entries(use_ssl: true, open_timeout: 5, read_timeout: 20)).returns(response)
     attrs = { external_id: "lv-1", apply_url: "https://jobs.lever.co/acme/lv-1/apply" }
     @questions = Lever.questions(JobApplications::Posting.new(employer: JobApplications::Employer.new(ats: "lever", identifier: "acme"), **attrs))
