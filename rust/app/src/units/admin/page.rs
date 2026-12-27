@@ -199,6 +199,23 @@ pub fn url(path: &str, pairs: &[(String, String)]) -> String {
     }
 }
 
+/// `url` where a value may be nil (`None`), which `to_query` writes as the key alone (kaminari's
+/// link to page 1 of a nested page param).
+pub fn url_with_nil(path: &str, pairs: &[(String, Option<String>)]) -> String {
+    if pairs.is_empty() {
+        return path.to_string();
+    }
+    let mut parts: Vec<String> = pairs
+        .iter()
+        .map(|(key, value)| match value {
+            Some(value) => format!("{}={}", cgi_escape(key), cgi_escape(value)),
+            None => cgi_escape(key),
+        })
+        .collect();
+    parts.sort();
+    format!("{path}?{}", parts.join("&"))
+}
+
 /// `CGI.escape`: letters, digits, `*-._` kept, space as `+`, the rest `%XX`.
 fn cgi_escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -509,6 +526,7 @@ pub fn index_header(
     singular: &str,
     new_path: &str,
     clear_search_url: &str,
+    search_term: &str,
 ) -> String {
     format!(
         "\n<header class=\"main-content__header\">\n  <h1 class=\"main-content__page-title\" id=\"page-title\">\n      {plural}\n\n  </h1>\n\n  \n\n    \
@@ -516,10 +534,11 @@ pub fn index_header(
          <svg class=\"search__eyeglass-icon\" role=\"img\">\n      <title>\n        Search {plural}\n      </title>\n      \
          <use xlink:href=\"#icon-eyeglass\" />\n    </svg>\n  </label>\n\n  <input class=\"search__input\"\n         \
          id=\"search\"\n         type=\"search\"\n         name=\"search\"\n         placeholder=\"Search {plural}\"\n         \
-         value=\"\">\n\n  <a class=\"search__clear-link\" href=\"{clear}\">\n    <svg class=\"search__clear-icon\" role=\"img\">\n      \
+         value=\"{term}\">\n\n  <a class=\"search__clear-link\" href=\"{clear}\">\n    <svg class=\"search__clear-icon\" role=\"img\">\n      \
          <title>Clear search</title>\n      <use xlink:href=\"#icon-cancel\" />\n    </svg>\n</a></form>\n\n\n\n  <div>\n    \
          <a class=\"button\" href=\"{new_path}\">New {singular}</a>\n  </div>\n\n  \n</header>\n",
         clear = html_escape(clear_search_url),
+        term = html_escape(search_term),
     )
 }
 
