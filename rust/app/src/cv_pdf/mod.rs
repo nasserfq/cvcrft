@@ -6,7 +6,8 @@
 //!
 //! What Rust does not draw as Prawn would (text `PdfText.sanitize` would change, a date only
 //! `Date.parse` reads, roles Ruby's unstable sort may order either way) is `Unsupported`, and the
-//! caller leaves the request to Rails.
+//! caller leaves the request to Rails. With no Rails, the text is what `sanitize` makes of it
+//! and tied roles keep their order (a stable sort, as the recording shows MRI's).
 
 pub mod font;
 pub mod load;

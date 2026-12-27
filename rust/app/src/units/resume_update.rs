@@ -18,7 +18,8 @@
 //! does (with no Rails, integers and booleans are cast as a string column casts them, and what
 //! `permit` drops is dropped), or a
 //! `track_event` Rust cannot send (PostHog credentials it cannot read, for create and a draft's
-//! finish) goes to Rails, and nothing is written. Another user's résumé or none goes to Rails too.
+//! finish) goes to Rails, and nothing is written. Another user's résumé or none goes to Rails too
+//! (without Rails, its 404).
 //!
 //! What `resume_params` permits, as Rust reads it: the résumé's seven text fields as text or nil;
 //! each `*_attributes` as a list of hashes, or a hash of digit keys (`fields_for`), in order; in
@@ -32,12 +33,13 @@
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
-use axum::http::{Method, StatusCode};
+use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json};
 use sqlx::PgPool;
 
 use super::html::{Format, Site};
+use super::resume_edit::{self, ResumeEdit};
 use super::resume_errors::{Errors, resume_errors};
 use super::resume_items::{self, Column};
 use super::resume_show;
@@ -220,18 +222,32 @@ pub struct ResumeUpdate {
     site: Arc<Site>,
     db: PgUsers,
     writer: PgPool,
+    /// The builder's page (`units::resume_edit`), for `render :edit` with no Rails.
+    edit: Option<Arc<ResumeEdit>>,
 }
 
 impl ResumeUpdate {
     pub fn load(site: Arc<Site>, db: PgUsers, writer: PgPool) -> Self {
-        Self { site, db, writer }
+        Self {
+            site,
+            db,
+            writer,
+            edit: None,
+        }
+    }
+
+    /// With no Rails behind the front door, an HTML update the model refuses renders the edit
+    /// page again (422) with this unit's page.
+    pub fn with_edit_page(mut self, edit: Option<Arc<ResumeEdit>>) -> Self {
+        self.edit = edit.filter(|_| super::not_found::no_original());
+        self
     }
 
     pub(super) fn site(&self) -> &Site {
         &self.site
     }
 
-    async fn answer(&self, mut write: Write, action: Action) -> Option<Response> {
+    async fn answer(&self, mut write: Write, action: Action, fullpath: String) -> Option<Response> {
         let finish = matches!(action, Action::Update(_)) && write.visit.format == Format::Json;
         if write.analytics.unknown() && (finish || action == Action::Create) {
             return None;
@@ -252,7 +268,8 @@ impl ResumeUpdate {
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
             .ok()?;
         let json = write.visit.format == Format::Json;
-        let saved = save(&mut tx, user.id, action, json, finish, &params, now).await;
+        let form = self.edit.is_some();
+        let saved = save(&mut tx, user.id, action, json, form, finish, &params, now).await;
         let Saved {
             id,
             row,
@@ -263,6 +280,19 @@ impl ResumeUpdate {
             Ok(Outcome::Rails) => {
                 let _ = tx.rollback().await;
                 return None;
+            }
+            Ok(Outcome::Form(attributes)) => {
+                let _ = tx.rollback().await;
+                let Action::Update(id) = action else {
+                    return None;
+                };
+                return self
+                    .refused_form(write, &user, id, &attributes, &params, fullpath)
+                    .await;
+            }
+            Ok(Outcome::NotFound) => {
+                let _ = tx.rollback().await;
+                return resumes::record_not_found(&write.visit);
             }
             Ok(Outcome::Invalid(errors)) => {
                 let _ = tx.rollback().await;
@@ -326,6 +356,114 @@ impl ResumeUpdate {
     }
 }
 
+impl ResumeUpdate {
+    /// `render :edit, status: :unprocessable_entity` for a form `update` refused, with no Rails:
+    /// the builder's page with the résumé as assigned (`to_json(only: ...)`) and each
+    /// association as `load_target` has it, the stored rows then the new ones (no id or
+    /// timestamps). Nothing was written.
+    async fn refused_form(
+        &self,
+        write: Write,
+        user: &rails_session::SessionUser,
+        id: i64,
+        attributes: &Map<String, Json>,
+        params: &Params,
+        fullpath: String,
+    ) -> Option<Response> {
+        let edit = self.edit.as_ref()?;
+        let flags = edit.flags_for(&user.email)?;
+        let mut only = Map::new();
+        for (name, _) in resume_edit::RESUME_COLUMNS {
+            only.insert(name.into(), attributes.get(name)?.clone());
+        }
+        let (resume_json, updated_at_json) =
+            resume_edit::resume_as_json(&Json::Object(only).to_string())
+                .map_err(|why| eprintln!("front door: {SWITCH}: résumé {id}: {why}"))
+                .ok()?;
+        let mut associations = Vec::new();
+        for (table, key) in resumes::ASSOCIATIONS {
+            let section = resumes::association(table)?;
+            let mut rows = resumes::rows(&self.db, &section, id)
+                .await
+                .map_err(|why| eprintln!("front door: {SWITCH}: reading {table}: {why}"))
+                .ok()?;
+            for row in params
+                .rows
+                .iter()
+                .filter(|row| NESTED[row.section].table == table)
+            {
+                rows.push(new_row_json(&section, id, row)?);
+            }
+            if rows.is_empty() {
+                continue;
+            }
+            let json = resumes::rows_as_json(&rows, section.columns)
+                .map_err(|why| eprintln!("front door: {SWITCH}: {table} of résumé {id}: {why}"))
+                .ok()?;
+            associations.push(minijinja::Value::from(vec![
+                minijinja::Value::from(key),
+                minijinja::Value::from_safe_string(json),
+            ]));
+        }
+        let header = edit.header(flags, user.id).await?;
+        let Write {
+            visit, base_url, ..
+        } = write;
+        let page = resume_edit::Page {
+            resume_json,
+            updated_at_json,
+            associations,
+            header,
+            flash_alert: None,
+        };
+        let mut response = edit.render(
+            visit,
+            user.email.clone(),
+            page,
+            base_url,
+            fullpath,
+            "ResumesController#update",
+        )?;
+        // Rack::ETag digests a 200 only; the rest are `no-cache`.
+        *response.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
+        let headers = response.headers_mut();
+        headers.remove(header::ETAG);
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        Some(response)
+    }
+}
+
+/// A new section row as `row_to_json` would print it, before it is saved: every column in the
+/// table's order, no id or timestamps, the assigned cells, the column default for the rest.
+fn new_row_json(section: &resumes::Section, resume_id: i64, row: &NewRow) -> Option<String> {
+    let nested = &NESTED[row.section];
+    let mut out = Map::new();
+    for (name, _) in section.columns {
+        let value = match *name {
+            "resume_id" => Json::from(resume_id),
+            "id" | "created_at" | "updated_at" => Json::Null,
+            _ => match row.cells.iter().find(|(cell, _)| cell == name) {
+                Some((_, Cell::Text(text))) => text.clone().map_or(Json::Null, Json::String),
+                Some((_, Cell::Boolean(value))) => value.map_or(Json::Null, Json::Bool),
+                None if *name == "is_current" => {
+                    nested.current_default.map_or(Json::Null, Json::Bool)
+                }
+                None => Json::Null,
+            },
+        };
+        out.insert((*name).into(), value);
+    }
+    // A cell the table does not have: Rust would print it otherwise.
+    if row
+        .cells
+        .iter()
+        .any(|(cell, _)| !section.columns.iter().any(|(name, _)| name == cell))
+    {
+        return None;
+    }
+    Some(Json::Object(out).to_string())
+}
+
 /// What `save` did.
 enum Outcome {
     Saved(Saved),
@@ -333,6 +471,11 @@ enum Outcome {
     Rails,
     /// `save` returned false: the errors, nothing written (the caller rolls back).
     Invalid(Errors),
+    /// `set_resume` found no résumé of the user's, with no Rails behind the front door.
+    NotFound,
+    /// An HTML update the model refuses, with no Rails: the attributes as assigned, nothing
+    /// written (the caller rolls back and renders the form).
+    Form(Map<String, Json>),
 }
 
 /// The model's errors, for a JSON answer with no Rails behind the front door (`{ errors: }`,
@@ -346,19 +489,21 @@ fn refused(errors: Errors, json: bool) -> Outcome {
 }
 
 /// The save, in the caller's transaction. Returns the résumé's id and its row as saved.
+#[allow(clippy::too_many_arguments)]
 async fn save(
     tx: &mut sqlx::PgConnection,
     user_id: i64,
     action: Action,
     json: bool,
+    form: bool,
     finish: bool,
     params: &Params,
     now: Stamp,
 ) -> Result<Outcome, String> {
     let this_month = &now.iso8601(0)[..7];
     let rows_valid = params.rows.iter().all(|row| row_valid(row, this_month));
-    // Without the JSON errors to print, Rails answers before anything is read.
-    if !rows_valid && !(json && super::not_found::no_original()) {
+    // Without the JSON errors or the form to print, Rails answers before anything is read.
+    if !rows_valid && !super::not_found::no_original() {
         return Ok(Outcome::Rails);
     }
     let mut leading = Vec::new();
@@ -372,7 +517,11 @@ async fn save(
                 .await
                 .map_err(|e| e.to_string())?;
             if locked.is_none() {
-                return Ok(Outcome::Rails);
+                return Ok(if super::not_found::no_original() {
+                    Outcome::NotFound
+                } else {
+                    Outcome::Rails
+                });
             }
             let row = read_row(tx, user_id, id).await?.ok_or("the locked row")?;
             let Some((assigned, attributes, english_before)) = assign(&row, params, finish) else {
@@ -381,6 +530,17 @@ async fn save(
             let valid = writes::resume_valid(&attributes) == Some(true)
                 && !arabic(&assigned.fields, english_before.as_deref());
             if !valid || !rows_valid {
+                // With no Rails, the form again (`form` says the page is there), unless the
+                // summaries were assigned (`to_json` would print them otherwise than Rust).
+                let summaries = params.fields.iter().any(|(name, _)| {
+                    matches!(
+                        *name,
+                        "professional_summary" | "professional_summary_english"
+                    )
+                });
+                if form && !json && !summaries {
+                    return Ok(Outcome::Form(attributes));
+                }
                 let english_changed = assigned.fields[6].1 != english_before;
                 return Ok(
                     match resume_errors(&attributes, english_changed, &params.rows, this_month) {
@@ -734,7 +894,8 @@ fn row_valid(row: &NewRow, this_month: &str) -> bool {
 /// `params.require(:resume).permit(...)`, as Rust reads it: `None` when Rails answers otherwise
 /// (no `resume` hash, a JSON body ParamsWrapper wraps) or Rust leaves it.
 fn resume_params(params: &Map<String, Json>) -> Option<Params> {
-    // A JSON body without `resume` is wrapped by ParamsWrapper; a form without it is a 400.
+    // A JSON body without `resume` is wrapped by ParamsWrapper (with no Rails, by
+    // `wrap_parameters`); a form without it is a 400.
     let Some(Json::Object(given)) = params.get("resume") else {
         return None;
     };
@@ -758,6 +919,23 @@ fn resume_params(params: &Map<String, Json>) -> Option<Params> {
     // Rails saves the sections in the model's order, each in the order given.
     out.rows.sort_by_key(|row| row.section);
     Some(out)
+}
+
+/// ParamsWrapper for a JSON body with no `resume` key (and no query, whose keys it would not
+/// wrap): the body's keys `Resume` has as attributes or nested attributes, under `resume` (the
+/// columns `resume_params` does not permit are left out: it drops them).
+fn wrap_parameters(params: &mut Map<String, Json>) {
+    if params.contains_key("resume") {
+        return;
+    }
+    let wrapped: Map<String, Json> = params
+        .iter()
+        .filter(|(key, _)| {
+            RESUME_FIELDS.contains(&key.as_str()) || NESTED.iter().any(|n| n.key == *key)
+        })
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    params.insert("resume".into(), Json::Object(wrapped));
 }
 
 /// A scalar key's value as `permit` keeps it and a `string`/`text` column casts it: `Some(None)`
@@ -977,6 +1155,8 @@ pub async fn serve(
     req: Request,
 ) -> Response {
     let path = req.uri().path().to_string();
+    let query = req.uri().query().is_some();
+    let fullpath = resume_edit::original_fullpath(req.uri());
     let site = match (&update, &destroy) {
         (Some(update), _) => update.site(),
         (None, Some(destroy)) => destroy.site(),
@@ -988,10 +1168,16 @@ pub async fn serve(
         Ok(read) => read,
         Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
     };
-    if let Some(write) = write {
+    if let Some(mut write) = write {
+        // Without Rails, ParamsWrapper as Rails runs it, for a body Rust reads apart.
+        if super::not_found::no_original() && write.json_body && !query {
+            wrap_parameters(&mut write.params);
+        }
         let answer = if path == "/resumes" {
             match (&update, &write.method) {
-                (Some(update), &Method::POST) => update.answer(write, Action::Create).await,
+                (Some(update), &Method::POST) => {
+                    update.answer(write, Action::Create, fullpath).await
+                }
                 _ => None,
             }
         } else {
@@ -999,7 +1185,7 @@ pub async fn serve(
                 (&Method::DELETE, _, Some(destroy)) => destroy.answer(write, &path).await,
                 (&Method::PATCH | &Method::PUT, Some(update), _) => match resume_show::route(&path)
                 {
-                    Some((id, false)) => update.answer(write, Action::Update(id)).await,
+                    Some((id, false)) => update.answer(write, Action::Update(id), fullpath).await,
                     _ => None,
                 },
                 _ => None,
@@ -1029,6 +1215,25 @@ mod tests {
             unreachable!()
         };
         resume_params(&map)
+    }
+
+    #[test]
+    fn wraps_a_json_body_as_params_wrapper() {
+        let mut given = json!({ "city": "Dammam", "skills_attributes": [], "x": 1 })
+            .as_object()
+            .cloned()
+            .expect("an object");
+        wrap_parameters(&mut given);
+        assert_eq!(
+            given.get("resume"),
+            Some(&json!({ "city": "Dammam", "skills_attributes": [] }))
+        );
+        let mut wrapped = json!({ "resume": { "city": "A" }, "city": "B" })
+            .as_object()
+            .cloned()
+            .expect("an object");
+        wrap_parameters(&mut wrapped);
+        assert_eq!(wrapped.get("resume"), Some(&json!({ "city": "A" })));
     }
 
     #[test]

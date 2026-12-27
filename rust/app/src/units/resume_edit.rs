@@ -52,7 +52,7 @@ const RESUME_SQL: &str = "SELECT row_to_json(r)::text FROM (SELECT \"id\", \"com
      \"professional_summary_english\", \"is_draft\", \"draft_data\", \"updated_at\" \
      FROM \"resumes\" WHERE \"resumes\".\"user_id\" = $1 AND \"resumes\".\"id\" = $2 LIMIT 1) r";
 
-const RESUME_COLUMNS: [(&str, Kind); 11] = [
+pub(super) const RESUME_COLUMNS: [(&str, Kind); 11] = [
     ("id", Kind::Integer),
     ("complete_name", Kind::Text),
     ("email", Kind::Text),
@@ -499,7 +499,7 @@ pub(crate) fn original_fullpath(uri: &Uri) -> String {
 
 /// `@resume.to_json(only: [...])` after `set_resume`, and `@resume.updated_at&.iso8601(6).to_json`,
 /// from the row `RESUME_SQL` reads.
-fn resume_as_json(row: &str) -> Result<(String, String), String> {
+pub(super) fn resume_as_json(row: &str) -> Result<(String, String), String> {
     let Json::Object(fields) =
         serde_json::from_str::<Json>(row).map_err(|e| format!("row: {e}"))?
     else {

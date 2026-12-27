@@ -1177,7 +1177,7 @@ fn legacy(pdf: &mut Document, resume: &Resume, data: &Data, t: &Config) -> Resul
 
 /// The legacy generator's order: `sort_by` start (current roles at now, `YYYY-MM` at that month,
 /// anything else 1900-01), then reversed. Ruby's `sort_by` is not stable, so equal keys are left
-/// to Rails.
+/// to Rails when it is there; without it they keep the association's order.
 fn legacy_order(experiences: &[Experience]) -> Result<Vec<&Experience>> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1212,8 +1212,12 @@ fn legacy_order(experiences: &[Experience]) -> Result<Vec<&Experience>> {
         }
         keyed.push((key, experience));
     }
+    // Stable, as MRI's `sort_by` (glibc's `qsort_r`) ordered the recorded ties
+    // (`pdf-resume-dates-original`); with Rails behind the front door, ties stay with it.
     keyed.sort_by_key(|(key, _)| *key);
-    if keyed.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+    if !crate::units::not_found::no_original()
+        && keyed.windows(2).any(|pair| pair[0].0 == pair[1].0)
+    {
         return Err(Unsupported(
             "two roles Ruby's sort_by may order either way".into(),
         ));

@@ -378,6 +378,8 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     if let Err(why) = &ledger {
         eprintln!("front door: billing off: {why}");
     }
+    // The builder's page, which `update` renders again for a form it refuses (no Rails).
+    let mut edit_page = None;
     if on(resume_edit::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
         let ledger = ledger.clone().ok();
@@ -386,6 +388,7 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
         {
             Ok(edit) => {
                 let edit = Arc::new(edit);
+                edit_page = Some(edit.clone());
                 router = router.route(
                     resume_edit::PATH,
                     any(move |state, req| resume_edit::serve(edit.clone(), state, req)),
@@ -419,11 +422,10 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
     if on(resume_update::SWITCH) {
         match site() {
             Ok(site) => {
-                resume_update = Some(Arc::new(resume_update::ResumeUpdate::load(
-                    site,
-                    db.clone(),
-                    writer.clone(),
-                )))
+                resume_update = Some(Arc::new(
+                    resume_update::ResumeUpdate::load(site, db.clone(), writer.clone())
+                        .with_edit_page(edit_page.clone()),
+                ))
             }
             Err(why) => eprintln!("front door: {} off: {why}", resume_update::SWITCH),
         }

@@ -47,6 +47,22 @@ pub const PATHS: [&str; 5] = [
     "/resumes/{id}/languages_section",
 ];
 
+/// `ActiveRecord::RecordNotFound` from `set_resume` (another user's résumé, or none), with no
+/// Rails behind the front door: PublicExceptions' JSON 404, else public/404.html. No cookies (the
+/// error skips the session middleware's write).
+pub(super) fn record_not_found(visit: &Visit) -> Option<Response> {
+    let request_id = Some(visit.request_id());
+    Some(match visit.format {
+        html::Format::Json => super::not_found::json_not_found(false, request_id, visit.started()),
+        html::Format::Html | html::Format::Any => html::not_found(
+            super::not_found::pages()?.page(visit),
+            false,
+            request_id,
+            visit.started(),
+        ),
+    })
+}
+
 /// How a column's value reaches the JSON, as Active Record types it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
