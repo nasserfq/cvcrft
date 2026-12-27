@@ -53,6 +53,13 @@ case "${1:-}" in
     echo "wrote $snapshot"
     ;;
   load)
+    # The recording's dumps and lists sort text the C.UTF-8 way (ORDER BY email); another
+    # collation reorders lines in nearly every case.
+    collation=$(psql "$url" -X -Atc "SELECT datcollate FROM pg_database WHERE datname = current_database()")
+    if [ "$collation" != C.UTF-8 ]; then
+      echo "$DATABASE_NAME: collation $collation, the recording needs C.UTF-8 (initdb --locale=C.UTF-8, or POSTGRES_INITDB_ARGS for the postgres image)" >&2
+      exit 1
+    fi
     seeded_at=$(sed -n 's/^-- seeded_at //p' "$snapshot")
     [ -n "$seeded_at" ] || { echo "$snapshot: no seeded_at line" >&2; exit 1; }
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ)

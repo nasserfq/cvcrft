@@ -85,7 +85,7 @@ the recording's databases from the baselines (`seera migrate`). `fixtures/replay
 `rust-anything app replay . --build rust/front-door` on the recording's clock
 (`fixtures/clock.sh`). `rust/front-door` starts Thruster in front of the release build
 (`SEERA_BIN` picks another) with `SEERA_ORIGINAL=none`, as `bin/docker-entrypoint-no-ruby` runs
-the image. The report is `app-cases/replay-report.md`. CI runs all of this in the `rust` job,
+the image. The databases must sort text as C.UTF-8 did when the recording was made (`seed-snapshot load` checks; CI sets `POSTGRES_INITDB_ARGS=--locale=C.UTF-8`). The report is `app-cases/replay-report.md`. CI runs all of this in the `rust` job,
 with `cargo test` on the seeded rows in between.
 
 The front door still leaves some requests to Rails (a unit declines an input it does not serve,
