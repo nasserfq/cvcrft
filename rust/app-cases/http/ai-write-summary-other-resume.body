@@ -1,0 +1,1 @@
+{"error":"Translation failed","message":"Couldn't find Resume with 'id'=3000000998 [WHERE \"resumes\".\"user_id\" = $1]"}

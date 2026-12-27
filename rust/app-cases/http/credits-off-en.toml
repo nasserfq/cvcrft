@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/credits"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "locale=en; _cvcraft_session=%2FsuoBniyBa9kJhCefqk99SqurZjM%2FtKZd3s9zuZqIKxt65WJkjEfVqkT9O26bws4o%2B%2FAbaDtvUalku6DtSEfr7rnmxoSE5JJcT4mHRiuPWk2g6t9%2B46m4iqoCKh8XpNWJ0bZKvEEzmBliR0ZLkB5EY00f6WgEBES4ShqoAb5LCob%2BophdyErVS5qxH8ocV%2FBQ7rJxEyXkM59EnCpqGm5H0iJsAM%2BVQNhSWiUkG21JLqcICahS0b2J9FzCdFiaKIdXOHXjvmpMhpOvoiWCu46daNY7URbW0JWxv8GBSv%2Bsxl%2F52E1--%2FowiDIpUCYGKLv1j--W2SMShcylmtxx1v8vur1EQ%3D%3D"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

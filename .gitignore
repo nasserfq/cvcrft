@@ -53,8 +53,10 @@ node_modules
 # CodeGraph local index
 /.codegraph/
 
-# Rust port (rust/README.md): build output and recordings. bin/rust-record
-# writes the cases again; they hold whole pages and are several MB.
+# Rust port (rust/README.md): build output, and what record and replay write next to the
+# committed recording (rust/app-cases/http, bin/rust-record; CI replays it without Rails).
 /rust/app/target/
-/rust/app-cases/
+/rust/app-cases/*
+!/rust/app-cases/http/
+!/rust/app-cases/rust-anything.json
 /rust/.app-record/

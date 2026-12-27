@@ -1,0 +1,13 @@
+[request]
+method = "GET"
+path = "/jobs/riyadh/?q=%D8%A7%D9%84%D8%B1%D9%8A%D8%A7%D8%B6&locale=ar"
+
+[response]
+status = 301
+optional_headers = []
+
+[response.headers]
+content-type = "text/html"
+location = "/jobs/riyadh?q=%D8%A7%D9%84%D8%B1%D9%8A%D8%A7%D8%B6&locale=ar"
+vary = "Accept-Encoding"
+x-cache = "miss"

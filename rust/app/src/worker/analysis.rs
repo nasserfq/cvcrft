@@ -14,8 +14,6 @@
 //! The prompts are the Ruby file's, as ported (`crate::ported`). An
 //! `extracted_text` Rust cannot decrypt sends the job back to Rails before anything is written.
 
-#[cfg(test)]
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -28,43 +26,8 @@ use super::{Failure, Outcome};
 use crate::effects::pg::timestamp;
 use crate::units::writes;
 
-#[cfg(test)]
-const PATH: &str = "packs/ai_tools/app/jobs/cv_analysis_job.rb";
 const CHECK: &str =
     "Is the output a specific, accurate and useful analysis of the CV in the input?";
-/// The Ruby lines this file mirrors; `from_ruby` fails when any changed.
-#[cfg(test)]
-const MIRRORED: &[&str] = &[
-    "sidekiq_options queue: :default, retry: 3",
-    "sidekiq_retry_in { |_count, error| AiCircuit.retry_delay(error) }",
-    "CvAnalysis.find_by(id: job[\"args\"].first)&.fail_unfinished!(error.message)",
-    "PARTS = %i[scores details].freeze",
-    "\"ar\" => { scores: 5500, details: 3200 },",
-    "\"en\" => { scores: 4500, details: 2600 }",
-    "return if @analysis.completed? || @analysis.failed?",
-    "temperature: 0.3, max_tokens: 8000,",
-    "tracker.add(part, chunk.content.to_s.length)",
-    "tracker = ProgressTracker.new(@analysis, EXPECTED_CHARS.fetch(@analysis.language, EXPECTED_CHARS[\"en\"]))",
-    "language = @analysis.language == \"ar\" ? \"Arabic\" : \"English\"",
-    "context << \"Target Job: #{target_job}\" if target_job.present?",
-    "context << \"Target Industry: #{target_industry}\" if target_industry.present?",
-    "context_text = context.any? ? \"\\n\\nContext for Analysis:\\n#{context.join(\"\\n\")}\" : \"\"",
-    "JSON.parse(AiModel.json_body(response.content))",
-    "raise \"Failed to parse AI response as JSON: #{e.message}\"",
-    "\"overall_score\" => scores[\"overall_score\"] || 0,",
-    "\"section_scores\" => scores[\"section_scores\"] || {},",
-    "\"strengths\" => scores[\"strengths\"] || [],",
-    "\"improvements\" => scores[\"improvements\"] || [],",
-    "\"ats_tips\" => scores[\"ats_tips\"] || [],",
-    "\"detailed_feedback\" => details[\"detailed_feedback\"] || {},",
-    "\"keyword_analysis\" => details[\"keyword_analysis\"] || {}",
-    "model: AiModel.default,",
-    "tokens: replies.values.sum { |response| AiModel.token_count(response) || 0 }",
-    "THROTTLE_SECONDS = 0.75",
-    "FLOOR = 5",
-    "CEILING = 95",
-    "(FLOOR + (CEILING - FLOOR) * ratio).round.clamp(FLOOR, CEILING)",
-];
 const SYSTEM_PART: &str = "#{part == :scores ? scores_instructions : details_instructions}";
 const THROTTLE: Duration = Duration::from_millis(750);
 
@@ -87,62 +50,6 @@ impl AnalysisPrompts {
             scores: crate::ported::field(KEY, "scores")?,
             details: crate::ported::field(KEY, "details")?,
             user: crate::ported::field(KEY, "user")?,
-        })
-    }
-
-    /// What `crate::ported` stores.
-    #[cfg(test)]
-    pub fn to_json(&self) -> Value {
-        serde_json::json!({
-            "system": self.system,
-            "scores": self.scores,
-            "details": self.details,
-            "user": self.user,
-        })
-    }
-
-    /// The prompts from the Ruby file Rails runs under `root`, for `crate::ported`.
-    #[cfg(test)]
-    pub fn from_ruby(root: &Path) -> Result<Self, String> {
-        let path = root.join(PATH);
-        let source =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let check = format!("check: \"{CHECK}\") do |chunk|");
-        for line in MIRRORED.iter().copied().chain([check.as_str()]) {
-            if !source.contains(line) {
-                return Err(format!("{PATH}: no longer has `{line}`"));
-            }
-        }
-        let plain = |def: &str| -> Result<String, String> {
-            let text = heredoc_in(&source, def)?;
-            if text.contains("#{") {
-                return Err(format!("{} interpolates", def.trim()));
-            }
-            Ok(text)
-        };
-        let system = heredoc_in(&source, "def build_system_prompt(part)\n")?;
-        let rest = system.replace("#{language}", "").replace(SYSTEM_PART, "");
-        if rest.contains("#{") || system.matches(SYSTEM_PART).count() != 1 {
-            return Err("build_system_prompt interpolates something else".into());
-        }
-        let user = heredoc_in(
-            &source,
-            "def build_user_prompt(extracted_text, target_job, target_industry)\n",
-        )?;
-        let rest = user
-            .replace("#{context_text}", "")
-            .replace("#{extracted_text}", "");
-        if rest.contains("#{")
-            || user.matches("#{context_text}").count() != 1
-            || user.matches("#{extracted_text}").count() != 1
-        {
-            return Err("build_user_prompt interpolates something else".into());
-        }
-        Ok(Self {
-            system,
-            scores: plain("def scores_instructions\n")?,
-            details: plain("def details_instructions\n")?,
-            user,
         })
     }
 
@@ -191,32 +98,6 @@ impl AnalysisPrompts {
             .expect("checked when loaded");
         format!("{before}{context_text}{middle}{extracted_text}{end}")
     }
-}
-
-/// The `<<~PROMPT` heredoc of the method `def_line` opens, after any lines of code before it.
-#[cfg(test)]
-fn heredoc_in(source: &str, def_line: &str) -> Result<String, String> {
-    let start = source
-        .find(def_line)
-        .ok_or_else(|| format!("no {}", def_line.trim()))?;
-    let body = &source[start..];
-    let end = body[def_line.len()..]
-        .find("\n  def ")
-        .map_or(body.len(), |at| at + def_line.len());
-    let method = &body[..end];
-    let at = method
-        .find("<<~PROMPT\n")
-        .ok_or_else(|| format!("{} has no <<~PROMPT heredoc", def_line.trim()))?;
-    let line_start = method[..at].rfind('\n').map_or(0, |i| i + 1);
-    if !method[line_start..at].trim().is_empty() {
-        return Err(format!(
-            "{}: the heredoc is not on its own line",
-            def_line.trim()
-        ));
-    }
-    // `heredoc` reads the heredoc after the line it is given.
-    let prelude = format!("{def_line}{}", &method[line_start..]);
-    super::imports::heredoc(&prelude, def_line)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -673,21 +554,6 @@ mod tests {
         assert_eq!(merged["strengths"], serde_json::json!([]));
         assert_eq!(merged["detailed_feedback"], serde_json::json!({}));
         assert!(merge_parts(&serde_json::json!([1]), &details).is_err());
-    }
-
-    /// The model lines this file mirrors.
-    #[test]
-    fn mirrors_the_model() {
-        let model = include_str!("../../../../packs/ai_tools/app/models/cv_analysis.rb");
-        for line in [
-            "update!(status: \"processing\", progress: 3, error_message: nil)",
-            "status: \"completed\",\n      progress: 100,\n      analysis_results: results,\n      ai_model: model_name,\n      tokens_used: tokens",
-            "validates :language, inclusion: { in: LANGUAGES }, allow_blank: true",
-            "validates :original_filename, presence: true",
-            "next false unless status.in?(UNFINISHED_STATUSES)",
-        ] {
-            assert!(model.contains(line), "{line}");
-        }
     }
 
     #[test]

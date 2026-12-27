@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/resumes/3000000102/save_draft"
+body = "complete_name=Draft+Two&email=draft%40example.test&phone_number=%2B966+50+%3C1%3E&city=Jeddah&country=Saudi+Arabia&professional_summary=%D9%85%D9%84%D8%AE%D8%B5+%D8%A7%D9%84%D9%85%D8%B3%D9%88%D8%AF%D8%A9&professional_summary_english=&education=%5B%7B%22degree%22%3A%22BSc%22%2C%22institution%22%3A%22KAU+%26+Co%22%7D%5D&work_experience=%5B%5D&skills=%5B%5D&certifications=%5B%5D&languages=%5B%5D&current_step=3&saved_at=2026-12-12T10%3A00%3A00.000Z"
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=6l5t8ZdTOTqziJhnZTK4amXzta02Vf4PI7ZydFaxZ5ARCPVL2qogj0z5Cl57DPRVNP79cNJ2SyI6YA6WXfbnHO3HXLcfRM1T3TUiIo3zr0eE%2FRXHzrnWvgq8OWgpZJXv8qzVJJqYE%2F1%2F5XZYu%2FQc%2Bf9MFtepipMWuzCW%2B2DqNd8bF8LFbFB4v5I1NA6yFNkHGYTy3ogaNmWz8Q4nAp7onGZfervjYe1RN6MoidP569CPXp3nz76u8Lr5imvvbLMJGbxQvQEX1SbxMNLWTHaX3MPLOeVX%2BU%2F3Xq%2Fv1SwGPF%2FCh1DSG9CniOi8XDEcQ%2BKRekJNwQYTVNsEujCZz%2BTw9CIwCcw7BYt1WAkb8c6Pik%2FDjYgIw7kWkSnVw9jmOXhIM4QnGKzf3S8YeFYl09DHGRlF6pg%3D--VXb8RloUlqlI0o4W--s9Bviu5Dm9SsgbTi7W0GsA%3D%3D"
+X-CSRF-Token = "GoJxzwL7FFS7lTlTrE_r7Ky4aZ8MJwZZ2bHDz_dhHlJkUOcrWX-x5I_ljBqI0105dZd3iZwHYNnmvoPc2z2rsg"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "locale=ar; path=/; expires=[..]; httponly; samesite=lax; secure, [..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

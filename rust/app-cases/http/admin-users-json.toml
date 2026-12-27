@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/admin/users"
+
+[request.headers]
+Accept = "application/json"
+Authorization = "Basic cnVzdC1hZG1pbjpydXN0LXJlY29yZC1hZG1pbg=="
+
+[response]
+status = 500
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

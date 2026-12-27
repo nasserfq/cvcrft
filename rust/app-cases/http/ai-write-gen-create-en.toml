@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/cv_generations"
+body = '{"cv_generation":{"job_description":"  Senior data engineer, five years of Spark  \n","resume_id":3000000952}}'
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=38hQH2UESLIIAuoO1uXrGFeHa9EeEjpAhCtd1rUj4SgN8UCqiobVneRrThyJ2fmXShwn3tERLORFD%2BlTk2BazFeGKrwMvhFyyV0kY%2BTr9zx67yNplI6O7QgA5ZYJyPQZ6W46Y4vlo8Vz3ZPdOisOnz3p%2B%2F9IB2ankvhmqjykB0cLWWksa%2BuNgIW4BKME9F8CYs1jSG5TwssDiNjtf%2FT8PaxpQjFiWufNvD8UbmGJRwIbYRMLfe8Eh1dfv4jQ%2FfRL7BH%2FCeX%2Fpe%2Ba6juIc%2Bx82Fp4qjm2xBWwXGgVKDMslq%2BbRsIM1706zCWYorR7lwzVloaN5GSW%2BU2eg%2BUSPeiEoMc4EHyPYtenkmffsHO3AXAAWHNueLas6Za%2Bn8OQF8%2FJFVXFvNbBgclUUap8e0shlEhgTsM%3D--21D0P1PRI4wcd3gD--c9kvFNos3c6rcNuC5VKpsQ%3D%3D; locale=en"
+
+[response]
+status = 201
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

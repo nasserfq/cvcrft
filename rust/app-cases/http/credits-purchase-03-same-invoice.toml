@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/credits/purchase"
+body = "authenticity_token=LQ3AbgHdws7XNJS7hQKaeSj6hhxha9Rorllo9IwctPXaff6bPrwwGoMnujPi3D_f22r8l8XUclGNhzXb8Pm7OQ&pack=credits_300"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "locale=en; _cvcraft_session=irKiSDw6jW8S0h2i2PQ9YbyWb92D%2Fv9%2Fd6wLrHPT34h2Pdqu%2BAhFIdpQgNLcQT%2B%2BBkcq76PWQ36hvBYmXAcv31SP947S6ZfMntLOT6LweuFa4qPeEDE%2FV4bcq19pTPlKuwQwSMOxwJ3Njb%2B1EnpMTbJDiz1uCDQxb5%2FeP6tKDgwJ52XtOT0OHc8olh5lVf0vTxTGbWLbaIRnbS6QaouTTpO0jky7M2nJIhj2Xu%2BToRoe6aIXnrVe0FYeg7qzD9jcjBCbMEMSgxZeeoGOSdljmQkzUpC5LXAlU253sf2%2B5tduJOUcbZeSb5l6Y0qackqvFFh9SiFHTjQJDvzEXGajmP8WMpd0T%2BpkjYwCavFFuJp4vaR8rl7b%2FvnwKumudcHXOQOjioJcnre2V6LWSpoA6T6uB3U%3D--HkdejJ6uILQOxJ9z--IVtdKNj0h3CTu7JQJjh8sw%3D%3D"
+
+[response]
+status = 500
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

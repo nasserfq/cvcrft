@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Compares a Rails-free replay with rust/fixtures/fallbacks.txt: how many recorded cases the front
+# door alone answers as Rails did, and every request it left to Rails (method, route, unit, why,
+# and how often). Without Rails those requests get the 503 production logs as
+# `front door: fallback ... status=503`. Any change fails, so a port that answers one more case
+# updates the list in the same PR, and a regression cannot hide behind it.
+#
+#   RUST_FRONT_DOOR_LOG=tmp/front-door.log rust/fixtures/replay | tee tmp/replay.txt
+#   rust/fixtures/check-fallbacks tmp/replay.txt tmp/front-door.log           # check
+#   rust/fixtures/check-fallbacks tmp/replay.txt tmp/front-door.log --write   # write it again
+#
+# The rails_replay CI job replays the same cases with Rails behind the front door, where every
+# case must pass.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+usage="usage: rust/fixtures/check-fallbacks REPLAY_OUTPUT FRONT_DOOR_LOG [--write]"
+replay="${1:?$usage}"
+log="${2:?$usage}"
+list=rust/fixtures/fallbacks.txt
+
+passed=$(grep -m1 -oE '^[0-9]+/[0-9]+ cases passed' "$replay" | cut -d' ' -f1)
+if [ -z "$passed" ]; then
+  echo "rust/fixtures/check-fallbacks: no 'N/M cases passed' line in $replay" >&2
+  exit 1
+fi
+
+current=$(mktemp)
+trap 'rm -f "$current"' EXIT
+{
+  echo "# Written by rust/fixtures/check-fallbacks --write from a Rails-free replay of"
+  echo "# rust/app-cases/http: the cases the front door alone answers as Rails did, then each"
+  echo "# request it left to Rails (count, method, route, unit, why)."
+  echo "passed $passed"
+  grep -oE 'front door: fallback method=[^ ]+ route=[^ ]+ unit=[^ ]+ reason=[^ ]+ why=[^ ]+' "$log" |
+    sed -E 's/^front door: fallback method=([^ ]+) route=([^ ]+) unit=([^ ]+) reason=[^ ]+ why=([^ ]+)$/\1 \2 \3 \4/' |
+    LC_ALL=C sort | uniq -c | LC_ALL=C sort -k2
+} >"$current"
+
+if [ "${3:-}" = --write ]; then
+  cp "$current" "$list"
+  echo "rust/fixtures/check-fallbacks: wrote $list"
+  exit 0
+fi
+
+if ! diff -u "$list" "$current"; then
+  echo "rust/fixtures/check-fallbacks: the replay differs from $list (- committed, + now)." >&2
+  echo "A new fallback or fewer passing cases is a regression; fewer fallbacks or more passing" >&2
+  echo "cases is progress: run it again with --write and commit the list." >&2
+  exit 1
+fi
+echo "rust/fixtures/check-fallbacks: as $list ($passed passed)"

@@ -322,7 +322,7 @@ module AiWritesState
       text: text.to_json,
       resume: resume && resume - user_id,
       options: options.keys.join(","),
-      values: options.except("job_id", "translation_id").to_json,
+      values: json_text(options.except("job_id", "translation_id")),
       job_id: options["job_id"] == job_id,
       **timing(job)
     }
@@ -338,11 +338,24 @@ module AiWritesState
       user: email && user_id == id(user_name(email)),
       text: text.to_json,
       resume: resume && resume - user_id,
-      options: options.except("cv_generation_id").to_json,
+      options: json_text(options.except("cv_generation_id")),
       last: options.keys.last,
       **timing(job)
     }
     checks.map { |k, v| "#{k}=#{v}" }.join(" ")
+  end
+
+  # JSON with floats written out in full (0.00001, not 1.0e-05), as json 2.10 and later write
+  # them: the recording's form, whichever json gem the plain Ruby running this loads.
+  def json_text(value)
+    case value
+    when Hash then "{" + value.map { |k, v| "#{k.to_s.to_json}:#{json_text(v)}" }.join(",") + "}"
+    when Array then "[" + value.map { |v| json_text(v) }.join(",") + "]"
+    when Float
+      text = value.to_s
+      text.include?("e") ? format("%.20f", value).sub(/0+\z/, "").sub(/\.\z/, ".0") : text
+    else value.to_json
+    end
   end
 
   def envelope(job)

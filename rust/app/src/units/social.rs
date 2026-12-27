@@ -601,22 +601,6 @@ impl Endpoint {
     }
 }
 
-/// `Faraday v<version>` from Gemfile.lock under the Rails root, for `crate::ported`.
-#[cfg(test)]
-pub fn faraday_agent_from_ruby(root: &std::path::Path) -> Result<String, String> {
-    let path = root.join("Gemfile.lock");
-    let lock = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    lock.lines()
-        .find_map(|line| {
-            let version = line.strip_prefix("    faraday (")?.strip_suffix(')')?;
-            version
-                .bytes()
-                .all(|b| b.is_ascii_digit() || b == b'.')
-                .then(|| format!("Faraday v{version}"))
-        })
-        .ok_or_else(|| format!("{}: no faraday version", path.display()))
-}
-
 /// Faraday's `NestedParamsEncoder` for flat pairs: sorted by key, `Faraday::Utils.escape`d.
 pub fn faraday_query(params: &[(&str, &str)]) -> String {
     let mut pairs: Vec<(&str, &str)> = params.to_vec();

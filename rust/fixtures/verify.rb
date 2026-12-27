@@ -4,7 +4,8 @@
 # checks that this app's Rails accepts it: the session cookies decode to the same hashes, the
 # Set-Cookie lines are the ones Rails writes, Devise accepts the remember-me cookie, every CSRF
 # token gets the verdict Rust gave it, and real requests with Rust's cookies and tokens sign in
-# and pass forgery protection. Run through rust/fixtures/cross-check. Exits 1 on any difference.
+# and pass forgery protection. Run through rust/fixtures/write-session-fixtures. Exits 1 on any
+# difference.
 require "json"
 require "action_dispatch/testing/integration"
 require "action_controller/test_case"

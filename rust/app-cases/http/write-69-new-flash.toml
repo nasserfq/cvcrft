@@ -1,0 +1,28 @@
+[request]
+method = "GET"
+path = "/resumes/new"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "_cvcraft_session=oy8eJgBaolTz3ehxAMVCMECqSFNOnCWhRIvgmhI%2FgUkz3TsHcTycy8wADjjVe8sZ2raARnxQgTrA07vicrSCZba1UxyhV%2Fw0ENb5rRD%2FtdECxQontacvvBtieeYRWEXuoAXeB18vaJrj%2BVL%2FWDK8Yv4dbEsabVr0I5qVjHzMnrY%2FTrNMpB2k7RHaQrA8ZIrL6VmTHrZzkPIoiPlULamzGninaZcpe3dHvHdnPHKO%2BoMpxylMQSWTuwQX7QdwUBW%2BSRdAm9Avugo4BIug5nBKfHraLbUtR4XzltRtSNRZBsQbLrYNTGDKF1RroiWiE1CpHgh7tWCwEyeuVW6TVNbFMgFEPhtjXljj%2B6XzkVh1t6tDs46UKxEVNfR7nkJapwpnMmkbaSnfMuDXjD2BCJCbhlcgoA7zPa2axBAVkTTIMDND6QsaaxXcyIakitT6ZPdMCQYdFfKeCwm7ewYLq2ME5bYS9u05mKrMHZtVAbgtNPm7jDnxO9n7tg%3D%3D--GZvXfRxnnz4NcX1P--DQ9kMzGjoppJss2mBN17eA%3D%3D"
+
+[response]
+status = 302
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+location = "https://127.0.0.1:[..]/resumes/3000000501/edit?step=1"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "locale=ar; path=/; expires=[..]; httponly; samesite=lax; secure, [..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

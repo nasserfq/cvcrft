@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/api/translate_job_descriptions"
+body = '{"job_descriptions":[]}'
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=ehSMq0Dmaf78sNe1ZePh9qFCiDtY2fRXxdLNyy4%2F5jmsWbiTcIsShO9HeAxpbBdgmTQAhjnm87S1%2FcbGJeDTUfESgxRV4GlGMlm3yaSGsAl5kzaPKvvRjDk3bqYCkzzo7C3CLUt6ilONxT2S6SmBnQzRrvp%2FIQlIlauS7eWtKDsoeMu%2BQrGMwrj%2F%2Fu3S4cvbq9i6ZWHhMXlN3VE%2FTl4S6mBX0%2BbZO64L7psQjA8LSmOAhx89hCIuuQLSBqvhPIHeEY4dDRaQvU43frAmxugUQTuCC5h8ye4xO5McFtClKuF1%2Fa%2BplEeG%2FNdJzZgZTfZwz371m5WdwWJYdJJmoJFxgdZg4zKDs9rldWbj4YFnOgQGZSvHRTuWBudFaAKROAP7Sn%2FEMzXaB9Ntn%2F50QIZlldHemr4%3D--zGGUJeuSEf4Y%2FdfA--3rjREI3B5etaVhl6e31YZQ%3D%3D; locale=en"
+X-CSRF-Token = "YzJmRH38AL9MbSC-qwHXwA7hOMBztaKv5U71195w607E9uQoCuLMKlxzQnNvIZVvkOzaFhKFpk-yJppKcaclDA"
+
+[response]
+status = 429
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

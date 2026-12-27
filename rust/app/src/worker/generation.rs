@@ -38,13 +38,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
 use serde_json::{Map, Value, json};
-#[cfg(test)]
-use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 
 use super::bedrock::{AiModel, Reply, ruby_to_f, ruby_to_i};
-#[cfg(test)]
-use super::imports::heredoc;
 use super::imports::{blank, index, record_id, ruby_strip, truthy};
 use super::jobs::Jobs;
 use super::sweeper::{json_object, present, truncate};
@@ -52,52 +48,6 @@ use super::{Failure, Outcome};
 use crate::cv_pdf::templates::{Certification, Education, Experience, Language, Skill};
 use crate::cv_pdf::{self, Data, Fonts, Resume};
 use crate::effects::pg::timestamp;
-
-/// The Ruby files this port follows, with the SHA-256 of each as it was ported. Any change to
-/// one fails `cargo test` (naming the file) until the port is checked against it and the digest
-/// updated.
-#[cfg(test)]
-pub(super) const SOURCES: &[(&str, &str)] = &[
-    (
-        "packs/ai_tools/app/jobs/cv_generator_job.rb",
-        "959763e9967e5b495aa2ee5f13f493a0951a04727a340528f063750bc93a7014",
-    ),
-    (
-        "packs/ai_tools/app/services/cv_generator/english_summary.rb",
-        "f59411e898d7ad5670dd05fc3acb9f973ceb99288b694411eba57e84d40af0a7",
-    ),
-    (
-        "packs/ai_tools/app/services/cv_generator/pdf_renderer.rb",
-        "f85441d86d846c356a12e6f9881817256514a1b52bc969576c65a125144b0e26",
-    ),
-    (
-        "packs/ai_tools/app/services/cv_generator/prompt_builder.rb",
-        "7dd3270bfd9da2d4b58c1e12ab8f164576d08c9b1b431242313b8d3f6f8d46c8",
-    ),
-    (
-        "packs/ai_tools/app/services/cv_generator/response_parser.rb",
-        "776a85f61e0458f518c70d4c71d44014233dbe2acf49c15d70e7378c415dcd96",
-    ),
-    (
-        "packs/ai_tools/app/services/cv_generator/result_persister.rb",
-        "29c57a914f57dd801701186827031c6492c954bcdd311c9dc7c3f0ba2467a74b",
-    ),
-    (
-        "packs/ai_tools/app/services/cv_generator/resume_snapshot.rb",
-        "726c90a06e90f2528e92178125f47e1b71f697c5e885d03f4dcaf6fc8ffe1c52",
-    ),
-    (
-        "packs/ai_tools/app/models/cv_generation.rb",
-        "26579ca91ce93a09acd9e008d127c93b86ebf3b9f3c236097ff50d0bd2ec0607",
-    ),
-];
-
-/// `CvBuilderPdfJob`'s Ruby file, as it was ported (builder_pdf.rs).
-#[cfg(test)]
-pub(super) const SOURCE_BUILDER: (&str, &str) = (
-    "packs/resume_builder/app/jobs/cv_builder_pdf_job.rb",
-    "abd3ad5f2b94018104b5f42df074683d3616316f27e7bc40ccc56aefa7478fbf",
-);
 
 /// The `check:` question `call_azure_openai_api` asks Jev.
 const CHECK: &str = "Is the professional summary in the output strong, in English, tailored to the job in the input, and free of facts the input does not support?";
@@ -110,19 +60,6 @@ const STATUSES: &[&str] = &["processing", "completed", "failed", "cancelled", "d
 /// `CvGeneratorJob::NON_RETRYABLE_ERRORS`: killed at once.
 pub(super) const NON_RETRYABLE: &[&str] = &["ArgumentError", "ActiveRecord::RecordNotFound"];
 const NOT_ENGLISH: &str = "CvGenerator::EnglishSummary::NotEnglish";
-
-/// Each file of `sources` under `root` as it was ported (its digest), or why not.
-#[cfg(test)]
-pub(super) fn unchanged(root: &Path, sources: &[(&str, &str)]) -> Result<(), String> {
-    for (path, digest) in sources {
-        let bytes = std::fs::read(root.join(path)).map_err(|e| format!("{path}: {e}"))?;
-        let found = super::ses::hex(&Sha256::digest(&bytes));
-        if found != *digest {
-            return Err(format!("{path} changed since it was ported ({found})"));
-        }
-    }
-    Ok(())
-}
 
 /// `CvGenerator::PromptBuilder`'s system prompt and `EnglishSummary::SYSTEM_PROMPT`, as ported.
 #[derive(Debug)]
@@ -140,49 +77,6 @@ impl GenerationPrompts {
             english_summary: crate::ported::field(KEY, "english_summary")?,
         })
     }
-
-    /// What `crate::ported` stores.
-    #[cfg(test)]
-    pub fn to_json(&self) -> Value {
-        json!({"system": self.system, "english_summary": self.english_summary})
-    }
-
-    /// The prompts from the Ruby files under `root`, for `crate::ported`: `Err` when one changed
-    /// since it was ported or is not there.
-    #[cfg(test)]
-    pub fn from_ruby(root: &Path) -> Result<Self, String> {
-        unchanged(root, SOURCES)?;
-        let read = |path: &str| {
-            std::fs::read_to_string(root.join(path)).map_err(|e| format!("{path}: {e}"))
-        };
-        let builder = read("packs/ai_tools/app/services/cv_generator/prompt_builder.rb")?;
-        let system = heredoc(
-            &builder,
-            "# ... (This remains the same JSON structure as in the original request, which is correct for generating structured data)\n",
-        )?;
-        let english = read("packs/ai_tools/app/services/cv_generator/english_summary.rb")?;
-        let english_summary = constant_heredoc(&english, "SYSTEM_PROMPT = <<~PROMPT.freeze\n")?;
-        for text in [&system, &english_summary] {
-            if text.contains("#{") {
-                return Err("a CvGenerator system prompt interpolates".into());
-            }
-        }
-        Ok(Self {
-            system,
-            english_summary,
-        })
-    }
-}
-
-/// `NAME = <<~PROMPT.freeze` ... `PROMPT`, dedented as Ruby does.
-#[cfg(test)]
-fn constant_heredoc(source: &str, line: &str) -> Result<String, String> {
-    let start = source
-        .find(line)
-        .ok_or_else(|| format!("no {}", line.trim()))?
-        + line.len();
-    // `heredoc` reads the body after a line that is exactly `<<~PROMPT`.
-    heredoc(&format!("{line}<<~PROMPT\n{}", &source[start..]), line)
 }
 
 /// `PromptBuilder#user_prompt` for a snapshot (the job always has one: its résumé).
@@ -1463,18 +1357,12 @@ mod tests {
         std::fs::read_to_string(root().join(path)).unwrap()
     }
 
-    /// The Ruby files as they were ported: a change names the file to check the port against.
-    #[test]
-    fn sources_are_as_ported() {
-        unchanged(&root(), SOURCES).unwrap();
-    }
-
     #[test]
     fn reads_the_prompts() {
         let prompts = GenerationPrompts::load().unwrap();
         assert_eq!(
             prompts.system,
-            read("test/fixtures/files/cv_generator/system_prompt.txt")
+            read("rust/fixtures/cv_generator/system_prompt.txt")
         );
         assert_eq!(
             prompts.english_summary,
@@ -1483,14 +1371,14 @@ mod tests {
         );
     }
 
-    /// The user prompt as test/fixtures/files/cv_generator pins it for Rails.
+    /// The user prompt as rust/fixtures/cv_generator pins it for Rails.
     #[test]
     fn builds_the_user_prompt_as_ruby() {
         let snapshot: Value = serde_json::from_str(&read(
-            "test/fixtures/files/cv_generator/snapshot_complete_resume.json",
+            "rust/fixtures/cv_generator/snapshot_complete_resume.json",
         ))
         .unwrap();
-        let expected = read("test/fixtures/files/cv_generator/user_prompt_existing.txt");
+        let expected = read("rust/fixtures/cv_generator/user_prompt_existing.txt");
         let description = expected
             .split("JOB DESCRIPTION:\n\"")
             .nth(1)

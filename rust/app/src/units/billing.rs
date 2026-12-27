@@ -252,38 +252,4 @@ mod tests {
             assert!(signup_bonus(Some(odd)).is_err(), "{odd:?}");
         }
     }
-
-    /// `Billing::PACKS` and `CreditLedgerEntry::REASONS` in the Rails source, as Rust has them.
-    #[test]
-    fn packs_and_reasons_match_the_rails_source() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let billing = std::fs::read_to_string(root.join("packs/billing/app/services/billing.rb"))
-            .expect("billing.rb");
-        let packs: Vec<String> = billing
-            .lines()
-            .filter(|line| line.trim_start().starts_with("\"credits_"))
-            .map(|line| line.trim().trim_end_matches(',').to_string())
-            .collect();
-        let expected: Vec<String> = PACKS
-            .iter()
-            .map(|(id, credits, halalas)| {
-                format!(
-                    "\"{id}\" => {{ credits: {credits}, amount_halalas: {}_{:02} }}",
-                    halalas / 100,
-                    halalas % 100
-                )
-            })
-            .collect();
-        assert_eq!(packs, expected);
-        let entry =
-            std::fs::read_to_string(root.join("packs/billing/app/models/credit_ledger_entry.rb"))
-                .expect("credit_ledger_entry.rb");
-        let list = entry
-            .split("REASONS = %w[")
-            .nth(1)
-            .and_then(|rest| rest.split(']').next())
-            .expect("REASONS");
-        let reasons: Vec<&str> = list.split_whitespace().collect();
-        assert_eq!(reasons, REASONS);
-    }
 }

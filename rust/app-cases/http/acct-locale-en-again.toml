@@ -1,0 +1,31 @@
+[request]
+method = "POST"
+path = "/locale/en"
+body = "_method=patch&authenticity_token=puw71uVXL2L7c9-oFgVQMbpDgfjiHCvELaU7Rk-N5IzOMWXiwGHxQBHpey3v0rvr9uDpBqKJ0uKowJJa0obfsQ"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=3OHQQrrGM%2FZtKws3F%2FPsl39qLzC%2Bd8aFzPRAgI%2ByHNcVNkPeE%2FVpR7MNffpNeMfzzVVa6JoY5JevT3KaT5kG9wj7J7upruHtWpUMTgBORAOddx9ILGQpzX0cv7Tfq%2BYzvdL6q6gpqlqxjJeMHGyF8%2B0b2WZSN7Iehn%2FtdXBeRGhuH%2BLSIFh6rYdAQ%2FJzR%2FjR4b7LpNFG%2FaB2Zfx9c59JEjufsEDVQk%2BE4bmRZJr5n0Mgx0a7e3C6ifr9l8uUxFGiXOGeRRZWgM6QAX6VTD5KCb8BhF1bLt1D3EUk2D87BY3jkV7%2Fb6NfCtIhGJ8WCmw5WNxMXRgYvGihf4kTEydwnJ6ziER%2B01Af4m4JTpK2znt56Etnm7bHwtbtWYWJUmkzAlxL%2BEaio1JOre94VVy%2B1%2F0f38U%3D--%2BzXM8li30g%2F6O6%2Fe--stY7HZP2QoZsPhl%2Fow35Vg%3D%3D; locale=ar"
+User-Agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+[response]
+status = 302
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+location = "https://127.0.0.1:[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "locale=en; path=/; expires=[..]; httponly; samesite=lax; secure, [..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

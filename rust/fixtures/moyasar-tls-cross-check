@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Buying over HTTPS with Rails and Rust in turn (moyasar_tls_cross_check.rb): makes a CA and a
 # certificate for `localhost` (openssl, in a temporary directory), starts a TLS Moyasar
-# (moyasar_tls_sink.rb) with it, then the front door as replay does (rust/front-door, the release
+# (moyasar_tls_sink.rb) with it, then the front door as replay does (rust/rails-server --front-door, the release
 # build) with MOYASAR_API_URL on that sink and SSL_CERT_FILE on that CA, so only these processes
 # trust it, runs the checks through it with the units on, then again with them `original` (Rails),
 # compares the two, stops everything.
@@ -38,7 +38,7 @@ side() {
   local name="$1" port log server
   port=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
   log="$dir/front-door-$name.log"
-  RUST_ANYTHING_FALLBACK_JOURNAL="$dir/journal-$name" rust/front-door "$port" >"$log" 2>&1 &
+  RUST_ANYTHING_FALLBACK_JOURNAL="$dir/journal-$name" rust/rails-server --front-door "$port" >"$log" 2>&1 &
   server=$!
   pids+=("$server")
   for _ in $(seq 120); do

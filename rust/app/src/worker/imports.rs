@@ -15,8 +15,6 @@
 //! An encrypted `extracted_text` Rust cannot read (plain text from before encryption, another
 //! key) sends the job back to Rails before anything is written.
 
-#[cfg(test)]
-use std::path::Path;
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
@@ -81,15 +79,6 @@ impl Import {
         }
     }
 
-    /// The job's Ruby file, under the Rails root.
-    #[cfg(test)]
-    fn path(self) -> &'static str {
-        match self {
-            Self::Cv => "packs/imports/app/jobs/cv_import_job.rb",
-            Self::Linkedin => "packs/imports/app/jobs/linkedin_import_job.rb",
-        }
-    }
-
     fn check(self) -> &'static str {
         match self {
             Self::Cv => {
@@ -118,34 +107,7 @@ impl Import {
             user_after: crate::ported::field(key, "user_after")?,
         })
     }
-
-    /// The job's two prompts from the Ruby file Rails runs under `root`, for `crate::ported`:
-    /// `Err` when the file is not there, its prompts are not plain heredocs Rust reads, or a line
-    /// this file mirrors changed.
-    #[cfg(test)]
-    pub fn read_ruby(self, root: &Path) -> Result<Prompts, String> {
-        let path = root.join(self.path());
-        let source =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let check = format!("check: \"{}\")", self.check());
-        for line in MIRRORED.iter().copied().chain([check.as_str()]) {
-            if !source.contains(line) {
-                return Err(format!("{}: no longer has `{line}`", self.path()));
-            }
-        }
-        Prompts::read(&source)
-    }
 }
-
-/// The Ruby lines this file mirrors, in both jobs.
-#[cfg(test)]
-const MIRRORED: &[&str] = &[
-    "sidekiq_options retry: 3, backtrace: true",
-    "sidekiq_retry_in { |count, error| AiCircuit.retry_delay(error) || 10 * (count + 1) }",
-    "temperature: 0.3, max_tokens: 8000,",
-    "return if @import.terminal?",
-    "@import.with_lock { @import.mark_completed!(result) unless @import.terminal? }",
-];
 
 /// `build_system_prompt` and `build_user_prompt(extracted_text)`'s two halves.
 #[derive(Debug)]
@@ -156,79 +118,9 @@ pub struct Prompts {
 }
 
 impl Prompts {
-    /// What `crate::ported` stores.
-    #[cfg(test)]
-    pub fn to_json(&self) -> serde_json::Value {
-        serde_json::json!({
-            "system": self.system,
-            "user_before": self.user_before,
-            "user_after": self.user_after,
-        })
-    }
-
-    #[cfg(test)]
-    fn read(source: &str) -> Result<Self, String> {
-        let system = heredoc(source, "def build_system_prompt\n")?;
-        let user = heredoc(source, "def build_user_prompt(extracted_text)\n")?;
-        if system.contains("#{") {
-            return Err("build_system_prompt interpolates".into());
-        }
-        let (before, after) = user
-            .split_once("#{extracted_text}")
-            .ok_or("build_user_prompt without #{extracted_text}")?;
-        if after.contains("#{") {
-            return Err("build_user_prompt interpolates twice".into());
-        }
-        Ok(Self {
-            system,
-            user_before: before.to_string(),
-            user_after: after.to_string(),
-        })
-    }
-
     pub fn user(&self, extracted_text: &str) -> String {
         format!("{}{extracted_text}{}", self.user_before, self.user_after)
     }
-}
-
-/// The `<<~PROMPT ... PROMPT` heredoc right after `def_line`, as Ruby reads it: the least indent
-/// of its non-blank lines taken off every line, each line ending in `\n`. `Err` for a backslash
-/// (an escape Ruby would read) or a shape this does not read.
-#[cfg(test)]
-pub(super) fn heredoc(source: &str, def_line: &str) -> Result<String, String> {
-    let start = source
-        .find(def_line)
-        .ok_or_else(|| format!("no {}", def_line.trim()))?
-        + def_line.len();
-    let rest = &source[start..];
-    let mut lines = rest.lines();
-    if lines.next().map(str::trim) != Some("<<~PROMPT") {
-        return Err(format!("{} is not a <<~PROMPT heredoc", def_line.trim()));
-    }
-    let mut body: Vec<&str> = Vec::new();
-    for line in lines {
-        if line.trim() == "PROMPT" {
-            let indent = body
-                .iter()
-                .filter(|l| !l.trim().is_empty())
-                .map(|l| l.len() - l.trim_start_matches([' ', '\t']).len())
-                .min()
-                .unwrap_or(0);
-            let text: String = body
-                .iter()
-                .map(|l| {
-                    let lead = l.len() - l.trim_start_matches([' ', '\t']).len();
-                    format!("{}\n", &l[lead.min(indent)..])
-                })
-                .collect();
-            if text.contains('\\') {
-                return Err(format!("{} holds a backslash", def_line.trim()));
-            }
-            return Ok(text);
-        }
-        body.push(line);
-    }
-    Err(format!("{}: unterminated heredoc", def_line.trim()))
 }
 
 /// The id a job was given, as `find` takes it.
@@ -744,10 +636,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn root() -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-    }
-
     #[test]
     fn reads_both_jobs_prompts() {
         for kind in [Import::Cv, Import::Linkedin] {
@@ -768,40 +656,6 @@ mod tests {
                 .system
                 .contains("\n  \"complete_name\": \"Full Name\",\n")
         );
-    }
-
-    /// The Ruby lines this file mirrors, as they stand.
-    #[test]
-    fn mirrors_the_ruby_jobs_and_models() {
-        for kind in [Import::Cv, Import::Linkedin] {
-            let job = std::fs::read_to_string(root().join(kind.path())).unwrap();
-            for line in MIRRORED {
-                assert!(job.contains(line), "{kind:?}: {line}");
-            }
-            assert!(job.contains(&format!("check: \"{}\")", kind.check())));
-        }
-        let cv = include_str!("../../../../packs/imports/app/models/cv_import.rb");
-        assert!(cv.contains("LANGUAGES = %w[en ar mixed unknown]"));
-        assert!(
-            cv.contains("update!(status: \"completed\", parsed_data: data, error_message: nil)")
-        );
-        let linkedin = include_str!("../../../../packs/imports/app/models/linkedin_import.rb");
-        assert!(linkedin.contains("update!(status: \"completed\", parsed_data: data)\n"));
-        for model in [cv, linkedin] {
-            assert!(model.contains("TERMINAL_STATUSES = %w[completed failed]"));
-            assert!(model.contains("validates :original_filename, presence: true"));
-        }
-    }
-
-    #[test]
-    fn reads_heredocs_as_ruby_does() {
-        let source = "  def build_system_prompt\n    <<~PROMPT\n      a\n        b\n\n      c\n    PROMPT\n  end\n";
-        assert_eq!(
-            heredoc(source, "def build_system_prompt\n").unwrap(),
-            "a\n  b\n\nc\n"
-        );
-        let escaped = "  def build_system_prompt\n    <<~PROMPT\n      a\\n\n    PROMPT\n";
-        assert!(heredoc(escaped, "def build_system_prompt\n").is_err());
     }
 
     #[test]

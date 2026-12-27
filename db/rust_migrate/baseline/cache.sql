@@ -1,5 +1,5 @@
 -- The cache database as `bin/rails db:prepare` creates it from db/cache_schema.rb.
--- Written by bin/seera-baseline: do not edit, run it again.
+-- The schema's source of truth: change it only with db/rust_migrate/*.sql files (seera migrate lint).
 -- schema_sha1: 163e994f37290bc6ca8d57eea6ac1490b91f1c3e
 -- versions: 1
 

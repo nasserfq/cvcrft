@@ -4,7 +4,7 @@ class CvGenerator::PromptBuilderTest < ActiveSupport::TestCase
   JOB_DESCRIPTION = "Senior Ruby on Rails engineer to lead a payments platform team. Must know PostgreSQL, Sidekiq and AWS.".freeze
 
   def golden(name)
-    File.read(Rails.root.join("test/fixtures/files/cv_generator", name))
+    File.read(Rails.root.join("rust/fixtures/cv_generator", name))
   end
 
   test "new CV prompts equal the golden files" do

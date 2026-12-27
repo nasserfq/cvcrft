@@ -1,0 +1,29 @@
+[request]
+method = "GET"
+path = "/resumes"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "_cvcraft_session=rUt4Gah%2B8QhcvcxIcYWp8%2BI3uZj15%2B7MkUwuDzeBstNf4y2PbQqlY%2BQ%2FX%2FFCaszccFlH0dwWjSvHaCALrKGg%2FTi67fdc57Oy%2BhPMyZNSmE4fv245gi0KisnY5aVE5f8lBig218GDo1YtVUtY8F1XmASrTuGTymGvHv2s8%2BqkYXQ77tTYc41NxM1ny212V01oQJXh0YtvlSBcdcg7h1GcyjSjb7aZukGnwUlx%2B%2FS%2FpmetDAo23rUGixDYAhzrpVgMbcTwhXpNU6tHYMHAol4N8UIdglsHJdF7X19JXdWZZxzRrRUv6kNP54ssqN%2FNPuMvbrV20uARITHpptD5hI%2Faen8YgQTchKh5PnPN%2FGOvBmauKYz09bvj4ipDa3j0WiNKJrAyOew70xzrk6fGt%2BWXmtGe%2FjE%3D--zvhsSd%2Bx2hA8hNQ1--%2Br8TNKHmklwp92bEgh80xg%3D%3D; locale=ar"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+etag = "[..]"
+link = "</assets/application[..]>; rel=preload; as=style; nopush"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

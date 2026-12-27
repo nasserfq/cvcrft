@@ -50,7 +50,7 @@ AWS Health dashboard.
 
 **Seera Apply sends failing with `unknown_field`.** An ATS changed its form markup; the test fixtures are
 snapshots, so this shows as a rise in `unknown_field` fallbacks (`apply_applications.error_code`), not a
-test failure. Refresh `test/fixtures/files/ats_forms/` from the live form and update that submitter.
+test failure. Refresh `rust/fixtures/ats_forms/` from the live form and update that submitter.
 
 ## Test user
 

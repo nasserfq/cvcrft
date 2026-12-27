@@ -1,0 +1,1410 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="ROBOTS" content="NOODP">
+  <meta name="viewport" content="initial-scale=1">
+  <title>
+      Users
+ - Cvcraft
+  </title>
+  
+  <link rel="stylesheet" href="/assets/administrate/application[..]" />
+
+
+
+  <meta name="csrf-param" content="authenticity_token" />
+<meta [..] />
+  <meta name="csp-nonce" />
+  
+  <script src="/assets/administrate/application[..]" data-turbo-track="reload" defer="defer"></script>
+
+
+
+
+</head>
+<body>
+  <svg hidden xmlns="http://www.w3.org/2000/svg">
+  <symbol id="icon-cancel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line>
+  </symbol>
+
+  <symbol id="icon-eyeglass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="11" r="8"></circle>
+    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+  </symbol>
+
+  <symbol id="icon-up-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="18 15 12 9 6 15"></polyline>
+  </symbol>
+
+  <symbol id="icon-question-mark" viewBox="0 0 24 24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+  <symbol>
+</svg>
+
+
+  <div class="app-container">
+    
+<nav class="navigation">
+  <a class="button button--alt button--nav" href="https://127.0.0.1:[..]/">Back to app</a>
+
+    <a class="navigation__link navigation__link--active" href="/admin">Users</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/resumes">Resumes</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/cv_generations">Cv Generations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/ai_translations">Ai Translations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/skills">Skills</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/work_experiences">Work Experiences</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/certifications">Certifications</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/educations">Educations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/languages">Languages</a>
+
+  <a class="navigation__link navigation__link--inactive" href="/admin/email_load_test">Email load test</a>
+  <a class="navigation__link navigation__link--inactive" href="/admin/health">Health</a>
+</nav>
+
+    <main class="main-content">
+      
+  <div class="flashes">
+      <div class="flash flash-notice">User was successfully destroyed.</div>
+  </div>
+      
+
+<header class="main-content__header">
+  <h1 class="main-content__page-title" id="page-title">
+      Users
+
+  </h1>
+
+  
+
+    <form class="search" role="search">
+  <label class="search__label" for="search">
+    <svg class="search__eyeglass-icon" role="img">
+      <title>
+        Search Users
+      </title>
+      <use xlink:href="#icon-eyeglass" />
+    </svg>
+  </label>
+
+  <input class="search__input"
+         id="search"
+         type="search"
+         name="search"
+         placeholder="Search Users"
+         value="">
+
+  <a class="search__clear-link" href="/admin">
+    <svg class="search__clear-icon" role="img">
+      <title>Clear search</title>
+      <use xlink:href="#icon-cancel" />
+    </svg>
+</a></form>
+
+
+
+  <div>
+    <a class="button" href="/admin/users/new">New user</a>
+  </div>
+
+  
+</header>
+
+
+
+
+  <section class="main-content__body main-content__body--flush">
+    
+<table aria-labelledby="page-title" data-controller="table" data-action="click->table#visitDataUrl keydown->table#visitDataUrl">
+  <thead>
+    <tr>
+        <th class="cell-label
+          cell-label--number
+          cell-label--false
+          cell-label--user_id"
+          scope="col"
+            aria-sort="none"
+        >
+            <a href="/admin?user%5Bdirection%5D=asc&amp;user%5Border%5D=id">
+              Id
+</a>        </th>
+        <th class="cell-label
+          cell-label--string
+          cell-label--false
+          cell-label--user_name"
+          scope="col"
+            aria-sort="none"
+        >
+            <a href="/admin?user%5Bdirection%5D=asc&amp;user%5Border%5D=name">
+              Name
+</a>        </th>
+        <th class="cell-label
+          cell-label--string
+          cell-label--false
+          cell-label--user_email"
+          scope="col"
+            aria-sort="none"
+        >
+            <a href="/admin?user%5Bdirection%5D=asc&amp;user%5Border%5D=email">
+              Email
+</a>        </th>
+        <th class="cell-label
+          cell-label--number
+          cell-label--false
+          cell-label--user_resume_count"
+          scope="col"
+            aria-sort="none"
+        >
+            <a href="/admin?user%5Bdirection%5D=asc&amp;user%5Border%5D=resume_count">
+              Resume Count
+</a>        </th>
+        <th class="cell-label
+          cell-label--number
+          cell-label--false
+          cell-label--user_cv_generation_count"
+          scope="col"
+            aria-sort="none"
+        >
+            <a href="/admin?user%5Bdirection%5D=asc&amp;user%5Border%5D=cv_generation_count">
+              Cv Generation Count
+</a>        </th>
+        <th scope="col" class="cell-label--action-button"></th>
+  <th scope="col" class="cell-label--action-button"></th>
+
+    </tr>
+  </thead>
+
+  <tbody>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000001
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000001"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000001
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000001"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust CV
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000001"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-cv-ar@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000001"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+14
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000001"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+6
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000001/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000001"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000002
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000002"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000002
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000002"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust CV English
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000002"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-cv-en@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000002"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+1
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000002"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000002/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000002"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000003
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000003"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000003
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000003"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust CV Empty
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000003"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-cv-empty@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000003"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000003"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000003/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000003"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000011
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000011"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000011
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000011"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Billing New
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000011"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-billing-new@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000011"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000011"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000011/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000011"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000012
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000012"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000012
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000012"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Billing
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000012"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-billing-en@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000012"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+1
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000012"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000012/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000012"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000013
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000013"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000013
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000013"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Billing Zero
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000013"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-billing-zero@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000013"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+1
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000013"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000013/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000013"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000014
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000014"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000014
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000014"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Billing Switch
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000014"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-billing-switch@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000014"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000014"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000014/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000014"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000015
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000015"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000015
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000015"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Billing Edit
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000015"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-billing-edit@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000015"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+1
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000015"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000015/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000015"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000016
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000016"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000016
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000016"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Coupon
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000016"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-billing-coupon@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000016"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000016"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000016/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000016"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000017
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000017"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000017
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000017"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Coupon En
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000017"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-billing-coupon-en@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000017"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000017"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000017/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000017"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000018
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000018"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000018
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000018"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Limit
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000018"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-billing-limit@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000018"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000018"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000018/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000018"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000019
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000019"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000019
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000019"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Coupon Ar
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000019"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-billing-coupon-ar@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000019"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000019"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000019/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000019"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000021
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000021"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000021
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000021"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust AI
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000021"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-ai-ar@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000021"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+1
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000021"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+6
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000021/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000021"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000022
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000022"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000022
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000022"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust AI English
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000022"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-ai-en@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000022"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000022"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+1
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000022/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000022"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000023
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000023"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000023
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000023"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust AI Coupon
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000023"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-ai-coupon@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000023"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000023"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000023/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000023"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000301
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000301"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000301
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000301"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Coach
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000301"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-coach@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000301"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000301"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000301/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000301"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000302
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000302"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000302
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000302"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Coach English
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000302"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-coach-en@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000302"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000302"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000302/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000302"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000303
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000303"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000303
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000303"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+Rust Jobs
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000303"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+rust-coach-jobs@example.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000303"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+1
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000303"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000303/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000303"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000351
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000351"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000351
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000351"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+LI5 page-ar
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000351"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+page-ar@li5.rust.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000351"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000351"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000351/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000351"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+      <tr class="js-table-row"
+            tabindex=0 data-url=/admin/users/3000000352
+          >
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000352"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+3000000352
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000352"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+LI5 page-en
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--string">
+              <a href="/admin/users/3000000352"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+page-en@li5.rust.test
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000352"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+          <td class="cell-data cell-data--number">
+              <a href="/admin/users/3000000352"
+                 tabindex="-1"
+                 class="action-show"
+                 >
+                
+0
+
+              </a>
+          </td>
+
+          <td class="cell-label--action-button"><a class="action-edit" href="/admin/users/3000000352/edit">Edit</a></td>
+
+  <td class="cell-label--action-button"><form class="button_to" method="post" action="/admin/users/3000000352"><input type="hidden" name="_method" value="delete" autocomplete="off" /><button class="link link--danger" data-turbo-confirm="Are you sure?" type="submit">Destroy</button><input type="hidden" [..] autocomplete="off" /></form></td>
+
+      </tr>
+  </tbody>
+</table>
+
+
+      <nav class="pagination" role="navigation" aria-label="pager">
+    
+    
+        <span class="page current">
+  1
+</span>
+
+        <span class="page">
+  <a rel="next" href="/admin?_page=2">2</a>
+</span>
+
+        <span class="page">
+  <a href="/admin?_page=3">3</a>
+</span>
+
+        <span class="page">
+  <a href="/admin?_page=4">4</a>
+</span>
+
+        <span class="page">
+  <a href="/admin?_page=5">5</a>
+</span>
+
+        <span class="page gap">&hellip;</span>
+
+      <span class="next">
+  <a rel="next" href="/admin?_page=2">Next &rsaquo;</a>
+</span>
+
+      <span class="last">
+  <a href="/admin?_page=14">Last &raquo;</a>
+</span>
+
+  </nav>
+
+
+  </section>
+
+
+
+    </main>
+  </div>
+</body>
+</html>

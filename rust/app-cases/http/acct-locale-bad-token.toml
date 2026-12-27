@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/locale/en"
+body = "_method=patch&authenticity_token=nope"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=qkIw0EhzikLjIcJ2umy%2BiaVd8NxjV%2BFL7Rc1H%2FUO2L6IB0KvpsMOGQpY9R17BuuPUAwvacz1DI1J9a5EK4U4uZZsmvt9uVWMppOInU4XprKP4ZCUAI5ZdPTnvy7IjyZuJagovnUfLtzmFZJEi2dHnwkn0KgoFicvSdfq0nLQDam5OMK761JtNB78O8qxAEKXLF0IYlL0qSdLUKFdYoUTiGkuTBLXGkwxIn0YEo2O6sehQQpB%2BJIwJ3m4UAVrSbO60XBh0VxcBqHGNMYPfaJgz%2FSrl4i8qkZJXCyZs6enYP0gNdliv7qjohji6KUXryjQWKHhUrsWvsWu9uvzO5Z8WaU8f8fWCD2vP2M3EPXzKljtO96L0LDp8vSLwCsXA7MAHrQyBJZ5LWxHnJuNCckw%2BVi7SO4%3D--6S0h4y2ozGvsLvG0--19XbVC98K3FE5dKpmsaQmA%3D%3D; locale=ar"
+User-Agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

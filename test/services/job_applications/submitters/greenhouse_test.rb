@@ -38,7 +38,7 @@ class JobApplications::Submitters::GreenhouseTest < ActiveSupport::TestCase
 
   test "questions come from the job board API, with EEO questions in their own section" do
     response = Net::HTTPOK.new("1.1", "200", "OK")
-    response.stubs(:body).returns(file_fixture("ats_forms/greenhouse_questions.json").read)
+    response.stubs(:body).returns(Rails.root.join("rust/fixtures/ats_forms/greenhouse_questions.json").read)
     Net::HTTP.expects(:start).with("boards-api.greenhouse.io", 443, has_entries(use_ssl: true, open_timeout: 5, read_timeout: 20)).returns(response)
 
     questions = Greenhouse.questions(@app.posting)

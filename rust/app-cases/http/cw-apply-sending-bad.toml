@@ -1,0 +1,29 @@
+[request]
+method = "POST"
+path = "/my-jobs/sending"
+body = "authenticity_token=OltUtCRcHstR0Etdc1zy-kQ-9uj1PG6GyZMx5Uy6fdxA8mG1BC2nA81_Lbh3yvgx9XEadS72qJTz5FJt4mZwfw&_method=patch&state=maybe"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=JZW6UE6cDBNAkNdrOTkKeOlCUEBSnoa8psYYzdG1eiXzAY1p7yFLK%2FyFoa4bZIKToet2JIhMoQZSKhijEYq85XYCj26XwDIkyjxWspOMAgPo4drkRHYZQRb%2BeQu%2FVfFDxMtZx3U5AQfxhrJsSaRY8Cwj4kohRLkInMkeRwr0HEqG6CaMZE4u%2BnEsFunRmUol0IMFMkS%2BcFa%2FI%2Be1kSwkLue2u8Porqw%2FYD7RcoVSsC8uQi4bUs0gf3UtWlqZ%2FqfzM6gTDUoHOTOiaGv43fgmdIgqTVswtdHx4xxBWcepHPCaz%2FM7bysw%2Br1llkvL7RgfO2xZC%2FMUnYx1EFOh5TjXQHfjOp%2FBl0MwAzXIweU9FyxMh3FyuFh5Wb%2BSMhIm79%2F7fcsaCPAKLxYb9OTP%2F6w3qIr34as%3D--PnaAMb%2BFaCglb98y--1SV6ZXbw%2F6Sihy%2FOp1Csag%3D%3D; locale=ar"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

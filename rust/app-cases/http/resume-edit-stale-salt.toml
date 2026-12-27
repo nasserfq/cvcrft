@@ -1,0 +1,27 @@
+[request]
+method = "GET"
+path = "/resumes/3000000101/edit"
+
+[request.headers]
+Cookie = "_cvcraft_session=hUkoBhq6wc1pXUbSGhhfNfY6CCSdu1x3iCKTsqlZPlHP7jne7wdvSVnS6Lbdix%2BKB6fwyi5Pv8Ib0KuzH3KwLC0BPX5vhfypp8p%2Bgh8t9LkWzvXPPWPkWgojmPrgALJuHLKiQW5Pz5stk6hBjuYnbzlc8FAEI9ahGifOl6xD0MoRUlgvG8U9ST4eAQnXyvAhwDF7dS6j8%2BdMS%2Bw9usXv1rE4pbw8Qt0e--wqbT6H7BuUa%2Bi3oa--OyNMK%2FbKGLF0v5YSnatmtg%3D%3D"
+
+[response]
+status = 302
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+location = "https://127.0.0.1:[..]/login?return_to=%2Fresumes%2F3000000101%2Fedit"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

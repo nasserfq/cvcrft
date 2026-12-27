@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/my-jobs/preferences"
+body = "authenticity_token=05f2NJj0F6DfAy9u_j_vGHz1h0v4QjRrIAkO4HP0F1NzoYGJ7OTXdpvmO64p56-fCMi8YSSzF5LLvRw182rC7Q&_method=patch&preference%5Btitles%5D=Designer&preference%5Bcities%5D%5B%5D=&preference%5Bcities%5D%5B%5D=jeddah&button="
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=Fd4fhNKTcWAZcNTPnA79NEouNCbxnpcC5VuumYwiH3smn5Pa%2BoOKmyt6kl3augZkEa0zQavgWoqjxzfciNeV9tNiLUOaKnPRWVo8WGJQt8RofwWUA5ba3ZQWpr1NeCwAA%2BuqQxbZOabXAp%2BRTsXCxxYbX18thH8YwC0%2F9LOYMzT8QaI1mbGplP1ZGueTxnQdr3XukR9JvdxMaoHhOFjslhWT6hkacWRDRzjHOJ2PGmS0Zicwqjb9h9qDMXD%2BnhtwRkdddUyiI%2BfbsBinvKN%2Bn5qbKLI0G3HcFN6KctJFHVoDheQOIbPL%2F8tQNawIVHd4ZCtlvUl%2FhjYJqIrAXyUIURsyjiclshngTEtCoSZzkgP6FhnK%2B4ptMagbyc9naEwgQ3NUCFHBQxxPAPFV4d0%2FFBX7U18%3D--1LlCDZnW3jBlnpGH--hPkgJQM%2FGCXegv8Vy2UxZQ%3D%3D; locale=en"
+
+[response]
+status = 302
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+location = "https://127.0.0.1:[..]/my-jobs"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

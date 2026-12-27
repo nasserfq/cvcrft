@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/my-jobs/preferences"
+body = "authenticity_token=d1sNB5peUhI8XkUpwwehjZuM_Pu9AOdhZYLtyMpMPoKvDX8qcCkebLy8WWOGS4lC2_RcvGrlVPzAJLuhYbvp2Q&_method=patch&preference%5Btitles%5D=Backend++Engineer+%2C%D9%85%D8%B7%D9%88%D8%B1%D8%8C+Backend+Engineer%0AData+%3CLead%3E&preference%5Bcities%5D%5B%5D=&preference%5Bcities%5D%5B%5D=riyadh&preference%5Bcities%5D%5B%5D=remote&preference%5Bcities%5D%5B%5D=riyadh&button="
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=tPz6ZWDBgaxLCsBhFosMjdv7lk%2FYWP8FJ3HJtD%2B%2BVtSve%2BEsG6CU1joBpImNQyjU0JEzK3%2Fgl9Invz%2FvMyP9laXw7eO6DAVKKRJXk8l7TeBthpDVLo1THw7K%2Fj7bZjjb97eJXySC11FxOmooUyzXEL769hBfjrckmCm5ogJb1mjl%2FzmyXpqs7sydxcmckZ3MgX5%2Fqy4sUryk%2Fh%2FjjDc%2Fo5C0WcP6%2FHbByQChPm43D8RqkmowxnmLnIOgu66I39cMUJjHF2Kb8tk9Z%2BGnZxPM65O3e3rdH%2F35PLctR%2BakxKNP4GvsCydC2MI%2B8%2Ba0cykUYhd2N%2FDGjywtW%2B4pCS%2FHU6BFKQYAS5Z08MGbKUcn5%2FXLqwZ3PuiUUsJi2k6q0eB%2Fdpd%2F2oulJszvHKp2H44Z0wouNXI%3D--UIBizSm0MvGgrQGb--mfSuNZy6bE4tk6p6oG%2FIDA%3D%3D; locale=ar"
+
+[response]
+status = 302
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+location = "https://127.0.0.1:[..]/my-jobs"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

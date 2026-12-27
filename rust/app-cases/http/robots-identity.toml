@@ -1,0 +1,18 @@
+[request]
+method = "GET"
+path = "/robots.txt"
+
+[request.headers]
+Accept-Encoding = "identity"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "public, max-age=31556952"
+content-type = "text/plain"
+last-modified = "[..]"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "hit"

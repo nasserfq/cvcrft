@@ -1,0 +1,267 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="ROBOTS" content="NOODP">
+  <meta name="viewport" content="initial-scale=1">
+  <title>
+    Health - Cvcraft
+  </title>
+  
+  <link rel="stylesheet" href="/assets/administrate/application[..]" />
+
+
+
+  <meta name="csrf-param" content="authenticity_token" />
+<meta [..] />
+  <meta name="csp-nonce" />
+  
+  <script src="/assets/administrate/application[..]" data-turbo-track="reload" defer="defer"></script>
+
+
+
+
+</head>
+<body>
+  <svg hidden xmlns="http://www.w3.org/2000/svg">
+  <symbol id="icon-cancel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line>
+  </symbol>
+
+  <symbol id="icon-eyeglass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="11" r="8"></circle>
+    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+  </symbol>
+
+  <symbol id="icon-up-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="18 15 12 9 6 15"></polyline>
+  </symbol>
+
+  <symbol id="icon-question-mark" viewBox="0 0 24 24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+  <symbol>
+</svg>
+
+
+  <div class="app-container">
+    
+<nav class="navigation">
+  <a class="button button--alt button--nav" href="https://127.0.0.1:[..]/">Back to app</a>
+
+    <a class="navigation__link navigation__link--inactive" href="/admin">Users</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/resumes">Resumes</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/cv_generations">Cv Generations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/ai_translations">Ai Translations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/skills">Skills</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/work_experiences">Work Experiences</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/certifications">Certifications</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/educations">Educations</a>
+    <a class="navigation__link navigation__link--inactive" href="/admin/languages">Languages</a>
+
+  <a class="navigation__link navigation__link--inactive" href="/admin/email_load_test">Email load test</a>
+  <a class="navigation__link navigation__link--active" href="/admin/health">Health</a>
+</nav>
+
+    <main class="main-content">
+      
+      
+<header class="main-content__header">
+  <h1 class="main-content__page-title" id="page-title">Health</h1>
+  <a class="button" href="/sidekiq">Sidekiq</a>
+</header>
+
+<section class="main-content__body">
+  <dl>
+      <dt class="attribute-label">Database</dt>
+      <dd class="attribute-data" data-health-check="database">OK</dd>
+      <dt class="attribute-label">Redis</dt>
+      <dd class="attribute-data" data-health-check="redis">OK</dd>
+    <dt class="attribute-label">AI success SLO</dt>
+    <dd class="attribute-data">
+      98.0%
+      / 24h, ≥ 20 finished
+    </dd>
+    <dt class="attribute-label">Uptime SLO</dt>
+    <dd class="attribute-data">99.5% (UptimeRobot)</dd>
+  </dl>
+</section>
+
+  <section class="main-content__body">
+    <h2>24h</h2>
+    <table aria-label="AI work 24h">
+      <thead>
+        <tr>
+          <th class="cell-label" scope="col">Kind</th>
+          <th class="cell-label" scope="col">Completed</th>
+          <th class="cell-label" scope="col">Failed</th>
+          <th class="cell-label" scope="col">Success</th>
+          <th class="cell-label" scope="col">p50 (s)</th>
+          <th class="cell-label" scope="col">p95 (s)</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr data-kind="cv_generations">
+            <td class="cell-data">Cv generations</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">
+                –
+            </td>
+            <td class="cell-data">–</td>
+            <td class="cell-data">–</td>
+          </tr>
+          <tr data-kind="cv_analyses">
+            <td class="cell-data">Cv analyses</td>
+            <td class="cell-data">3</td>
+            <td class="cell-data">1</td>
+            <td class="cell-data">
+                75.0%
+            </td>
+            <td class="cell-data">4.0</td>
+            <td class="cell-data">9.6</td>
+          </tr>
+          <tr data-kind="ai_translations">
+            <td class="cell-data">Ai translations</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">
+                –
+            </td>
+            <td class="cell-data">–</td>
+            <td class="cell-data">–</td>
+          </tr>
+          <tr data-kind="cv_imports">
+            <td class="cell-data">Cv imports</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">
+                –
+            </td>
+            <td class="cell-data">–</td>
+            <td class="cell-data">–</td>
+          </tr>
+          <tr data-kind="linkedin_imports">
+            <td class="cell-data">Linkedin imports</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">
+                –
+            </td>
+            <td class="cell-data">–</td>
+            <td class="cell-data">–</td>
+          </tr>
+          <tr data-kind="coach_turns">
+            <td class="cell-data">Coach turns</td>
+            <td class="cell-data">119</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">
+                100.0%
+            </td>
+            <td class="cell-data">0.0</td>
+            <td class="cell-data">0.0</td>
+          </tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="main-content__body">
+    <h2>7d</h2>
+    <table aria-label="AI work 7d">
+      <thead>
+        <tr>
+          <th class="cell-label" scope="col">Kind</th>
+          <th class="cell-label" scope="col">Completed</th>
+          <th class="cell-label" scope="col">Failed</th>
+          <th class="cell-label" scope="col">Success</th>
+          <th class="cell-label" scope="col">p50 (s)</th>
+          <th class="cell-label" scope="col">p95 (s)</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr data-kind="cv_generations">
+            <td class="cell-data">Cv generations</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">
+                –
+            </td>
+            <td class="cell-data">–</td>
+            <td class="cell-data">–</td>
+          </tr>
+          <tr data-kind="cv_analyses">
+            <td class="cell-data">Cv analyses</td>
+            <td class="cell-data">3</td>
+            <td class="cell-data">1</td>
+            <td class="cell-data">
+                75.0%
+            </td>
+            <td class="cell-data">4.0</td>
+            <td class="cell-data">9.6</td>
+          </tr>
+          <tr data-kind="ai_translations">
+            <td class="cell-data">Ai translations</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">
+                –
+            </td>
+            <td class="cell-data">–</td>
+            <td class="cell-data">–</td>
+          </tr>
+          <tr data-kind="cv_imports">
+            <td class="cell-data">Cv imports</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">
+                –
+            </td>
+            <td class="cell-data">–</td>
+            <td class="cell-data">–</td>
+          </tr>
+          <tr data-kind="linkedin_imports">
+            <td class="cell-data">Linkedin imports</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">
+                –
+            </td>
+            <td class="cell-data">–</td>
+            <td class="cell-data">–</td>
+          </tr>
+          <tr data-kind="coach_turns">
+            <td class="cell-data">Coach turns</td>
+            <td class="cell-data">119</td>
+            <td class="cell-data">0</td>
+            <td class="cell-data">
+                100.0%
+            </td>
+            <td class="cell-data">0.0</td>
+            <td class="cell-data">0.0</td>
+          </tr>
+      </tbody>
+    </table>
+  </section>
+
+<section class="main-content__body">
+  <h2>Sidekiq</h2>
+    <dl>
+      <dt class="attribute-label">Enqueued</dt>
+      <dd class="attribute-data">1</dd>
+      <dt class="attribute-label">Retry</dt>
+      <dd class="attribute-data">0</dd>
+      <dt class="attribute-label">Dead</dt>
+      <dd class="attribute-data">0</dd>
+        <dt class="attribute-label">mailers</dt>
+        <dd class="attribute-data">1</dd>
+        <dt class="attribute-label">default</dt>
+        <dd class="attribute-data">0</dd>
+    </dl>
+</section>
+
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,18 @@
+[request]
+method = "GET"
+path = "/resumes/3000000999/edit"
+
+[request.headers]
+Cookie = "_cvcraft_session=%2FE3bF5SRGqi0MEFRH3Z6Rl3Hw2RY80lIjOQjjrrjIp534aY3D3MjKIzrkgZRVi1X3EcNZhM6auUTuuf5kE6vRk8DnR5eB6DV3aWe9eq7t%2FmEzL4HzvhI6evIySBUHIBTkAzD70yfpHsyPz%2Fnvbp0zMwWuhaottDfbWS%2BuzX6Krryxx9Xf0WXx7I2EfAdAtbpfBdN9mWr5So3XaOeyLnkTbwgQ9men0Il4gUeq46Ka9gyd7Gg7ZxbiougrAIIjoR0YObHcmVDnIJTtmCns2aNGnx7nQQr%2F%2Bd6x7JRSL2EwBLWovgSaItG%2B%2BtPOlC9Ad1YFGxcz5mVmy0k0rlwSwdX%2BQkv2M0PBx8JiYjAVhr9Oz2LDUiFm2AhUcPDVMg9m34r3tYkyPJr0D%2BB%2FzchzU8tT0Dm%2FPw%3D--3NilDgNuxSsI%2FYhu--toFTMlUaZCsQj4AGAMDh1g%3D%3D"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

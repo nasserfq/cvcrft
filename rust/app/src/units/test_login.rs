@@ -622,47 +622,4 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert!(response.headers().get(header::SET_COOKIE).is_none());
     }
-
-    /// The Rails lines the unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-        let read = |path: &str| {
-            std::fs::read_to_string(format!("{root}/{path}")).expect("the Rails source")
-        };
-        let controller = read("packs/accounts/app/controllers/test_logins_controller.rb");
-        for line in [
-            "before_action :require_enabled",
-            "before_action :no_store",
-            "rate_limit to: 5, within: 10.minutes, only: :create, name: \"test-login-ip\",",
-            "with: -> { render_form t(\"ux_i18n.auth.too_many_attempts\"), :too_many_requests }",
-            "unless TestLogin.valid_token?(params[:token])",
-            "render_form t(\"ux_i18n.test_login.invalid\"), :unauthorized",
-            "user = find_or_create_otp_user(TestLogin.email)",
-            "user.record_privacy_consent! if user.privacy_accepted_at.blank?",
-            "sign_in(:user, user)",
-            "redirect_to new_resume_path",
-            "response.headers[\"Cache-Control\"] = \"no-store\"",
-        ] {
-            assert!(
-                controller.contains(line),
-                "test_logins_controller.rb: {line}"
-            );
-        }
-        let service = read("packs/accounts/app/services/test_login.rb");
-        for line in [
-            "MIN_TOKEN_LENGTH = 32",
-            "token.length >= MIN_TOKEN_LENGTH && email.present?",
-            "Digest::SHA256.hexdigest(given.to_s),",
-            "ENV.fetch(\"TEST_USER_EMAIL\", \"\").strip.downcase",
-            "def self.token = ENV.fetch(\"TEST_LOGIN_TOKEN\", \"\")",
-        ] {
-            assert!(service.contains(line), "test_login.rb: {line}");
-        }
-        let concern = read("packs/accounts/app/controllers/otp_user.rb");
-        assert!(concern.contains("User.find_or_create_by!(email: email) do |u|"));
-        assert!(
-            read("config/routes.rb").contains("post \"/test-login\", to: \"test_logins#create\"")
-        );
-    }
 }

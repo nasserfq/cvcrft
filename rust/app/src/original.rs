@@ -515,6 +515,16 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
         return response;
     }
     if original.base.is_empty() {
+        // No Rails: a write that fails the forgery check gets Rails' 422, and a browser
+        // `allow_browser` turns away its 406, whichever unit declined.
+        let req = match crate::sign_in::site() {
+            Some(site) => match crate::units::writes::forgery_answer(req, site).await {
+                Ok(Ok(response)) => return response,
+                Ok(Err(req)) => req,
+                Err(response) => return response,
+            },
+            None => req,
+        };
         // No Rails (`SEERA_ORIGINAL=none`): still one log line, so what is left shows up.
         let fallback = req.extensions().get::<Fallback>().copied();
         let route = route_for_log(
@@ -524,6 +534,11 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
                 .map(|m| m.as_str()),
         );
         log_fallback(req.method().as_str(), &route, fallback, Some(503));
+        // Replay counts it as a fallback too: a case no unit answers fails the CI gate.
+        if let Some(mut file) = log() {
+            let target = req.uri().path_and_query().map_or("/", |p| p.as_str());
+            let _ = writeln!(file, "{} {target}", req.method());
+        }
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             "front door: no original to answer this (SEERA_ORIGINAL=none)",

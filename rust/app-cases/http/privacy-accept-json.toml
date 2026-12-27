@@ -1,0 +1,18 @@
+[request]
+method = "GET"
+path = "/privacy"
+
+[request.headers]
+Accept = "application/json"
+
+[response]
+status = 406
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

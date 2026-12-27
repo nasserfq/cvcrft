@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="scroll-smooth">
+<head>
+    <script>(function(){var d=document.documentElement,t;try{t=localStorage.getItem('seera-theme')}catch(e){}
+if(t!=='light'&&t!=='dark'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}
+d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList.add('sr-js');})();</script>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#050a07" media="(prefers-color-scheme: dark)">
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>دخول الاختبار — سيرة</title>
+    <meta name="robots" content="noindex,nofollow" />
+    <link rel="icon" href="/icon.png?v=7" type="image/png" />
+    <meta name="csrf-param" content="authenticity_token" />
+<meta [..] />
+    <meta name="csp-nonce" />
+    <link rel="stylesheet" href="/assets/application[..]" data-turbo-track="reload" />
+</head>
+<body class="bg-darkBase text-mist overflow-x-hidden">
+    <div class="sr-page relative overflow-clip min-h-dvh leading-relaxed">
+      <div class="sr-glow" aria-hidden="true">
+  <i class="sr-orb1"></i><i class="sr-orb2"></i><i class="sr-orb3"></i>
+  <svg class="sr-spin" width="640" height="640" viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" fill="none" stroke-width="0.2" stroke-dasharray="1.2 1.6" style="stroke: var(--sr-line-2)"></circle></svg>
+</div>
+
+
+      <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6 pb-10">
+        <main id="main" class="flex justify-center pt-16 pb-20 md:pt-24 md:pb-[100px]">
+          <div class="w-full max-w-[460px]">
+            <div class="glass relative overflow-hidden p-6 sm:p-8">
+              <header class="flex flex-col items-center text-center gap-3 mb-6">
+                <span class="sr-brand-mark" style="width: 56px; height: 56px; border-radius: 18px" aria-hidden="true">
+                  <svg width="30" height="30" viewBox="15 22 170 170" aria-hidden="true" class="">
+  <path class="seg" pathLength="100" d="M164 84 V98 Q164 112 151 112 Q138 112 138 98 V74" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="seg s2" pathLength="100" d="M138 98 Q138 112 125 112 Q112 112 112 98 V62" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="seg s3" pathLength="100" d="M112 98 C112 142 98 168 72 168 C47 168 34 150 36 124" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="spark" d="M164 37 L167.5 48.5 L179 52 L167.5 55.5 L164 67 L160.5 55.5 L149 52 L160.5 48.5 Z" style="fill: var(--sr-gold)"></path>
+</svg>
+
+                </span>
+                <h1 class="m-0 font-semibold text-[28px] sm:text-[30px]" style="line-height: 1.2; letter-spacing: -0.02em">
+                  دخول الاختبار
+                </h1>
+              </header>
+
+
+              <form class="flex flex-col gap-5" data-turbo="false" action="/test-login" accept-charset="UTF-8" method="post"><input type="hidden" [..] autocomplete="off" />
+                <div class="flex flex-col gap-1.5">
+                  <label for="token" class="text-sm font-semibold">الرمز</label>
+                  <input id="token" name="token" type="password" autocomplete="current-password" required autofocus dir="ltr" class="sr-input w-full text-base" />
+                </div>
+                <button type="submit" class="sr-btn sr-primary w-full justify-center gap-2.5 font-semibold text-[16px] cursor-pointer">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" class="inline-block align-middle" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path stroke-linejoin="round" d="M2.00098 11.999L16.001 11.999M12.501 14.999L16.001 11.999L12.501 8.99902"/><path d="M9.00195 7C9.01406 4.82497 9.11051 3.64706 9.87889 2.87868C10.7576 2 12.1718 2 15.0002 2L16.0002 2C18.8286 2 20.2429 2 21.1215 2.87868C22.0002 3.75736 22.0002 5.17157 22.0002 8L22.0002 16C22.0002 18.8284 22.0002 20.2426 21.1215 21.1213C20.2429 22 18.8286 22 16.0002 22H15.0002C12.1718 22 10.7576 22 9.87889 21.1213C9.11051 20.3529 9.01406 19.175 9.00195 17"/></g></svg>
+                  <span>تسجيل الدخول</span>
+                </button>
+</form>            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+</body>
+</html>

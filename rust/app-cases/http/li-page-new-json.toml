@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/linkedin-import"
+
+[request.headers]
+Accept = "application/json"
+Cookie = "_cvcraft_session=ewgwHhB59%2FyPSCIBq8hyb4DZQAo7tHI1SRW18C4xQ5FEKzq40nnroxQEDLQqbv6v02rt2npxm7Qkxsnp3BLtqvLIl7ZGEb6QIFNJsgNipzC5S5dkLx%2FBkfMb1fDpomKxskd6mlk%2Fvq5l9Y%2FXDcPX%2FIT2mN8vXtbI%2FvuJLJQrIqzIC5rN8BSRSGI86Yys3Cknok5u%2FDHMtFjBDlh5kqnBgLEaI2wfsqwMlcGrPAz7qG3SS9KgYfJQUr5453vE01feJU9ljUKdhJel3RkrK82H1vCzbyrfIjwW%2B8YDyi%2Bhg8d%2FnzpoAofNllP3zL3O3GGWHf2fUOX2XFBUQAB6xppgnukf%2FwtXTZFWlgAvhrvbwbhgmhH7T3i65SNuiI1PNJzNhAfBtcwkkOUOvbFLH6JRr1SZiko%3D--5r9jUGx5hpJYNyK%2B--UFLcAqk1pStoMhP%2BeXY9ow%3D%3D; locale=ar"
+
+[response]
+status = 406
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

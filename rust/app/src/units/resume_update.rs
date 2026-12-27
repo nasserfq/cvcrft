@@ -1210,25 +1210,23 @@ mod tests {
         );
     }
 
+    /// The columns of `resumes`, in order, as the schema's baseline creates them.
     #[test]
     fn the_kinds_follow_the_schema() {
         let schema = std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../db/schema.rb"),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../db/rust_migrate/baseline/primary.sql"),
         )
-        .expect("db/schema.rb");
+        .expect("the primary baseline");
         let table = schema
-            .split("create_table \"resumes\"")
+            .split("CREATE TABLE public.resumes (\n")
             .nth(1)
-            .and_then(|rest| rest.split("\n  end").next())
+            .and_then(|rest| rest.split("\n);").next())
             .expect("the resumes table");
-        let columns: Vec<&str> = table
+        let expected: Vec<&str> = table
             .lines()
-            .filter_map(|line| line.trim().strip_prefix("t."))
-            .filter(|line| !line.starts_with("index"))
-            .filter_map(|line| line.split('"').nth(1))
+            .filter_map(|line| line.split_whitespace().next())
             .collect();
-        let mut expected: Vec<&str> = vec!["id"];
-        expected.extend(columns);
         let kinds: Vec<&str> = RESUME_KINDS.iter().map(|(name, _)| *name).collect();
         assert_eq!(kinds, expected);
     }

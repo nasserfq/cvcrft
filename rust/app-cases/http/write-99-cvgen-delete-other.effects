@@ -1,0 +1,391 @@
+[..]
+users:
+codes:
+  analytics@otp.rust.test|334455|1|t|3720|f
+  burned@otp.rust.test|678901|5|f|3720|t
+  control-return@otp.rust.test|445566|1|t|3720|f
+  english@otp.rust.test|112233|1|t|3720|f
+  existing@otp.rust.test|234567|1|t|3720|f
+  expired@otp.rust.test|789012|0|f|60|t
+  ip-1@otp.rust.test|new-6-digit|0|f|600|t
+  ip-2@otp.rust.test|new-6-digit|0|f|600|t
+  ip-3@otp.rust.test|new-6-digit|0|f|600|t
+  ip-4@otp.rust.test|new-6-digit|0|f|600|t
+  ip-5@otp.rust.test|new-6-digit|0|f|600|t
+  ipv6@otp.rust.test|new-6-digit|0|f|600|t
+  kept@otp.rust.test|new-6-digit|0|f|600|t
+  limit@otp.rust.test|new-6-digit|0|f|600|t
+  new@otp.rust.test|123456|1|t|3720|f
+  send-cookie@otp.rust.test|new-6-digit|0|f|600|t
+  send-en@otp.rust.test|new-6-digit|0|f|600|t
+  send-header@otp.rust.test|new-6-digit|0|f|600|t
+  send-session@otp.rust.test|new-6-digit|0|f|600|t
+  send@otp.rust.test|new-6-digit|0|f|600|t
+  session-return@otp.rust.test|345678|1|t|3720|f
+  spaces@otp.rust.test|223344|1|t|3720|f
+  twice@otp.rust.test|901234|1|t|3720|f
+  unsafe-return@otp.rust.test|456789|1|t|3720|f
+  used@otp.rust.test|890123|0|t|3720|t
+  wrong@otp.rust.test|567890|1|t|3720|f
+  x@otp.rust.test|012345|1|t|3720|f
+rate limits:
+  production:rate-limit:auth:otp-send-email: count=2 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:consent@otp.rust.test count=2 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:ip-1@otp.rust.test count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:ip-2@otp.rust.test count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:ip-3@otp.rust.test count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:ip-4@otp.rust.test count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:ip-5@otp.rust.test count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:ipv6@otp.rust.test count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:kept@otp.rust.test count=3 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:limit@otp.rust.test count=4 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:not-an-email count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:send-cookie@otp.rust.test count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:send-en@otp.rust.test count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:send-header@otp.rust.test count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:send-session@otp.rust.test count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:send@otp.rust.test count=2 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-email:é@otp.rust.test count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.11 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.12 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.13 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.14 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.15 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.16 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.17 count=3 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.18 count=2 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.21 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.22 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.23 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.24 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.31 count=6 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.40 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.41 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.42 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:198.51.100.43 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-send-ip:2001:db8::1 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.30 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.51 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.52 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.53 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.54 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.55 count=3 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.56 count=3 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.57 count=2 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.58 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.59 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.60 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.61 count=2 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.62 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:auth:otp-verify-ip:198.51.100.63 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:test_logins:test-login-ip:198.51.100.70 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:test_logins:test-login-ip:198.51.100.71 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:test_logins:test-login-ip:198.51.100.72 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:test_logins:test-login-ip:198.51.100.73 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:test_logins:test-login-ip:198.51.100.74 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:test_logins:test-login-ip:198.51.100.75 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:test_logins:test-login-ip:198.51.100.76 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:test_logins:test-login-ip:198.51.100.77 count=1 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:test_logins:test-login-ip:198.51.100.79 count=2 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+jobs:
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=kept@otp.rust.test arguments=1 locale=ar fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace:false
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=send-session@otp.rust.test arguments=1 locale=ar fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=send@otp.rust.test arguments=1 locale=ar fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=send-cookie@otp.rust.test arguments=1 locale=en fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=ipv6@otp.rust.test arguments=1 locale=ar fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=ip-5@otp.rust.test arguments=1 locale=ar fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=ip-4@otp.rust.test arguments=1 locale=ar fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=ip-3@otp.rust.test arguments=1 locale=ar fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=ip-2@otp.rust.test arguments=1 locale=ar fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=ip-1@otp.rust.test arguments=1 locale=ar fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=send-header@otp.rust.test arguments=1 locale=ar fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=send-en@otp.rust.test arguments=1 locale=en fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at email=limit@otp.rust.test arguments=1 locale=ar fixed=[true,"default","SendOtpEmailJob","Sidekiq::ActiveJob::Wrapper","SendOtpEmailJob",null,"default",null,0,{},"UTC",null] jid=true job_id=true times=true iso=true trace=sentry-trace,baggage:true
+  queues: true
+ai writes users:
+ai writes translations:
+ai writes generations:
+ai writes rate limits:
+  production:rate-limit:api/translations:pdf:3000001117 count=11 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:pdf:3000001118 count=10 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:pdf:3000001119 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:pdf:3000001326 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:pdf:3000001327 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000801 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000802 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000803 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000804 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000805 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000806 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000807 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000808 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000809 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000810 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000812 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000813 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000814 count=21 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000815 count=21 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000816 count=21 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000817 count=20 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000818 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000819 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000820 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000821 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000822 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000823 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000824 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000825 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000851 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000852 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000853 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000854 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000855 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000856 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000857 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000858 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000859 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000860 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000861 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000862 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000863 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000864 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000865 count=6 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000866 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000867 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000868 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000869 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000870 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000871 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000872 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000873 count=6 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000880 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000881 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000882 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000883 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000884 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000885 count=6 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000886 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000887 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000888 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000001322 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+ai writes jobs:
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user= text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-clamp" resume=100 options={"complete_name":"","email":"","temperature":1.0,"max_tokens":1000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user= text="Senior data engineer, five years of Spark" resume=100 options={"temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user= text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-html" resume=100 options={"complete_name":"","email":"","temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user= text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-last" resume=100 options={"complete_name":"","email":"","temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user= text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-odd-temperature" resume=100 options={"complete_name":"","email":"","temperature":0.00001,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user= text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-ok" resume=100 options={"complete_name":"سارة <أحمد> & Co","email":"sara@example.test","temperature":0.35,"max_tokens":8000,"ats_template":"harvard_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user= text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (failed)" resume=100 options={} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user= text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (failed)" resume=100 options={"complete_name":"سارة <أحمد>","email":"sara@example.test","temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user= text="[ - Gamma]\nBuilt the data platform" resume= options=temperature,max_tokens,job_descriptions,job_indices,job_id,translation_id values={"temperature":0.7,"max_tokens":2000,"job_descriptions":true,"job_indices":["0"]} job_id=false jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user= text="[مهندس <أول> - Acme & Co]\nقاد الفريق\nأطلق المنتج\n\n---\n\n[مطور - ]\nكتب الشيفرة" resume=100 options=temperature,max_tokens,job_descriptions,job_indices,job_id,translation_id values={"temperature":0.7,"max_tokens":2000,"job_descriptions":true,"job_indices":[0,2]} job_id=false jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user= text="مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust" resume= options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=false jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user= text="مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust" resume= options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=false jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user= text="مهندس بيانات" resume= options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=false jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user= text="نص من نموذج" resume=100 options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=false jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user= text="مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust" resume=100 options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=false jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user= text="مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust" resume=100 options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=false jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user= text="مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust" resume= options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=false jid=true times=true trace=sentry-trace:false
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user= text="مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust" resume= options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=false jid=true times=true trace=sentry-trace,baggage:true
+coupon redemptions:
+  481580233EEC 3000000017,3000000019
+  F743083B30AE 3000000017,3000000019
+  FCF1A8C36AF4 3000000017
+  269373B90F63 
+  8B803F4EDCE7 
+  7EB968DC4AE3 3000000017,3000000434
+buy rate limits:
+  production:rate-limit:credits:purchase:3000000012 count=3 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:credits:purchase:3000000013 count=3 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:credits:purchase:3000000018 count=6 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:profiles:coupon:3000000016 count=9 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:profiles:coupon:3000000017 count=5 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:profiles:coupon:3000000018 count=8 type=1 version=-1 ttl<=600=false hash_ok=true size_ok=true
+  production:rate-limit:profiles:coupon:3000000019 count=5 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+linkedin writes imports:
+linkedin writes resumes:
+linkedin import users:
+linkedin import rows:
+linkedin import ledger:
+linkedin import rate limits:
+  production:rate-limit:linkedin_imports:linkedin-import:3000000353 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000354 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000355 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000356 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000357 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000358 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000359 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000360 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000361 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000362 count=6 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000363 count=6 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000364 count=5 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000365 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000366 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000367 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000368 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000370 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000371 count=1 type=1 version=-1 hash_ok=true size_ok=true
+linkedin import jobs:
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[0] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[1] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[2] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[3] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[4] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[5] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[6] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[7] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[8] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[9] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[10] jid=true times=true trace=sentry-trace:false
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"LinkedinImportJob"] args=[11] jid=true times=true trace=sentry-trace,baggage:true
+upload writes users:
+upload writes imports:
+upload writes analyses:
+upload writes rate limits:
+  production:rate-limit:cv_analyses:cv-analysis:3000000768 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_analyses:cv-analysis:3000000769 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_analyses:cv-analysis:3000000770 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_analyses:cv-analysis:3000000771 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_analyses:cv-analysis:3000000772 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_analyses:cv-analysis:3000000773 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_analyses:cv-analysis:3000000774 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_analyses:cv-analysis:3000000775 count=6 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_analyses:cv-analysis:3000000776 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_analyses:cv-analysis:3000000777 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000751 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000752 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000753 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000754 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000755 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000756 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000757 count=6 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000758 count=5 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000759 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000760 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000761 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000762 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000763 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000764 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000766 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000767 count=1 type=1 version=-1 hash_ok=true size_ok=true
+upload writes jobs:
+  keys=retry,queue,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",null,"CvAnalysisJob"] args=[0] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",null,"CvAnalysisJob"] args=[1] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",null,"CvAnalysisJob"] args=[2] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",null,"CvAnalysisJob"] args=[3] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvImportJob"] args=[0] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvImportJob"] args=[1] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvImportJob"] args=[2] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvImportJob"] args=[5] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvImportJob"] args=[6] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvImportJob"] args=[7] jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvImportJob"] args=[8] jid=true times=true trace=sentry-trace:false
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvImportJob"] args=[9] jid=true times=true trace=sentry-trace,baggage:true
+coach writes chats:
+coach writes messages:
+coach writes message counts:
+apply writes preferences:
+apply writes profiles:
+apply writes applications:
+coach writes rate limits:
+  production:rate-limit:coach/chats:coach-chat:3000000622 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-chat:3000000623 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-chat:3000000624 count=11 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-chat:3000000625 count=10 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-chat:3000000626 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-chat:3000000627 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-chat:3000000628 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000601 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000602 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000603 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000604 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000605 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000606 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000607 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000608 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000609 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000610 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000611 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000612 count=21 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000613 count=21 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000614 count=20 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000618 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000619 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000620 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000621 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/applications:seera-apply-application:3000000661 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/applications:seera-apply-application:3000000662 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/applications:seera-apply-application:3000000663 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/applications:seera-apply-application:3000000664 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/applications:seera-apply-application:3000000665 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/applications:seera-apply-application:3000000666 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/applications:seera-apply-application:3000000667 count=31 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000647 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000648 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000649 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000650 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000651 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000652 count=31 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000653 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000654 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000655 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000656 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000657 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000658 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000659 count=1 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000660 count=31 type=1 version=-1 hash_ok=true size_ok=true
+coach writes jobs:
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[17,3] locale=ar fixed=[true,"coach","Coach::TurnJob","Sidekiq::ActiveJob::Wrapper","Coach::TurnJob",null,"coach",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[1,4] locale=en fixed=[true,"coach","Coach::TurnJob","Sidekiq::ActiveJob::Wrapper","Coach::TurnJob",null,"coach",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[3,5] locale=en fixed=[true,"coach","Coach::TurnJob","Sidekiq::ActiveJob::Wrapper","Coach::TurnJob",null,"coach",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[20,6] locale=en fixed=[true,"coach","Coach::TurnJob","Sidekiq::ActiveJob::Wrapper","Coach::TurnJob",null,"coach",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[19,7] locale=ar fixed=[true,"coach","Coach::TurnJob","Sidekiq::ActiveJob::Wrapper","Coach::TurnJob",null,"coach",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[8,8] locale=ar fixed=[true,"coach","Coach::TurnJob","Sidekiq::ActiveJob::Wrapper","Coach::TurnJob",null,"coach",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[0,9] locale=ar fixed=[true,"coach","Coach::TurnJob","Sidekiq::ActiveJob::Wrapper","Coach::TurnJob",null,"coach",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[2,10] locale=ar fixed=[true,"coach","Coach::TurnJob","Sidekiq::ActiveJob::Wrapper","Coach::TurnJob",null,"coach",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[18,11] locale=ar fixed=[true,"coach","Coach::TurnJob","Sidekiq::ActiveJob::Wrapper","Coach::TurnJob",null,"coach",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace:false
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[10,12] locale=ar fixed=[true,"coach","Coach::TurnJob","Sidekiq::ActiveJob::Wrapper","Coach::TurnJob",null,"coach",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[13,13] locale=ar fixed=[true,"coach","Coach::TurnJob","Sidekiq::ActiveJob::Wrapper","Coach::TurnJob",null,"coach",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=["apply-pref-change@cw.rust.test"] locale=ar fixed=[true,"default","JobApplications::MatchJob","Sidekiq::ActiveJob::Wrapper","JobApplications::MatchJob",null,"default",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=["apply-pref-en@cw.rust.test"] locale=en fixed=[true,"default","JobApplications::MatchJob","Sidekiq::ActiveJob::Wrapper","JobApplications::MatchJob",null,"default",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=["apply-pref-new@cw.rust.test"] locale=ar fixed=[true,"default","JobApplications::MatchJob","Sidekiq::ActiveJob::Wrapper","JobApplications::MatchJob",null,"default",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[60] locale=ar fixed=[false,"apply_browser","JobApplications::SendJob","Sidekiq::ActiveJob::Wrapper","JobApplications::SendJob",null,"apply_browser",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,wrapped,args,class,jid,created_at,trace_propagation_headers,enqueued_at job_keys=job_class,job_id,provider_job_id,queue_name,priority,arguments,executions,exception_executions,locale,timezone,enqueued_at,scheduled_at arguments=[61] locale=en fixed=[false,"apply_browser","JobApplications::SendJob","Sidekiq::ActiveJob::Wrapper","JobApplications::SendJob",null,"apply_browser",null,0,{},"UTC",null] job_id=true iso=true jid=true times=true trace=sentry-trace,baggage:true
+  queues: ["apply_browser", "coach"]
+account users:
+account rows left:
+  otp delete-bad@acct.rust.test|1
+  otp full@acct.rust.test|1
+  resume rows|0
+account coupon rate limits:
+  production:rate-limit:api/coupons:coupon:3000000434|210
+admin:
+  queues: apply_browser=2 coach=11 default=72
+  sets: retry=0 dead=0 schedule=0
+  job: [true,"default","EmailLoadTestJob","Sidekiq::ActiveJob::Wrapper","EmailLoadTestJob","default",[10000,100,"otp"],"ar",0,null] job_id=true jid=true
+  job: [true,"default","SimultaneousEmailLoadTestJob","Sidekiq::ActiveJob::Wrapper","SimultaneousEmailLoadTestJob","default",[3,"otp"],"ar",0,null] job_id=true jid=true
+  job: [true,"default","EmailLoadTestJob","Sidekiq::ActiveJob::Wrapper","EmailLoadTestJob","default",[5,2,"welcome"],"ar",0,null] job_id=true jid=true
+  users 0 test=0
+cvgen writes users:
+cvgen writes generations:
+cvgen writes resumes:
+cvgen writes rate limits:
+  pdf-limited count=11 ttl<=60=false
+  pdf-blank count=10 ttl<=60=false
+  pdf-other count=1 ttl<=60=true
+cvgen writes jobs:
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user= text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (مسودة)" resume=1000 options={"complete_name":"سارة <أحمد>","email":"","temperature":0.5,"max_tokens":9000,"source":"job_description","force_pdf_regeneration":true} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user= text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (مسودة)" resume=1000 options={"complete_name":"سارة <أحمد>","email":"","temperature":0.5,"max_tokens":9000,"source":"job_description","force_pdf_regeneration":true} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+ai pages generations:
+ai pages resumes:
+ai pages users:
+ai pages rate limits:
+  production:rate-limit:api/translations:pdf:3000001326|19
+  production:rate-limit:api/translations:pdf:3000001327|19
+  production:rate-limit:cv_generations:cv-generation:3000001322|19
+ai pages jobs:
+  CvGeneratorJob default retry=3 ["Backend developer with Postgres experience",3000001314,3000060017,{"complete_name":"Sara","email":"sara@example.test","temperature":0.5,"max_tokens":8000,"source":"job_description","force_pdf_regeneration":true,"cv_generation_id":3000070017}]
+  CvGeneratorJob default retry=3 ["Backend developer with Postgres experience",3000001315,3000060018,{"complete_name":"Sara","email":"sara@example.test","temperature":0.7,"max_tokens":10000,"source":"job_description","force_pdf_regeneration":true,"cv_generation_id":3000070018}]
+  CvGeneratorJob default retry=3 ["Backend developer with Postgres experience",3000001317,3000060019,{"complete_name":"Sara","email":"sara@example.test","temperature":0.5,"max_tokens":8000,"source":"job_description","force_pdf_regeneration":true,"cv_generation_id":3000070020}]
+  CvGeneratorJob default retry=3 ["Backend developer with Postgres experience",3000001318,3000060020,{"complete_name":"Sara","email":"sara@example.test","temperature":0.5,"max_tokens":8000,"source":"job_description","force_pdf_regeneration":true,"cv_generation_id":3000070021}]

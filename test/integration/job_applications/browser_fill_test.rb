@@ -2,7 +2,7 @@ require "test_helper"
 require_relative "../../support/seera_apply_helper"
 
 # Real headless Chrome through Ferrum on local copies of each ATS form
-# (test/fixtures/files/ats_forms/<ats>_form.html, scripts taken out). Each
+# (rust/fixtures/ats_forms/<ats>_form.html, scripts taken out). Each
 # form submits (GET) to <ats>_confirmation.html, so the confirmation URL
 # carries what was filled. Skipped when no Chrome is found, except on CI.
 class JobApplications::BrowserFillTest < ActiveSupport::TestCase
@@ -10,7 +10,7 @@ class JobApplications::BrowserFillTest < ActiveSupport::TestCase
 
   Submitters = JobApplications::Submitters
   P = "8c1d2e3f-aaaa-4bbb-8ccc-00000000000".freeze
-  FORMS = Rails.root.join("test/fixtures/files/ats_forms")
+  FORMS = Rails.root.join("rust/fixtures/ats_forms")
 
   setup do
     skip "no Chrome found" unless ENV["CI"] || chrome?

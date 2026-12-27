@@ -1,0 +1,29 @@
+[request]
+method = "POST"
+path = "/cv-analysis.json"
+body_base64 = "LS0tLS0tV2ViS2l0Rm9ybUJvdW5kYXJ5YTEyNDIwZDdmNTQ4ZGM5MQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJhdXRoZW50aWNpdHlfdG9rZW4iDQoNCmpWZzFkQ1FtS1BqbGxDZlpUMGRwc0FsanFUUjJJVjAxQ1BseEFXNlI3aWU2OXVvZlhJbno5bU1SVXFGVGx3Tmd5bHVMQXFab2pOaDFGajVRNnFLbzlRDQotLS0tLS1XZWJLaXRGb3JtQm91bmRhcnlhMTI0MjBkN2Y1NDhkYzkxDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InRhcmdldF9qb2IiDQoNCg0KLS0tLS0tV2ViS2l0Rm9ybUJvdW5kYXJ5YTEyNDIwZDdmNTQ4ZGM5MQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJ0YXJnZXRfaW5kdXN0cnkiDQoNCg0KLS0tLS0tV2ViS2l0Rm9ybUJvdW5kYXJ5YTEyNDIwZDdmNTQ4ZGM5MQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJsYW5ndWFnZSINCg0KZW4NCi0tLS0tLVdlYktpdEZvcm1Cb3VuZGFyeWExMjQyMGQ3ZjU0OGRjOTENCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icGRmX2ZpbGUiOyBmaWxlbmFtZT0i2LPZitix2Kkg2LDYp9iq2YrYqSAtIENWLnBkZiINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vcGRmDQoNCiVQREYtMS4zCiX/////CjEgMCBvYmoKPDwgL0NyZWF0b3IgPGZlZmYwMDUwMDA3MjAwNjEwMDc3MDA2ZT4KL1Byb2R1Y2VyIDxmZWZmMDA1MDAwNzIwMDYxMDA3NzAwNmU+Cj4+CmVuZG9iagoyIDAgb2JqCjw8IC9QYWdlcyAzIDAgUgovVHlwZSAvQ2F0YWxvZwo+PgplbmRvYmoKMyAwIG9iago8PCAvQ291bnQgMQovS2lkcyBbNSAwIFJdCi9UeXBlIC9QYWdlcwo+PgplbmRvYmoKNCAwIG9iago8PCAvTGVuZ3RoIDI0Ngo+PgpzdHJlYW0KcQo4Ni4wIDUzNi4wIDMwMC4wIDIwMC4wIHJlClMKMjc2LjAgNDM2LjAgbQoyNzYuMCA0NTguMDkxMzkgMjU4LjA5MTM5IDQ3Ni4wIDIzNi4wIDQ3Ni4wIGMKMjEzLjkwODYxIDQ3Ni4wIDE5Ni4wIDQ1OC4wOTEzOSAxOTYuMCA0MzYuMCBjCjE5Ni4wIDQxMy45MDg2MSAyMTMuOTA4NjEgMzk2LjAgMjM2LjAgMzk2LjAgYwoyNTguMDkxMzkgMzk2LjAgMjc2LjAgNDEzLjkwODYxIDI3Ni4wIDQzNi4wIGMKMjM2LjAgNDM2LjAgbQpmClEKCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvQXJ0Qm94IFswIDAgNjEyIDc5Ml0KL0JsZWVkQm94IFswIDAgNjEyIDc5Ml0KL0NvbnRlbnRzIDQgMCBSCi9Dcm9wQm94IFswIDAgNjEyIDc5Ml0KL01lZGlhQm94IFswIDAgNjEyIDc5Ml0KL1BhcmVudCAzIDAgUgovUmVzb3VyY2VzIDw8IC9Qcm9jU2V0IFsvUERGIC9UZXh0IC9JbWFnZUIgL0ltYWdlQyAvSW1hZ2VJXQo+PgovVHJpbUJveCBbMCAwIDYxMiA3OTJdCi9UeXBlIC9QYWdlCj4+CmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMTUgMDAwMDAgbiAKMDAwMDAwMDEwOSAwMDAwMCBuIAowMDAwMDAwMTU4IDAwMDAwIG4gCjAwMDAwMDAyMTUgMDAwMDAgbiAKMDAwMDAwMDUxMiAwMDAwMCBuIAp0cmFpbGVyCjw8IC9JbmZvIDEgMCBSCi9Sb290IDIgMCBSCi9TaXplIDYKPj4Kc3RhcnR4cmVmCjc1NAolJUVPRgoNCi0tLS0tLVdlYktpdEZvcm1Cb3VuZGFyeWExMjQyMGQ3ZjU0OGRjOTEtLQ0K"
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "multipart/form-data; boundary=----WebKitFormBoundarya12420d7f548dc91"
+Cookie = "_cvcraft_session=nWoTN%2BDR7JnQmdHkLx6A9T%2BJHfCbwer2kkDTPfR4Fs%2BaxF5VZj8x8lZOnu6nRc6vNo4%2F52VKg%2FYmZWj8R%2BZM1e9bpLk9p3buwoAcPWvXFvalTOeR5D2q%2FIAko2FPfZP8eSazwbq1X81zrjxHsIlFQ609HXLkF0Oo8OMhEI4djZLeKL8QJ09YEMAcw8fzCeO5d%2BzS7kpqVCy1HH6A38LnPESA6bzlbvq88J5YiKMTUeVOuPiyR340eSuJfym9Ch0kOa1ce37i4sJ7ByObVWVLZ8CROECl98tty2l6kkwVSNvvBjRGjF9UTF%2B8wjKrHcIhvni%2B0FG1xCOxDuFQq268jaM%2BMy25bb7SJJnzAxugnE3H1aaLjLFh%2FYL1NSq2eE7eB1C%2FWTyUNqM%2FDn6l7FsGSEa1qCk%3D--hIseXTIEQWpom9DX--UHlwft7oIzglUNQjZfo3mw%3D%3D; locale=en"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

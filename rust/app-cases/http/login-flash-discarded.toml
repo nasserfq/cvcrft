@@ -1,0 +1,29 @@
+[request]
+method = "GET"
+path = "/login"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "_cvcraft_session=0GCv0S1zM3eaXnS7xxGLlqVladwPrbtFLBVwEUr4g8z9e5hcSyuz7cunyOkwfLOvgMyE5LiR9w%2B1AtVhEHKowzVbphBtXDjgwTeQoAS%2Fg0zAHfYdfdc%2FYbAX%2F%2BIDUbYXmdzu3E7bllSr8nD1hRSeIvm0f7Mhi%2BHDspJeK%2BoQnRPe9BuEyKgZIj1Vfa9azcyHKpHzIpBZs%2F3f9Cwe7nOv%2FYvFZSkwa79zvazvfOq4tPdSWB03CK6JdO4JLGIFwb%2BsQoZpbesSXWYfaKtHvwthJ7XbEj1ijWDXEkc0HsZ%2FQ1TDQPc9eXP9L1uPB%2BDTLKh0Uy0A7Ttm22yXIHIX9i4iEOG09g8BcJQzhH5emhcQxmuA3t5SXgsMoVYwoYMDJx%2BuVQGkig%3D%3D--RkhmdMyZ3XP3ZE%2Ff--L75K8WnFM3nfu8ScmZtuAQ%3D%3D"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+etag = "[..]"
+link = "</assets/application[..]>; rel=preload; as=style; nopush"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

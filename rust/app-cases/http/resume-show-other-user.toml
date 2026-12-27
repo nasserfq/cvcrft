@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/resumes/3000000101"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "_cvcraft_session=sHXNrSYIQyg3kXcZJcz0msn3QjI2RbVk3mzCiJiG0i%2BmcH%2BhAiTxBnFbDtlnFcGV5qUmV8%2BQAIC3ADku1B9bgx6wQaz8TDgKJ%2BJX5nsNogWk4q6WDCyoU2OKnDGcIP%2FWMQqbO1kMuQIG1px3pgCuZtLd5921kHMkHit2JiZKlpJYh0W%2B0KoNJOG%2BO1ZYQrLEYsccWnlSqS05%2FD3QgT3i9YM2%2BIgVE8Cy6iu%2BVToHmJmzZtm8gVw0jcvSR3OV4HLMe0Z2xiwxshnT%2BCYV1Utj%2Fil7VTM2iRFdK8lnHQGSQkBT3NFo--Q8efWVLuiFNtfYEC--sE5S1yZD2VPdxoekNoyzfA%3D%3D"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

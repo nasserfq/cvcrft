@@ -1,0 +1,18 @@
+[request]
+method = "GET"
+path = "/resumes/3000000101.xml"
+
+[request.headers]
+Cookie = "_cvcraft_session=hBcqHUEmJAzI7C%2BHbUTSAWU6rMqawJvNvOXKzIOEUZtHOzafBn3s6XAswVWFv%2B5KkP5A4gcPf%2B5aoTPQcI3j9oOZpcuJsrCnHWkByYFYs7gdeg1NtkFh2JUPpQ%2BtWmTh4peAHGEu5bugLM%2B5lwlaypf3VRj90j3gylXlqwfHDbSaM3ALx29XM%2Bv6l749N6pD3D2i%2B7CRomyg8ZoIoLaBvACWywIZvVT2TImdO57r2in%2BFqcOvlb448BW%2Bk%2FMcKOOMvJJjxR9x3UprtrPIQ3LesFXoCU%2FXcSW8JV0xQMPmac1ivHEkYZnIIhFhaidbSaDr6mDBoa4KOPhz%2BmeoNzGqnMScml%2FCgv8xTx4LuORZHsHOb%2B2bQPK7Rko321jeOHExamuMGMRZfuIhTLgVdsrFrCOz%2FQ%3D--eTARB7%2B63czVPcnt--FhL0akhrOuB%2ByzabaLYi7A%3D%3D"
+
+[response]
+status = 406
+optional_headers = []
+
+[response.headers]
+content-type = "application/xml; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

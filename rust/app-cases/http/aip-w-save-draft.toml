@@ -1,0 +1,31 @@
+[request]
+method = "POST"
+path = "/cv_generations/3000070014/save_draft"
+body = '{"job_description":"Backend <engineer> & more","resume_id":"3000060014","temperature":"0.4"}'
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=k9%2FCuXkdkjKP0VKjVkrw%2BkmZqeHDI%2FFKpDgdX4SzexC8LcaMeNmSxP5rxa8zmf%2F3HpczKYlrqevpfDgIekv6dAqzpyDUwbrBuBcAV7wU%2Bou2cgwPDpqi3PaV0U%2F%2FHDabMIACm1kk3LShvxa5knS5CTEWA5DXaqrJpHDtiNX%2Bdb4E5%2FoL8ZsVprsA6W1u%2BOBiUETHbCkk%2Fy%2BlrjGi4kZtjGOMRBim77s%2F874uxWUy5qm7VfLNoIWn9EOBeYb0NcvbOj4CK%2FQCCeWZXbyHJMW0dxlMc7FLYh7E5Mj6Z9TL%2Blc9fnTfp5%2Bmltl%2FoNnex1SB%2FOcfEXXQs5HjHlJqSY4ki5gqqDBNjVvZlkxn5tjhdlSkIJAyBytHiZaVAQoBXz%2FOWtLEAobBw%2BxVm7irAruMWWVVxk8%3D--V2thYa39kGXQaMYc--n4U0q8O9NFZxNop59WUcUw%3D%3D; locale=ar"
+X-CSRF-Token = "mON_vrn9RdxIwv_6V2A3FCu-UVoD-ks_M8tvwxFhfsM_FMiu57Zph8QxJ-94l8Ue2qTjIZfVPh563EUfFbGGAA"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

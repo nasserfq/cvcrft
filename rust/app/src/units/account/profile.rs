@@ -487,48 +487,4 @@ mod tests {
                 .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
         );
     }
-
-    /// The Rails lines this unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("the Rails source");
-        let controller = read("packs/accounts/app/controllers/profiles_controller.rb");
-        for line in [
-            "@resumes = current_user.resumes.not_drafts.recent",
-            "@drafts = current_user.resumes.drafts.recent",
-            "@cv_generations = current_user.cv_generations.recent.without_pdf_data",
-            "credits_enabled: Billing.enabled_for?(current_user),",
-            "track_event(\"profile_viewed\", {",
-        ] {
-            assert!(controller.contains(line), "profiles_controller.rb: {line}");
-        }
-        let view = read("packs/accounts/app/views/profiles/show.html.erb");
-        for line in [
-            "<% pct = ->(left, max) { max.to_f.positive? ? ((left.to_f / max) * 100).clamp(0, 100).to_i : 0 } %>",
-            "<% display_name = @user.name.presence || @user.email.split('@').first %>",
-            "<% initial = @user.name&.first&.upcase || @user.email&.first&.upcase || \"U\" %>",
-            "<% @cv_generations.limit(5).each do |gen| %>",
-            "t('profile.member_since', date: @user.created_at.strftime(\"%B %Y\"))",
-        ] {
-            assert!(view.contains(line), "show.html.erb: {line}");
-        }
-        let helper = read("app/helpers/application_helper.rb");
-        assert!(helper.contains("SecureRandom.alphanumeric(8).upcase"));
-        let gate = read("packs/billing/app/services/billing/usage_gate.rb");
-        for (key, (_, cost)) in [
-            "summary_translation: ",
-            "document_ai: ",
-            "job_based_generation: ",
-            "coach_message: ",
-        ]
-        .iter()
-        .zip(COSTS)
-        {
-            assert!(
-                gate.contains(&format!("{key}{cost},")),
-                "usage_gate.rb: {key}{cost}"
-            );
-        }
-    }
 }

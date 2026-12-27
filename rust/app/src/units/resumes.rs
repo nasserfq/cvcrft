@@ -548,8 +548,9 @@ mod tests {
     }
 
     /// Against the seeded recording database, when `RAILS_SESSION_TEST_DATABASE_URL` names it
-    /// (`rust/fixtures/cross-check` sets it after `rust/fixtures/seed.rb`): every section of every
-    /// seeded résumé is byte for byte what Rails rendered into rust/fixtures/resumes.json.
+    /// (CI's `rust` job sets it after rust/fixtures/db-reset.sh loads rust/fixtures/seed.sql): every
+    /// section of every seeded résumé is byte for byte what Rails rendered into
+    /// rust/fixtures/resumes.json.
     #[tokio::test]
     async fn sections_match_rails() {
         let Ok(url) = std::env::var("RAILS_SESSION_TEST_DATABASE_URL") else {

@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/test-login"
+body = "authenticity_token=LCppz61cB38cSa3LJj-JAux7uUAQ4CMMeJMZnRuKKQjgHkqj2BRZgMnpvBYwubP5szbX8XZq83f6ie3eSgTXTw&token=rust-record-test-login-not-a-secret"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=Tt6H9JOjum40PjjPYX9fqBu3qMgvYPK9Uc6CEdhEp7Xiro6yN0z8NedeBUUr58M4ZqrnBR9WeZdzHB%2FqKD1ifaS4ffUasOIwLq0QmZRifPuKNjCS6087s6tYMsrwKW3WlD0NOKEpX8q7saJ8P%2FnjGJM0xyrfAmeb3%2BFcioyUZtdTf1LEukpHQM%2Ba%2BFgeWhyba8B5YsDBmJlp8bB8LY6esk0kMWcF0D9oTs3GBy51my7lQbBYnskm8YYHcj7RzgZ6FnAqBl%2BRCXv5VDlsvqiCENV3ccBHmBHvWoCFnMtUOmAmM5ShWWUjD4yNd5J1XtQlzqVN6pUXeczmDCn7wYk8pYv9DU4vm3raJ4DQQfnk8j6yjzWOGz0a6TpBBjuq4JHoCXaJiiZan2LclmnT05qEKng7stQ%3D--SN8YYmnr%2FjpnKNHk--zQ5M3N17tbC7tlgoJHQn7w%3D%3D"
+X-Forwarded-For = "198.51.100.78"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

@@ -1,0 +1,72 @@
+# See https://www.robotstxt.org/robotstxt.html for documentation
+# Robots.txt for cvcrft.com
+
+# Allow all crawlers
+# /login is not listed: it carries noindex, which crawlers only see if they can fetch it.
+User-agent: *
+Allow: /
+Disallow: /auth/
+Disallow: /profile
+Disallow: /resumes
+Disallow: /cv_generations
+Disallow: /ai_translations
+Disallow: /admin
+Disallow: /coach
+Disallow: /credits
+Disallow: /linkedin-import
+Disallow: /cv-analysis
+Disallow: /cv-import
+Disallow: /api/
+Disallow: /ingest
+Disallow: /decide
+Disallow: /ph-static
+Disallow: /sidekiq
+Disallow: /up
+
+# Sitemap location
+Sitemap: https://cvcrft.com/sitemap.xml
+
+# AI Search Bots - Allow SEO pages, block user data
+User-agent: GPTBot
+Allow: /cv-templates
+Allow: /
+Disallow: /login
+Disallow: /auth/
+Disallow: /profile
+Disallow: /resumes/
+Disallow: /cv_generations/
+Disallow: /admin/
+
+User-agent: ClaudeBot
+Allow: /cv-templates
+Allow: /
+Disallow: /login
+Disallow: /auth/
+Disallow: /profile
+Disallow: /resumes/
+Disallow: /cv_generations/
+Disallow: /admin/
+
+User-agent: CCBot
+Allow: /cv-templates
+Allow: /
+Disallow: /login
+Disallow: /auth/
+Disallow: /profile
+Disallow: /resumes/
+Disallow: /cv_generations/
+Disallow: /admin/
+
+User-agent: PerplexityBot
+Allow: /cv-templates
+Allow: /
+Disallow: /login
+Disallow: /auth/
+Disallow: /profile
+Disallow: /resumes/
+Disallow: /cv_generations/
+Disallow: /admin/
+
+# Google AI Overview
+User-agent: Google-Extended
+Allow: /

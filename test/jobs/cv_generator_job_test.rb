@@ -4,7 +4,7 @@ require "test_helper"
 # CvGenerator::* objects, so they pin what it does today.
 class CvGeneratorJobTest < ActiveSupport::TestCase
   JOB_DESCRIPTION = "Senior Ruby on Rails engineer to lead a payments platform team. Must know PostgreSQL, Sidekiq and AWS.".freeze
-  GOLDEN_DIR = Rails.root.join("test/fixtures/files/cv_generator")
+  GOLDEN_DIR = Rails.root.join("rust/fixtures/cv_generator")
 
   AI_REPLY = {
     professional_summary: "Seasoned Rails engineer who ships payment systems.",

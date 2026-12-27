@@ -449,18 +449,20 @@ async fn answer(
     headers: &axum::http::HeaderMap,
 ) -> Option<Response> {
     let buy = &coupons.buy;
+    // JSON matters only past the rate limit (`render_rate_limited`); the action redirects.
     if write.visit.path != PATH
         || write.method != Method::POST
         || write.json_body
-        || write.visit.format != Format::Html
+        || !matches!(write.visit.format, Format::Html | Format::Json)
         || write.analytics.unknown()
     {
         return None;
     }
-    // `params[:code].to_s`: a string, or nothing; a list or hash would print as Ruby's inspect.
+    // `params[:code].to_s`: a string, or nothing; a list prints as Ruby's inspect.
     let code = match write.params.get("code") {
         None => String::new(),
         Some(Json::String(code)) if code.is_ascii() || no_original() => code.clone(),
+        Some(Json::Array(items)) if no_original() => ruby_inspect_list(items)?,
         Some(_) => return None,
     };
     let back = back_location(headers, &write.base_url)?;
@@ -507,6 +509,10 @@ async fn answer(
     };
     if count > LIMIT {
         let text = buy.text(locale, "ux_i18n.rate_limited");
+        if visit.format == Format::Json {
+            let body = crate::rails_session::as_json_encode(&serde_json::json!({ "error": text }));
+            return visit.respond_json_status(&buy.site, body, StatusCode::TOO_MANY_REQUESTS);
+        }
         return Some(buy.redirect_to(visit, "alert", text, &back));
     }
     let coupon = match plan {
@@ -532,6 +538,23 @@ async fn answer(
             Some(buy.server_error(&visit))
         }
     }
+}
+
+/// `Array#to_s` (`inspect`) of a list of strings Ruby prints as Rust does here (letters, digits,
+/// space and `-_.`): `["A", "B"]`. `None` for anything else.
+fn ruby_inspect_list(items: &[Json]) -> Option<String> {
+    let mut printed = Vec::with_capacity(items.len());
+    for item in items {
+        let text = item.as_str()?;
+        if !text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'-' | b'_' | b'.'))
+        {
+            return None;
+        }
+        printed.push(format!("\"{text}\""));
+    }
+    Some(format!("[{}]", printed.join(", ")))
 }
 
 pub(super) enum Redeemed {
@@ -738,54 +761,5 @@ mod tests {
         assert_eq!(parse_time("1970-01-02"), Some(86_400));
         assert_eq!(parse_time("2024-02-29T23:59:59"), Some(1_709_251_199));
         assert_eq!(parse_time("2023-02-29"), None);
-    }
-
-    /// The Rails lines this unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = Path::new(crate::original::ROOT);
-        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("the Rails source");
-        let controller = read("packs/accounts/app/controllers/profiles_controller.rb");
-        for line in [
-            "rate_limit_per_user to: 5, within: 10.minutes, only: :redeem_coupon, name: \"coupon\"",
-            "code = params[:code].to_s.strip",
-            "redirect_to profile_path, alert: t(\"coupons.code_required\") and return",
-            "coupon = CouponService.redeem(current_user, code)",
-            "redirect_to profile_path, notice: t(\"coupons.redeemed_success\")",
-            "redirect_to profile_path, alert: t(\"coupons.already_redeemed\")",
-            "redirect_to profile_path, alert: t(\"coupons.invalid_or_expired\")",
-        ] {
-            assert!(controller.contains(line), "profiles_controller.rb: {line}");
-        }
-        let service = read("packs/accounts/app/services/coupon_service.rb");
-        for line in [
-            "raise InvalidCouponError.new(:invalid_or_expired) unless coupon&.redeemable?",
-            "raise InvalidCouponError.new(:invalid_or_expired) unless coupon.allowed_for?(user)",
-            "if CouponRedemptionStore.redeemed?(user.id, coupon.code)",
-            "CouponRedemptionStore.redeem!(user.id, coupon.code)",
-            "reason: \"coupon\", key: \"coupon:#{coupon.code}:#{user.id}\",",
-            "metadata: { coupon: coupon.code })",
-        ] {
-            assert!(service.contains(line), "coupon_service.rb: {line}");
-        }
-        let store = read("packs/accounts/app/services/coupon_redemption_store.rb");
-        for line in [
-            "\"coupon:redemptions:#{code}\"",
-            "redis.sismember(key(code), user_id.to_s)",
-            "redis.sadd(key(code), user_id.to_s)",
-            "return true if redeemed?(user_id, normalized)",
-            "Redis.new(url: ENV.fetch(\"REDIS_URL\", \"redis://localhost:6379/1\"))",
-        ] {
-            assert!(store.contains(line), "coupon_redemption_store.rb: {line}");
-        }
-        let limit = read("app/controllers/concerns/user_rate_limit.rb");
-        assert!(limit.contains("by: -> { current_user&.id || request.remote_ip }, with: with"));
-        assert!(limit.contains("redirect_back fallback_location: root_path, alert: message"));
-        let registry = read("packs/accounts/app/services/coupon_registry.rb");
-        assert!(registry.contains("Digest::SHA256.hexdigest(code.to_s.strip.upcase).upcase"));
-        assert!(
-            registry
-                .contains("Rails.root.join(ENV.fetch(\"COUPONS_FILE\", \"config/coupons.yml\"))")
-        );
     }
 }

@@ -9,7 +9,7 @@
 #   blocked  public/406-unsupported-browser.html (406)
 #   error    anything else (the useragent gem can raise on a few odd agents)
 #
-# Run through rust/fixtures/cross-check (production environment, like the recording):
+# Run through rust/fixtures/write-session-fixtures (production environment, like the recording):
 #
 #   rust/rails-server --runner rust/fixtures/user_agents.rb rust/fixtures/user_agents.json
 require "json"

@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/resumes/3000008101/generate_pdf"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "_cvcraft_session=fl6WEQ4SlcPu23q6ol57IkJi7WfalzD0j6cLKv3ojrh%2FbENf%2FOXm07%2F3icR%2FhxnUP2387Jtlg0p7%2FW25tPa2D1AruRFiEgwz%2FzwcreLEr5VNBFJoIrSQi%2FKcoqPqPPSRyu8SXRduQ3o4ceGlwGZJpa46XSuoG%2FIpMdedAFTuaikvwiW3F%2F50iroktqKTzdmTP5IDmPtRD6521sLdVu6ayA0C7exM4j0mTc1VrIVpyIADu%2BzE4uwG81cnrqBHnMlso8Z7%2FBVhw5ExQKueOsfrXGrbfa8rduM%2FiSJpKRRtb7F1tbHZHwpB5BijnwUQQAo3rVXWzkLWOuwREYws4o4motR4EHSDS%2B0tYG%2BCVtdQ8qb7RYXCu2xMGxBxVCGq3WDBj1DsYx%2Bq6ta8yP8GeDh4jFcX7V4%3D--ILHfdFGAn5Galvvv--i8Y5hf8Xvmq4tUZonUkfwQ%3D%3D; locale=ar"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

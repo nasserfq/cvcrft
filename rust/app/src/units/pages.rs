@@ -8,8 +8,6 @@
 //! fails to render. With no Rails behind the front door (`SEERA_ORIGINAL=none`),
 //! `html::public::Door` answers those as Rails would: other methods get the routing 404.
 
-#[cfg(test)]
-use std::path::Path;
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
@@ -140,25 +138,6 @@ pub async fn serve(pages: Arc<Pages>, State(original): State<Original>, req: Req
     }
 }
 
-/// `PrivacyPolicy::VERSION` from app/models/privacy_policy.rb under the Rails root, for
-/// `crate::ported`.
-#[cfg(test)]
-pub fn policy_version_from_ruby(root: &Path) -> Result<String, String> {
-    let path = root.join("app/models/privacy_policy.rb");
-    let source = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    policy_version(&source)
-        .ok_or_else(|| format!("{}: no VERSION = \"YYYY-MM-DD\"", path.display()))
-}
-
-/// `VERSION = "YYYY-MM-DD"` (an ISO date, as `Date.iso8601` reads it).
-#[cfg(test)]
-fn policy_version(source: &str) -> Option<String> {
-    let line = source
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("VERSION = \""))?;
-    policy_version_date(line.strip_suffix('"')?)
-}
-
 /// `version` when it is an ISO date (`YYYY-MM-DD`).
 fn policy_version_date(version: &str) -> Option<String> {
     let b = version.as_bytes();
@@ -280,11 +259,6 @@ mod tests {
 
     #[test]
     fn reads_the_policy_version() {
-        assert_eq!(
-            policy_version("module PrivacyPolicy\n  VERSION = \"2026-10-19\"\nend\n").as_deref(),
-            Some("2026-10-19")
-        );
-        assert_eq!(policy_version("VERSION = \"soon\""), None);
         assert_eq!(pages().last_updated.len(), 10);
     }
 

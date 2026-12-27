@@ -1,0 +1,29 @@
+[request]
+method = "PATCH"
+path = "/linkedin-import/3000040008"
+body = '{"parsed_data":{"complete_name":"سارة أحمد","email":"sara@example.test","phone_number":"+966500000000","city":"الرياض","country":"SA","professional_summary":"مهندسة <برمجيات> & بيانات","work_experiences":[{"job_title":"Engineer","company":"Acme","start_date":"2020-01","end_date":"","is_current":true,"responsibilities":["Built the API","Led the team"]}],"educations":[{"degree":"BSc","institution":"KSU","start_date":"2014","end_date":"2018","gpa":"4.5","is_current":false}],"skills":[{"category":"Languages","skill_names":["Ruby","Rust"]}],"certifications":[],"languages":[{"language":"Arabic","proficiency":"Native"}]}}'
+
+[request.headers]
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=RdFkSRqOoMS7ZZBBObJuVfl4X%2B3meyYg5cm3ZZSRVYQn%2BayC3m5i40EXLlZsRb23Fmja%2FjA5TZsrsa9KiwRJiG5DPosI7TxMrvAdmFDYeHa90bpI9tE%2FIIW6L5K6JQjqSo6CAdyq11E%2FdVmjM%2FTxWGgF2XEk52Y4OgBAXkp25QXrClLFiJbvKr9alBZN7AVOLSAbZKoiOj1VNYFMOaIj%2FJNuOOqjVVqEwdr3puKdZglKRnmCO6PTLDNxsyxMprAfy6U30WxuFBM5T7FE7AZjzSQ5W9yVQujAKv%2FFeB3QdTIElpibaOZvxRHZyyeU0aMUKbzXw5BzpHLgJyNqgwzaZso37bkN4c02TfGCQY3muD8d1Z3pAQTf2B96KUK2uaBvpzZaiF7CoUj8xUnmTxpKqLh4j8I%3D--U7erZC8EmyGIRIlb--bZ3BHM3V4CQt%2FNYN8ZRk3g%3D%3D; locale=ar"
+X-CSRF-Token = "ArX10Lp-_HPkYNq_wwlu-oKwlNYtZlN5DLIxeVb8fORQT_GA1TbTmdTjXdbYzwHE05IsVNpK3ILoN6mSTsL3_Q"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

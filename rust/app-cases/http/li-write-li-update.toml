@@ -1,0 +1,30 @@
+[request]
+method = "PATCH"
+path = "/linkedin-import/3000040001"
+body = '{"parsed_data":{"complete_name":"سارة <أحمد> & Co","email":"sara@example.test","phone_number":["+1"],"city":"الرياض","country":"SA","professional_summary":"مهندسة <برمجيات> & بيانات","work_experiences":[{"job_title":"Engineer","company":"Beta","start_date":"2020-01","end_date":"","is_current":true,"responsibilities":["Built the API","Led the team"],"extra":"x"},"dropped",{"job_title":"Intern","responsibilities":["a",["nested"]]}],"educations":[{"degree":"BSc","institution":"KSU","start_date":"2014","end_date":"2018","gpa":"4.5","is_current":false}],"skills":null,"certifications":false,"languages":[{"language":"Arabic","proficiency":"Native"}],"id":7}}'
+
+[request.headers]
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=gF3hSslWPUZQLpByf%2BlSS6GoRD6%2FthBmr5UZ8YDxV3A3etPTQGFSfSXH%2BcXiO1gmjK4q9dDF0RthXQpEki26NkBLBsk4wSocm68O%2FJWuBNqv1wqQX87W518QziuzzaWW7tdtrzlYGdjjwYsbpNp1S6lVwaw%2BIYvYbqOqnkPF0rXshmThu%2ForDN6eaamFSXplunQArM%2FGliGpM8iKQ3dmiWhcRjN%2Fg%2F5%2FMrYc%2FX6fIJvIiFRvFzmL2uPlSdlM05iloKYRy2W34UpwR%2B2kATfYAddTRDy8zKqUEhs34CgNtyRNlnABSv6dxZ9WqP57Wqhw%2FGnO8VsMleCEZlUF16v516f6fwFFYrt13Jo1wcXAbvm70D%2BgleOTRrtC1t3YF2bXm0ANBXYU%2BINrulrIxgK0HturUFI%3D--kWHhHxvx2%2F6cAn6%2B--35KtlhxVaAyDsl4hKV2H2w%3D%3D; locale=ar"
+X-CSRF-Token = "ZjOwmWAR8T5bKP8npiMw1_j7ivRQDekc8LLi96mByiXpzsA2bhomZgAP4il-EmCWmmTYMqjHPHRKAbACfRd5mw"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

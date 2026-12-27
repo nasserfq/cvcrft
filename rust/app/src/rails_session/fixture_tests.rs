@@ -1,11 +1,13 @@
-//! Both directions against real Rails (`rust/fixtures/cross-check`, also in CI):
+//! Both directions against this app's Rails, frozen in committed files (CI runs no Rails):
 //!
 //! - Rails to Rust: `rust/fixtures/rails.json`, written by `generate.rb` with this app's Rails in
 //!   production mode and a dummy `SECRET_KEY_BASE`, read here. Cookies are read at the time they
 //!   were made, so the committed file never expires.
-//! - Rust to Rails: with `RAILS_SESSION_FIXTURES_OUT` set, `writes_fixtures_for_rails` writes
-//!   sessions, a remember-me cookie, CSRF tokens and a page the pages unit rendered there for
-//!   `verify.rb`.
+//! - Rust to Rails: `rust/fixtures/rust.json`, what Rust wrote and Rails' `verify.rb` accepted.
+//!   `reads_what_rails_accepted` reads it back; `writes_what_rails_accepted` checks that what Rust
+//!   writes now has its shape and the same token verdicts. With `RAILS_SESSION_FIXTURES_OUT` set,
+//!   `writes_fixtures_for_rails` writes a new one for `verify.rb`
+//!   (`rust/fixtures/write-session-fixtures`).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -258,16 +260,186 @@ fn judges_csrf_tokens_as_rails() {
     }
 }
 
-/// Rust to Rails: what `verify.rb` checks. Writes only with `RAILS_SESSION_FIXTURES_OUT` set.
+/// Rust to Rails: what `verify.rb` checks (rust/fixtures/write-session-fixtures). Writes only
+/// with `RAILS_SESSION_FIXTURES_OUT` set.
 #[test]
 fn writes_fixtures_for_rails() {
     let Ok(out) = std::env::var("RAILS_SESSION_FIXTURES_OUT") else {
         eprintln!("RAILS_SESSION_FIXTURES_OUT not set: nothing written");
         return;
     };
+    let fixtures = for_rails(SystemTime::now());
+    let text = serde_json::to_string_pretty(&fixtures).expect("JSON") + "\n";
+    std::fs::write(&out, text).unwrap_or_else(|e| panic!("{out}: {e}"));
+}
+
+/// rust/fixtures/rust.json as Rails last checked it (verify.rb).
+fn accepted_by_rails() -> Value {
+    let path = fixtures().join("rust.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    serde_json::from_str(&text).expect("rust.json is JSON")
+}
+
+/// `value` with what changes from one run to the next (session ids, tokens, encrypted cookie
+/// values, times) replaced by their kind, so two runs compare equal exactly when they write the
+/// same cookies, attributes, flags and verdicts.
+fn shape(value: &Value) -> Value {
+    static VARIES: std::sync::OnceLock<[(regex::Regex, &str); 3]> = std::sync::OnceLock::new();
+    let varies = VARIES.get_or_init(|| {
+        [
+            (
+                regex::Regex::new(
+                    r"[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT",
+                )
+                .expect("a regex"),
+                "<date>",
+            ),
+            (
+                regex::Regex::new(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z")
+                    .expect("a regex"),
+                "<time>",
+            ),
+            (
+                regex::Regex::new(r"[A-Za-z0-9+/=%_-]{16,}").expect("a regex"),
+                "<data>",
+            ),
+        ]
+    });
+    match value {
+        Value::String(text) => {
+            let mut text = text.clone();
+            for (regex, kind) in varies {
+                text = regex.replace_all(&text, *kind).into_owned();
+            }
+            Value::String(text)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(shape).collect()),
+        Value::Object(map) => {
+            Value::Object(map.iter().map(|(k, v)| (k.clone(), shape(v))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+/// `fixtures` (rust.json's shape) with every session cookie replaced by the session it holds, so
+/// the comparison sees what each one carries (the signed-in user, the flash, the CSRF token).
+fn opened(fixtures: &Value) -> Value {
+    let keys = keys(fixtures);
+    let at = parse_iso8601(fixtures["written_at"].as_str().expect("written_at")).expect("a time");
+    fn open(value: &Value, keys: &Keys, at: SystemTime) -> Value {
+        match value {
+            Value::String(line) if line.starts_with(&format!("{SESSION_COOKIE}=")) => {
+                let pair = line.split(';').next().expect("a pair");
+                let session = keys
+                    .read_session(&cookie_header(pair), at)
+                    .unwrap_or_else(|| panic!("reads {pair}"));
+                let attributes = line.split_once(';').map_or("", |(_, rest)| rest);
+                json!({"session": Value::Object(session.data), "attributes": attributes})
+            }
+            Value::Array(items) => Value::Array(items.iter().map(|v| open(v, keys, at)).collect()),
+            Value::Object(map) => Value::Object(
+                map.iter()
+                    .map(|(k, v)| (k.clone(), open(v, keys, at)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+    open(fixtures, &keys, at)
+}
+
+/// What Rust writes now has the shape of what Rails accepted (rust.json): the same cookies with
+/// the same attributes, the same session keys and the same verdict for every CSRF token, so Rails'
+/// own check of it (verify.rb) still holds without Rails.
+#[test]
+fn writes_what_rails_accepted() {
+    let accepted = accepted_by_rails();
+    let fresh = for_rails(SystemTime::now());
+    assert_eq!(
+        shape(&opened(&fresh)),
+        shape(&opened(&accepted)),
+        "what Rust writes for Rails changed: check it with Rails (rust/fixtures/write-session-fixtures)"
+    );
+}
+
+/// The cookies Rails accepted from Rust (rust.json) still read as the sessions they hold, the
+/// remember-me cookie as its user, and every CSRF token gets the verdict Rails agreed with.
+#[test]
+fn reads_what_rails_accepted() {
+    let accepted = accepted_by_rails();
+    let keys = keys(&accepted);
+    let written =
+        parse_iso8601(accepted["written_at"].as_str().expect("written_at")).expect("a time");
+    let sessions = accepted["sessions"].as_array().expect("sessions");
+    assert_eq!(sessions.len(), 4);
+    for case in sessions {
+        let pair = case["set_cookie"]
+            .as_str()
+            .expect("set_cookie")
+            .split(';')
+            .next()
+            .expect("a pair");
+        let session = keys
+            .read_session(&cookie_header(pair), written)
+            .unwrap_or_else(|| panic!("{}: reads", case["name"]));
+        assert_eq!(
+            Value::Object(session.data),
+            case["session"],
+            "{}",
+            case["name"]
+        );
+    }
+
+    let remember = &accepted["remember_user_token"];
+    let pair = remember["set_cookie"]
+        .as_str()
+        .expect("set_cookie")
+        .split(';')
+        .next()
+        .expect("a pair");
+    let raw = request_cookie(&cookie_header(pair), REMEMBER_COOKIE).expect("the cookie");
+    let read = keys
+        .read_signed(REMEMBER_COOKIE, &raw, written)
+        .expect("reads");
+    let token = RememberToken::from_value(&read.value).expect("Devise's shape");
+    assert_eq!(Value::from(token.id), remember["user_id"]);
+
+    let csrf = &accepted["csrf"];
+    let real = RealToken::decode(csrf["session_token"].as_str().expect("token")).expect("decodes");
+    let cases = csrf["cases"].as_array().expect("cases");
+    assert!(cases.len() >= 20);
+    for case in cases {
+        let (token, path, method) = (
+            case["token"].as_str().expect("token"),
+            case["path"].as_str().expect("path"),
+            case["method"].as_str().expect("method"),
+        );
+        assert_eq!(
+            real.valid_authenticity_token(token, path, method),
+            case["rust_valid"].as_bool().expect("rust_valid"),
+            "{} on {method} {path}",
+            case["kind"]
+        );
+    }
+
+    for (name, request) in accepted["requests"].as_object().expect("requests") {
+        let line = request
+            .get("set_cookie")
+            .and_then(Value::as_str)
+            .or_else(|| request.as_str().filter(|s| s.starts_with(SESSION_COOKIE)));
+        let Some(line) = line else { continue };
+        let pair = line.split(';').next().expect("a pair");
+        assert!(
+            keys.read_session(&cookie_header(pair), written).is_some(),
+            "{name}: reads"
+        );
+    }
+}
+
+/// Everything `verify.rb` checks with Rails, written at `now`.
+fn for_rails(now: SystemTime) -> Value {
     let rails = rails();
     let keys = keys(&rails);
-    let now = SystemTime::now();
     let id = rails["user"]["id"].as_i64().expect("id");
     let password = rails["user"]["encrypted_password"]
         .as_str()
@@ -456,6 +628,5 @@ fn writes_fixtures_for_rails() {
             },
         },
     });
-    let text = serde_json::to_string_pretty(&fixtures).expect("JSON") + "\n";
-    std::fs::write(&out, text).unwrap_or_else(|e| panic!("{out}: {e}"));
+    fixtures
 }

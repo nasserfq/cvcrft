@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/cv_generations/3000020013/regenerate"
+body = "authenticity_token=5jVhargURtwqHee2fGpCd_pjj7xXnHEImFZ5mdpoS15MdmhvlLQmPbvHndlYDGwC5KmRbsaRxBUl9YAYloZi9A"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=jazwFpfElfRhS2DlRVuijuWuJ2CitypissZ2yYFus8cRYq7xlxndWNJy0R%2FKxwQnw60%2F5vlnfNntzRhXNbjvN7in%2BJUTDIc7uiV3ntesANEhjPCjnaSY%2ByWg8Vm7ScQc5tOmZ81oDUS7MD2sBBzVPke9TzG164dD9iJX8kMjLn%2FgckDSgs%2BF2zeUwJk3V9xYS%2B4MEKjzAY1WlU9vLoEIulJPtwMsP99P5O7FHPK1AW5%2FQYx%2FzXdS%2BYe%2FfDClSRi%2BLHtO28GbiTaqAXcGBHCDJcD57hIsnxXYU0nf1rBftrl2rTZbblP2dX%2F4M14j2oWih9YEKDnvpgZDTioslOH8nnVepLokr9HdDDMuNrqwxsFRwrLHddasNLGTXCezd6eVmgG1%2FYWh6MbfSPIlLPA4DAGrNLY%3D--iGMEO23vNrkGQmqg--WZlkoWITA0GfkfBSBl5Yfg%3D%3D; locale=ar"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

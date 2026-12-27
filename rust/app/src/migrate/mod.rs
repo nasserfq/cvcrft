@@ -6,8 +6,8 @@
 //! - missing: created (`CREATE DATABASE ... ENCODING = 'unicode'`, from the `postgres` database),
 //!   as Rails creates it;
 //! - no `schema_migrations` table: loaded from its baseline, db/rust_migrate/baseline/<name>.sql
-//!   (bin/seera-baseline: pg_dump of what `db:prepare` loads from db/schema.rb and
-//!   db/{cache,queue,cable}_schema.rb), with the schema_migrations versions and
+//!   (the schema's source of truth: pg_dump of what `db:prepare` loaded from db/schema.rb and
+//!   db/{cache,queue,cable}_schema.rb when the port began), with the schema_migrations versions and
 //!   ar_internal_metadata rows (`environment`, `schema_sha1`) Rails writes, in one transaction;
 //! - then, primary only, the files in db/rust_migrate/ not yet in schema_migrations, in version
 //!   order, each in its own transaction with its version, unless it carries
@@ -146,7 +146,7 @@ pub async fn migrate(settings: &Settings) -> Result<Vec<String>, String> {
     Ok(log)
 }
 
-/// A db/rust_migrate/baseline file: its SQL and the header bin/seera-baseline writes.
+/// A db/rust_migrate/baseline file: its SQL and its header (`schema_sha1`, `versions`).
 #[derive(Clone, Debug)]
 pub struct Baseline {
     pub sql: String,

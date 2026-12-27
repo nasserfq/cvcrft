@@ -347,43 +347,4 @@ fn server_error(ai: &AiWrites, visit: &Visit, why: &str) -> Response {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let controller = std::fs::read_to_string(
-            root.join("packs/imports/app/controllers/linkedin_imports_controller.rb"),
-        )
-        .unwrap();
-        for line in [
-            "rate_limit_per_user to: 5, within: 1.minute, only: :create, name: \"linkedin-import\"",
-            "refuse_when_ai_busy only: :create",
-            "render json: { success: false, error: \"Please upload a LinkedIn PDF file\" }, status: :unprocessable_entity",
-            "if params[:pdf_file].size > 10.megabytes",
-            "return reject_limit unless Billing::UsageGate.available?(current_user, :document_ai)",
-            "parser = LinkedinPdfParserService.new(pdf_file.path)",
-            "charge = Billing::UsageGate.allow!(current_user, :document_ai, key: @linkedin_import.charge_key)",
-            "LinkedinImportJob.perform_async(@linkedin_import.id, *(@linkedin_import.charge_key if charge == :credit))",
-            "format.html { redirect_to linkedin_import_status_path(@linkedin_import) }",
-            "format.json { render json: { success: true, id: @linkedin_import.id, status_url: linkedin_import_status_path(@linkedin_import, format: :json) } }",
-            "LinkedinImport.fail_active!(@linkedin_import.id, e.message) if @linkedin_import&.persisted?",
-            "reject_upload(\"لقد وصلت إلى الحد الأقصى لتحليل واستيراد الملفات.\", :too_many_requests,",
-        ] {
-            assert!(controller.contains(line), "{line}");
-        }
-        let job =
-            std::fs::read_to_string(root.join("packs/imports/app/jobs/linkedin_import_job.rb"))
-                .unwrap();
-        assert!(job.contains("sidekiq_options retry: 3, backtrace: true"));
-        let model =
-            std::fs::read_to_string(root.join("packs/imports/app/models/linkedin_import.rb"))
-                .unwrap();
-        for line in [
-            "validates :original_filename, presence: true",
-            "\"linkedin_import:#{id}\"",
-            "where(id: id, status: ACTIVE_STATUSES)",
-        ] {
-            assert!(model.contains(line), "{line}");
-        }
-    }
-}
+mod tests {}

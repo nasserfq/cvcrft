@@ -1,0 +1,29 @@
+[request]
+method = "POST"
+path = "/coach/chats/3000070021/message"
+body = "authenticity_token=ioMd0Bobul497TizwwXAgMX4Cr7FCxAFEqmDLlY9ez7Uon-tnAgK3U0MBZGiF3wGkLmONgQLYjnpupqFwT8XiA&content=From+a+form"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=2JOyI%2FMvgqxaJorvkcc6v6H1Z8IQmRDOC%2BU9cGrc2fGtIa7G8upcCaVP2xMGJpFbEGgo6X97Xle1qwgijPlJiMQbyddzVV3UxdNO%2BNuqKIUeUerRVgaVju1cSsSHNoV%2FgC%2Fi2YNLnMMWkstFkTHR3v6GE7jYSi6wsR9VMd9l9HU1DddSMWkAV2soZf95iD4QTwoFghD%2BOKf4CMNegz%2FuuUqZaGMdrjBD%2FELJbl0LEoJ3g3m3AYVlXGLgcFN1xBUxtTMkinSshTRKXVJB27waTen87mJp%2BqJW%2Frc%2B9D%2FLrvXuXKypKjpUge77OBuSNt3G9nlLaPjPdrZASHCRpayADFFGqyKHEDj9GsDKCk1MDEKR0fgwaxGBIm7mzkFoey1BDHVLJW9jRuzKigHccPFKc%2Bi3P7o%3D--LnjOmi%2FAamJVbwun--VCyOE5ICZjfcJE9uDKaDQg%3D%3D; locale=en"
+
+[response]
+status = 202
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

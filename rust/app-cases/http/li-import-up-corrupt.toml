@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/linkedin-import"
+body_base64 = "LS0tLS0tV2ViS2l0Rm9ybUJvdW5kYXJ5OTMxZmIzNGQ1ZTc2NTU2MA0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJhdXRoZW50aWNpdHlfdG9rZW4iDQoNCkNBR1VBY3VsSFd2Z0liOHZibDQ4dnUtc2JVTllCdnkxb2N0bTNXTzZfRTlqQ2FGekgwTEtsN1U3N29KTUtVZGJrNXhnM1VQdWE3My1kQU1VYXItSk93DQotLS0tLS1XZWJLaXRGb3JtQm91bmRhcnk5MzFmYjM0ZDVlNzY1NTYwDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBkZl9maWxlIjsgZmlsZW5hbWU9ImN2LnBkZiINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vcGRmDQoNCiVQREYtMS40Cm5vdCByZWFsbHkgYSBQREYKDQotLS0tLS1XZWJLaXRGb3JtQm91bmRhcnk5MzFmYjM0ZDVlNzY1NTYwLS0NCg=="
+
+[request.headers]
+Accept = "application/json"
+Content-Type = "multipart/form-data; boundary=----WebKitFormBoundary931fb34d5e765560"
+Cookie = "_cvcraft_session=aW6vjY8jJH8ER2WIWvWlfOy%2Fh0N0%2FX1ol4v1iIN7wzyaiGZBTqnOZVW1XJBzYq9fXF1oXxNAbNwIeBfKb2%2BFsVCoB0d1nFegZ34TVec2jlZms59tuwmLsLQlj0NpPTnX0nGH7zBVJpB4Bw3%2BpumJU6Bq2PKQgFKIVPuuCHRxfNumh4YCKsWEHQMDSIbF5W%2FO%2BnW8bIMN8Ow6RdK9Tliv2vnBIwob%2BwlrlFJn%2FI6R8s96%2FHDtne5G1mV8qUJxwL97ACuP1xSgcLnua57PRGxwPh%2BQaJmLMX5gb9nj4N4ybIgxvA74HwVOta7wN9lTiA4be%2BVQ4z8DTW4v2XpnMK3j31vn4r2gKboQknDDDGJBIsbOHE7nPGpzvhwrvRW5CA%2FvBvOajtCVg9cYt4fTZOTMPN6tJ3s%3D--mmL4vr%2BFrql9B5Kx--VVPYSCtPHD3nkjIZQw6Glg%3D%3D; locale=ar"
+X-CSRF-Token = "43B4eJUnAIssLGQSvj7xb_oIOsFtCCZWDpwo1Dz5VMSIeE0KQcDXd3k2Nb-cSYqKhjg3X3bgsV5RI00dNfwhsA"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

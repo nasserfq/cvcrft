@@ -1,0 +1,18 @@
+[request]
+method = "GET"
+path = "/resumes/3000000101/experiences"
+
+[request.headers]
+Cookie = "_cvcraft_session=IPIYzyY0jNBDKF%2B4B4jbUKiy%2BMZHnhwciNVMwCFaz4S%2FNR34TRwl2xHF4Plakj1w5bVJG9FIEqlCXjLYVn3nH7dUTfKcOREWzraJhWBQuV0FqhFsVkFoJmFA4gV%2BfS%2BybVfCAbJDTsS7Ae6JswEMS4oTs3dAFV9IGkW%2Bo8rNEWWSV4Z%2FELun%2FIIGsaAOrZ9DuBqYKo7VJllMbjZbUuLyUZuiG8qlAqzh2nBva3E4H8J1u%2FrAiH32KrpsZO1FCLB4lvqtZmoAff5eLisgZKygttXG0YMHdoN9EPGAilwDQGW6FHySV83KNH9plGyMgf%2BdLvKJM%2BCfe2U%2B5GF%2BkN7uX7LATTtuuBTA6nO%2FpVuKBl0jKTU0A9tX4DObNeViaap5T0HzqBp5h8oOo9L7a4C1y4FgJ4A%3D--ME56v%2FLyCe4EbXyd--HCLV8U23%2BR3Eqa2tTQn6gw%3D%3D"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

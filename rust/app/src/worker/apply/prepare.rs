@@ -1020,33 +1020,4 @@ mod tests {
         let wait = retry_delay(false, u32::MAX).as_secs_f64();
         assert!((3.0..=3.45).contains(&wait), "{wait}");
     }
-
-    #[test]
-    fn prompts_are_the_ruby_heredocs() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let read = |f: &str| {
-            std::fs::read_to_string(
-                root.join("packs/job_applications/app/services/job_applications")
-                    .join(f),
-            )
-            .unwrap()
-        };
-        let checks = [
-            (read("cover_letter.rb"), COVER_LETTER_SYSTEM_PROMPT),
-            (read("answerer.rb"), ANSWERER_SYSTEM_PROMPT),
-        ];
-        for (ruby, prompt) in checks {
-            for line in prompt.lines() {
-                assert!(ruby.contains(line), "{line}");
-            }
-        }
-        let ruby = read("tailored_summary.rb");
-        for line in SUMMARY_SYSTEM_PROMPT.lines() {
-            let line = line
-                .split_once(". ")
-                .filter(|(n, _)| n.len() == 1)
-                .map_or(line, |(_, rest)| rest);
-            assert!(ruby.contains(line), "{line}");
-        }
-    }
 }

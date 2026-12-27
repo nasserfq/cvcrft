@@ -130,8 +130,10 @@ jobs:
           path: ${{ github.workspace }}/tmp/screenshots
           if-no-files-found: ignore
 
-  # Rust front door (rust/README.md): records the public routes from Rails, then
-  # checks rust/app answers every one of them as Rails does.
+  # Rust front door (rust/README.md), without Rails: the committed recording of what Rails
+  # answered (rust/app-cases/http, bin/rust-record) replayed against the front door alone
+  # (rust/front-door, SEERA_ORIGINAL=none, as the image without Ruby runs it), and the Rust tests,
+  # the session's and allow_browser's on the fixtures Rails wrote (rust/fixtures).
   rust:
     runs-on: ubuntu-latest
 
@@ -141,6 +143,9 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
+          # The committed recording sorts rows (ORDER BY email, the admin's lists) the C.UTF-8
+          # way; the image's default is en_US.utf8.
+          POSTGRES_INITDB_ARGS: --locale=C.UTF-8
         ports:
           - 5432:5432
         options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=3
@@ -157,17 +162,19 @@ jobs:
       REDIS_URL: redis://localhost:6379/0
 
     steps:
+      # libfaketime: replay runs on the day the recording was made (rust/fixtures/clock.sh).
       - name: Install packages
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential git libpq-dev libyaml-dev pkg-config postgresql-client poppler-utils
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential git libpq-dev pkg-config postgresql-client poppler-utils redis-tools libfaketime
 
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # Plain Ruby, no gems and no Rails: the recording's state scripts (rust/fixtures/*_state.rb
+      # and the like, which db-reset.sh and db-dump.sh run) until step D ports them.
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: .ruby-version
-          bundler-cache: true
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -191,50 +198,39 @@ jobs:
         working-directory: rust/app
         run: cargo clippy --all-targets -- -D warnings
 
-      - name: Test
-        working-directory: rust/app
-        run: cargo test
-
-      # Rails as in production (RAILS_ENV=production behind Thruster): see rust/rails-server.
-      - name: Record the Rails app
-        run: bin/rust-record
-
       - name: Build the front door
         working-directory: rust/app
         run: cargo build --release
 
-      # The recording is Thruster -> Puma; rust/front-door is Thruster -> front
-      # door -> Puma, as in the image. Rust answers some routes itself: the
-      # fallback rate stays under 100%.
-      - name: Replay the recording against the front door
+      # The gems' asset folders and Thruster fetched without Ruby, the assets as the image without
+      # Ruby builds them, and the recording's databases created from db/rust_migrate's baselines.
+      - name: Prepare the replay
+        run: rust/fixtures/prepare-replay
+
+      # The rows the Rails seeds wrote (rust/fixtures/seed.sql) and each state script's own.
+      - name: Seed the recording database
+        run: rust/fixtures/db-reset.sh
+
+      # The session, résumé sections and charges tests read the seeded rows too.
+      - name: Test
+        working-directory: rust/app
+        env:
+          RAILS_SESSION_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/cvcraft_rust_record
+        run: cargo test
+
+      # Every recorded case, answered by the front door alone as the image without Ruby runs it.
+      # The requests it still leaves to Rails get production's 503, and every later case of the
+      # flow sees the state they did not write, so this replay does not pass every case yet.
+      # check-fallbacks pins how many pass and each request left to Rails
+      # (rust/fixtures/fallbacks.txt): one more fallback or one fewer passing case fails.
+      # rails_replay checks every case with Rails behind the front door.
+      - name: Replay the recording against the front door alone
         shell: bash
         run: |
-          rust-anything app replay . --build rust/front-door | tee "$RUNNER_TEMP/replay.txt"
-          ! grep -q '^Fallback rate: 100.0%' "$RUNNER_TEMP/replay.txt"
-
-      # Every kill switch named in rust/app/src set to `original`: Rails answers
-      # everything that reaches the front door again, and still passes 100%.
-      # Thruster's cache hits (recorded with X-Cache: hit) never reach it.
-      - name: Replay with every unit switched back to Rails
-        shell: bash
-        run: |
-          switches=$(grep -rhoE 'RUST_ANYTHING_UNIT_[A-Z0-9_]+' rust/app/src | sort -u)
-          for switch in $switches; do export "$switch=original"; done
-          rust-anything app replay . --build rust/front-door | tee "$RUNNER_TEMP/replay-original.txt"
-          total=$(ls rust/app-cases/http/*.toml | wc -l)
-          hits=$(grep -l '^x-cache = "hit"' rust/app-cases/http/*.toml | wc -l)
-          grep -q "^Fallback rate: .* ($((total - hits))/$total)" "$RUNNER_TEMP/replay-original.txt"
-
-      # The Rails session in Rust (rust/app/src/rails_session), both ways:
-      # Rails writes cookies and CSRF tokens, the Rust tests read them and
-      # write their own, Rails reads those back. Uses the recording's database.
-      - name: Cross-check the Rails session with Rails
-        run: rust/fixtures/cross-check
-
-      # cross-check asked Rails about every User-Agent in rust/fixtures/user_agents.txt
-      # and the Rust tests agreed; the committed verdicts must be those.
-      - name: Check the committed allow_browser verdicts
-        run: git diff --exit-code rust/fixtures/user_agents.json
+          set +e
+          RUST_FRONT_DOOR_LOG="$RUNNER_TEMP/front-door.log" rust/fixtures/replay | tee "$RUNNER_TEMP/replay.txt"
+          set -e
+          rust/fixtures/check-fallbacks "$RUNNER_TEMP/replay.txt" "$RUNNER_TEMP/front-door.log"
 
       - name: Print the replay report
         if: failure()
@@ -245,6 +241,101 @@ jobs:
         if: failure()
         with:
           name: rust-replay-report
+          path: ${{ github.workspace }}/rust/app-cases/replay-report.md
+          if-no-files-found: ignore
+
+  # What still needs a live Rails, without recording it again: the committed recording replayed
+  # with Rails behind the front door (every case must pass, the requests the front door leaves to
+  # Rails answered by Rails), and the live checks of Rust against Rails that are not frozen into
+  # Rust tests yet (rust/fixtures/cross-check). Step D of plans/2026-12-26-remove-ruby.md deletes
+  # it with Rails, once rust/fixtures/fallbacks.txt lists no fallback.
+  rails_replay:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          # The committed recording sorts rows (ORDER BY email, the admin's lists) the C.UTF-8
+          # way; the image's default is en_US.utf8.
+          POSTGRES_INITDB_ARGS: --locale=C.UTF-8
+        ports:
+          - 5432:5432
+        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=3
+
+      redis:
+        image: redis
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432
+      REDIS_URL: redis://localhost:6379/0
+
+    steps:
+      - name: Install packages
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential git libpq-dev libyaml-dev pkg-config postgresql-client poppler-utils redis-tools libfaketime
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: .ruby-version
+          bundler-cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+
+      - name: Install JavaScript dependencies
+        run: npm install
+
+      - name: Install rust-anything
+        run: npm i -g rust-anything@5.3.1
+
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Build the front door
+        working-directory: rust/app
+        run: cargo build --release
+
+      # Rails as in production (rust/rails-server), its databases and assets, then the recording's
+      # rows with Rails' landing fragments warmed.
+      - name: Prepare Rails
+        run: |
+          npm run --silent build:css
+          rust/rails-server --prepare
+          RUST_RECORD_RAILS=1 rust/fixtures/db-reset.sh
+
+      # Thruster, the front door and Rails behind it (rust/rails-server --front-door), on the
+      # recording's day (rust/fixtures/clock.sh). Exits non-zero on any mismatch.
+      - name: Replay the recording with Rails behind the front door
+        shell: bash
+        env:
+          RUST_RECORD_RAILS: 1
+        run: |
+          . rust/fixtures/clock.sh
+          rust-anything app replay . --build 'rust/rails-server --front-door {port}'
+
+      - name: Cross-check Rust with Rails
+        run: rust/fixtures/cross-check
+
+      - name: Print the replay report
+        if: failure()
+        run: cat rust/app-cases/replay-report.md 2>/dev/null || true
+
+      - name: Keep the replay report
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rails-replay-report
           path: ${{ github.workspace }}/rust/app-cases/replay-report.md
           if-no-files-found: ignore
 

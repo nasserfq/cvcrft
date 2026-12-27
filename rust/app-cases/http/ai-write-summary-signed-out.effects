@@ -1,0 +1,697 @@
+[..]
+users {"id": 3000000001, "locale": "ar", "updated_at": "[..]"}
+users {"id": 3000000002, "locale": "en", "updated_at": "[..]"}
+users {"id": 3000000003, "locale": "ar", "updated_at": "[..]"}
+resumes {"id": 3000000101, "city": "Riyadh", "email": "sara@example.test", "title": null, "source": "manual", "country": "Saudi Arabia", "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": false, "updated_at": "[..]", "ats_keywords": null, "phone_number": "+966 50 000 0000", "complete_name": "Sara <Dev> & Co", "target_position": null, "professional_summary": "ملخص قديم", "professional_summary_english": "Builds \"fast\" Rails & Rust apps.\nLine two "}
+resumes {"id": 3000000102, "city": null, "email": null, "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": true, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": false, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "سارة", "target_position": null, "professional_summary": "مطورة برمجيات بخبرة عشر سنوات", "professional_summary_english": null}
+resumes {"id": 3000000103, "city": null, "email": null, "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": true, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "Empty", "target_position": null, "professional_summary": null, "professional_summary_english": null}
+resumes {"id": 3000000104, "city": null, "email": null, "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": true, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "Float", "target_position": null, "professional_summary": null, "professional_summary_english": null}
+resumes {"id": 3000000105, "city": "", "email": " ", "title": null, "source": "linkedin", "country": "KSA & Co", "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": false, "updated_at": "[..]", "ats_keywords": null, "phone_number": "+966 <1>", "complete_name": "  Nora   Al-Saud\t", "target_position": "Senior <Dev>", "professional_summary": null, "professional_summary_english": null}
+resumes {"id": 3000000106, "city": null, "email": null, "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": true, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "Parse Date", "target_position": null, "professional_summary": null, "professional_summary_english": null}
+resumes {"id": 3000000107, "city": null, "email": "draft@example.test", "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": true, "ats_score": null, "created_at": "[..]", "draft_data": "{\"current_step\":\"2\",\"saved_at\":\"[..]\"}", "same_times": false, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "Draft Two", "target_position": null, "professional_summary": null, "professional_summary_english": null}
+resumes {"id": 3000000108, "city": null, "email": null, "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": true, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "Doomed", "target_position": null, "professional_summary": null, "professional_summary_english": null}
+resumes {"id": 3000000109, "city": null, "email": null, "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": true, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "Doomed JSON", "target_position": null, "professional_summary": null, "professional_summary_english": null}
+resumes {"id": 3000000110, "city": null, "email": null, "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": true, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "Translated", "target_position": null, "professional_summary": null, "professional_summary_english": null}
+resumes {"id": 3000000111, "city": null, "email": null, "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": true, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "No Token", "target_position": null, "professional_summary": null, "professional_summary_english": null}
+resumes {"id": 3000000112, "city": null, "email": "items@example.test", "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": true, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "Items", "target_position": null, "professional_summary": null, "professional_summary_english": null}
+resumes {"id": 3000000113, "city": null, "email": "finish@example.test", "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": true, "ats_score": null, "created_at": "[..]", "draft_data": "{\"current_step\":\"5\"}", "same_times": true, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "Finish Me", "target_position": null, "professional_summary": null, "professional_summary_english": null}
+resumes {"id": 3000000114, "city": null, "email": "edited@example.test", "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": true, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "Edited", "target_position": null, "professional_summary": "ملخص", "professional_summary_english": "Edits & ships."}
+resumes {"id": 3000000201, "city": null, "email": null, "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000002, "is_draft": false, "ats_score": null, "created_at": "[..]", "draft_data": null, "same_times": true, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "John Smith", "target_position": null, "professional_summary": null, "professional_summary_english": "Engineer."}
+work_experiences {"id": 3000001001, "company": "Acme & Sons", "end_date": null, "position": "Lead", "job_title": "Lead <Engineer>", "resume_id": 3000000101, "created_at": "[..]", "is_current": true, "same_times": false, "start_date": "2022-03", "updated_at": "[..]", "ats_keywords": "[ \"rails\",  \"<rust> & co\", {\"z\": 1, \"a\": null, \"z\": [2, true]}, \"\\u00e9\\/\" ]", "responsibilities": "Led the team.\nShipped \"v2\".", "arabic_description": null, "english_description": null}
+work_experiences {"id": 3000001002, "company": "Initech", "end_date": "2022-02", "position": null, "job_title": "Engineer", "resume_id": 3000000101, "created_at": "[..]", "is_current": false, "same_times": true, "start_date": "2019-01", "updated_at": "[..]", "ats_keywords": null, "responsibilities": null, "arabic_description": null, "english_description": "Wrote software."}
+work_experiences {"id": 3000001003, "company": "شركة المثال", "end_date": null, "position": null, "job_title": "مطورة", "resume_id": 3000000102, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": "2020-05", "updated_at": "[..]", "ats_keywords": null, "responsibilities": "تطوير الأنظمة وصيانتها", "arabic_description": "تطوير الأنظمة وصيانتها في الشركة", "english_description": null}
+work_experiences {"id": 3000001004, "company": "Floats Inc", "end_date": null, "position": null, "job_title": "Engineer", "resume_id": 3000000104, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": "2021-01", "updated_at": "[..]", "ats_keywords": "{\"score\": 0.5}", "responsibilities": null, "arabic_description": null, "english_description": null}
+work_experiences {"id": 3000001005, "company": "Globex", "end_date": "2020-01", "position": null, "job_title": "Engineer", "resume_id": 3000000201, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": "2018-06", "updated_at": "[..]", "ats_keywords": null, "responsibilities": null, "arabic_description": null, "english_description": null}
+work_experiences {"id": 3000001006, "company": "Odd Dates", "end_date": "06/2021", "position": "Legacy <Pos>", "job_title": "", "resume_id": 3000000105, "created_at": "[..]", "is_current": false, "same_times": true, "start_date": "2020-13", "updated_at": "[..]", "ats_keywords": null, "responsibilities": null, "arabic_description": "  ", "english_description": "Line one\nLine 'two'"}
+work_experiences {"id": 3000001007, "company": null, "end_date": "2019", "position": null, "job_title": "Analyst", "resume_id": 3000000105, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": " 2018-02-28 ", "updated_at": "[..]", "ats_keywords": null, "responsibilities": "  ", "arabic_description": null, "english_description": null}
+work_experiences {"id": 3000001008, "company": "No Dates", "end_date": "2019-02-29", "position": null, "job_title": "Intern", "resume_id": 3000000105, "created_at": "[..]", "is_current": true, "same_times": true, "start_date": null, "updated_at": "[..]", "ats_keywords": null, "responsibilities": null, "arabic_description": null, "english_description": null}
+work_experiences {"id": 3000001009, "company": "Parsed", "end_date": null, "position": null, "job_title": "Engineer", "resume_id": 3000000106, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": "March 2020", "updated_at": "[..]", "ats_keywords": null, "responsibilities": null, "arabic_description": null, "english_description": null}
+work_experiences {"id": 3000001010, "company": "Gone", "end_date": null, "position": null, "job_title": "Engineer", "resume_id": 3000000108, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": "2020-01", "updated_at": "[..]", "ats_keywords": null, "responsibilities": null, "arabic_description": null, "english_description": null}
+work_experiences {"id": 3000001011, "company": "Items Co", "end_date": "2022-06", "position": "Lead dev", "job_title": "Engineer", "resume_id": 3000000112, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": "2021-01", "updated_at": "[..]", "ats_keywords": null, "responsibilities": null, "arabic_description": null, "english_description": null}
+work_experiences {"id": 3000001012, "company": "Old Co", "end_date": null, "position": null, "job_title": "Intern", "resume_id": 3000000112, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": "2019-01", "updated_at": "[..]", "ats_keywords": null, "responsibilities": null, "arabic_description": null, "english_description": null}
+work_experiences {"id": 3000001013, "company": "Legacy Co", "end_date": null, "position": null, "job_title": null, "resume_id": 3000000112, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": "2018-01", "updated_at": "[..]", "ats_keywords": null, "responsibilities": null, "arabic_description": null, "english_description": null}
+work_experiences {"id": 3000001014, "company": "Replaced Co", "end_date": null, "position": null, "job_title": "Engineer", "resume_id": 3000000113, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": "2018-01", "updated_at": "[..]", "ats_keywords": null, "responsibilities": null, "arabic_description": null, "english_description": null}
+skills {"id": 3000002001, "name": null, "level": null, "category": "Technical", "resume_id": 3000000101, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "[\"Ruby\",\"Rust\",\"<SQL>\"]"}
+skills {"id": 3000002002, "name": "Leadership", "level": "expert", "category": "Soft", "resume_id": 3000000101, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "  "}
+skills {"id": 3000002003, "name": null, "level": null, "category": "تقنية", "resume_id": 3000000102, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "[\"روبي\",\"Rails\"]"}
+skills {"id": 3000002004, "name": null, "level": null, "category": "Tools", "resume_id": 3000000105, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "[\"Git\",\"<Vim>\"]"}
+skills {"id": 3000002005, "name": null, "level": null, "category": "غير مصنف", "resume_id": 3000000105, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "[\"Excel\"]"}
+skills {"id": 3000002006, "name": "Legacy", "level": null, "category": null, "resume_id": 3000000105, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "[]"}
+skills {"id": 3000002007, "name": null, "level": null, "category": "Tools", "resume_id": 3000000105, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "[\"Make\"]"}
+skills {"id": 3000002008, "name": null, "level": null, "category": " ", "resume_id": 3000000105, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": null}
+skills {"id": 3000002009, "name": null, "level": null, "category": "Tools", "resume_id": 3000000108, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "[\"Git\"]"}
+skills {"id": 3000002010, "name": null, "level": null, "category": "Tools", "resume_id": 3000000112, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "[\"Git\", \"<Vim> & \\u00e9\"]"}
+skills {"id": 3000002011, "name": null, "level": null, "category": "Soft", "resume_id": 3000000112, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "[\"Teamwork\"]"}
+skills {"id": 3000002012, "name": null, "level": null, "category": "Empty", "resume_id": 3000000112, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": null}
+skills {"id": 3000002013, "name": null, "level": null, "category": "Numbers", "resume_id": 3000000112, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "[1, \"One\"]"}
+skills {"id": 3000002014, "name": null, "level": null, "category": "Replaced", "resume_id": 3000000113, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "skill_names": "[\"Old\"]"}
+educations {"id": 3000003001, "gpa": "4.5/5", "degree": "BSc Computer Science", "end_date": "2018-06", "resume_id": 3000000101, "created_at": "[..]", "is_current": false, "same_times": true, "start_date": "2014-09", "updated_at": "[..]", "institution": "KSU"}
+educations {"id": 3000003002, "gpa": null, "degree": "بكالوريوس", "end_date": null, "resume_id": 3000000102, "created_at": "[..]", "is_current": true, "same_times": true, "start_date": "2012", "updated_at": "[..]", "institution": "جامعة الملك سعود"}
+educations {"id": 3000003003, "gpa": "  ", "degree": "MSc", "end_date": "2019-06-31", "resume_id": 3000000105, "created_at": "[..]", "is_current": false, "same_times": true, "start_date": "2015", "updated_at": "[..]", "institution": null}
+educations {"id": 3000003004, "gpa": null, "degree": "Gone", "end_date": null, "resume_id": 3000000108, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": null, "updated_at": "[..]", "institution": null}
+educations {"id": 3000003005, "gpa": null, "degree": "Replaced", "end_date": null, "resume_id": 3000000113, "created_at": "[..]", "is_current": null, "same_times": true, "start_date": "2010", "updated_at": "[..]", "institution": "Old U"}
+certifications {"id": 3000004001, "date": "2023-04", "name": "AWS SA", "resume_id": 3000000101, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "organization": "Amazon"}
+certifications {"id": 3000004002, "date": "2023-04-15", "name": "CKA", "resume_id": 3000000105, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "organization": null}
+certifications {"id": 3000004003, "date": "13/2020", "name": "Old", "resume_id": 3000000105, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "organization": " "}
+certifications {"id": 3000004004, "date": null, "name": "Gone", "resume_id": 3000000108, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "organization": null}
+certifications {"id": 3000004005, "date": null, "name": "Replaced", "resume_id": 3000000113, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "organization": "Old"}
+languages {"id": 3000005001, "language": "Arabic", "resume_id": 3000000101, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "proficiency": "Native"}
+languages {"id": 3000005002, "language": "English", "resume_id": 3000000101, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "proficiency": "Fluent"}
+languages {"id": 3000005003, "language": "العربية", "resume_id": 3000000102, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "proficiency": "اللغة الأم"}
+languages {"id": 3000005004, "language": "French", "resume_id": 3000000105, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "proficiency": ""}
+languages {"id": 3000005005, "language": "Gone", "resume_id": 3000000108, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "proficiency": null}
+languages {"id": 3000005006, "language": "Old", "resume_id": 3000000113, "created_at": "[..]", "same_times": true, "updated_at": "[..]", "proficiency": "Basic"}
+linkedin_imports {"id": 3000006001, "status": "completed", "user_id": 3000000002, "resume_id": 3000000201, "updated_at": "[..]"}
+linkedin_imports {"id": 3000006002, "status": "completed", "user_id": 3000000001, "resume_id": null, "updated_at": "[..]"}
+linkedin_imports {"id": 3000006003, "status": "completed", "user_id": 3000000001, "resume_id": null, "updated_at": "[..]"}
+linkedin_imports {"id": 3000006004, "status": "failed", "user_id": 3000000001, "resume_id": null, "updated_at": "[..]"}
+linkedin_imports {"id": 3000006005, "status": "completed", "user_id": 3000000001, "resume_id": 3000000109, "updated_at": "[..]"}
+ai_translations {"id": 3000007001, "status": "completed", "resume_id": 3000000101, "updated_at": "[..]"}
+ai_translations {"id": 3000007002, "status": "failed", "resume_id": null, "updated_at": "[..]"}
+ai_translations {"id": 3000007010, "status": "completed", "resume_id": 3000000110, "updated_at": "[..]"}
+user|3000000011|ar|0
+user|3000000012|en|1234
+user|3000000013|ar|0
+user|3000000014|en|0
+user|3000000015|en|0
+user|3000000016|ar|0
+user|3000000017|en|3
+user|3000000018|en|0
+user|3000000019|ar|0
+ledger|3000020001|3000000012|10|1000|signup_bonus|rust-seed:3000000012:0|{}|t|f
+ledger|3000020002|3000000012|20|1001|purchase|rust-seed:3000000012:1|{}|t|f
+ledger|3000020003|3000000012|30|1002|coupon|rust-seed:3000000012:2|{}|t|f
+ledger|3000020004|3000000012|-1|1003|coach_message|rust-seed:3000000012:3|{}|t|f
+ledger|3000020005|3000000012|50|1004|refund|rust-seed:3000000012:4|{}|t|f
+ledger|3000020006|3000000012|60|1005|admin_adjustment|rust-seed:3000000012:5|{}|t|f
+ledger|3000020007|3000000012|-1|1006|overage_summary_translation|rust-seed:3000000012:6|{}|t|f
+ledger|3000020008|3000000012|-2|1007|overage_jobs_translation|rust-seed:3000000012:7|{}|t|f
+ledger|3000020009|3000000012|-3|1008|overage_job_based_generation|rust-seed:3000000012:8|{}|t|f
+ledger|3000020010|3000000012|-1|1009|overage_document_ai|rust-seed:3000000012:9|{}|t|f
+ledger|3000020011|3000000012|-2|1010|overage_job_application|rust-seed:3000000012:10|{}|t|f
+ledger|3000020012|3000000012|120|1011|signup_bonus|rust-seed:3000000012:11|{}|t|f
+ledger|3000020013|3000000012|130|1012|purchase|rust-seed:3000000012:12|{}|t|f
+ledger|3000020014|3000000012|140|1013|coupon|rust-seed:3000000012:13|{}|t|f
+ledger|3000020015|3000000012|-3|1014|coach_message|rust-seed:3000000012:14|{}|t|f
+ledger|3000020016|3000000012|160|1015|refund|rust-seed:3000000012:15|{}|t|f
+ledger|3000020017|3000000012|170|1016|admin_adjustment|rust-seed:3000000012:16|{}|t|f
+ledger|3000020018|3000000012|-3|1017|overage_summary_translation|rust-seed:3000000012:17|{}|t|f
+ledger|3000020019|3000000012|-1|1018|overage_jobs_translation|rust-seed:3000000012:18|{}|t|f
+ledger|3000020020|3000000012|-2|1019|overage_job_based_generation|rust-seed:3000000012:19|{}|t|f
+ledger|3000020021|3000000012|-3|1020|overage_document_ai|rust-seed:3000000012:20|{}|t|f
+ledger|3000020022|3000000012|-1|1021|overage_job_application|rust-seed:3000000012:21|{}|f|f
+ledger|3000020101|3000000013|10|10|signup_bonus|signup_bonus:3000000013|{}|t|f
+ledger|3000020102|3000000013|-10|0|overage_document_ai|rust-seed:3000000013:spent|{"kind": "document_ai"}|t|f
+purchase|3000010001|3000000012|credits_100|100|1900|SAR|pending|inv_rust_paid|https://checkout.moyasar.com/invoices/inv_rust_paid|f||f
+purchase|3000010002|3000000012|credits_100|100|1900|SAR|pending|inv_rust_expired|https://checkout.moyasar.com/invoices/inv_rust_expired|f||f
+purchase|3000010003|3000000012|credits_100|100|1900|SAR|pending|inv_rust_amount|https://checkout.moyasar.com/invoices/inv_rust_amount|f||f
+purchase|3000010004|3000000012|credits_100|100|1900|SAR|pending|inv_rust_initiated|https://checkout.moyasar.com/invoices/inv_rust_initiated|f||f
+purchase|3000010005|3000000012|credits_100|100|1900|SAR|paid|inv_rust_done|https://checkout.moyasar.com/invoices/inv_rust_done|t|f|f
+purchase|3000010006|3000000012|credits_100|100|1900|SAR|pending|inv_rust_down|https://checkout.moyasar.com/invoices/inv_rust_down|f||f
+purchase|3000010007|3000000012|credits_100|100|1900|SAR|pending|inv_rust_currency|https://checkout.moyasar.com/invoices/inv_rust_currency|f||f
+purchase|3000010008|3000000012|credits_100|100|1900|SAR|pending|inv_rust_other_id|https://checkout.moyasar.com/invoices/inv_rust_other_id|f||f
+purchase|3000010009|3000000012|credits_100|100|1900|SAR|pending|inv_rust_failed_other|https://checkout.moyasar.com/invoices/inv_rust_failed_other|f||f
+purchase|3000010010|3000000012|credits_100|100|1900|SAR|pending|inv_rust_lower|https://checkout.moyasar.com/invoices/inv_rust_lower|f||f
+purchase|3000010011|3000000012|credits_100|100|1900|SAR|pending|4242|https://checkout.moyasar.com/invoices/4242|f||f
+purchase|3000010012|3000000012|credits_100|100|1900|SAR|pending|||f||f
+purchase|3000010013|3000000012|credits_300|300|4900|SAR|pending|inv_rust_big|https://checkout.moyasar.com/invoices/inv_rust_big|f||f
+users:
+  existing@otp.rust.test|Existing OTP|ar||f|t|fixture|t|0
+codes:
+  analytics@otp.rust.test|334455|0|f|3720|t
+  burned@otp.rust.test|678901|4|f|3720|t
+  control-return@otp.rust.test|445566|0|f|3720|t
+  english@otp.rust.test|112233|0|f|3720|t
+  existing@otp.rust.test|234567|0|f|3720|t
+  expired@otp.rust.test|789012|0|f|60|t
+  new@otp.rust.test|123456|0|f|3720|t
+  session-return@otp.rust.test|345678|0|f|3720|t
+  spaces@otp.rust.test|223344|0|f|3720|t
+  twice@otp.rust.test|901234|0|f|3720|t
+  unsafe-return@otp.rust.test|456789|0|f|3720|t
+  used@otp.rust.test|890123|0|t|3720|t
+  wrong@otp.rust.test|567890|0|f|3720|t
+  x@otp.rust.test|012345|0|f|3720|t
+rate limits:
+  production:rate-limit:auth:otp-verify-ip:198.51.100.30 count=20 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+  production:rate-limit:test_logins:test-login-ip:198.51.100.70 count=5 type=1 version=-1 ttl<=600=true hash_ok=true size_ok=true
+jobs:
+  queues: true
+ai writes users:
+  summary-ok@ai4b.rust.test|2|0|0|0|t
+  summary-en@ai4b.rust.test|1|0|0|0|t
+  summary-limit@ai4b.rust.test|5|0|0|0|t
+  summary-rows-limit@ai4b.rust.test|1|0|0|0|t
+  summary-last@ai4b.rust.test|5|0|0|0|t
+  summary-blank@ai4b.rust.test|0|0|0|0|t
+  summary-form@ai4b.rust.test|3|0|0|0|t
+  summary-short@ai4b.rust.test|0|0|0|0|t
+  summary-other-resume@ai4b.rust.test|0|0|0|0|t
+  summary-analytics@ai4b.rust.test|1|0|0|0|t
+  summary-bad-token@ai4b.rust.test|0|0|0|0|t
+  summary-traced@ai4b.rust.test|0|0|0|0|t
+  summary-coupon@ai4b.rust.test|1|0|0|0|t
+  limited-fetch@ai4b.rust.test|0|0|0|0|t
+  limited-json@ai4b.rust.test|0|0|0|0|t
+  limited-referer@ai4b.rust.test|0|0|0|0|t
+  under-limit@ai4b.rust.test|0|0|0|0|t
+  jobs-ok@ai4b.rust.test|0|4|0|0|t
+  jobs-en@ai4b.rust.test|0|1|0|0|t
+  jobs-missing@ai4b.rust.test|0|0|0|0|t
+  jobs-empty@ai4b.rust.test|0|0|0|0|t
+  jobs-limit@ai4b.rust.test|0|2|0|0|t
+  jobs-not-objects@ai4b.rust.test|0|0|0|0|t
+  summary-long@ai4b.rust.test|0|0|0|0|t
+  jobs-word@ai4b.rust.test|0|0|0|0|t
+  gen-create-ok@ai4b.rust.test|0|0|4|0|t
+  gen-create-en@ai4b.rust.test|0|0|1|0|t
+  gen-create-clamp@ai4b.rust.test|0|0|1|0|t
+  gen-create-no-resume@ai4b.rust.test|0|0|0|0|t
+  gen-create-draft@ai4b.rust.test|0|0|0|0|t
+  gen-create-cap@ai4b.rust.test|0|0|0|0|t
+  gen-create-limit@ai4b.rust.test|0|0|20|0|t
+  gen-create-rows-limit@ai4b.rust.test|0|0|1|0|t
+  gen-create-last@ai4b.rust.test|0|0|20|0|t
+  gen-create-blank-resume@ai4b.rust.test|0|0|0|0|t
+  gen-create-other-resume@ai4b.rust.test|0|0|0|0|t
+  gen-create-short@ai4b.rust.test|0|0|0|0|t
+  gen-create-blank-jd@ai4b.rust.test|0|0|0|0|t
+  gen-create-html@ai4b.rust.test|0|0|1|0|t
+  gen-create-limited@ai4b.rust.test|0|0|0|0|t
+  gen-create-odd-temperature@ai4b.rust.test|0|0|1|0|t
+  gen-retry-ok@ai4b.rust.test|0|0|3|0|t
+  gen-retry-en@ai4b.rust.test|0|0|1|0|t
+  gen-retry-processing@ai4b.rust.test|0|0|0|0|t
+  gen-retry-limit@ai4b.rust.test|0|0|20|0|t
+  gen-retry-no-resume@ai4b.rust.test|0|0|0|0|t
+  gen-retry-other@ai4b.rust.test|0|0|0|0|t
+  gen-retry-limited@ai4b.rust.test|0|0|0|0|t
+  gen-cancel-ok@ai4b.rust.test|0|0|1|0|t
+  gen-cancel-en@ai4b.rust.test|0|0|1|0|t
+  gen-cancel-done@ai4b.rust.test|0|0|0|0|t
+  gen-cancel-overage@ai4b.rust.test|0|0|0|0|t
+  gen-cancel-bad-token@ai4b.rust.test|0|0|0|0|t
+  gen-cancel-json@ai4b.rust.test|0|0|0|0|t
+  gen-regen-blocked@ai4b.rust.test|0|0|20|0|t
+  gen-regen-blocked-en@ai4b.rust.test|0|0|20|0|t
+  gen-regen-processing@ai4b.rust.test|0|0|0|0|t
+  gen-regen-no-resume@ai4b.rust.test|0|0|0|0|t
+  gen-regen-claimed@ai4b.rust.test|0|0|0|0|t
+  gen-regen-limited@ai4b.rust.test|0|0|20|0|t
+  gen-regen-json@ai4b.rust.test|0|0|20|0|t
+  gen-regen-odd-claim@ai4b.rust.test|0|0|20|0|t
+  gen-regen-other@ai4b.rust.test|0|0|0|0|t
+ai writes translations:
+  summary-ok@ai4b.rust.test|100|pending|gpt-4.1-mini|مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust||t|{"max_tokens": 500, "temperature": 0.7, "professional_summary": true}|true|t|t
+  summary-en@ai4b.rust.test||pending|gpt-4.1-mini|مهندس بيانات||t|{"max_tokens": 500, "temperature": 0.7, "professional_summary": true}|true|t|t
+  summary-last@ai4b.rust.test|100|pending|gpt-4.1-mini|مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust||t|{"max_tokens": 500, "temperature": 0.7, "professional_summary": true}|true|t|t
+  summary-form@ai4b.rust.test|100|pending|gpt-4.1-mini|نص من نموذج||t|{"max_tokens": 500, "temperature": 0.7, "professional_summary": true}|true|t|t
+  summary-analytics@ai4b.rust.test||pending|gpt-4.1-mini|مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust||t|{"max_tokens": 500, "temperature": 0.7, "professional_summary": true}|true|t|t
+  summary-coupon@ai4b.rust.test||pending|gpt-4.1-mini|مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust||t|{"max_tokens": 500, "temperature": 0.7, "professional_summary": true}|true|t|t
+  jobs-ok@ai4b.rust.test|100|pending|gpt-4.1-mini|[مهندس <أول> - Acme & Co]\nقاد الفريق\nأطلق المنتج\n\n---\n\n[مطور - ]\nكتب الشيفرة||t|{"max_tokens": 2000, "job_indices": [0, 2], "temperature": 0.7, "job_descriptions": true}|true|t|t
+  jobs-en@ai4b.rust.test||pending|gpt-4.1-mini|[ - Gamma]\nBuilt the data platform||t|{"max_tokens": 2000, "job_indices": ["0"], "temperature": 0.7, "job_descriptions": true}|true|t|t
+ai writes generations:
+  3000020001|gen-retry-ok@ai4b.rust.test|100|processing|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (failed)|{"complete_name":"سارة <أحمد>","email":"sara@example.test","temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description","pdf_error":"boom"}|f|t|t|t|f|{}
+  3000020002|gen-retry-en@ai4b.rust.test|100|processing|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (failed)|{}|f|t|t|t|f|{}
+  3000020003|gen-retry-processing@ai4b.rust.test|100|processing|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (running)|{\n  "source": "job_description"\n}|t|f|t|t|f|{}
+  3000020004|gen-retry-limit@ai4b.rust.test|100|failed|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (failed)|{\n  "complete_name": "سارة <أحمد>",\n  "email": "sara@example.test",\n  "temperature": 0.7,\n  "max_tokens": 10000,\n  "ats_template": "original_classic",\n  "force_pdf_regeneration": true,\n  "source": "job_description",\n  "pdf_error": "boom",\n  "overage_key": "retry:old"\n}|f|t|t|t|f|{}
+  3000020005|gen-retry-no-resume@ai4b.rust.test||failed|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (failed)|{\n  "source": "job_description"\n}|t|f|t|t|f|{}
+  3000020006|gen-retry-limited@ai4b.rust.test|100|failed|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (failed)|{\n  "complete_name": "سارة <أحمد>",\n  "email": "sara@example.test",\n  "temperature": 0.7,\n  "max_tokens": 10000,\n  "ats_template": "original_classic",\n  "force_pdf_regeneration": true,\n  "source": "job_description",\n  "pdf_error": "boom",\n  "overage_key": "retry:old"\n}|t|f|t|t|f|{}
+  3000020007|gen-cancel-ok@ai4b.rust.test|100|cancelled|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (running)|{\n  "source": "job_description",\n  "temperature": 0.7\n}|f|t|t|t|f|{}
+  3000020008|gen-cancel-en@ai4b.rust.test|100|cancelled|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (running)||f|t|t|t|f|{}
+  3000020009|gen-cancel-done@ai4b.rust.test|100|completed|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (done)|{\n  "source": "job_description"\n}|t|f|t|t|f|{}
+  3000020010|gen-cancel-overage@ai4b.rust.test|100|cancelled|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (running)|{\n  "source": "job_description",\n  "overage_key": "abc"\n}|f|t|t|t|f|{}
+  3000020011|gen-cancel-bad-token@ai4b.rust.test|100|processing|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (running)||t|f|t|t|f|{}
+  3000020012|gen-cancel-json@ai4b.rust.test|100|cancelled|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (running)||f|t|t|t|f|{}
+  3000020013|gen-regen-blocked@ai4b.rust.test|100|completed|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (done)|{"complete_name":"سارة <أحمد>","temperature":0.7,"max_tokens":10000,"pdf_generated":true,"source":"job_description"}|t|f|t|t|f|{}
+  3000020014|gen-regen-blocked-en@ai4b.rust.test|100|completed|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (done)|{}|t|f|t|t|f|{}
+  3000020015|gen-regen-processing@ai4b.rust.test|100|processing|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (running)|{\n  "source": "job_description"\n}|t|f|t|t|f|{}
+  3000020016|gen-regen-no-resume@ai4b.rust.test||completed|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (done)|{\n  "source": "job_description"\n}|t|f|t|t|f|{}
+  3000020017|gen-regen-claimed@ai4b.rust.test|100|completed|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (done)|{\n  "source": "job_description",\n  "regenerating_at": 4000000000\n}|t|f|t|t|f|{}
+  3000020018|gen-regen-limited@ai4b.rust.test|100|completed|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (done)||t|f|t|t|f|{}
+  3000020019|gen-regen-json@ai4b.rust.test|100|completed|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (done)|{"source":"job_description"}|t|f|t|t|f|{}
+  3000020020|gen-regen-odd-claim@ai4b.rust.test|100|completed|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (done)|{"source":"job_description"}|t|f|t|t|f|{}
+  3000030001|gen-create-clamp@ai4b.rust.test|100|processing|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-clamp|{"complete_name":"","email":"","temperature":1.0,"max_tokens":1000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"}|t|t|t|t|f|{}
+  3000030002|gen-create-en@ai4b.rust.test|100|processing|gpt-4.1-mini|Senior data engineer, five years of Spark|{"temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"}|t|t|t|t|f|{}
+  3000030003|gen-create-html@ai4b.rust.test|100|processing|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-html|{"complete_name":"","email":"","temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"}|t|t|t|t|f|{}
+  3000030004|gen-create-last@ai4b.rust.test|100|processing|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-last|{"complete_name":"","email":"","temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"}|t|t|t|t|f|{}
+  3000030005|gen-create-odd-temperature@ai4b.rust.test|100|processing|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-odd-temperature|{"complete_name":"","email":"","temperature":0.00001,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"}|t|t|t|t|f|{}
+  3000030006|gen-create-ok@ai4b.rust.test|100|processing|gpt-4.1-mini|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-ok|{"complete_name":"سارة <أحمد> & Co","email":"sara@example.test","temperature":0.35,"max_tokens":8000,"ats_template":"harvard_classic","force_pdf_regeneration":true,"source":"job_description"}|t|t|t|t|f|{}
+ai writes rate limits:
+  production:rate-limit:api/translations:pdf:3000001117 count=10 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:pdf:3000001118 count=9 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000801 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000802 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000803 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000804 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000805 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000806 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000807 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000808 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000809 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000810 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000813 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000814 count=21 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000815 count=21 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000816 count=21 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000817 count=19 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000818 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000819 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000820 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000821 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000822 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000823 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000824 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:api/translations:translate:3000000825 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000851 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000852 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000853 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000854 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000855 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000856 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000857 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000858 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000859 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000860 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000861 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000862 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000863 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000864 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000865 count=6 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000866 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000867 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000868 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000869 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000870 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000871 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000872 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000873 count=6 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000880 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000881 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000882 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000883 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000884 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000885 count=6 type=1 version=-1 ttl<=60=false hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000886 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000887 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+  production:rate-limit:cv_generations:cv-generation:3000000888 count=1 type=1 version=-1 ttl<=60=true hash_ok=true size_ok=true
+ai writes jobs:
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user=true text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-clamp" resume=100 options={"complete_name":"","email":"","temperature":1.0,"max_tokens":1000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user=true text="Senior data engineer, five years of Spark" resume=100 options={"temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user=true text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-html" resume=100 options={"complete_name":"","email":"","temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user=true text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-last" resume=100 options={"complete_name":"","email":"","temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user=true text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-odd-temperature" resume=100 options={"complete_name":"","email":"","temperature":0.00001,"max_tokens":10000,"ats_template":"original_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user=true text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات – gen-create-ok" resume=100 options={"complete_name":"سارة <أحمد> & Co","email":"sara@example.test","temperature":0.35,"max_tokens":8000,"ats_template":"harvard_classic","force_pdf_regeneration":true,"source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user=true text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (failed)" resume=100 options={} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"CvGeneratorJob"] user=true text="مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات (failed)" resume=100 options={"complete_name":"سارة <أحمد>","email":"sara@example.test","temperature":0.7,"max_tokens":10000,"ats_template":"original_classic","source":"job_description"} last=cv_generation_id jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user=true text="[ - Gamma]\nBuilt the data platform" resume= options=temperature,max_tokens,job_descriptions,job_indices,job_id,translation_id values={"temperature":0.7,"max_tokens":2000,"job_descriptions":true,"job_indices":["0"]} job_id=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user=true text="[مهندس <أول> - Acme & Co]\nقاد الفريق\nأطلق المنتج\n\n---\n\n[مطور - ]\nكتب الشيفرة" resume=100 options=temperature,max_tokens,job_descriptions,job_indices,job_id,translation_id values={"temperature":0.7,"max_tokens":2000,"job_descriptions":true,"job_indices":[0,2]} job_id=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user=true text="مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust" resume= options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user=true text="مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust" resume= options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user=true text="مهندس بيانات" resume= options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user=true text="نص من نموذج" resume=100 options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user=true text="مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust" resume=100 options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=true jid=true times=true trace=sentry-trace,baggage:true
+  keys=retry,queue,backtrace,args,class,jid,created_at,trace_propagation_headers,enqueued_at fixed=[3,"default",true,"AiTranslationJob"] user=true text="مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust" resume=100 options=temperature,max_tokens,professional_summary,job_id,translation_id values={"temperature":0.7,"max_tokens":500,"professional_summary":true} job_id=true jid=true times=true trace=sentry-trace,baggage:true
+coupon redemptions:
+  481580233EEC 
+  F743083B30AE 
+  FCF1A8C36AF4 
+  269373B90F63 
+  8B803F4EDCE7 
+  7EB968DC4AE3 3000000434
+buy rate limits:
+  production:rate-limit:profiles:coupon:3000000018 count=5 type=1 version=-1 ttl<=600=false hash_ok=true size_ok=true
+linkedin writes imports:
+  0|li-update@li4b.rust.test|completed|profile.pdf|{"city": "الرياض", "email": "sara@example.test", "skills": [{"category": "Languages", "skill_names": ["Ruby", "Rust"]}], "country": "SA", "languages": [{"language": "Arabic", "proficiency": "Native"}], "educations": [{"gpa": "4.5", "degree": "BSc", "end_date": "2018", "is_current": false, "start_date": "2014", "institution": "KSU"}], "phone_number": "+966500000000", "complete_name": "سارة أحمد", "certifications": [], "work_experiences": [{"company": "Acme", "end_date": "", "job_title": "Engineer", "is_current": true, "start_date": "2020-01", "responsibilities": ["Built the API", "Led the team"]}], "professional_summary": "مهندسة <برمجيات> & بيانات"}||t|t|f
+  1|li-update-en@li4b.rust.test|completed|profile.pdf|{}||t|t|f
+  2|li-update-same@li4b.rust.test|completed|profile.pdf|{"city": "الرياض", "email": "sara@example.test", "skills": [{"category": "Languages", "skill_names": ["Ruby", "Rust"]}], "country": "SA", "languages": [{"language": "Arabic", "proficiency": "Native"}], "educations": [{"gpa": "4.5", "degree": "BSc", "end_date": "2018", "is_current": false, "start_date": "2014", "institution": "KSU"}], "phone_number": "+966500000000", "complete_name": "سارة أحمد", "certifications": [], "work_experiences": [{"company": "Acme", "end_date": "", "job_title": "Engineer", "is_current": true, "start_date": "2020-01", "responsibilities": ["Built the API", "Led the team"]}], "professional_summary": "مهندسة <برمجيات> & بيانات"}||t|t|f
+  3|li-update-pending@li4b.rust.test|processing|profile.pdf|{}||t|t|f
+  4|li-update-float@li4b.rust.test|completed|profile.pdf|{"city": "الرياض", "email": "sara@example.test", "score": 3.5, "skills": [{"category": "Languages", "skill_names": ["Ruby", "Rust"]}], "country": "SA", "languages": [{"language": "Arabic", "proficiency": "Native"}], "educations": [{"gpa": "4.5", "degree": "BSc", "end_date": "2018", "is_current": false, "start_date": "2014", "institution": "KSU"}], "phone_number": "+966500000000", "complete_name": "سارة أحمد", "certifications": [], "work_experiences": [{"company": "Acme", "end_date": "", "job_title": "Engineer", "is_current": true, "start_date": "2020-01", "responsibilities": ["Built the API", "Led the team"]}], "professional_summary": "مهندسة <برمجيات> & بيانات"}||t|t|f
+  5|li-update-missing@li4b.rust.test|completed|profile.pdf|{"city": "الرياض", "email": "sara@example.test", "skills": [{"category": "Languages", "skill_names": ["Ruby", "Rust"]}], "country": "SA", "languages": [{"language": "Arabic", "proficiency": "Native"}], "educations": [{"gpa": "4.5", "degree": "BSc", "end_date": "2018", "is_current": false, "start_date": "2014", "institution": "KSU"}], "phone_number": "+966500000000", "complete_name": "سارة أحمد", "certifications": [], "work_experiences": [{"company": "Acme", "end_date": "", "job_title": "Engineer", "is_current": true, "start_date": "2020-01", "responsibilities": ["Built the API", "Led the team"]}], "professional_summary": "مهندسة <برمجيات> & بيانات"}||t|t|f
+  6|li-update-hash@li4b.rust.test|completed|profile.pdf|{"city": "الرياض", "email": "sara@example.test", "skills": [{"category": "Languages", "skill_names": ["Ruby", "Rust"]}], "country": "SA", "languages": [{"language": "Arabic", "proficiency": "Native"}], "educations": [{"gpa": "4.5", "degree": "BSc", "end_date": "2018", "is_current": false, "start_date": "2014", "institution": "KSU"}], "phone_number": "+966500000000", "complete_name": "سارة أحمد", "certifications": [], "work_experiences": [{"company": "Acme", "end_date": "", "job_title": "Engineer", "is_current": true, "start_date": "2020-01", "responsibilities": ["Built the API", "Led the team"]}], "professional_summary": "مهندسة <برمجيات> & بيانات"}||t|t|f
+  7|li-update-no-filename@li4b.rust.test|completed||{"city": "الرياض", "email": "sara@example.test", "skills": [{"category": "Languages", "skill_names": ["Ruby", "Rust"]}], "country": "SA", "languages": [{"language": "Arabic", "proficiency": "Native"}], "educations": [{"gpa": "4.5", "degree": "BSc", "end_date": "2018", "is_current": false, "start_date": "2014", "institution": "KSU"}], "phone_number": "+966500000000", "complete_name": "سارة أحمد", "certifications": [], "work_experiences": [{"company": "Acme", "end_date": "", "job_title": "Engineer", "is_current": true, "start_date": "2020-01", "responsibilities": ["Built the API", "Led the team"]}], "professional_summary": "مهندسة <برمجيات> & بيانات"}||t|t|f
+  8|li-save-existing@li4b.rust.test|completed|profile.pdf|{"city": "الرياض", "email": "sara@example.test", "skills": [{"category": "Languages", "skill_names": ["Ruby", "Rust"]}], "country": "SA", "languages": [{"language": "Arabic", "proficiency": "Native"}], "educations": [{"gpa": "4.5", "degree": "BSc", "end_date": "2018", "is_current": false, "start_date": "2014", "institution": "KSU"}], "phone_number": "+966500000000", "complete_name": "سارة أحمد", "certifications": [], "work_experiences": [{"company": "Acme", "end_date": "", "job_title": "Engineer", "is_current": true, "start_date": "2020-01", "responsibilities": ["Built the API", "Led the team"]}], "professional_summary": "مهندسة <برمجيات> & بيانات"}|100|t|t|f
+  9|li-save-pending@li4b.rust.test|pending|profile.pdf|{}||t|t|f
+  10|li-destroy@li4b.rust.test|failed|profile.pdf|{}||t|t|f
+linkedin writes resumes:
+  100|li-save-existing@li4b.rust.test|LI4B CV|linkedin
+linkedin import users:
+  page-ar@li5.rust.test|0|0|t
+  page-en@li5.rust.test|0|0|t
+  up-ok@li5.rust.test|2|0|t
+  up-en@li5.rust.test|0|0|t
+  up-html@li5.rust.test|0|0|t
+  up-fetch@li5.rust.test|0|0|t
+  up-arabic@li5.rust.test|0|0|t
+  up-blank@li5.rust.test|0|0|t
+  up-last@li5.rust.test|19|0|t
+  up-limit@li5.rust.test|20|0|t
+  up-limit-html@li5.rust.test|20|0|t
+  up-limited@li5.rust.test|0|0|t
+  up-limited-html@li5.rust.test|0|0|t
+  up-under-limit@li5.rust.test|0|0|t
+  up-rotated@li5.rust.test|0|0|t
+  up-corrupt@li5.rust.test|0|0|t
+  up-no-file@li5.rust.test|0|0|t
+  up-ledger@li5.rust.test|0|0|t
+  up-bad-token@li5.rust.test|0|0|t
+  up-analytics@li5.rust.test|0|0|t
+  up-traced@li5.rust.test|0|0|t
+linkedin import rows:
+  0|page-ar@li5.rust.test|completed|Profile.pdf|{"city": "الرياض", "email": "sara@example.test", "years": 10, "skills": [{"category": "Languages", "skill_names": ["Ruby", "Rust"]}], "country": "SA", "languages": [{"language": "Arabic", "proficiency": "Native"}], "educations": [{"gpa": "4.5", "degree": "BSc", "end_date": "2018", "is_current": false, "start_date": "2014", "institution": "KSU"}], "phone_number": "+966500000000", "complete_name": "سارة <أحمد> & Co", "certifications": [], "work_experiences": [{"company": "Acme", "end_date": null, "job_title": "Engineer", "is_current": true, "start_date": "2020-01", "responsibilities": ["Built the API", "Led the team   ok"]}], "professional_summary": "مهندسة 'برمجيات'\nLine \"two\" </script>"}||||t|text=nil
+  1|page-ar@li5.rust.test|processing|Profile.pdf|{}||||t|text=nil
+  2|page-ar@li5.rust.test|failed|Profile.pdf|{}|timed <out>|||t|text=nil
+  3|page-ar@li5.rust.test|pending|Profile.pdf|{}||||t|text=nil
+  4|page-ar@li5.rust.test|completed|Profile.pdf|||||t|text=nil
+  5|page-ar@li5.rust.test|completed|Profile.pdf|{"score": 0.5}||||t|text=nil
+  6|page-ar@li5.rust.test|completed|Profile.pdf|{}||||t|text=nil
+  7|page-en@li5.rust.test|completed|Profile.pdf|{"skills": [{"category": "Languages", "skill_names": ["Ruby", "Rust"]}], "complete_name": "سارة <أحمد> & Co"}||||t|text=nil
+linkedin import ledger:
+  up-ledger@li5.rust.test|-2|0|overage_document_ai|overage:document_ai:3000000368:linkedin_import:1|{}
+linkedin import rate limits:
+  production:rate-limit:linkedin_imports:linkedin-import:3000000362 count=5 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000363 count=5 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:linkedin_imports:linkedin-import:3000000364 count=4 type=1 version=-1 hash_ok=true size_ok=true
+linkedin import jobs:
+upload writes users:
+  imp-ok@up4b.rust.test|2|t
+  imp-en@up4b.rust.test|0|t
+  imp-arabic@up4b.rust.test|0|t
+  imp-mixed@up4b.rust.test|0|t
+  imp-last@up4b.rust.test|19|t
+  imp-limit@up4b.rust.test|20|t
+  imp-limited@up4b.rust.test|0|t
+  imp-under-limit@up4b.rust.test|0|t
+  imp-type@up4b.rust.test|0|t
+  imp-rotated@up4b.rust.test|0|t
+  imp-corrupt@up4b.rust.test|0|t
+  imp-blank@up4b.rust.test|0|t
+  imp-no-file@up4b.rust.test|0|t
+  imp-ledger@up4b.rust.test|20|t
+  imp-bad-token@up4b.rust.test|0|t
+  imp-analytics@up4b.rust.test|0|t
+  imp-traced@up4b.rust.test|0|t
+  an-ok@up4b.rust.test|3|t
+  an-ar@up4b.rust.test|0|t
+  an-html@up4b.rust.test|0|t
+  an-blank@up4b.rust.test|0|t
+  an-blank-html@up4b.rust.test|0|t
+  an-limit@up4b.rust.test|20|t
+  an-limit-html@up4b.rust.test|20|t
+  an-limited@up4b.rust.test|0|t
+  an-language@up4b.rust.test|0|t
+  an-rotated@up4b.rust.test|0|t
+upload writes imports:
+upload writes analyses:
+upload writes rate limits:
+  production:rate-limit:cv_analyses:cv-analysis:3000000775 count=5 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000757 count=5 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:cv_imports:cv-import:3000000758 count=4 type=1 version=-1 hash_ok=true size_ok=true
+upload writes jobs:
+coach writes chats:
+  0|msg-ok@cw.rust.test|scratch|{}|[]||t|f
+  1|msg-en@cw.rust.test|scratch|{}|[]||t|f
+  2|msg-stale@cw.rust.test|scratch|{}|[]||t|f
+  3|msg-ended@cw.rust.test|scratch|{}|[]||t|f
+  4|msg-busy@cw.rust.test|scratch|{}|[]||t|f
+  5|msg-blank@cw.rust.test|scratch|{}|[]||t|f
+  6|msg-long@cw.rust.test|scratch|{}|[]||t|f
+  7|msg-none@cw.rust.test|scratch|{}|[]||t|f
+  8|msg-number@cw.rust.test|scratch|{}|[]||t|f
+  9|msg-cap@cw.rust.test|scratch|{}|[]||t|f
+  10|msg-under-cap@cw.rust.test|scratch|{}|[]||t|f
+  11|msg-limited@cw.rust.test|scratch|{}|[]||t|f
+  12|msg-limited-json@cw.rust.test|scratch|{}|[]||t|f
+  13|msg-under-limit@cw.rust.test|scratch|{}|[]||t|f
+  14|msg-ok@cw.rust.test|scratch|{}|[]||t|f
+  16|msg-bad-token@cw.rust.test|scratch|{}|[]||t|f
+  17|msg-analytics@cw.rust.test|scratch|{}|[]||t|f
+  18|msg-traced@cw.rust.test|scratch|{}|[]||t|f
+  19|msg-html@cw.rust.test|scratch|{}|[]||t|f
+  20|msg-form@cw.rust.test|scratch|{}|[]||t|f
+  28|prop-reject@cw.rust.test|scratch|{"complete_name": "Sara <Dev>", "work_experience": [{"company": "Acme & Sons", "job_title": "Engineer", "start_date": "2022-03", "responsibilities": ["Built"]}], "professional_summary": "Old"}|[{"id": "p1", "after": "New <summary> & \"more\"", "index": null, "before": "Old", "section": "professional_summary"}, {"id": "p2", "after": ["Led", "Shipped"], "index": 0, "before": "Built", "section": "work_experience"}]||t|f
+  29|prop-reject-dup@cw.rust.test|scratch|{"complete_name": "Sara <Dev>", "work_experience": [{"company": "Acme & Sons", "job_title": "Engineer", "start_date": "2022-03", "responsibilities": ["Built"]}], "professional_summary": "Old"}|[{"id": "p1", "after": "New <summary> & \"more\"", "index": null, "before": "Old", "section": "professional_summary"}, {"id": "p2", "after": ["Led", "Shipped"], "index": 0, "before": "Built", "section": "work_experience"}, {"id": "p1", "after": "New <summary> & \"more\"", "index": null, "before": "Old", "section": "professional_summary"}]||t|f
+  30|prop-reject-missing@cw.rust.test|scratch|{"complete_name": "Sara <Dev>", "work_experience": [{"company": "Acme & Sons", "job_title": "Engineer", "start_date": "2022-03", "responsibilities": ["Built"]}], "professional_summary": "Old"}|[{"id": "p1", "after": "New <summary> & \"more\"", "index": null, "before": "Old", "section": "professional_summary"}, {"id": "p2", "after": ["Led", "Shipped"], "index": 0, "before": "Built", "section": "work_experience"}]||t|f
+  31|prop-accept-missing@cw.rust.test|scratch|{"complete_name": "Sara <Dev>", "work_experience": [{"company": "Acme & Sons", "job_title": "Engineer", "start_date": "2022-03", "responsibilities": ["Built"]}], "professional_summary": "Old"}|[{"id": "p1", "after": "New <summary> & \"more\"", "index": null, "before": "Old", "section": "professional_summary"}, {"id": "p2", "after": ["Led", "Shipped"], "index": 0, "before": "Built", "section": "work_experience"}]||t|f
+  32|prop-accept@cw.rust.test|scratch|{"complete_name": "Sara <Dev>", "work_experience": [{"company": "Acme & Sons", "job_title": "Engineer", "start_date": "2022-03", "responsibilities": ["Built"]}], "professional_summary": "Old"}|[{"id": "p1", "after": "New <summary> & \"more\"", "index": null, "before": "Old", "section": "professional_summary"}, {"id": "p2", "after": ["Led", "Shipped"], "index": 0, "before": "Built", "section": "work_experience"}]||t|f
+  33|prop-reject-number@cw.rust.test|scratch|{"complete_name": "Sara <Dev>", "work_experience": [{"company": "Acme & Sons", "job_title": "Engineer", "start_date": "2022-03", "responsibilities": ["Built"]}], "professional_summary": "Old"}|[{"id": 7, "after": "New <summary> & \"more\"", "index": null, "before": "Old", "section": "professional_summary"}]||t|f
+  34|send-empty@cw.rust.test|scratch|{}|[]||t|f
+  35|send-empty-en@cw.rust.test|scratch|{}|[]||t|f
+  36|send-mine@cw.rust.test|scratch|{"complete_name": "Sara <Dev>", "work_experience": [{"company": "Acme & Sons", "job_title": "Engineer", "start_date": "2022-03", "responsibilities": ["Built"]}], "professional_summary": "Old"}|[]|3000090037|t|f
+  37|send-new@cw.rust.test|scratch|{"complete_name": "Sara <Dev>", "work_experience": [{"company": "Acme & Sons", "job_title": "Engineer", "start_date": "2022-03", "responsibilities": ["Built"]}], "professional_summary": "Old"}|[]||t|f
+  38|send-gone@cw.rust.test|scratch|{"complete_name": "Sara <Dev>", "work_experience": [{"company": "Acme & Sons", "job_title": "Engineer", "start_date": "2022-03", "responsibilities": ["Built"]}], "professional_summary": "Old"}|[]|3000090038|t|f
+coach writes messages:
+coach writes message counts:
+  msg-analytics@cw.rust.test|1
+  msg-bad-token@cw.rust.test|1
+  msg-blank@cw.rust.test|1
+  msg-busy@cw.rust.test|2
+  msg-cap@cw.rust.test|62
+  msg-en@cw.rust.test|1
+  msg-ended@cw.rust.test|2
+  msg-form@cw.rust.test|1
+  msg-html@cw.rust.test|1
+  msg-limited-json@cw.rust.test|1
+  msg-limited@cw.rust.test|1
+  msg-long@cw.rust.test|1
+  msg-none@cw.rust.test|1
+  msg-number@cw.rust.test|1
+  msg-ok@cw.rust.test|2
+  msg-stale@cw.rust.test|2
+  msg-traced@cw.rust.test|1
+  msg-under-cap@cw.rust.test|61
+  msg-under-limit@cw.rust.test|1
+  prop-accept-missing@cw.rust.test|1
+  prop-accept@cw.rust.test|1
+  prop-reject-dup@cw.rust.test|1
+  prop-reject-missing@cw.rust.test|1
+  prop-reject-number@cw.rust.test|1
+  prop-reject@cw.rust.test|1
+  send-empty-en@cw.rust.test|1
+  send-empty@cw.rust.test|1
+  send-gone@cw.rust.test|1
+  send-mine@cw.rust.test|1
+  send-new@cw.rust.test|1
+apply writes preferences:
+  apply-pref-same@cw.rust.test|{"Backend Engineer",مطور}|{riyadh,remote}|t|f
+  apply-pref-change@cw.rust.test|{"Backend Engineer"}|{riyadh}|t|f
+  apply-pref-en@cw.rust.test|{}|{jeddah}|t|f
+apply writes profiles:
+  apply-setup-edit@cw.rust.test|Saudi|saudi_citizen|one_month|25000|+966501234567|https://www.linkedin.com/in/rust-cw|on|2026-11-28|t|f|{}|t|f
+  apply-setup-withdrawn@cw.rust.test|Saudi|saudi_citizen|one_month|25000|+966501234567|https://www.linkedin.com/in/rust-cw|off||f||{}|t|f
+  apply-setup-limited@cw.rust.test|Saudi|saudi_citizen|one_month|25000|+966501234567|https://www.linkedin.com/in/rust-cw|on|2026-11-28|t|f|{}|t|f
+  apply-sending-pause@cw.rust.test|Saudi|saudi_citizen|one_month|25000|+966501234567|https://www.linkedin.com/in/rust-cw|on|2026-11-28|t|f|{}|t|f
+  apply-sending-on@cw.rust.test|Saudi|saudi_citizen|one_month|25000|+966501234567|https://www.linkedin.com/in/rust-cw|paused|2026-11-28|t|f|{}|t|f
+  apply-sending-off@cw.rust.test|Saudi|saudi_citizen|one_month|25000|+966501234567|https://www.linkedin.com/in/rust-cw|on|2026-11-28|t|f|{}|t|f
+  apply-sending-unconsented@cw.rust.test|Saudi|saudi_citizen|one_month|25000|+966501234567|https://www.linkedin.com/in/rust-cw|off||f||{}|t|f
+  apply-sending-bad@cw.rust.test|Saudi|saudi_citizen|one_month|25000|+966501234567|https://www.linkedin.com/in/rust-cw|on|2026-11-28|t|f|{}|t|f
+  apply-sending-limited@cw.rust.test|Saudi|saudi_citizen|one_month|25000|+966501234567|https://www.linkedin.com/in/rust-cw|on|2026-11-28|t|f|{}|t|f
+apply writes applications:
+  60|apply-approve@cw.rust.test|needs_approval|paused|f|f
+  61|apply-approve-en@cw.rust.test|needs_approval|paused|f|f
+  62|apply-approve-stale@cw.rust.test|queued||f|f
+  63|apply-skip@cw.rust.test|needs_answer||f|f
+  64|apply-skip-stale@cw.rust.test|sent||f|f
+  66|apply-approve-limited@cw.rust.test|needs_approval|paused|f|f
+coach writes rate limits:
+  production:rate-limit:coach/chats:coach-chat:3000000624 count=10 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-chat:3000000625 count=9 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000612 count=20 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000613 count=20 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:coach/chats:coach-message:3000000614 count=19 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/applications:seera-apply-application:3000000667 count=30 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000652 count=30 type=1 version=-1 hash_ok=true size_ok=true
+  production:rate-limit:job_applications/profiles:seera-apply-profile:3000000660 count=30 type=1 version=-1 hash_ok=true size_ok=true
+coach writes jobs:
+  queues: []
+account users:
+  coupon@acct.rust.test|en|f|0|0|0|0|0|0|0|1|0|0
+  delete-bad@acct.rust.test|en|f|1|3|2|6|1|1|1|1|1|0
+  delete@acct.rust.test|ar|f|1|3|2|6|1|1|1|1|1|0
+  empty@acct.rust.test|en|f|0|0|0|0|0|0|0|0|0|0
+  full@acct.rust.test|ar|f|1|3|2|6|1|1|1|1|1|0
+  locale@acct.rust.test|en|f|0|0|0|0|0|0|0|0|0|0
+account rows left:
+  otp delete-bad@acct.rust.test|1
+  otp delete@acct.rust.test|1
+  otp full@acct.rust.test|1
+  resume rows|15
+account coupon rate limits:
+  production:rate-limit:api/coupons:coupon:3000000434|210
+admin:
+  queues: default=16 mailers=1
+  sets: retry=0 dead=0 schedule=0
+  users 266 test=266
+  user {"id": 3000000003, "name": "Rust CV Empty", "email": "rust-cv-empty@example.test", "locale": "ar", "updated_at": "[..]", "credit_balance": 0, "document_ai_count": 0, "privacy_accepted_at": null, "remember_created_at": "[..]", "reset_password_token": null, "job_applications_count": 0, "privacy_policy_version": null, "reset_password_sent_at": null, "jobs_translations_count": 0, "summary_translations_count": 0, "job_based_generations_count": 0}
+  resumes {"id": 3000000103, "city": null, "email": null, "title": null, "source": "manual", "country": null, "summary": null, "user_id": 3000000001, "is_draft": false, "ats_score": null, "draft_data": null, "updated_at": "[..]", "ats_keywords": null, "phone_number": null, "complete_name": "Empty", "target_position": null, "professional_summary": null, "professional_summary_english": null}
+  ai_translations {"id": 3000007500, "status": "completed", "user_id": 3000000804, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "0000000000000006fc23cb68", "professional_summary": true}, "resume_id": null, "updated_at": "written", "arabic_text": "نص سابق 0", "tokens_used": null, "english_text": "Earlier 0", "translation_quality": null}
+  ai_translations {"id": 3000007501, "status": "completed", "user_id": 3000000804, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "0000000000000006fc23cb69", "professional_summary": true}, "resume_id": null, "updated_at": "written", "arabic_text": "نص سابق 1", "tokens_used": null, "english_text": "Earlier 1", "translation_quality": null}
+  ai_translations {"id": 3000007502, "status": "completed", "user_id": 3000000804, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "0000000000000006fc23cb6a", "professional_summary": true}, "resume_id": null, "updated_at": "written", "arabic_text": "نص سابق 2", "tokens_used": null, "english_text": "Earlier 2", "translation_quality": null}
+  ai_translations {"id": 3000007503, "status": "completed", "user_id": 3000000804, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "0000000000000006fc23cb6b", "professional_summary": true}, "resume_id": null, "updated_at": "written", "arabic_text": "نص سابق 3", "tokens_used": null, "english_text": "Earlier 3", "translation_quality": null}
+  ai_translations {"id": 3000007504, "status": "completed", "user_id": 3000000804, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "0000000000000006fc23cb6c", "professional_summary": true}, "resume_id": null, "updated_at": "written", "arabic_text": "نص سابق 4", "tokens_used": null, "english_text": "Earlier 4", "translation_quality": null}
+  ai_translations {"id": 3000007505, "status": "completed", "user_id": 3000000822, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "0000000000000006fc23cc1c", "job_descriptions": true}, "resume_id": null, "updated_at": "written", "arabic_text": "نص سابق 0", "tokens_used": null, "english_text": "Earlier 0", "translation_quality": null}
+  ai_translations {"id": 3000007506, "status": "completed", "user_id": 3000000822, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "0000000000000006fc23cc1d", "job_descriptions": true}, "resume_id": null, "updated_at": "written", "arabic_text": "نص سابق 1", "tokens_used": null, "english_text": "Earlier 1", "translation_quality": null}
+  ai_translations {"id": 3000007507, "status": "completed", "user_id": 3000000822, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "0000000000000006fc23cc1e", "job_descriptions": true}, "resume_id": null, "updated_at": "written", "arabic_text": "نص سابق 2", "tokens_used": null, "english_text": "Earlier 2", "translation_quality": null}
+  ai_translations {"id": 3000007508, "status": "completed", "user_id": 3000000822, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "0000000000000006fc23cc1f", "job_descriptions": true}, "resume_id": null, "updated_at": "written", "arabic_text": "نص سابق 3", "tokens_used": null, "english_text": "Earlier 3", "translation_quality": null}
+  ai_translations {"id": 3000007509, "status": "completed", "user_id": 3000000822, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "0000000000000006fc23cc20", "job_descriptions": true}, "resume_id": null, "updated_at": "written", "arabic_text": "نص سابق 4", "tokens_used": null, "english_text": "Earlier 4", "translation_quality": null}
+  ai_translations {"id": 3000007510, "status": "pending", "user_id": 3000000819, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "[..]", "max_tokens": 2000, "job_indices": ["0"], "temperature": 0.7, "job_descriptions": true}, "resume_id": null, "updated_at": "written", "arabic_text": "[ - Gamma]\nBuilt the data platform", "tokens_used": null, "english_text": null, "translation_quality": null}
+  ai_translations {"id": 3000007511, "status": "pending", "user_id": 3000000818, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "[..]", "max_tokens": 2000, "job_indices": [0, 2], "temperature": 0.7, "job_descriptions": true}, "resume_id": 3000000918, "updated_at": "written", "arabic_text": "[مهندس <أول> - Acme & Co]\nقاد الفريق\nأطلق المنتج\n\n---\n\n[مطور - ]\nكتب الشيفرة", "tokens_used": null, "english_text": null, "translation_quality": null}
+  ai_translations {"id": 3000007512, "status": "pending", "user_id": 3000000810, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "[..]", "max_tokens": 500, "temperature": 0.7, "professional_summary": true}, "resume_id": null, "updated_at": "written", "arabic_text": "مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust", "tokens_used": null, "english_text": null, "translation_quality": null}
+  ai_translations {"id": 3000007513, "status": "pending", "user_id": 3000000813, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "[..]", "max_tokens": 500, "temperature": 0.7, "professional_summary": true}, "resume_id": null, "updated_at": "written", "arabic_text": "مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust", "tokens_used": null, "english_text": null, "translation_quality": null}
+  ai_translations {"id": 3000007514, "status": "pending", "user_id": 3000000802, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "[..]", "max_tokens": 500, "temperature": 0.7, "professional_summary": true}, "resume_id": null, "updated_at": "written", "arabic_text": "مهندس بيانات", "tokens_used": null, "english_text": null, "translation_quality": null}
+  ai_translations {"id": 3000007515, "status": "pending", "user_id": 3000000807, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "[..]", "max_tokens": 500, "temperature": 0.7, "professional_summary": true}, "resume_id": 3000000907, "updated_at": "written", "arabic_text": "نص من نموذج", "tokens_used": null, "english_text": null, "translation_quality": null}
+  ai_translations {"id": 3000007516, "status": "pending", "user_id": 3000000805, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "[..]", "max_tokens": 500, "temperature": 0.7, "professional_summary": true}, "resume_id": 3000000905, "updated_at": "written", "arabic_text": "مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust", "tokens_used": null, "english_text": null, "translation_quality": null}
+  ai_translations {"id": 3000007517, "status": "pending", "user_id": 3000000801, "ai_model": "gpt-4.1-mini", "metadata": {"job_id": "[..]", "max_tokens": 500, "temperature": 0.7, "professional_summary": true}, "resume_id": 3000000901, "updated_at": "written", "arabic_text": "مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust", "tokens_used": null, "english_text": null, "translation_quality": null}
+  cv_generations {"id": 3000006001, "status": "completed", "user_id": 3000000001, "ai_model": "claude-sonnet", "is_draft": false, "metadata": null, "resume_id": 3000000101, "draft_data": {}, "updated_at": "[..]", "tokens_used": 1000, "job_description": "Job 0", "generated_content": null}
+  cv_generations {"id": 3000006002, "status": "failed", "user_id": 3000000001, "ai_model": "claude-sonnet", "is_draft": false, "metadata": null, "resume_id": null, "draft_data": {}, "updated_at": "[..]", "tokens_used": 1001, "job_description": "Job 1", "generated_content": null}
+  cv_generations {"id": 3000006003, "status": "processing", "user_id": 3000000001, "ai_model": "claude-sonnet", "is_draft": false, "metadata": null, "resume_id": 3000000101, "draft_data": {}, "updated_at": "[..]", "tokens_used": null, "job_description": "Job 2", "generated_content": null}
+  cv_generations {"id": 3000006004, "status": "completed", "user_id": 3000000001, "ai_model": "claude-sonnet", "is_draft": false, "metadata": null, "resume_id": null, "draft_data": {}, "updated_at": "[..]", "tokens_used": 1003, "job_description": "Job 3", "generated_content": null}
+  cv_generations {"id": 3000006005, "status": "cancelled", "user_id": 3000000001, "ai_model": "claude-sonnet", "is_draft": false, "metadata": null, "resume_id": 3000000101, "draft_data": {}, "updated_at": "[..]", "tokens_used": 1004, "job_description": "Job 4", "generated_content": null}
+  cv_generations {"id": 3000006006, "status": "draft", "user_id": 3000000001, "ai_model": "cv_builder", "is_draft": false, "metadata": null, "resume_id": null, "draft_data": {}, "updated_at": "[..]", "tokens_used": 1005, "job_description": "Job 5", "generated_content": null}
+  pdf generation 3000008201 [..] pdf_generated=true pdf_data=3eb1a536b0122e5b3586a21ecc3522ee pdf_filename="Current_CV.pdf" pdf_version="2.2" ats_template="harvard_classic"
+  pdf generation 3000008202 [..] pdf_generated=true pdf_data=84659651bf144b251091c790dd73535f pdf_filename="Stale_CV.pdf" pdf_version="2.1" ats_template="harvard_classic"
+  pdf generation 3000008203 [..] pdf_generated=false pdf_error="Prawn failed"
+  pdf generation 3000008204 [..] pdf_generated=true pdf_data=0aff5fa3aad7967a5fb0c0f87b0852fb pdf_filename="Other_CV.pdf" pdf_version="2.2" ats_template="harvard_classic"
+  pdf generation 3000008205 [..] pdf_generated=true pdf_data=f3298f5f5f6549b36cd12af758da3137 pdf_filename="سيرة_CV.pdf" pdf_version="2.2" ats_template="harvard_classic"
+  pdf generation 3000008206 [..] pdf_generated="true" pdf_data=bdd50ccb371afc7f26e75d52aa6055f4 ats_template="harvard_classic"
+  pdf generation 3000008207 [..] pdf_generated=true pdf_data=deadd30cd1f380f9eddc1e6b34ead4f2 pdf_filename="Failed_CV.pdf" ats_template="harvard_classic"
+  pdf generation 3000008208 [..] NULL
+  pdf generation 3000008209 [..] pdf_generated=true pdf_data=2b616d5e886616d1b4a4fc497b3daae6 pdf_filename="Strict_CV.pdf" pdf_version="2.2" ats_template="harvard_classic"
+  pdf generation 3000008210 [..] pdf_generated=true pdf_data=c04c9ac68b4f22eaddee9cfde0de18f0 pdf_filename="" pdf_version="2.2" ats_template="harvard_classic"
+  pdf generation 3000008211 [..] pdf_data=5bb00ab5a56100f537bbabe8142ac0ee pdf_filename="Processing_CV.pdf" pdf_version="2.2" ats_template="harvard_classic"
+  pdf generation 3000008212 [..] pdf_generated=true pdf_data=f95a4c5002ce139a01089ce98a2a93ad pdf_filename="Redraw_CV.pdf" pdf_version="2.1" ats_template="harvard_classic" pdf_error="Prawn failed" temperature=0.7 score=12345.678 notes="<b>&</b>" generated_data={"professional_summary":"Redrawn summary: operations <leader> & builder.","work_experiences":[{"job_title":"Director","description":"Led teams.\n\nCut costs."}],"skills":[{"category":"Leadership","details":"Coaching, Hiring"},{"category":null,"details":"Orphan"}],"educations":[{"degree":"MBA","institution":"King Saud University","start_date":"2014","end_date":"2016"}],"certifications":[{"name":"PMP","organization":"PMI","date":null}],"languages":[{"language":"Arabic","proficiency":"Native"}]}
+  pdf generation 3000008213 [..] pdf_generated=true pdf_data=9d05c9b08d2d549dca489382732b9717 pdf_filename="NoResume_CV.pdf" pdf_version="2.2" ats_template="harvard_classic" generated_data={"professional_summary":"Redrawn summary: operations <leader> & builder.","work_experiences":[{"job_title":"Director","description":"Led teams.\n\nCut costs."}],"skills":[{"category":"Leadership","details":"Coaching, Hiring"},{"category":null,"details":"Orphan"}],"educations":[{"degree":"MBA","institution":"King Saud University","start_date":"2014","end_date":"2016"}],"certifications":[{"name":"PMP","organization":"PMI","date":null}],"languages":[{"language":"Arabic","proficiency":"Native"}]}
+cvgen writes users:
+  sd-json@cg4b.rust.test|0|0|t
+  sd-html@cg4b.rust.test|0|0|t
+  sd-processing@cg4b.rust.test|0|0|t
+  sd-short@cg4b.rust.test|0|0|t
+  rd-json@cg4b.rust.test|3|0|t
+  rd-html@cg4b.rust.test|0|0|t
+  rd-limit@cg4b.rust.test|20|0|t
+  rd-not-draft@cg4b.rust.test|0|0|t
+  rd-running@cg4b.rust.test|0|0|t
+  rd-no-resume@cg4b.rust.test|0|0|t
+  del-html@cg4b.rust.test|0|0|t
+  del-json@cg4b.rust.test|0|0|t
+  del-processing@cg4b.rust.test|2|0|t
+  del-other@cg4b.rust.test|0|0|t
+  ats-ok@cg4b.rust.test|0|0|t
+  ats-nil-skill@cg4b.rust.test|0|0|t
+  pdf-limited@cg4b.rust.test|0|0|t
+  pdf-blank@cg4b.rust.test|0|0|t
+  pdf-other@cg4b.rust.test|0|0|t
+cvgen writes generations:
+  0|sd-json@cg4b.rust.test|1000|failed|f|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)|{"source":"job_description"}|{}|f|t|f
+  1|sd-html@cg4b.rust.test|1000|pending|f|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)||{}|f|t|f
+  2|sd-processing@cg4b.rust.test|1000|processing|f|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)||{}|f|t|f
+  3|sd-short@cg4b.rust.test|1000|failed|f|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)||{}|f|t|f
+  4|rd-json@cg4b.rust.test|1000|draft|t|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)||{"job_description":"مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (مسودة)","resume_id":"3000002105","complete_name":"سارة <أحمد>","email":"","temperature":"0.5","max_tokens":"9000","saved_at":"T"}|t|t|f
+  5|rd-html@cg4b.rust.test|1000|draft|t|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)|{"source":"job_description"}|{"job_description":"مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (مسودة)","resume_id":"3000002106","complete_name":"سارة <أحمد>","email":"","temperature":"0.5","max_tokens":"9000","saved_at":"T"}|t|t|f
+  6|rd-limit@cg4b.rust.test|1000|draft|t|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)||{"job_description":"مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (مسودة)","resume_id":"3000002107","complete_name":"سارة <أحمد>","email":"","temperature":"0.5","max_tokens":"9000","saved_at":"T"}|t|t|f
+  7|rd-not-draft@cg4b.rust.test|1000|completed|f|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)||{}|f|t|f
+  8|rd-running@cg4b.rust.test|1000|processing|t|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)||{"job_description":"مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (مسودة)","resume_id":"3000002109","complete_name":"سارة <أحمد>","email":"","temperature":"0.5","max_tokens":"9000","saved_at":"T"}|t|t|f
+  9|rd-no-resume@cg4b.rust.test||draft|t|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)||{"job_description":"مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (مسودة)","resume_id":"","complete_name":"سارة <أحمد>","email":"","temperature":"0.5","max_tokens":"9000","saved_at":"T"}|t|t|f
+  10|del-html@cg4b.rust.test|1000|failed|f|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)||{}|f|t|f
+  11|del-json@cg4b.rust.test|1000|completed|f|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)||{}|f|t|f
+  12|del-processing@cg4b.rust.test|1000|processing|f|مهندس برمجيات أول <Rails> & Rust\nخبرة خمس سنوات في بناء الأنظمة (a)|{"source":"job_description"}|{}|f|t|f
+cvgen writes resumes:
+  1000|sd-json@cg4b.rust.test|Senior engineer|||t|f
+  1000|sd-html@cg4b.rust.test|Senior engineer|||t|f
+  1000|sd-processing@cg4b.rust.test|Senior engineer|||t|f
+  1000|sd-short@cg4b.rust.test|Senior engineer|||t|f
+  1000|rd-json@cg4b.rust.test|Senior engineer|||t|f
+  1000|rd-html@cg4b.rust.test|Senior engineer|||t|f
+  1000|rd-limit@cg4b.rust.test|Senior engineer|||t|f
+  1000|rd-not-draft@cg4b.rust.test|Senior engineer|||t|f
+  1000|rd-running@cg4b.rust.test|Senior engineer|||t|f
+  1000|del-html@cg4b.rust.test|Senior engineer|||t|f
+  1000|del-json@cg4b.rust.test|Senior engineer|||t|f
+  1000|del-processing@cg4b.rust.test|Senior engineer|||t|f
+  1000|del-other@cg4b.rust.test|Senior engineer|||t|f
+  1000|ats-ok@cg4b.rust.test|Senior engineer|||t|f
+  1000|ats-nil-skill@cg4b.rust.test|Senior engineer|||t|f
+  1000|pdf-limited@cg4b.rust.test|Senior engineer|||t|f
+  1000|pdf-blank@cg4b.rust.test|Senior engineer|||t|f
+  1000|pdf-other@cg4b.rust.test|Senior engineer|||t|f
+cvgen writes rate limits:
+  pdf-limited count=10 ttl<=60=false
+  pdf-blank count=9 ttl<=60=false
+cvgen writes jobs:
+ai pages generations:
+  10|w-destroy@aip5.rust.test|completed|f|10|Senior Rails engineer to lead <our> platform team & mentor developers|{"email": "sara@example.test", "source": "job_description", "pdf_size": 123456, "max_tokens": 10000, "pdf_version": 3, "temperature": 0.7, "ats_template": "harvard_classic", "pdf_filename": "sara_dev_tailored_cv.pdf", "complete_name": "Sara <Dev>", "pdf_generated": true, "generated_data": {"professional_summary": "Summary"}}|{}|f|t
+  11|w-destroy-json@aip5.rust.test|failed|f|11|Senior Rails engineer to lead <our> platform team & mentor developers|{"email": "sara@example.test", "source": "job_description", "max_tokens": 10000, "temperature": 0.7, "ats_template": "harvard_classic", "complete_name": "Sara"}|{}|f|t
+  12|w-destroy-running@aip5.rust.test|processing|f|12|Senior Rails engineer to lead <our> platform team & mentor developers|{"email": "sara@example.test", "source": "job_description", "max_tokens": 10000, "temperature": 0.7, "ats_template": "harvard_classic", "complete_name": "Sara"}|{}|f|t
+  13|w-destroy-overage@aip5.rust.test|processing|f|13|Senior Rails engineer to lead <our> platform team & mentor developers|{"email": "sara@example.test", "source": "job_description", "max_tokens": 10000, "overage_key": "k1", "temperature": 0.7, "ats_template": "harvard_classic", "complete_name": "Sara"}|{}|f|t
+  14|w-save-draft@aip5.rust.test|failed|f|14|Senior Rails engineer to lead <our> platform team & mentor developers|{"email": "sara@example.test", "source": "job_description", "max_tokens": 10000, "temperature": 0.7, "ats_template": "harvard_classic", "complete_name": "Sara"}|{}|f|t
+  15|w-save-draft-html@aip5.rust.test|cancelled|f|15|Senior Rails engineer to lead <our> platform team & mentor developers|{"email": "sara@example.test", "source": "job_description", "max_tokens": 10000, "temperature": 0.7, "ats_template": "harvard_classic", "complete_name": "Sara"}|{}|f|t
+  16|w-save-draft-completed@aip5.rust.test|completed|f|16|Senior Rails engineer to lead <our> platform team & mentor developers|{"email": "sara@example.test", "source": "job_description", "pdf_size": 123456, "max_tokens": 10000, "pdf_version": 3, "temperature": 0.7, "ats_template": "harvard_classic", "pdf_filename": "sara_dev_tailored_cv.pdf", "complete_name": "Sara <Dev>", "pdf_generated": true, "generated_data": {"professional_summary": "Summary"}}|{}|f|t
+  17|w-resume-draft@aip5.rust.test|draft|t|17|Senior Rails engineer to lead <our> platform team & mentor developers||{"email": "sara@example.test", "resume_id": "3000060017", "max_tokens": "8000", "temperature": "0.5", "complete_name": "Sara", "job_description": "Backend developer with Postgres experience"}|t|t
+  18|w-resume-draft-json@aip5.rust.test|draft|t|18|Senior Rails engineer to lead <our> platform team & mentor developers||{"email": "sara@example.test", "resume_id": "3000060018", "max_tokens": null, "temperature": "", "complete_name": "Sara", "job_description": "Backend developer with Postgres experience"}|t|t
+  19|w-resume-draft-no-resume@aip5.rust.test|draft|t||Senior Rails engineer to lead <our> platform team & mentor developers||{"email": "sara@example.test", "resume_id": "", "max_tokens": "8000", "temperature": "0.5", "complete_name": "Sara", "job_description": "Backend developer with Postgres experience"}|t|t
+  20|w-resume-draft-limit@aip5.rust.test|draft|t|19|Senior Rails engineer to lead <our> platform team & mentor developers||{"email": "sara@example.test", "resume_id": "3000060019", "max_tokens": "8000", "temperature": "0.5", "complete_name": "Sara", "job_description": "Backend developer with Postgres experience"}|t|t
+  21|w-resume-draft-limit-json@aip5.rust.test|draft|t|20|Senior Rails engineer to lead <our> platform team & mentor developers||{"email": "sara@example.test", "resume_id": "3000060020", "max_tokens": "8000", "temperature": "0.5", "complete_name": "Sara", "job_description": "Backend developer with Postgres experience"}|t|t
+  22|w-resume-draft-done@aip5.rust.test|completed|f|21|Senior Rails engineer to lead <our> platform team & mentor developers|{"email": "sara@example.test", "source": "job_description", "pdf_size": 123456, "max_tokens": 10000, "pdf_version": 3, "temperature": 0.7, "ats_template": "harvard_classic", "pdf_filename": "sara_dev_tailored_cv.pdf", "complete_name": "Sara <Dev>", "pdf_generated": true, "generated_data": {"professional_summary": "Summary"}}|{}|f|t
+  23|w-resume-draft-running@aip5.rust.test|processing|f|22|Senior Rails engineer to lead <our> platform team & mentor developers|{"email": "sara@example.test", "source": "job_description", "max_tokens": 10000, "temperature": 0.7, "ats_template": "harvard_classic", "complete_name": "Sara"}|{}|f|t
+  24|w-resume-draft-short@aip5.rust.test|draft|t|23|short||{"email": "sara@example.test", "resume_id": "3000060023", "max_tokens": "8000", "temperature": "0.5", "complete_name": "Sara", "job_description": "tiny"}|t|t
+  25|w-regenerate-free@aip5.rust.test|completed|f|24|Senior Rails engineer to lead <our> platform team & mentor developers|{"email": "sara@example.test", "source": "job_description", "pdf_size": 123456, "max_tokens": 10000, "pdf_version": 3, "temperature": 0.7, "ats_template": "harvard_classic", "pdf_filename": "sara_dev_tailored_cv.pdf", "complete_name": "Sara <Dev>", "pdf_generated": true, "generated_data": {"professional_summary": "Summary"}}|{}|f|t
+  26|w-edit-update@aip5.rust.test|completed|f|27|Senior Rails engineer to lead <our> platform team & mentor developers|{"email": "sara@example.test", "source": "job_description", "pdf_size": 123456, "max_tokens": 10000, "pdf_version": 3, "temperature": 0.7, "ats_template": "harvard_classic", "pdf_filename": "sara_dev_tailored_cv.pdf", "complete_name": "Sara <Dev>", "pdf_generated": true, "generated_data": {"professional_summary": "Summary"}}|{}|f|t
+ai pages resumes:
+  1|pg-ar@aip5.rust.test|f||||Software engineer with ten years building Rails platforms|t
+  2|pg-ar@aip5.rust.test|f|||||t
+  3|pg-ar@aip5.rust.test|t|||||t
+  4|pg-ar@aip5.rust.test|t|||||t
+  5|pg-en@aip5.rust.test|f|||||t
+  6|pg-drafts@aip5.rust.test|t|||||t
+  7|pg-dups@aip5.rust.test|f|||||t
+  8|pg-dups@aip5.rust.test|t|||||t
+  9|pg-dups@aip5.rust.test|t|||||t
+  10|w-destroy@aip5.rust.test|f|||||t
+  11|w-destroy-json@aip5.rust.test|f|||||t
+  12|w-destroy-running@aip5.rust.test|f|||||t
+  13|w-destroy-overage@aip5.rust.test|f|||||t
+  14|w-save-draft@aip5.rust.test|f|||||t
+  15|w-save-draft-html@aip5.rust.test|f|||||t
+  16|w-save-draft-completed@aip5.rust.test|f|||||t
+  17|w-resume-draft@aip5.rust.test|f|||||t
+  18|w-resume-draft-json@aip5.rust.test|f|||||t
+  19|w-resume-draft-limit@aip5.rust.test|f|||||t
+  20|w-resume-draft-limit-json@aip5.rust.test|f|||||t
+  21|w-resume-draft-done@aip5.rust.test|f|||||t
+  22|w-resume-draft-running@aip5.rust.test|f|||||t
+  23|w-resume-draft-short@aip5.rust.test|f|||||t
+  24|w-regenerate-free@aip5.rust.test|f|||||t
+  25|w-optimize@aip5.rust.test|f|||Developed and managed teams; 5 projects shipped.||t
+  26|w-optimize-blank@aip5.rust.test|f|||||t
+  27|w-edit-update@aip5.rust.test|f|||||t
+ai pages users:
+  pg-ar@aip5.rust.test|0|t
+  pg-en@aip5.rust.test|0|t
+  pg-none@aip5.rust.test|0|t
+  pg-drafts@aip5.rust.test|0|t
+  pg-dups@aip5.rust.test|0|t
+  w-destroy@aip5.rust.test|0|t
+  w-destroy-json@aip5.rust.test|0|t
+  w-destroy-running@aip5.rust.test|0|t
+  w-destroy-overage@aip5.rust.test|0|t
+  w-destroy-other@aip5.rust.test|0|t
+  w-save-draft@aip5.rust.test|0|t
+  w-save-draft-html@aip5.rust.test|0|t
+  w-save-draft-completed@aip5.rust.test|0|t
+  w-resume-draft@aip5.rust.test|0|t
+  w-resume-draft-json@aip5.rust.test|0|t
+  w-resume-draft-no-resume@aip5.rust.test|0|t
+  w-resume-draft-limit@aip5.rust.test|5|t
+  w-resume-draft-limit-json@aip5.rust.test|5|t
+  w-resume-draft-done@aip5.rust.test|0|t
+  w-resume-draft-running@aip5.rust.test|0|t
+  w-resume-draft-short@aip5.rust.test|0|t
+  w-regenerate-free@aip5.rust.test|0|t
+  w-optimize@aip5.rust.test|0|t
+  w-optimize-blank@aip5.rust.test|0|t
+  w-optimize-other@aip5.rust.test|0|t
+  w-export-no-id@aip5.rust.test|0|t
+  w-export-other@aip5.rust.test|0|t
+  w-edit-update@aip5.rust.test|0|t
+ai pages rate limits:
+ai pages jobs:

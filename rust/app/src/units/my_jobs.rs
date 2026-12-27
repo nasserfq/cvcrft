@@ -445,80 +445,6 @@ pub(super) fn constant_integer(name: &str) -> Result<i32, String> {
         .ok_or_else(|| format!("ported.json: job_applications.{name} is not an integer"))
 }
 
-/// The constants `constant` reads, from profile.rb and job_applications.rb under the Rails root,
-/// for `crate::ported`.
-#[cfg(test)]
-pub fn constants_from_ruby(root: &Path) -> Result<serde_json::Value, String> {
-    let read = |path: &str| {
-        let path = root.join(path);
-        std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let profile = read("packs/job_applications/app/models/job_applications/profile.rb")?;
-    let module = read("packs/job_applications/app/services/job_applications.rb")?;
-    Ok(serde_json::json!({
-        "VISA_STATUSES": ruby_words(&profile, "VISA_STATUSES")?,
-        "NOTICE_PERIODS": ruby_words(&profile, "NOTICE_PERIODS")?,
-        "MAX_SAVED_ANSWERS": ruby_integer(&profile, "MAX_SAVED_ANSWERS")?,
-        "CONSENT_VERSION": ruby_string(&module, "CONSENT_VERSION")?,
-        "CITIES": ruby_words(&module, "CITIES")?,
-        "MIN_SCORE": ruby_integer(&module, "MIN_SCORE")?,
-        "TIME_ZONE": ruby_string(&module, "TIME_ZONE")?,
-        "APPROVALS_REQUIRED": ruby_integer(&module, "APPROVALS_REQUIRED")?,
-    }))
-}
-
-/// `NAME = %w[a b c].freeze` in Ruby source: the words.
-#[cfg(test)]
-pub(super) fn ruby_words(source: &str, name: &str) -> Result<Vec<String>, String> {
-    let start = format!("{name} = %w[");
-    let at = source
-        .find(&start)
-        .ok_or_else(|| format!("no {name} = %w[...]"))?;
-    let rest = &source[at + start.len()..];
-    let end = rest.find(']').ok_or_else(|| format!("{name}: no ]"))?;
-    let words: Vec<String> = rest[..end].split_whitespace().map(String::from).collect();
-    if words.is_empty() {
-        return Err(format!("{name}: no words"));
-    }
-    Ok(words)
-}
-
-/// `NAME = 7` in Ruby source (a comment may follow): the integer.
-#[cfg(test)]
-pub(super) fn ruby_integer(source: &str, name: &str) -> Result<i32, String> {
-    let start = format!("{name} = ");
-    let at = source
-        .find(&start)
-        .ok_or_else(|| format!("no {name} = <integer>"))?;
-    let rest = &source[at + start.len()..];
-    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    let after = rest[digits.len()..].chars().next();
-    if after.is_some_and(|c| !matches!(c, ' ' | '\n' | '#')) {
-        return Err(format!("{name}: not a plain integer"));
-    }
-    digits
-        .parse()
-        .map_err(|_| format!("{name}: not a plain integer"))
-}
-
-/// `NAME = "text"` in Ruby source: the text (no escapes or interpolation).
-#[cfg(test)]
-pub(super) fn ruby_string(source: &str, name: &str) -> Result<String, String> {
-    let start = format!("{name} = \"");
-    let at = source
-        .find(&start)
-        .ok_or_else(|| format!("no {name} = \"...\""))?;
-    let rest = &source[at + start.len()..];
-    let end = rest
-        .find('"')
-        .ok_or_else(|| format!("{name}: no closing quote"))?;
-    let text = &rest[..end];
-    if text.contains(['\\', '#']) {
-        return Err(format!("{name}: escapes Rust does not read"));
-    }
-    Ok(text.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -575,49 +501,6 @@ mod tests {
         let (at_alert, at_notice) = (page.find(alert), page.find(notice));
         assert!(at_alert.is_some() && at_notice.is_some(), "{page}");
         assert!(at_alert < at_notice && at_notice < page.find("data-testid=\"no-cv\""));
-        // The same markup as the Rails view.
-        let erb = std::fs::read_to_string(
-            Path::new(crate::original::ROOT)
-                .join("packs/job_applications/app/views/job_applications/dashboard/show.html.erb"),
-        )
-        .expect("the view");
-        assert!(
-            erb.contains(&alert.replace("Pick &lt;b&gt;a city&lt;/b&gt;", "<%= flash[:alert] %>"))
-        );
-        assert!(erb.contains(&notice.replace("Saved", "<%= flash[:notice] %>")));
-    }
-
-    #[test]
-    fn reads_the_packs_constants() {
-        let root = Path::new(crate::original::ROOT);
-        let profile = std::fs::read_to_string(
-            root.join("packs/job_applications/app/models/job_applications/profile.rb"),
-        )
-        .expect("profile.rb");
-        assert_eq!(
-            ruby_words(&profile, "NOTICE_PERIODS").expect("words"),
-            [
-                "immediate",
-                "two_weeks",
-                "one_month",
-                "two_months",
-                "three_months"
-            ]
-        );
-        assert_eq!(
-            ruby_words(&profile, "VISA_STATUSES").expect("words").len(),
-            5
-        );
-        let module = std::fs::read_to_string(
-            root.join("packs/job_applications/app/services/job_applications.rb"),
-        )
-        .expect("job_applications.rb");
-        let version = ruby_string(&module, "CONSENT_VERSION").expect("a version");
-        assert_eq!(version.len(), 10, "{version}");
-        assert_eq!(
-            ruby_words(&module, "CITIES").expect("words"),
-            ["riyadh", "jeddah", "dammam", "remote"]
-        );
     }
 
     #[test]

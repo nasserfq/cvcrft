@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/resumes/3000000201/resume_draft"
+body = "authenticity_token=jV_7dagK0aWH-1MvDRyy3Oz4P7DzgBYdzvBZRIIoPLcjthY1PDcU7ZllwPJLy9miEj7Ct5-Y205EDSjCvKTTcg"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=b9iEc1%2BgSnnzFleh4HRTxinAAcoW8M%2BGXTkaCzIrv%2BbS1wrir45PC1aQPw5jlkNCiGgqxu0OeNBQa6OLavZHbF5jY5Qu2V4SSH7zTcRmbMg1tLlx1WcMSeow5PpAI5wOt5Yw8dFzvxFNB0yN5WVaCiM8DP9lHgM1X0S7vhMEpSRHwVROun1ug6SXBxpCb076DUm278FmXnntSAzB9KE7eDM%2Bo6Csh9gwh9Zb0TqxBGv1%2B1LYjtzSlnGch8LvwjpXKpHqOHXgrdlIRtJNDsMRCaTQqNLg9BEyRCy1U3hH2MDWTQD7--yk4EmoSy19FBK%2B75--rg%2BXuZWLF64YPAdj4rhgoA%3D%3D"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

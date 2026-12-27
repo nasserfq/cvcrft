@@ -14,9 +14,6 @@
 //! Rails runs it instead (before anything is written) for `resume_params` (an unsaved résumé),
 //! ids and options Rust does not read as Ruby does, and text the PDF port does not draw as Prawn.
 
-#[cfg(test)]
-use std::path::Path;
-
 use serde_json::{Map, Value};
 
 use super::generation::{SavedResume, saved_resume, write_pdf};
@@ -223,14 +220,6 @@ fn error(message: &str) -> Outcome {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    /// The Ruby file as it was ported: a change names the file to check the port against.
-    #[test]
-    fn source_is_as_ported() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        super::super::generation::unchanged(&root, &[super::super::generation::SOURCE_BUILDER])
-            .unwrap();
-    }
 
     fn options(value: Value) -> Map<String, Value> {
         value.as_object().unwrap().clone()

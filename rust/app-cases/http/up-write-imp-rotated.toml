@@ -1,0 +1,31 @@
+[request]
+method = "POST"
+path = "/cv-import"
+body_base64 = "LS0tLS0tV2ViS2l0Rm9ybUJvdW5kYXJ5YjRkNGJhY2RhNTU0OTMzOQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwZGZfZmlsZSI7IGZpbGVuYW1lPSLYs9mK2LHYqSDYsNin2KrZitipIC0gQ1YucGRmIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9wZGYNCg0KJVBERi0xLjMKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSIC9GMiAzIDAgUgo+PgplbmRvYmoKMiAwIG9iago8PAovQmFzZUZvbnQgL0hlbHZldGljYSAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyAvTmFtZSAvRjEgL1N1YnR5cGUgL1R5cGUxIC9UeXBlIC9Gb250Cj4+CmVuZG9iagozIDAgb2JqCjw8Ci9CYXNlRm9udCAvVGltZXMtUm9tYW4gL0VuY29kaW5nIC9XaW5BbnNpRW5jb2RpbmcgL05hbWUgL0YyIC9TdWJ0eXBlIC9UeXBlMSAvVHlwZSAvRm9udAo+PgplbmRvYmoKNCAwIG9iago8PAovQ29udGVudHMgOCAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCA3IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgOTAgL1RyYW5zIDw8Cgo+PiAKICAvVHlwZSAvUGFnZQo+PgplbmRvYmoKNSAwIG9iago8PAovUGFnZU1vZGUgL1VzZU5vbmUgL1BhZ2VzIDcgMCBSIC9UeXBlIC9DYXRhbG9nCj4+CmVuZG9iago2IDAgb2JqCjw8Ci9BdXRob3IgKGFub255bW91cykgL0NyZWF0aW9uRGF0ZSAoRDoyMDI2MTIxMzExMjQwMiswMCcwMCcpIC9DcmVhdG9yIChhbm9ueW1vdXMpIC9LZXl3b3JkcyAoKSAvTW9kRGF0ZSAoRDoyMDI2MTIxMzExMjQwMiswMCcwMCcpIC9Qcm9kdWNlciAoUmVwb3J0TGFiIFBERiBMaWJyYXJ5IC0gXChvcGVuc291cmNlXCkpIAogIC9TdWJqZWN0ICh1bnNwZWNpZmllZCkgL1RpdGxlICh1bnRpdGxlZCkgL1RyYXBwZWQgL0ZhbHNlCj4+CmVuZG9iago3IDAgb2JqCjw8Ci9Db3VudCAxIC9LaWRzIFsgNCAwIFIgXSAvVHlwZSAvUGFnZXMKPj4KZW5kb2JqCjggMCBvYmoKPDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggNDE1Cj4+CnN0cmVhbQpHYXJvPDsrbmVcJ1NZSD0vJ2EnVzlpbVA0USY3NXRaYmhJQDEmS25IP0V1SnFGX3I8bzhoS2h1TlU6WmxDQj1nNGgiMEBXNlVDKDltP3MyKCh1dElUSyI/ZDRUVXQwZUlSNF9aPjI/U1lYOD5ZMmRjaEEmJzIyXGBcQVtsai4+Q3RbR3JANTJqZD10VykoUHRuMXRtbSJeRVhlbEVLZVxNWG8iXT5aTFhkSzoqTj5ZaVVZUm8wcUVwSyZvKmJ1UTk3bEVlZE0pJCgzXV0lbWkiV3VsWSpWXDxxRTczailxMkojSXFXQy5bL0RuOD9xLHNfdWVcZTlDMiFZZlpXJDBxSmpRK0oyK25qMCs7VUAlbi1URiRFZkxIU2FAXCRXQ0FNRVE4TV9MKFQ5L2RaIm1iSVU1YCtsLG5vWCkvKylzZiwsW286Yi9mX2BiOmpoNitYQDxaL0xGb1twPFFIZkZebTBVbV9HKk4kRToqMUJRMj9wXlppVFUvaDwmZ19mJS9LLj8pYWgrVlRWaCcsa3RcT0ZOWytuLXR1UFVjXH4+ZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgOQowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwNjEgMDAwMDAgbiAKMDAwMDAwMDEwMiAwMDAwMCBuIAowMDAwMDAwMjA5IDAwMDAwIG4gCjAwMDAwMDAzMTggMDAwMDAgbiAKMDAwMDAwMDUyMiAwMDAwMCBuIAowMDAwMDAwNTkwIDAwMDAwIG4gCjAwMDAwMDA4NTEgMDAwMDAgbiAKMDAwMDAwMDkxMCAwMDAwMCBuIAp0cmFpbGVyCjw8Ci9JRCAKWzwzNzNhNmI5Nzk3MDE0NGQ1ZjQzZTE1NTZkODMxNzkzMD48MzczYTZiOTc5NzAxNDRkNWY0M2UxNTU2ZDgzMTc5MzA+XQolIFJlcG9ydExhYiBnZW5lcmF0ZWQgUERGIGRvY3VtZW50IC0tIGRpZ2VzdCAob3BlbnNvdXJjZSkKCi9JbmZvIDYgMCBSCi9Sb290IDUgMCBSCi9TaXplIDkKPj4Kc3RhcnR4cmVmCjE0MTUKJSVFT0YKDQotLS0tLS1XZWJLaXRGb3JtQm91bmRhcnliNGQ0YmFjZGE1NTQ5MzM5LS0NCg=="
+
+[request.headers]
+Accept = "*/*"
+Content-Type = "multipart/form-data; boundary=----WebKitFormBoundaryb4d4bacda5549339"
+Cookie = "_cvcraft_session=%2BZYl%2BchVGHwbPiIzCir5xBy1tla56kpDmuIfu0qF43Uwxxgrn6sCAgsp2QftOkxRCbyDI0%2FitQppt%2FoLYtFKIz4mcnMhXCuXohPo2ZLp%2Bwubbg%2BYztkNwJ2mGeDWIkMKjomKLb8kY%2FFcuy53aDBDaj9VCMpigguwS0x0mAXtnVcjfsMzDNUbvjvpoQwnXTpyZwWb9Oi%2BBEHWt8YkIEYgiytL%2Bte6Wv6KgSlYvEtt%2Bh%2B5B%2B0OPQ%2F4FF3lHaPTZyFxSv3ejfcpf7rVrvK9%2BKB0SCZLwcJLt2owyoPJQOqIPbHsUTkQBo1BQvCXQuu9Lo7P8Lkc86WNSL6a1Kt88fQ5%2Btrhv3aMjbTGVFmHTn9Hh03lczOpp4wpduCnVZ%2Bu%2F912wZUq0Onw95jcxDb3Ig%2FKdflCA5E%3D--Qu%2FhV2dyKSkRXJtC--Ck9fPdvSODbAaDjKTJR3sg%3D%3D; locale=ar"
+X-CSRF-Token = "fNOSeySmo6Zdgj3XyFKCLtXezPQoCaBbHfI1oIb4c_m1IjOUwRgfoD5HvTR-NbUjfYMyClsAdjjNrK7udyOY4Q"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

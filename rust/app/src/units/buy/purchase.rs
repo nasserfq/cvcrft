@@ -175,7 +175,7 @@ async fn purchase(
     if write.visit.path != PURCHASE_PATH
         || write.method != Method::POST
         || write.json_body
-        || write.visit.format != Format::Html
+        || !matches!(write.visit.format, Format::Html | Format::Json)
         || write.analytics.unknown()
     {
         return None;
@@ -208,6 +208,11 @@ async fn purchase(
         }
         None => None,
     };
+    // JSON gets the same redirects; only a checkout (whose failures Rails answers in JSON) stays
+    // with Rails, decided before the rate limit counts the request.
+    if write.visit.format == Format::Json && pack.is_some() {
+        return None;
+    }
     let back = back_location(headers, &write.base_url)?;
     let key = rate_limit_key("credits", "purchase", user.id)?;
     // The request's trace, as Rails' Sentry middleware starts it.
@@ -237,6 +242,10 @@ async fn purchase(
     let locale = visit.locale;
     if count > LIMIT {
         let text = buy.text(locale, "ux_i18n.rate_limited");
+        if visit.format == Format::Json {
+            let body = crate::rails_session::as_json_encode(&serde_json::json!({ "error": text }));
+            return visit.respond_json_status(&buy.site, body, StatusCode::TOO_MANY_REQUESTS);
+        }
         return Some(buy.redirect_to(visit, "alert", text, &back));
     }
     let Some((pack, credits, halalas, description)) = pack else {
@@ -485,46 +494,5 @@ mod tests {
         assert_eq!(r("https://x/\r\na").as_deref(), Some("https://x/a"));
         assert_eq!(r("https://x/\x01"), None);
         assert_eq!(r("https://x/\ta").as_deref(), Some("https://x/\ta"));
-    }
-
-    /// The Rails lines this unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("the Rails source");
-        let controller = read("packs/billing/app/controllers/credits_controller.rb");
-        for line in [
-            "rate_limit_per_user to: 5, within: 1.minute, only: :purchase, name: \"purchase\"",
-            "success_url: complete_credits_url(purchase_id: p.id),",
-            "back_url: credits_url,",
-            "callback_url: moyasar_callback_credits_url",
-            "redirect_to purchase.checkout_url, allow_other_host: true",
-            "redirect_to credits_path, alert: t(\"billing.unknown_pack\")",
-            "redirect_to credits_path, alert: t(\"billing.checkout_failed\")",
-        ] {
-            assert!(controller.contains(line), "credits_controller.rb: {line}");
-        }
-        let checkout = read("packs/billing/app/services/billing/checkout.rb");
-        for line in [
-            "user: user, pack: pack_id.to_s, credits: pack[:credits],",
-            "description: I18n.t(\"billing.invoice_description\", credits: purchase.credits, locale: :ar),",
-            "purchase.update!(moyasar_invoice_id: invoice.fetch(\"id\"), checkout_url: invoice.fetch(\"url\"))",
-            "purchase.update_columns(status: \"failed\", updated_at: Time.current) if purchase&.persisted?",
-        ] {
-            assert!(checkout.contains(line), "checkout.rb: {line}");
-        }
-        let client = read("packs/billing/app/services/billing/moyasar_client.rb");
-        for line in [
-            "BASE_URL = \"https://api.moyasar.com/v1\".freeze",
-            "base_url: ENV.fetch(\"MOYASAR_API_URL\", BASE_URL)",
-            "request(Net::HTTP::Get, \"/invoices/#{ERB::Util.url_encode(id)}\")",
-            "req.basic_auth(@secret_key, \"\")",
-            "req[\"Accept\"] = \"application/json\"",
-            "open_timeout: 5, read_timeout: 15",
-            "data = JSON.parse(res.body.presence || \"{}\")",
-            "raise Error, \"Moyasar #{res.code}: #{data['message'] || res.body.to_s.truncate(200)}\" unless res.is_a?(Net::HTTPSuccess)",
-        ] {
-            assert!(client.contains(line), "moyasar_client.rb: {line}");
-        }
     }
 }

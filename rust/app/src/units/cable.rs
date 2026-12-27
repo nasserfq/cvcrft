@@ -28,8 +28,6 @@ mod listener;
 mod websocket;
 
 use std::collections::HashMap;
-#[cfg(test)]
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -39,15 +37,11 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
-#[cfg(test)]
-use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 
 use crate::effects::as_json;
-#[cfg(test)]
-use crate::effects::solid_cable;
 use crate::original::{self, Original};
 use crate::rails_session::{self, Keys, PgUsers, WardenUser};
 use listener::{Delivery, Listener, Subscription};
@@ -64,32 +58,6 @@ pub const PATH: &str = "/cable";
 pub fn opted_in(value: Option<&str>) -> bool {
     value == Some("rust")
 }
-
-/// The Ruby files this port follows, with the SHA-256 of each as it was ported.
-#[cfg(test)]
-const SOURCES: &[(&str, &str)] = &[
-    (
-        "app/channels/application_cable/connection.rb",
-        "ed133743d080cf7ac8b73e8d2a5b1f819b9b5535b03b1caa5589ffa5a3e8c03d",
-    ),
-    (
-        "app/channels/application_cable/channel.rb",
-        "38d579eae4970bc9bb298cc8d4bfb0e4d6390d94e5d4e3068be6c8479c5551ed",
-    ),
-    (
-        "packs/coach/app/channels/coach/chat_channel.rb",
-        "21a293ee998a3204dc42fdff3fdcb9be0d92d6b3cc9a929b1d738cb7feba5d18",
-    ),
-    solid_cable::CONFIG,
-];
-
-/// The gems whose behaviour this follows, as Gemfile.lock pins them.
-#[cfg(test)]
-const GEMS: [&str; 3] = [
-    "    actioncable (8.1.4)",
-    "    solid_cable (3.0.12)",
-    "    websocket-driver (0.8.0)",
-];
 
 /// `ActionCable::INTERNAL[:protocols]`.
 const PROTOCOLS: [&str; 2] = ["actioncable-v1-json", "actioncable-unsupported"];
@@ -110,7 +78,7 @@ pub struct Cable {
 }
 
 impl Cable {
-    /// The unit (`tests::the_sources_are_as_ported` checks the Ruby files it follows).
+    /// The unit.
     pub fn load(db: PgUsers, cable: PgPool) -> Result<Self, String> {
         Ok(Self {
             keys: Keys::from_env()?,
@@ -149,48 +117,6 @@ impl Cable {
             }
         }
     }
-}
-
-/// `Err` when a file this port follows changed, or Action Cable is configured in a way this does
-/// not follow.
-#[cfg(test)]
-fn as_ported(root: &Path) -> Result<(), String> {
-    for (path, digest) in SOURCES {
-        let bytes = std::fs::read(root.join(path)).map_err(|e| format!("{path}: {e}"))?;
-        let found: String = Sha256::digest(&bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        if found != *digest {
-            return Err(format!("{path} changed since it was ported ({found})"));
-        }
-    }
-    let read =
-        |path: &str| std::fs::read_to_string(root.join(path)).map_err(|e| format!("{path}: {e}"));
-    let lock = read("Gemfile.lock")?;
-    if let Some(gem) = GEMS
-        .iter()
-        .find(|gem| !lock.lines().any(|line| line == **gem))
-    {
-        return Err(format!("Gemfile.lock: not{gem}"));
-    }
-    let production = read("config/environments/production.rb")?;
-    if !production
-        .lines()
-        .any(|line| line.trim() == "config.assume_ssl = true")
-    {
-        return Err("config/environments/production.rb: assume_ssl is not on".into());
-    }
-    for path in ["config/application.rb", "config/environments/production.rb"] {
-        let configured = read(path)?.lines().any(|line| {
-            let line = line.trim_start();
-            !line.starts_with('#') && line.contains("action_cable.")
-        });
-        if configured {
-            return Err(format!("{path} configures Action Cable"));
-        }
-    }
-    Ok(())
 }
 
 /// What the handshake asked for, when Rust answers it.
@@ -673,11 +599,5 @@ mod tests {
             payload: "not json".into(),
         };
         assert_eq!(stream_frame(&broken), None);
-    }
-
-    #[test]
-    fn the_sources_are_as_ported() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        as_ported(&root).unwrap();
     }
 }

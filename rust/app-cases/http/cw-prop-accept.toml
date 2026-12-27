@@ -1,0 +1,29 @@
+[request]
+method = "POST"
+path = "/coach/chats/3000070033/accept"
+body = '{"proposal_id":"p2"}'
+
+[request.headers]
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=tc%2FWuFCobtbhzXC4qWPj%2FLT8skTK32H1ML9E0NQfwkfo719lNmTZNWwfemPyvZn%2Ft7wnVlqpec0E%2BVjSu%2Bs0%2F6Bk3YCet64OhKkbhlgPmaq%2BupiWyc6m8bYqh4aCwXfyuJYfGoXbUCCu7Az6EaxoexC1yluU3U%2FcbITCmqDefAnRuZ87jJKhpuNbo%2FibYny0ZpTGIuu5mmVREkW2%2Fbg3G%2Bq2W%2F3AXdnlGUlVk0bNx2rh4ZUZirvhs8ylPMXUFTM%2Fv2h2ZMIdGyw6wUnv%2BHlniEujrgm76U98nod5uyJTiptkLyAIhNBrVQb7xD%2BJ0kOiV4iVFaiON5SltjqQ4%2BTEfXXaW6xVjkzYuRx5ONpOriCUH3Sn%2BsSQedpgBCZZk0prXTu%2BMjnktz5es04kJOmTS0sT9UM%3D--qfi5QrB1S2uMBm08--x6rs1TR3GO3SdGYG1XMtnA%3D%3D; locale=ar"
+X-CSRF-Token = "gVxyz--7Zbdc6VqRJ6WfY9zWUo7st5sZRNzqfBZFLImojs0fiGiiugbj8Jj7Gn9tt_slgzAYwql9VFTP3EWLWQ"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

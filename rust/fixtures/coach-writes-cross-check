@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Coach and Seera Apply writes with Rails and Rust in turn (coach_writes_cross_check.rb): starts
-# the front door as replay does (rust/front-door, the release build) with a fallback journal, runs
+# the front door as replay does (rust/rails-server --front-door, the release build) with a fallback journal, runs
 # the checks through it (a WebSocket to /cable included), stops it.
 #
 #   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/coach-writes-cross-check
@@ -20,7 +20,7 @@ trap '[ -n "$server" ] && { kill "$server" 2>/dev/null || true; wait "$server" 2
 
 port=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
 log="$dir/front-door.log"
-RUST_ANYTHING_FALLBACK_JOURNAL="$dir/journal" rust/front-door "$port" >"$log" 2>&1 &
+RUST_ANYTHING_FALLBACK_JOURNAL="$dir/journal" rust/rails-server --front-door "$port" >"$log" 2>&1 &
 server=$!
 for _ in $(seq 120); do
   if curl -fsS -o /dev/null "http://127.0.0.1:$port/up" 2>/dev/null; then break; fi

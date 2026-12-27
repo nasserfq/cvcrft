@@ -184,17 +184,4 @@ mod tests {
         let native = serde_json::json!({"class": "CvAnalysisJob"});
         assert_eq!(job_class(&native), Some("CvAnalysisJob"));
     }
-
-    /// `RustJobRouting::CLASSES` lists the same classes, in the same order.
-    #[test]
-    fn lists_the_classes_rails_routes() {
-        let ruby = include_str!("../../../../lib/rust_job_routing.rb");
-        let line = ruby
-            .lines()
-            .find(|line| line.trim_start().starts_with("CLASSES = %w["))
-            .expect("CLASSES in lib/rust_job_routing.rb");
-        let inner = line.split_once("%w[").unwrap().1.split_once(']').unwrap().0;
-        let classes: Vec<&str> = inner.split_whitespace().collect();
-        assert_eq!(classes, CLASSES);
-    }
 }

@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/api/translate_professional_summary"
+body = '{"arabic_text":"مطور برمجيات بخبرة عشر سنوات في <Ruby> & Rust"}'
+
+[request.headers]
+Accept = "*/*"
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=obn90BBDHjtEumov5rWIj68jGZpuaBV5EgkiQwLeg0LQERznFi%2BZxm8EsQeCpxbFCfteyaIk3M6Td25j25Tym4tZM1Qi2ArWezKK90SvM46IF9%2F6LKbGrSwChpwnYvX4rpFWRx8Sp57rNUxNcGge5U1CzLblCVDHj6jafxpCDYUYdQyB5L0j99%2B3EdO3kcwWUpps9wzdHdNTCv5XnE84FfrJ1LtjY8ROm246mhc7iXU2Rd4b%2BZ5G2%2F3vyPyNzvKr4ypl%2BYSOGXZSRFjaNL8CEyzH0JtqPfcza19yR%2FZRxJQJdpG5CXAUG9Vqkp00p8BtkQBrFvCxwuhV%2FwXW1i%2F0OB1OEBx1SKJfXe8jDOKM6%2BxI3b5ZL83LbhV%2F6RKathtz9s0ASLLX1lfx4%2F6H9NILEl6yQ8A%3D--dfqbzJ2ok3XimJ8m--1KM5jRKS0VSMOvzs9BoESw%3D%3D; locale=ar"
+X-CSRF-Token = "gOdU2J45r84iQyhdnXU7tlSSoqkaqIRCY2jAA7efWhsrw4cTXQZk3xOVzSIzFvsUbJwCLtVmiLVepX2u5kWEXg"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

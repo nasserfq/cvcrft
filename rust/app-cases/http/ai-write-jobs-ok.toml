@@ -1,0 +1,31 @@
+[request]
+method = "POST"
+path = "/api/translate_job_descriptions"
+body = '{"resume_id":3000000918,"job_descriptions":[{"index":0,"job_title":"مهندس <أول>","company":"Acme & Co","responsibilities":["قاد الفريق"," ","أطلق المنتج"]},{"index":1,"job_title":"متدرب","company":"Beta","responsibilities":[]},{"index":2,"job_title":"مطور","responsibilities":["كتب الشيفرة"]}]}'
+
+[request.headers]
+Accept = "*/*"
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=y9nGtHMKspVfOCkhS06gMF5S99Jp5kugRj0PTwibHOTOgnmMCLbmfzvPgpesXBEsL7hJhF9iHRSVGn%2FzZcpVWbBqYVvgggsyzMkcfYh%2F318IuoJqFpiOtU2jmYqBBqOkq1HHk4xn4D4AS7EV2Hr9e3sNB72BGKE0xyhjyi0NodIt5pSgSqh7jpOmqsrYvQyRpWjIUKhHxMwzlEC0HIP0BBWenI7HYkds1ugvbSARq3qCfi3ouzxJDX%2F12ZsKbHJMfe9UEYmJwETRWHyGSLUM6dMS1cWaB5H69iXaPnTcPNCb%2FleQSb3wuKQx5CsKLofv%2FPKmSf28mazpPOSFb2eDkXElbvrpFsUnrfu9y91EJP6OajVWvjaMC4jXpMQ%2FoHVvkxTwNceALgwpXZB8KwJMG8lHNhE%3D--jc2J0xRecSsJzR8q--2tCUyETNOfI9K5N92cDyZw%3D%3D; locale=ar"
+X-CSRF-Token = "ier_Rg8NdfxLbBrDpJJTc88WcJLSQbJ2fBaaB0esgykXa9HTNAcl0gNdUV9WnntH9aKKMCiJSZU19fxHHpIgvA"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=0, private, must-revalidate"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

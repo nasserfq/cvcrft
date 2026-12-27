@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/resumes/3000060025/optimize_ats"
+body = "authenticity_token=-Xh5JsBfCdewAB8gwnv6x61JhmOrrljcVSrsTwxHIFCokHPXmvA5U9NYIuEiBg9HXu9mRyjsmwXfoM-_xOORYw"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=4hQsNSvRyPkFlW3kTXYaISmpYJc4QG9oggKXWR3CH%2BKHVZC2YJsArRkrM6kkMv9lLxwOuhYp1JiPju1SzxJPVl4l1RSE0fxvxPYWBFOFYDZO7AbumYHdxJlJ%2BlPtYkIVOQ5nAJQ8ABFM7KEf59CG2Jgo8U4ubuRuNuMzK69owgXDejQUKmrIQ2zvZp7jqjeXws%2BwZ1XLOLgFXxDxOql3sfI27CPbfT5VGKKjHNkl6oNoNyWeeaChFpKb1oH9hpe%2BRw8nrhkxuw0EjYgWcew0t9hjS4Lk0%2FoHU4i4x8UImB3vRPrcOeRQGrzR9mGr4by8chMktoQRAYKmc1XxyAfSRusLySM2CTxHLHcHjo0JG%2BpoCCY3q8dYo9YqlkbzxLwGot%2BbvtDsMi5RpzdJM%2FQlEFkaW0c%3D--PHc%2FtD2LHIDppwTw--frU9Nlflawc%2Bxcl8vdAAPQ%3D%3D; locale=ar"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

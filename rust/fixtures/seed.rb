@@ -13,7 +13,7 @@
 # Seeding again replaces the same rows and clears the recording's cache, so a recording always
 # starts from the same database. It refuses any database but cvcraft_rust_record (or cvcraft_rust_record_<suffix>). FILE (rust/fixtures/resumes.json) is what ResumesController's
 # section endpoints answer, byte for byte; the Rust tests compare their own answer with it
-# (rust/fixtures/cross-check). --inputs writes rust/inputs/resumes.jsonl: session cookies for
+# (rust/fixtures/write-session-fixtures). --inputs writes rust/inputs/resumes.jsonl: session cookies for
 # these users, encrypted with rust/rails-server's dummy SECRET_KEY_BASE and no expiry, so the
 # file stays valid. Run it again only when the users or cases change, and commit the result.
 module RustSeed

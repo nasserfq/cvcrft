@@ -1,0 +1,21 @@
+[request]
+method = "PATCH"
+path = "/cv_generations/3000070026"
+body = "cv_generation%5Bjob_description%5D=x"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=sRsWpHhpN6CjtWnQJng%2F6lreqOEainteFzjxxuKhKMO95j42UajHXtzdM%2FCSGNCNWwPzpHdLvflwwyCDYlLOgPuT42xCau2yLGa1K0rdlPuoRs5SKStWJzLtSx9hBaUCX4CdVkxn3PqagGKREDCT%2B%2Bgbo2RKK1bLjHHfPdb3RfhC3HJZ7bgD0cMOeI56IXEv8NthHcuBPp4yQ7XIPNd1M%2B6ZqITrSZlSq8bpK5P30K3SnkLSBUqoLxIONuoG9RLDqNKzv07ESFDbSCxB4OtW7vZC9xjYmPZbV2CTlB2Gln4n5zXPDoRLdMc%2BtI12kj6wdVYB%2BrmktUmoKLLpEH4sbI1gyWEkhBQw5Fn%2FSv5Jtyixbayr2R2sFaB6g8JsXPqL5W80nadq1kZLRZfAUleNuGFo3SE%3D--SPiuB7Zew2uvHAHS--qUhde0FEYqv0cQKg%2BXN5pQ%3D%3D; locale=ar"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"

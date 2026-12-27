@@ -97,7 +97,7 @@ module CvGenerator
 
       # The second line of each multi-line string below keeps its leading
       # spaces on purpose: they are part of the prompt the model has always seen
-      # (test/fixtures/files/cv_generator/*.txt pins it byte for byte).
+      # (rust/fixtures/cv_generator/*.txt pins it byte for byte).
       <<~PROMPT
         #{if @snapshot
             "Please update ONLY the professional summary of the existing CV to target the following job description.#{' '}

@@ -15,6 +15,7 @@
 
 pub mod assets;
 pub mod i18n;
+pub mod old_browser;
 pub mod public;
 pub mod views;
 

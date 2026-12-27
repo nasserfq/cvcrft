@@ -1,0 +1,29 @@
+[request]
+method = "POST"
+path = "/coach/chats/3000070006/message"
+body = '{"content":" \n　"}'
+
+[request.headers]
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=fHGcP8ko27dQrmpOj%2BugzEtXsAMwp1KA9cFZNJdqtDwMrPfqeao4N%2BrLVyGwdQ%2FLtWC0SY1FoEFwXG9iYSqyVLr3DBysgqTYP5RQ4WQhzp3aF78LvhuvVSex54qXvg%2BqgGdXJmyuzXTDass24sa%2BHHoeIrU7fBL2NjBpCfXJ6L%2BZQd%2FcC6g7Kx7fvJIu8j4vZ0MzEAABtt5VmYVXSfWk5QtTwFrDRjGLpcJt1rXgV3qJ3ymHMaALpsrvG%2Bqkjqgy07pKwQwnFZrK8OzwpnychDQR86wdTox8CBwvr730WraaCCiHAt9JqNj58uY7FfRHsPn%2BCy2fnlTlief5IPDeuaAXN2cONhuQW8wE46Z6gzzreU%2FOQCTJFVD6BiE8SU1ASK%2BLlxWDdRSW1ZRu5kdLHCEQUwI%3D--IX%2F52H8keKB0qpPZ--7oYew21wd4tHDOU2dV%2B7xg%3D%3D; locale=ar"
+X-CSRF-Token = "Z73XqnqCQMisF62-mAdB0KBzL_KZ16v0rMsn8GOhHLWF_k1Zl6KoqQYBKa1dqsMMtuvK8XPG5musjTNnlMha7g"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

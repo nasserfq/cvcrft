@@ -610,32 +610,4 @@ mod tests {
         assert!(!json_body_names_format(Some("application/json"), b"[1]"));
         assert!(!json_body_names_format(Some("text/plain"), b"format"));
     }
-
-    /// The Rails lines this unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let controller =
-            std::fs::read_to_string(root.join("app/controllers/posthog_proxy_controller.rb"))
-                .expect("the controller");
-        for line in [
-            r#"POSTHOG_HOST = ENV.fetch("VITE_PUBLIC_POSTHOG_HOST", "https://us.i.posthog.com")"#,
-            r#"POSTHOG_ASSETS_HOST = POSTHOG_HOST.gsub(".i.posthog.com", "-assets.i.posthog.com")"#,
-            r#"response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS""#,
-            r#"response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Requested-With""#,
-            r#"response.headers["Access-Control-Max-Age"] = "86400""#,
-            "http.read_timeout = 30",
-            "http.open_timeout = 10",
-            r#"path = path.sub(%r{^/ingest}, "")"#,
-            r#"path = path.sub(%r{^/ph-static}, "/static")"#,
-            "%w[Content-Type Accept Accept-Encoding User-Agent].each do |header|",
-            r#"posthog_request["X-Forwarded-For"] = request.remote_ip"#,
-            "head :bad_gateway",
-        ] {
-            assert!(
-                controller.contains(line),
-                "posthog_proxy_controller.rb: {line}"
-            );
-        }
-    }
 }

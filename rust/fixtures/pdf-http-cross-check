@@ -6,7 +6,7 @@
 #
 #   DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/pdf-http-cross-check [REPORT.json]
 #
-# Starts two front doors (rust/front-door, the release build unless SEERA_BIN says otherwise) on
+# Starts two front doors (rust/rails-server --front-door, the release build unless SEERA_BIN says otherwise) on
 # the recording database (DATABASE_NAME, default cvcraft_rust_record), seeded by seed_pdf.rb, and
 # stops them. Needs psql and pdftoppm (poppler-utils).
 set -euo pipefail
@@ -27,7 +27,7 @@ start() {
   local log server
   port=$(ruby -rsocket -e 'print TCPServer.new("127.0.0.1", 0).addr[1]')
   log="$dir/front-door-$port.log"
-  env "$@" rust/front-door "$port" >"$log" 2>&1 &
+  env "$@" rust/rails-server --front-door "$port" >"$log" 2>&1 &
   server=$!
   pids+=("$server")
   for _ in $(seq 120); do

@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/resumes/3000030001/edit"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "locale=en; _cvcraft_session=trZ51oZ%2F4PPa6eADT3noSWX0dkyS9Oghamc7s%2Fq4VHSJa2G0fSnJBVpnGo8tWnBnn6NRUhfpG%2F8hpdyb2T2nArVm8PhWfEi9cMkQfEyU7hm%2Fi34onwVw%2BkLbkco7LNkxWHu1cVBG2JaM9SyZGjVy0PTOC0anM0VW%2BZbs6gThP7DyZ6BPK%2F3YvgT6eBmCguI3B3T%2Bjg8LSSQzrc7f3tgRECvjCvl6N%2FwbakauBCAFFrlp0tIZnEom9Lrazf6z4HiseWyB8lXpJgs3zVTCrvGMPNwwuk1BvBG3TqBIpUCImRGx03I8PNgxg%2FarJSRQZAqifOgtOj8LefzZx7zWjZCCIR2agb8gP7MqRf3AgUXpGFH31YOoXBDT0wNg2fpxDHoLRCRhsHUsKjdnQJ2sb%2F0gKM%2BymrU%3D--z4iOWml8%2FAn4e5Dh--YsAQUK7I8UQz9Dq2cctUbA%3D%3D"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

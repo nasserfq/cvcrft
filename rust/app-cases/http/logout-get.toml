@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/auth/logout"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "_cvcraft_session=5Mawfmg3Txvgfp0Mlb5o3HblHIQpX1iqelQHxoMt293GQs8v%2B5UsVZnaHE6FGH%2FB8S7L89QtP%2Fw1mpKoyfXE3AVjPAMukbX3zikhGHGjC865%2FvgT4gkyGM2bo%2FKmp2IWdvpf%2FYaTI8aUcynhTcfW6CgjCkC6jiFV7%2B%2BMVFc%2FgY0RrzIO%2Bw%2Bo%2FkBBPsChVLAT%2FuZ6NZa9G20eei8GGnaUpVOyk%2FmuH5HDtPZK1gA1RtIadR4wg%2BlMm2QSJukljGDYRm0vjtDF60Wvk2%2FBIAHpfU6JaOuKxGq9oOz83JS6vUBUC0tSnM8ba%2B3fkfMYCxvRiPp0kJYNxAyJqBGpwTmddrjqLJVF%2F2VPVBi6dLBf0j51xV5Tz%2B1ihjpKeSguSRmvHWo60x55Eu3mk8FB2T7MghQ3uH8%3D--gtJccLSKdNS%2BiFG7--84uGsCoQDw%2F836kWLzKcBA%3D%3D"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

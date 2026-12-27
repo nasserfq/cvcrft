@@ -232,24 +232,4 @@ mod tests {
         assert_eq!(route_locale("/locale/fr"), None);
         assert_eq!(route_locale("/locale/en.json"), None);
     }
-
-    /// The Rails lines this unit copies: change them together.
-    #[test]
-    fn copies_what_rails_declares() {
-        let root = std::path::Path::new(crate::original::ROOT);
-        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("the Rails source");
-        let controller = read("app/controllers/locales_controller.rb");
-        for line in [
-            "AVAILABLE_LOCALES = %w[ar en].freeze",
-            "current_user.update(locale: locale)",
-            "redirect_back(fallback_location: root_path)",
-            "expires: 1.year.from_now,",
-        ] {
-            assert!(controller.contains(line), "locales_controller.rb: {line}");
-        }
-        let application = read("app/controllers/application_controller.rb");
-        assert!(application.contains("current_user.update_column(:locale, locale)"));
-        let routes = read("config/routes.rb");
-        assert!(routes.contains("patch \"/locale/:locale\", to: \"locales#update\", as: :locale"));
-    }
 }

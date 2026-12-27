@@ -11,14 +11,14 @@ answer itself (see Units). Plan:
 | `app/src/units/` | The routes Rust answers, one file per unit, each with its kill switch. |
 | `app/src/rails_session/` | The Rails session in Rust: the `_cvcraft_session` cookie, Devise's remember-me cookie, the Warden user and CSRF tokens, byte-compatible with Rails (see Session). The HTML page units read and write it. |
 | `app/src/units/html/`, `app/src/templates/` | What the HTML page units share (who Rust may serve, session and CSRF tokens, locale, headers, `t`, `seera_icon`, asset paths) and the app's ERB views as minijinja templates (see HTML pages). |
-| `fixtures/` | `cross-check`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés); it seeds only `cvcraft_rust_record` or a `cvcraft_rust_record_<suffix>` copy (`DATABASE_NAME`), one per checkout. `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). `seed_ai.rb`: the imports and AI tools cases' users and rows (see Imports and AI tools). `seed_coach.rb`: the Coach and Seera Apply testers, chats and setup (see Coach and Seera Apply). `flash-check.rb`: the `write-*` cases' status and flash, Rails against the front door (see Résumé items). |
+| `fixtures/` | `write-session-fixtures`: Rails writes `rails.json`, the Rust tests read it and write `rust.json`, Rails checks that (dummy key only); the Rust tests check both files without Rails. `seed.sql`: the rows the seeds below write, which the replay loads without Rails (`seed-snapshot`). `cross-check`: the live checks against Rails not frozen yet (CI job `rails_replay`). `seed.rb`: the recording's signed-in users and résumés, and `resumes.json`, their sections as Rails renders them (see Résumés); it seeds only `cvcraft_rust_record` or a `cvcraft_rust_record_<suffix>` copy (`DATABASE_NAME`), one per checkout. `user_agents.rb`: Rails' `allow_browser` verdict on each line of `user_agents.txt`, in `user_agents.json` (see Browsers). `seed_ai.rb`: the imports and AI tools cases' users and rows (see Imports and AI tools). `seed_coach.rb`: the Coach and Seera Apply testers, chats and setup (see Coach and Seera Apply). `flash-check.rb`: the `write-*` cases' status and flash, Rails against the front door (see Résumé items). |
 | `app/src/units/admin/` | The admin panel: Administrate's views as strings (`page.rs`), the Basic auth, routes and read queries (`mod.rs`), every dashboard's fields, forms, validations and SQL (`crud.rs`), the writes (`write.rs`), the Health page and its Redis client (`health.rs`), the email load test (`email_load_test.rs`) and the Sidekiq page that replaces Sidekiq::Web (`sidekiq.rs`). See Admin. |
 | `app/src/allow_browser.rs` | ApplicationController's `allow_browser` in Rust (see Browsers). The page units, the résumé sections and the sitemap ask it before answering. |
 | `app/src/headers.rs` | What Rails adds around an answer in production (HSTS, security headers, CSP, request id, runtime, cookie dates). Thruster, in front, adds gzip, `Vary` and `X-Cache` itself. Every unit uses it. |
 | `inputs/*.jsonl` | The requests recorded: `public.jsonl` the Phase 1 public routes, `resumes.jsonl` the signed-in résumé sections and edit page (written by `fixtures/seed.rb --inputs`), `auth.jsonl` the login page, logout and the email code (`fixtures/seed.rb --auth-inputs`, see Sign-in and Email code), `admin.jsonl` the admin pages (`fixtures/seed.rb --admin-inputs`), `ai.jsonl` the imports and AI tools polling endpoints (written by `fixtures/seed_ai.rb --inputs`), `coach.jsonl` the Coach and Seera Apply pages (`fixtures/seed_coach.rb --inputs`), `ai_writes.jsonl` the AI requests (`fixtures/ai_writes.rb --inputs`). |
-| `rails-server` | Starts Rails for record, replay and a local front door: production env behind Thruster (or `RUST_RECORD_ENV=test`), feature flags off, no cloud keys. `--front-door` puts the front door between Thruster and Puma. `--prepare` sets up its database and Vite build. `--runner FILE` runs `bin/rails runner FILE` in the same environment. |
-| `front-door` | The build replay tests: `rails-server --front-door`, Thruster → front door → Puma as in the image. |
-| `app-cases/` | The recording. Git-ignored: `bin/rust-record` writes it again. |
+| `rails-server` | Starts Rails for record and the live cross-checks: production env behind Thruster (or `RUST_RECORD_ENV=test`), feature flags off, no cloud keys. `--front-door` puts the front door between Thruster and Puma. `--prepare` sets up its database and Vite build. `--runner FILE` runs `bin/rails runner FILE` in the same environment. |
+| `front-door` | The build replay tests: Thruster → front door, no Rails (`SEERA_ORIGINAL=none`), as the image without Ruby runs it. |
+| `app-cases/http/` | The recording of what Rails answered (`bin/rust-record`), committed; CI replays it without Rails. |
 
 Needs Postgres at `DATABASE_URL`, Redis at `REDIS_URL` (`/up` checks both),
 Node, cargo and `npm i -g rust-anything@5.3.1`.
@@ -29,71 +29,96 @@ Node, cargo and `npm i -g rust-anything@5.3.1`.
 DATABASE_URL=postgres://postgres:postgres@localhost:5432 bin/rust-record
 ```
 
-Builds the CSS, runs `rust/rails-server --prepare`, then runs each request in
-`inputs/*.jsonl` against Rails twice and saves the answers in
-`app-cases/http/`. Takes about a minute and a half. Outgoing HTTP and mail go to local
-sinks (`--effects http,smtp`), so nothing leaves the machine.
+Needs Rails: it records what Rails answers. Builds the CSS, runs `rust/rails-server --prepare`,
+runs the Rails seeds once and dumps their rows into `fixtures/seed.sql`
+(`fixtures/seed-snapshot write`), then runs each request in `inputs/*.jsonl` against Rails
+twice and saves the answers in `app-cases/http/`. Outgoing HTTP and mail go to local sinks
+(`--effects http,smtp`), so nothing leaves the machine. Commit `app-cases/http/` and
+`fixtures/seed.sql` together: CI replays them without Rails (Replay). Record again after a
+change to what a recorded route answers, and review the cases that changed.
 
-The cases run one at a time, sorted by name, on a database seeded afresh before each run
-(`--db-reset fixtures/db-reset.sh`, which runs every seed: `fixtures/seed.rb` with `billing.rb`,
-the signed-in users and résumés and the sequences the new rows take their ids from, then
-`seed_ai.rb` and `seed_coach.rb`, an empty `Rails.cache`, `otp_state.rb reset` (it removes the
-users the last run's verify cases made) and `ai_writes.rb reset`, the landing's fragments and user
-count rendered again, then the tables pages read with no `ORDER BY` rewritten in id order with
-`CLUSTER`). After every request `--db-dump fixtures/db-dump.sh` prints
-the seeded users' rows (`fixtures/db-dump.sql`: timestamps a request wrote print as `written`,
-`json` columns as stored text), `otp_state.rb dump` and `ai_writes.rb dump`, and replay compares it: a write must leave the rows Rails
-leaves. The write cases are named `write-NN-…`, so they run after every read, in that order.
-`rails-server` blanks `POSTHOG_API_KEY`, which turns the server-side PostHog client off: it
-reports every exception Rails rescues from a background thread, with retries, so its requests
-would land in whichever case happened to be running.
+Every process runs on one pinned clock (`fixtures/clock.sh`: libfaketime with one offset for the
+whole run, starting at `RUST_RECORD_CLOCK`, the day the committed recording was made). What the
+app reads from the calendar (today's caps, a résumé's "present", the footer's year, the seeds'
+fixed timestamps in "this month") is then the same whenever the recording is replayed.
+
+The cases run one at a time, sorted by name, on a database put back before each run
+(`--db-reset fixtures/db-reset.sh`): `fixtures/seed-snapshot load` empties the tables and loads
+`fixtures/seed.sql` (what `fixtures/seed.rb` with `billing.rb`, `seed_ai.rb`, `seed_coach.rb` and
+`seed_pdf.rb` wrote, the timestamps the seeds took from the clock moved by the time since, an
+empty Solid Cache), then each state script's `reset` (`otp_state.rb` and the others: plain Ruby,
+no Rails), when recording the landing's fragments rendered again by Rails, then the tables pages
+read with no `ORDER BY` rewritten in id order with `CLUSTER`. After every request `--db-dump
+fixtures/db-dump.sh` prints the seeded users' rows (`fixtures/db-dump.sql`: timestamps a request
+wrote print as `written`, `json` columns as stored text) and each state script's `dump`, and
+replay compares it: a write must leave the rows Rails leaves. The write cases are named
+`write-NN-…`, so they run after every read, in that order. `rails-server` blanks
+`POSTHOG_API_KEY`, which turns the server-side PostHog client off: it reports every exception
+Rails rescues from a background thread, with retries, so its requests would land in whichever
+case happened to be running.
 
 Rails runs as in the image: `RAILS_ENV=production`, SSL assumed and forced,
 CSRF on, Puma behind Thruster (`bin/thrust bin/rails server`, as with
 `SEERA_FRONT_DOOR=off`), so the recording holds what a visitor gets without
-the front door, HSTS, `X-Cache` and gzip included. The
+the front door, HSTS, `X-Cache` and gzip included. The testers, dummy keys and flags are in
+`fixtures/env.sh`, which the replay reads too. The
 database comes from `DATABASE_URL` as `DATABASE_HOST`/`USER`/`PORT` and
 `CVCRAFT_DATABASE_PASSWORD`, named `cvcraft_rust_record` (plus the
 `cvcraft_production_cache`, `_queue` and `_cable` databases config/database.yml
 names). Vite builds to `public/vite-rust-record`, so development and test keep
-their own builds. `RUST_RECORD_ENV=test` records the test environment instead
-(Phase 0); replay must run with the same value, and only passes with every
-unit switched to `original`, since the units answer as production does.
+their own builds.
 
 ## Replay
 
 ```sh
 (cd rust/app && cargo build --release)
-rust-anything app replay . --build rust/front-door   # Thruster -> front door -> Puma
-rust-anything app replay .                           # Thruster -> Puma, as recorded
-rust-anything app replay . --build rust/front-door --case home-en
-RUST_ANYTHING_UNIT_TRAILING_SLASH=original rust-anything app replay . --build rust/front-door
+rust/fixtures/prepare-replay          # gems' assets and Thruster, assets, databases: no Ruby
+rust/fixtures/db-reset.sh             # the seeded rows (also run before every start)
+rust/fixtures/replay                  # Thruster -> front door, no Rails
+rust/fixtures/replay --case home-en
 ```
 
-Run them with the `DATABASE_URL` the recording had: replay starts Rails with
-`rust/rails-server` too. `rust/front-door` runs the release build
-(`SEERA_BIN` picks another), with Thruster in front as in the image, so the
-recording and the build both go through the same Thruster. All must print
-`737/737 cases passed`. The front door also prints its fallback rate: the share
-of cases Rails still answers (32.6%, 240/737, before Rust took the traced and analytics-consent
-cases: CI prints the current rate; the résumé, résumé writes, billing, buying, sign-in,
-email code, admin, imports and AI tools, and Coach and Seera Apply cases include ones Rails must
-keep, such as signed-out visits, flashes, CSRF failures and other formats, the 19 Moyasar
-callbacks (replay sets `http_proxy`, which keeps the Moyasar units off: see Moyasar callback), and the `*-old-safari` cases get Rails' 406).
-For the same cases it only goes down. With
-every kill switch set to `original` it is 98.9% (729/737), not 100%: the 8 cases recorded with
-`X-Cache: hit` are answered from Thruster's cache and never reach the front
-door. The report is `app-cases/replay-report.md`. CI runs all of this in the
-`rust` job, the last line with every `RUST_ANYTHING_UNIT_*` name found in
-`app/src/`, and checks that exactly the cases Thruster does not answer fall
-back.
+No Rails: `fixtures/prepare-replay` fetches the four gems whose asset folders
+`bin/build-assets` reads and Thruster's Linux build from rubygems.org, each checked against its
+SHA-256 (`fixtures/fetch-gems`), builds the assets as the image without Ruby does, and creates
+the recording's databases from the baselines (`seera migrate`). `fixtures/replay` runs
+`rust-anything app replay . --build rust/front-door` on the recording's clock
+(`fixtures/clock.sh`). `rust/front-door` starts Thruster in front of the release build
+(`SEERA_BIN` picks another) with `SEERA_ORIGINAL=none`, as `bin/docker-entrypoint-no-ruby` runs
+the image. The databases must sort text as C.UTF-8 did when the recording was made (`seed-snapshot load` checks; CI sets `POSTGRES_INITDB_ARGS=--locale=C.UTF-8`). The report is `app-cases/replay-report.md`. CI runs all of this in the `rust` job,
+with `cargo test` on the seeded rows in between.
+
+The front door still leaves some requests to Rails (a unit declines an input it does not serve,
+or no unit routes the path). Without Rails they get production's 503, and every later case of
+the flow sees the state they did not write, so this replay does not pass every case yet.
+`fixtures/fallbacks.txt` pins how many cases pass and each request left to Rails;
+`fixtures/check-fallbacks` fails on any change (`--write` writes it again after a port):
+
+```sh
+RUST_FRONT_DOOR_LOG=tmp/front-door.log rust/fixtures/replay | tee tmp/replay.txt
+rust/fixtures/check-fallbacks tmp/replay.txt tmp/front-door.log
+```
+
+With Rails behind the front door every case must pass (CI's `rails_replay` job):
+
+```sh
+RUST_RECORD_RAILS=1 rust-anything app replay . --build 'rust/rails-server --front-door {port}'
+```
+
+A case Rust answers differently from the recording is either a bug in Rust, or a change to accept:
+record again (Record) and review the case's diff in the pull request.
 
 Every run sends its cases to `127.0.0.1`. rust-anything sends them to the first loopback
 address that took its connect probe (`127.0.0.1`, then `[::1]`) and names it in `Host`, which
-Rails echoes in every absolute URL (redirects, `og:url`, the admin's "Back to app"). Thruster
+ends up in every absolute URL (redirects, `og:url`, the admin's "Back to app"). Thruster
 binds both at once, so on a host with IPv6 (CI) a bind between the two probes sent a whole run to
-`[::1]` and failed those 227 cases. Under rust-anything, `rails-server` answers the probe on
-`127.0.0.1` alone before Thruster takes the port.
+`[::1]` and failed those cases. Under rust-anything, `rust/front-door` (and `rails-server`, when
+recording) answers the probe on `127.0.0.1` alone before Thruster takes the port.
+
+The live checks against Rails that are not frozen yet (`fixtures/cross-check`: the email code, AI
+requests, Coach writes, `/cable`, CV PDFs, the worker, Seera Apply, the coach's turn, Moyasar,
+Google sign-in, the PDPL export) run in CI's `rails_replay` job, with Rails behind the front
+door (`rust/rails-server --front-door PORT`).
 
 ## Units
 
@@ -764,7 +789,7 @@ connects as config/database.yml's production block does (`DATABASE_HOST`,
 `DATABASE_PORT`, `DATABASE_USER`, `CVCRAFT_DATABASE_PASSWORD`, `DATABASE_NAME`).
 
 ```sh
-DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/cross-check
+DATABASE_URL=postgres://postgres:postgres@localhost:5432 rust/fixtures/write-session-fixtures
 ```
 
 Rails (production mode, `rust/rails-server --runner`, a dummy `SECRET_KEY_BASE`)
@@ -774,8 +799,10 @@ cookies, 52 CSRF verdicts, and the settings above as Rails has them at run time.
 The Rust tests read it (`cargo test` alone reads the committed copy) and write
 `fixtures/rust.json`, which `verify.rb` reads back with Rails: same hashes, same
 Set-Cookie, Devise accepts the remember-me cookie, the same CSRF verdicts, and real
-requests with Rust's cookies and tokens sign in and pass forgery protection. CI
-runs it in the `rust` job. Commit both files when they change.
+requests with Rust's cookies and tokens sign in and pass forgery protection. Commit both files
+when they change. CI runs no Rails: `cargo test` reads `rails.json` as above, reads the cookies
+in `rust.json` back, and checks that what Rust writes now has their shape (cookie attributes,
+session keys, flags) and the same CSRF verdicts Rails agreed with.
 
 ### Production secret
 
@@ -854,10 +881,11 @@ from migrating at once.
 - Rails does not read db/rust_migrate: once a file there has run, db/schema.rb no longer describes
   the database, so make fresh databases with `seera migrate` (or add the same change as a Rails
   migration while Rails still prepares them).
-- `bin/seera-baseline` rewrites the baselines from the schema files (needs Ruby and Postgres); the
-  tests fail when a schema file changed without it. The database tests run with `DATABASE_URL` set
-  and compare a fresh `seera migrate` with `rails db:prepare` (`rust/fixtures/rails_db_prepare.rb`)
-  through `pg_dump --schema-only`.
+- The baselines are the schema's source of truth (no longer rewritten from the schema files);
+  change the schema only with `db/rust_migrate` files. The database tests run with `DATABASE_URL`
+  set and compare a fresh `seera migrate` with the baselines loaded by `psql` (catalog and
+  `pg_dump --schema-only`), and its `schema_migrations` and `ar_internal_metadata` rows with the
+  baselines' headers.
 
 ### Assets
 
@@ -927,8 +955,7 @@ this image.
 What still needs Rails, so answers 503 or waits in a Rails queue here: a request a unit hands to
 Rails (the cases each unit's comment lists; the 503 is logged as a fallback with `status=503`), a job the worker sends back to Rails (its
 switch `original`, a class not ported such as the email load tests, arguments it does not read), a
-Rails migration in db/migrate that has not run (`seera migrate` stops), and rewriting the baselines
-(`bin/seera-baseline`). CI job `docker_boot_no_ruby` builds this image and boots both roles.
+Rails migration in db/migrate that has not run (`seera migrate` stops). CI job `docker_boot_no_ruby` builds this image and boots both roles.
 
 ## Fallbacks, traces and analytics
 
@@ -949,6 +976,19 @@ Every line has `why=`: for a decline, what the unit could not serve, else the re
 `query`, `cookies`, `remember-me`, `session-unreadable`, `session-rotated`, `session-signed-in`,
 `session-flash`, `session-keys`, `if-none-match`, `request-id`, `csrf-token`, `locale-cookie`,
 `users-count`, `render`. With `SEERA_ORIGINAL=none` the line is still printed, with `status=503`.
+Before that 503, with no Rails, the front door answers what Rails answers before any controller
+code for a write: a POST, PATCH, PUT or DELETE (or `_method`) to a route `config/routes.rb` has,
+whose CSRF check fails (`verified_request?` against the session's `_csrf_token`), gets Rails' 422
+(`public/422.html`, or the JSON error for a JSON request) and changes nothing
+(`units/writes.rs`, `forgery`). Controllers that skip the check (`/resumes`, `/cv_generations` for
+JSON and `create`, logout, admin) are left as they are. Then `allow_browser`
+(`units/html/old_browser.rs`): a browser it surely turns away (`allow_browser::refuses`) on a
+`GET` route of an ApplicationController controller, a write whose check passed, or the sign-out,
+gets `public/406-unsupported-browser.html` with 406, the session written back when the request
+had one. Then the routing 404 for a method no route has on a path config/routes.rb routes
+(`GET /auth/logout`, `POST /resumes/:id/experiences`). `/robots.txt`, `/sitemap.xml` and the
+Moyasar callback's other methods get Rails' routing 404 too (HTML, JSON or XML as
+PublicExceptions picks).
 `RUST_ANYTHING_FALLBACK_LOG` is a file of request lines (query included) that grows for ever.
 It is for record and replay only: never set it in production.
 
@@ -1515,7 +1555,7 @@ on its own switch, and one job runs in one of the two.
 | `CvImportJob`, `LinkedinImportJob` | `RUST_ANYTHING_JOB_CV_IMPORT_JOB`, `RUST_ANYTHING_JOB_LINKEDIN_IMPORT_JOB` | `app/src/worker/imports.rs`: plain `Sidekiq::Job` payloads (`args`); the row by id, terminal ones left alone, `mark_processing!` (validations, a write only on a change), `extracted_text` decrypted (`encrypts`; one Rust cannot read sends the job back), the prompts the Ruby job file's, as ported in `app/src/ported.json` (its `<<~PROMPT` heredocs; a mirrored line that changed fails `cargo test`), `AiModel.complete` on Bedrock (`app/src/worker/bedrock.rs`, below), the reply shaped as `parse_openai_response` does, `mark_completed!` under the row lock. `sidekiq_retry_in` (`AiCircuit.retry_delay` or `10 * (count + 1)`) and `sidekiq_retries_exhausted` (`fail_active!` with the error's message, its refund, `refund_overage`). Rust takes them only with `AI_PROVIDER=bedrock`, `RAILS_ENV=production` (the breaker in Solid Cache), AWS keys, and the column key Rails derives from `SECRET_KEY_BASE` |
 | `AiTranslationJob` | `RUST_ANYTHING_JOB_AI_TRANSLATION_JOB` | `app/src/worker/translation.rs`: plain `Sidekiq::Job` payload; the row by `options["translation_id"]`, `pending` to `processing` conditionally, a finished row left alone; the four prompts the Ruby job file's, as ported in `app/src/ported.json` (`#{' '}` as a space, `@arabic_text` the one interpolation; a mirrored line that changed fails `cargo test`); `AiModel.complete` with the options' `temperature`/`max_tokens` and the job's Jev question; `parse_openai_response` (the fence, `JSON.parse`, `ProfessionalSummaryText.normalize`, `normalize_skills`, `to_json` with ActiveSupport's `\u003c` escaping); `EmptyTranslationError`; the résumé's `professional_summary_english`/`summary` (its Arabic check, a draft's partial validation) and the row's `update!` (its validations) in one transaction; `error_code_for`; `mark_translation_retryable`; `handle_translation_error` with the dirty attributes Rails keeps after a failed save; `sidekiq_retry_in` (`5 * (count + 1)`) and `sidekiq_retries_exhausted`. Back to Rails before any write: no `translation_id`, a work experience, a `temperature`/`max_tokens` without `to_f`/`to_i`, a résumé gone or (not a draft) invalid |
 | `CvAnalysisJob` | `RUST_ANYTHING_JOB_CV_ANALYSIS_JOB` | `app/src/worker/analysis.rs`: plain `Sidekiq::Job` payload; the row (`find`), a finished one left alone, `extracted_text` decrypted (one Rust cannot read sends the job back), `mark_processing!`; both `PARTS` at once, each `AiModel.complete` with a block, which is ConverseStream (`bedrock.rs`: `/converse-stream`, the same body and signature, AWS event stream frames with their CRCs, text deltas, usage from the `metadata` event, exception and error frames classified as RubyLLM does, no Faraday retry once a chunk arrived, `AI_TIMEOUT` per read); every chunk's characters into `ProgressTracker` (5-95 %, only up, 0.75 s throttle, `update_column`); Jev on each reply, a rejected one asked again on the strong model without streaming; the first failure in `PARTS` order; `parse_part`, `merge_parts`, `mark_completed!` (`AiModel.default`, both replies' tokens); `sidekiq_retry_in` (the breaker's 60-90 s, else Sidekiq's `count**4 + 15`) and `sidekiq_retries_exhausted` (`fail_unfinished!`). The prompts are the Ruby file's, as ported in `app/src/ported.json` (`#{language}`, the part's instructions, `#{context_text}`, `#{extracted_text}`) |
-| `CvGeneratorJob` | `RUST_ANYTHING_JOB_CV_GENERATOR_JOB` | `app/src/worker/generation.rs`: plain `Sidekiq::Job` payload; the user's row by `options["cv_generation_id"]` (none, or not `processing`: left alone); blank `resume_id` (`ArgumentError`) or a résumé not the user's (`RecordNotFound`, Rails' message) fail the row at once with its refund and are killed (`sidekiq_retry_in`'s `:kill`: `sidekiq_retries_exhausted`, then the dead set at `retry_count` 0); `ResumeSnapshot` (the associations in Active Record's order, `skill_names` decoded as `serialize coder: JSON`, grouped by category); `PromptBuilder` (the system prompt the Ruby file's, as ported in `app/src/ported.json`, the user prompt as Ruby builds it for a snapshot, `JSON.pretty_generate` as serde's pretty printer, checked against `test/fixtures/files/cv_generator/`); `AiModel.complete` with the options' `temperature`/`max_tokens` (0.7 and 10000: Nova Lite's ceiling) and the job's Jev question; `ResponseParser` (the fence without a strip, `JSON.parse` with the json gem's `//` and `/* */` comments and its nesting limit of 100, the fallback that keeps a reply that is not JSON as the summary); `EnglishSummary` (Windows-1252 or one translation at 0.2/1000, `NotEnglish`); the cancelled check; `PdfRenderer` through `crate::cv_pdf` (the template from the options or the row, `parameterize`d filename, `Base64.encode64`, `PDF_VERSION` 2.2, the PDF also written to `tmp/pdfs/generated` as Prawn writes it, older ones swept); `ResultPersister#record!` under the row lock (`STALE_KEYS` dropped, `update!`'s validations, `metadata` as the `json` column stores it: `encode_without_escape`, no HTML escapes); the conditional `mark_completed`; `handle_cv_generation_error`; `sidekiq_retries_exhausted` (`fail_processing!`, `refund_overage`). Every Ruby file it follows is pinned by SHA-256 (`generation::SOURCES`; a changed file fails `cargo test`). Back to Rails before any write: no `cv_generation_id`, a `regenerate` run, arguments Ruby reads otherwise, an invalid row, `skill_names` that are not strings, a name `parameterize` transliterates, a résumé the PDF port does not draw; after the model answered (nothing written, Rails asks again): a summary that is not a string or that the PDF port does not draw, a number past f64 in the reply |
+| `CvGeneratorJob` | `RUST_ANYTHING_JOB_CV_GENERATOR_JOB` | `app/src/worker/generation.rs`: plain `Sidekiq::Job` payload; the user's row by `options["cv_generation_id"]` (none, or not `processing`: left alone); blank `resume_id` (`ArgumentError`) or a résumé not the user's (`RecordNotFound`, Rails' message) fail the row at once with its refund and are killed (`sidekiq_retry_in`'s `:kill`: `sidekiq_retries_exhausted`, then the dead set at `retry_count` 0); `ResumeSnapshot` (the associations in Active Record's order, `skill_names` decoded as `serialize coder: JSON`, grouped by category); `PromptBuilder` (the system prompt the Ruby file's, as ported in `app/src/ported.json`, the user prompt as Ruby builds it for a snapshot, `JSON.pretty_generate` as serde's pretty printer, checked against `rust/fixtures/cv_generator/`); `AiModel.complete` with the options' `temperature`/`max_tokens` (0.7 and 10000: Nova Lite's ceiling) and the job's Jev question; `ResponseParser` (the fence without a strip, `JSON.parse` with the json gem's `//` and `/* */` comments and its nesting limit of 100, the fallback that keeps a reply that is not JSON as the summary); `EnglishSummary` (Windows-1252 or one translation at 0.2/1000, `NotEnglish`); the cancelled check; `PdfRenderer` through `crate::cv_pdf` (the template from the options or the row, `parameterize`d filename, `Base64.encode64`, `PDF_VERSION` 2.2, the PDF also written to `tmp/pdfs/generated` as Prawn writes it, older ones swept); `ResultPersister#record!` under the row lock (`STALE_KEYS` dropped, `update!`'s validations, `metadata` as the `json` column stores it: `encode_without_escape`, no HTML escapes); the conditional `mark_completed`; `handle_cv_generation_error`; `sidekiq_retries_exhausted` (`fail_processing!`, `refund_overage`). Every Ruby file it follows is pinned by SHA-256 (`generation::SOURCES`; a changed file fails `cargo test`). Back to Rails before any write: no `cv_generation_id`, a `regenerate` run, arguments Ruby reads otherwise, an invalid row, `skill_names` that are not strings, a name `parameterize` transliterates, a résumé the PDF port does not draw; after the model answered (nothing written, Rails asks again): a summary that is not a string or that the PDF port does not draw, a number past f64 in the reply |
 | `CvBuilderPdfJob` | `RUST_ANYTHING_JOB_CV_BUILDER_PDF_JOB` | `app/src/worker/builder_pdf.rs`: Rails runs it inline and nothing enqueues it today; a pushed one does what Sidekiq's run leaves: the résumé by `resume_id` and its owner check (`Resume not found`, logged; the job rescues everything), `ProfessionalSummaryText.normalize` written back with `update_column` (no `updated_at`), the data (`skill_names.join`, which fails after that write as in Rails), the PDF through `crate::cv_pdf` into `tmp/pdfs/generated`. `resume_params`, a float or string `user_id`, and text the PDF port does not draw go back to Rails. Pinned by SHA-256 like the generator |
 | `Coach::TurnJob` | `RUST_ANYTHING_JOB_COACH_TURN_JOB` | `app/src/worker/coach.rs`: the ActiveJob payload (`[chat_id, message_id]`, queue `coach`); the chat by id (gone: logged, nothing else); every message decrypted first (one Rust cannot read sends the job back untouched); an `import` chat with a blank draft gets `Coach::Extract` (Converse on `COACH_FAST_MODEL` with the draft's JSON schema, through the breaker) and `Draft.clean`, the draft saved and broadcast; `Coach::Agent#reply` through `AiCircuit.call`: the history (leading assistant messages dropped, `<current_draft>` on the last), the path's instructions, the five tool specs and RubyLLM's automatic cache point, streamed from `COACH_MODEL` (ConverseStream, tool calls read from `contentBlockStart`/`toolUse` deltas as `StreamAccumulator` reads them), the tools run in order and the model asked again until it answers without one; the tools as their `execute` (RubyLLM's `missing keyword`/`unknown keyword`/unavailable-tool errors, `save_section` and `propose_rewrite` under the chat's `FOR UPDATE` with `Draft.merge`/`rewrite`/`rewritable`, `next_step`/`review_cv` through Jev (`JEV_API_KEY`) or, when Jev fails or is not set, `COACH_FAST_MODEL` with the judgment schema, `ask_fields`); results as RubyLLM sends them (a hash as ActiveSupport JSON, Ruby's float spelling); non-blank deltas streamed into `chunk`s every 0.15 s with the whole text so far; the reply saved encrypted with its `fields` and `done`; on any error the turn's message touched (`end_turn!`), `Coach.refund!`, `error`. Broadcasts are Solid Cable rows (`effects::solid_cable`: `channel`, ActiveSupport-JSON `payload`, `channel_hash`, the 2 % trim). What Rust copies from Ruby is in `app/src/worker/coach/prompts.json` (`rails-server --runner fixtures/coach_prompts.rb` writes it); every Ruby file it follows is pinned by SHA-256 |
 | Seera Apply: `JobApplications::FetchPostingsJob`, `MatchJob`, `QueueJob`, `PrepareJob`, `DispatchJob`, `SendJob` | `RUST_ANYTHING_JOB_JOB_APPLICATIONS_FETCH_POSTINGS_JOB`, `..._MATCH_JOB`, `..._QUEUE_JOB`, `..._PREPARE_JOB`, `..._DISPATCH_JOB`, `..._SEND_JOB` | `app/src/worker/apply/` (docs/state-machines.md, Seera Apply): ActiveJob payloads, gated by `SEERA_APPLY_ENABLED`/`SEERA_APPLY_TESTERS`/`TestLogin` as `JobApplications.enabled_for?`. Fetch (`fetch.rs`): `EmployerSeeder` on `config/employers.yml`, each fetcher's requests (`Net::HTTP`'s headers and timeouts), Gulf filter, `upsert_all`, closing, `last_error`, retention, `MatchJob`. Match (`matching.rs`): candidates, `AiUsage.reserve!`, one Converse per batch, `insert_all`, `QueueJob`. Queue (`queueing.rs`): `Channel.for`, the pack budget, `insert_all`, one `PrepareJob` each. Prepare (`prepare.rs`, `questions.rs`, `answers.rs`): the ATS questions, `CvFacts`, the CV PDF through `crate::cv_pdf`, `TailoredSummary`, `CoverLetter`, `Answerer`, `ProfileAnswers`, `finish_pack!`, ActiveJob's `retry_on` (3 attempts, 3 s and 15 % jitter; 5 at 60-90 s for an open breaker), `prepare_failed`. Send (`send.rs`, `browser.rs`): `BrowserSlot` (busy: the `schedule` set, 60 s), `Sender#claim!` under the profile lock with every hold, the disclosure, the email channel through SES `SendRawEmail` (a MIME message built as the mail gem builds it), the browser channel through headless Chromium with chromiumoxide (`CHROMIUM_PATH`, Ferrum's flags, requests limited to the ATS's hosts, the submitters' selectors and scripts, `mark_submit_clicked!` before the click, the JPEG proof), `SEERA_APPLY_DRY_RUN`, `charge!`. Dispatch (`mod.rs`): one `SendJob` per user. Every Ruby file it follows is pinned by SHA-256 (`apply::SOURCES`; a changed file fails `cargo test`) |
@@ -1615,7 +1655,7 @@ Greenhouse form pointed at it; the worker through `SEERA_APPLY_BOARD_URL`, tests
 a fake Bedrock: the same rows, board and model requests and enqueued jobs for the fetch (a 404 feed
 included), match, queue, prepare (the CV PDF as pdf-reader sees it), dispatch, and a Greenhouse send
 in headless Chromium (the same fields submitted, disclosure, proof and free-use charge). The worker's
-own tests fill each ATS form copy (`test/fixtures/files/ats_forms`) as Rails' browser_fill_test does.
+own tests fill each ATS form copy (`rust/fixtures/ats_forms`) as Rails' browser_fill_test does.
 
 Not ported yet, and why: the admin's load tests (`EmailLoadTestJob`) stay in Rails.
 
@@ -1678,7 +1718,7 @@ rustls with ring (`rustls-tls-manual-roots`; no OpenSSL, no aws-lc), its `Client
 | versions, ALPN, sessions | TLS 1.2+, no ALPN, a new session per `Net::HTTP.start` | TLS 1.2 and 1.3, no ALPN, resumption off |
 | timeouts | `open_timeout: 5` (TCP and handshake), `read_timeout: 15` | `connect_timeout` 5 s (the handshake included), `read_timeout` 15 s |
 | `Host` | the port only when not the scheme's (443, 80) | the same |
-| proxy | `http_proxy` (then `HTTP_PROXY`) for both schemes, `no_proxy`, loopback skipped | none: `http_proxy` or `HTTP_PROXY` set turns both units `off` |
+| proxy | `http_proxy` (then `HTTP_PROXY`) for both schemes, `no_proxy`, loopback skipped | the same (`NetProxy`): a plain `http://host[:port]` proxy, `no_proxy` hosts, domains and CIDRs matched on the resolved address as `URI::Generic.use_proxy?`; a proxy with a user, a `no_proxy` mask Rust cannot read, or `REQUEST_METHOD` set turns both units `off` |
 
 The request is the one Moyasar got before over `http://` (request line, Net::HTTP's headers in its
 order, Basic auth, the JSON body, `sentry-trace`/`baggage` as Rails sends them with no DSN); a
@@ -1762,8 +1802,9 @@ runs (`units/buy/complete.rs`):
 
 Rails keeps: a request with a cookie, `X-Requested-With`, `sentry-trace` or `baggage`, a browser
 `allow_browser` refuses, a chunked or oversized body, an `Accept` Rails would answer otherwise, a
-`locale` or `format` parameter, two purchases for the ids, a row Rust cannot read; and every call
-while `http_proxy` is set (as Buy credits). With the switch `original` the shadow above runs
+`locale` or `format` parameter, two purchases for the ids, a row Rust cannot read. Under
+`http_proxy` the fetch goes through the proxy as Net::HTTP's does (Buying over HTTPS). Without
+Rails a `GET` is Rails' routing 404. With the switch `original` the shadow above runs
 instead (see Billing), so the comparison path stays available.
 
 Cross-check: `fixtures/moyasar-callback-cross-check` (run by `fixtures/cross-check`) runs the TLS
@@ -1774,8 +1815,8 @@ expired, failed for another id, Moyasar down, a garbage or dropped answer, a lis
 a numeric id, failed then paid, JSON, canceled, unknown, `{}`, an id list and five concurrent
 callbacks. It compares the answers, what Moyasar read, Sentry's events and logs, the purchases, the
 ledger and the balances, checks the grants (six of 100, one per paid purchase) and that only Rails'
-side is in the fallback journal. The 19 `callback-*` recorded cases replay against Rails (replay
-sets `http_proxy`).
+side is in the fallback journal. The 19 `callback-*` recorded cases replay through the Rust units
+(replay sets `http_proxy`, the recorder's sink).
 
 ## LinkedIn import
 

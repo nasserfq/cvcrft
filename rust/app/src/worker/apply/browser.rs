@@ -995,7 +995,7 @@ mod tests {
     }
 }
 
-/// Headless Chromium on local copies of each ATS form (test/fixtures/files/ats_forms, as Rails'
+/// Headless Chromium on local copies of each ATS form (rust/fixtures/ats_forms, as Rails'
 /// browser_fill_test): each form submits (GET) to its confirmation page, so the confirmation URL
 /// carries what was filled. Chromium at `CHROMIUM_PATH`, else Playwright's under /opt/pw-browsers,
 /// else the system's Chrome (GitHub's runners have one); skipped when there is none, except on CI.
@@ -1007,7 +1007,7 @@ mod fill_tests {
     const P: &str = "8c1d2e3f-aaaa-4bbb-8ccc-00000000000";
 
     fn forms() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/files/ats_forms")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rust/fixtures/ats_forms")
     }
 
     fn chromium() -> Option<PathBuf> {

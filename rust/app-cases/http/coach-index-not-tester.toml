@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/coach"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Cookie = "_cvcraft_session=xtDvozNSfrfUGA4VAvCSgggGqAahIlFmXb1ii7CXoxwv7xrs1QngNeh9NYHaSTnpsnhvfYpEVZZ0lfzdbGi64f1%2FbUzqUb4EutZyQt1g5lTazDQqbPSOL05eAZJqYLLlifP%2B%2BYH2tDWSQMNW4xIGto6f2rdiAlO2YdH4Tvj7HiatDbiiulfpbuo69iuimWwx%2BX9Tapz%2BbTIQJ7BqQvQdonlKqMkQM6QE8Wx2FnPK8o3yRzjhcXn0DbTTd6y34%2Fp5uZuP5oKO0sNhqx2ijSWKmZ5AnODlIjpZ70ZBawOY0bAkj6NjW7JS1XiMWPYDGTiHsqn4b0fKZb1YlEO0vNPRshiSim9eSVWHhJQ2eX%2FGKQGeN0WJQoSpsK9GCnTSYNmyH3u56tT3ZTFh7%2FrQotpjskSNi%2BM%3D--VU0lIC%2BwUuAODg8s--Hkujm0R7tjY%2FPGJ8M24GLw%3D%3D"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "miss"
+x-request-id = "[..]"
+x-runtime = "[..]"

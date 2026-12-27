@@ -1,0 +1,30 @@
+[request]
+method = "POST"
+path = "/api/translate_job_descriptions"
+body = '{"job_descriptions":[{"index":0,"responsibilities":[""," "]}]}'
+
+[request.headers]
+Accept = "*/*"
+Content-Type = "application/json"
+Cookie = "_cvcraft_session=%2B8Eh%2B5se45BCxQXaI9HzX71XbzNfaPhzfuqP6jbi40ylEfo14f1k5g0cGAM6TYV9thqluwWS8EhousIVnRF049MoziYTpyb5lNPNc9uKfnAOiW7VkQTf0fTGaYkM0IoOEf8hGV%2BnJoc4ShsGR3BcxaxbnP5I02gBj9%2BVQK6bRXs5DPi4oBjIDcWJSSB%2B2nBr9wpKiT3MDy4%2FnG1uwf5ne0ViK5Rv73vKEUlhKA0muVi9GABvGRr7kGGcDuyMhyTwKQQ3dn%2BBr%2B3n23pj9np8f5l5aTTGIgkI0lEz%2F6bl2XS%2FH3qhhM5IlI2mulIZU6zpHJZDwriPKTFTX4fUHbzKftuGxBuz%2B4LQRrI%2FVEGL5eAJlIrN9GbTeQpt4p1W%2B%2FKoRXMuexAlMh08Lx17i2BeS1UsIEs%3D--7ROdMOp57JZdEL23--L3gPfBtNXDzzqd14Dgczgg%3D%3D; locale=ar"
+X-CSRF-Token = "RPwuOoJTO4-czN7X8ahitWozhoz-UHp6bENFKZSgK54sKLEL6VDYI4T3mVbEdW3tdu4agu2o-Sdjpaqw1A2duw"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "application/json; charset=utf-8"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding, Accept"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

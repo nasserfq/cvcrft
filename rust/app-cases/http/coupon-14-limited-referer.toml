@@ -1,0 +1,32 @@
+[request]
+method = "POST"
+path = "/profile/redeem_coupon"
+body = "authenticity_token=9BD2o_qFCnn0HCWX1QdboqofBEGHg59SjW801sl5YxCuQTOUr1l_mD8b8BLUQqezeHg-nh55reMcfNWSwfneOg&code=RUST-GIFT-100"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "locale=en; _cvcraft_session=fLB2%2BxLFlTni5ftg3ylEPvX1bEIuVELxnH4RI%2Bv7xUoTZUcw%2Fa6lEOCUqivnno1gpnPCGDUQfhkATFWzmyGmC0QLSEpRUWwbtmjv80132GfyDeFFeqRvISZlGxIP%2BrH3TYjTx7CMyJXpPtlXU0CRBpwKjQGt3P6pqF5eTQa%2F8Pah9bKcxMRUyaOTb2yIKvA0wL59JfJQTrDwFrK%2B6v3bpxVY7ZW%2FJlWNK5QI2zI9AsNDs%2FuHCCBh%2FrsWeU%2BiDCuW7WE5O%2BWqq%2FDJVQ2urH2KKNPiJ1VNINuzukKuxftUMbsnWNbQIYkoEA2lktZxL16QlNmwo5XL1gH2WuUlE8QdZGfRuYHc6vyOLX3niWejmJme%2FrDtwZEgaeg4WzXDO%2FYegPGZHQZPT1HkfOmpeSpRYzFndAE%3D--m%2BOlDHN2BpPYhReh--%2Bc%2FTGys21dgJl98VWsP9IQ%3D%3D"
+Referer = "https://seera.test/profile?tab=1"
+X-Forwarded-Host = "seera.test"
+
+[response]
+status = 302
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-security-policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://us.i.posthog.com https://us-assets.i.posthog.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com https://appleid.apple.com https://www.linkedin.com https://checkout.moyasar.com https://*.moyasar.com"
+content-type = "text/html; charset=utf-8"
+location = "https://seera.test/profile?tab=1"
+referrer-policy = "strict-origin-when-cross-origin"
+set-cookie = "[..]; path=/; expires=[..]; secure; httponly; samesite=lax"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
+x-permitted-cross-domain-policies = "none"
+x-request-id = "[..]"
+x-runtime = "[..]"
+x-xss-protection = "0"

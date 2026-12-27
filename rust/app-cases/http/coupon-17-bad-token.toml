@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/profile/redeem_coupon"
+body = "authenticity_token=x&code=RUST-UNLIMITED"
+
+[request.headers]
+Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+Content-Type = "application/x-www-form-urlencoded"
+Cookie = "_cvcraft_session=Z%2Bo6U72FYikcFubGg%2BR2vUIJBCyBncpuUIwYrRd6p8%2BPWx8JqxZK29f6jJv%2FyvQ%2Bb2toH475vKamhg2sxqe3FLgOGU7FAsXZb5WBgwXW%2F52g5scoc9ENRvE6%2F%2B5JYxqc3KEcOgMSgetmzooCaRr8MeP0A7mfhyqBXS1SZJw30uVYXJP%2FUt%2Fu2cL91mcMYcAifPSL5XrkL%2FhF5%2F7foS2oYHouulLL1zS4JpuSQLAhVj%2Fv4HHalHN2HKrYGmyrmEACOLVeO2XXqrH%2ByzS3FFH6vHiV0MMtEdu0kGyMZhx9fHkE8mvecOMOC5Vlu05Uq9Py%2BglEasiX%2Fh5tbOvJFCKZ%2BGnwjMQlM0a3diViuXleTrpLkAcDUutUIR7a7tt27Y6VbM%2FksKjYsbfbL0J5d7v%2BvhrUuFk%3D--o9lx3rv5Ix3rCfXr--KRjISSvylq876LPVUW%2BN%2BA%3D%3D"
+
+[response]
+status = 422
+optional_headers = []
+
+[response.headers]
+content-type = "text/html; charset=UTF-8"
+strict-transport-security = "max-age=63072000; includeSubDomains"
+vary = "Accept-Encoding"
+x-cache = "bypass"
+x-request-id = "[..]"
+x-runtime = "[..]"
