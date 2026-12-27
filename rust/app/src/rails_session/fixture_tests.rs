@@ -281,8 +281,8 @@ fn accepted_by_rails() -> Value {
 }
 
 /// `value` with what changes from one run to the next (session ids, tokens, encrypted cookie
-/// values, times) replaced by their kind and length, so two runs compare equal exactly when they
-/// write the same cookies, attributes, flags and verdicts.
+/// values, times) replaced by their kind, so two runs compare equal exactly when they write the
+/// same cookies, attributes, flags and verdicts.
 fn shape(value: &Value) -> Value {
     static VARIES: std::sync::OnceLock<[(regex::Regex, &str); 3]> = std::sync::OnceLock::new();
     let varies = VARIES.get_or_init(|| {
@@ -321,6 +321,33 @@ fn shape(value: &Value) -> Value {
     }
 }
 
+/// `fixtures` (rust.json's shape) with every session cookie replaced by the session it holds, so
+/// the comparison sees what each one carries (the signed-in user, the flash, the CSRF token).
+fn opened(fixtures: &Value) -> Value {
+    let keys = keys(fixtures);
+    let at = parse_iso8601(fixtures["written_at"].as_str().expect("written_at")).expect("a time");
+    fn open(value: &Value, keys: &Keys, at: SystemTime) -> Value {
+        match value {
+            Value::String(line) if line.starts_with(&format!("{SESSION_COOKIE}=")) => {
+                let pair = line.split(';').next().expect("a pair");
+                let session = keys
+                    .read_session(&cookie_header(pair), at)
+                    .unwrap_or_else(|| panic!("reads {pair}"));
+                let attributes = line.split_once(';').map_or("", |(_, rest)| rest);
+                json!({"session": Value::Object(session.data), "attributes": attributes})
+            }
+            Value::Array(items) => Value::Array(items.iter().map(|v| open(v, keys, at)).collect()),
+            Value::Object(map) => Value::Object(
+                map.iter()
+                    .map(|(k, v)| (k.clone(), open(v, keys, at)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+    open(fixtures, &keys, at)
+}
+
 /// What Rust writes now has the shape of what Rails accepted (rust.json): the same cookies with
 /// the same attributes, the same session keys and the same verdict for every CSRF token, so Rails'
 /// own check of it (verify.rb) still holds without Rails.
@@ -329,8 +356,8 @@ fn writes_what_rails_accepted() {
     let accepted = accepted_by_rails();
     let fresh = for_rails(SystemTime::now());
     assert_eq!(
-        shape(&fresh),
-        shape(&accepted),
+        shape(&opened(&fresh)),
+        shape(&opened(&accepted)),
         "what Rust writes for Rails changed: check it with Rails (rust/fixtures/write-session-fixtures)"
     );
 }

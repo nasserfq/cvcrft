@@ -786,7 +786,7 @@ Set-Cookie, Devise accepts the remember-me cookie, the same CSRF verdicts, and r
 requests with Rust's cookies and tokens sign in and pass forgery protection. Commit both files
 when they change. CI runs no Rails: `cargo test` reads `rails.json` as above, reads the cookies
 in `rust.json` back, and checks that what Rust writes now has their shape (cookie attributes,
-session keys, value lengths) and the same CSRF verdicts Rails agreed with.
+session keys, flags) and the same CSRF verdicts Rails agreed with.
 
 ### Production secret
 

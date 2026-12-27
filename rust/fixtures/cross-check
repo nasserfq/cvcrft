@@ -15,6 +15,11 @@
 #     User-Agent in user_agents.txt), checked by allow_browser's tests.
 #   - The signed-in résumé sections: rust/fixtures/resumes.json (seed.rb: each section as Rails
 #     renders it), checked by units::resumes against the seeded rows (rust/fixtures/seed.sql).
+#   - The CV PDFs Rust draws: rust/fixtures/pdf_render/drawn.json, each drawing's SHA-256 when
+#     pdf-render-cross-check last found it the same as Prawn's, checked by
+#     cv_pdf::tests::draws_what_matched_prawn against the seeded rows. After a change to a
+#     drawing, run pdf-render-cross-check (Rails), then PDF_RENDER_WRITE=1 cargo test with
+#     RAILS_SESSION_TEST_DATABASE_URL set.
 #
 # Regenerate those files with rust/fixtures/write-session-fixtures (Rails) when Rails changes.
 #
@@ -46,10 +51,8 @@ rust/fixtures/coach-writes-cross-check
 rust/fixtures/cable-cross-check
 RUST_ANYTHING_UNIT_CABLE=rust rust/fixtures/coach-writes-cross-check
 
-# The CV PDFs: Rust's drawings against Prawn's for every seeded résumé in every template, then the
-# PDFs Rust draws over HTTP, Rails and Rust in turn through running front doors (release build).
-# Both seed with seed_pdf.rb, whose cookies need rust/rails-server's own key.
-env -u SECRET_KEY_BASE rust/fixtures/pdf-render-cross-check
+# The PDFs Rust draws over HTTP, Rails and Rust in turn through running front doors (release
+# build). It seeds with seed_pdf.rb, whose cookies need rust/rails-server's own key.
 env -u SECRET_KEY_BASE rust/fixtures/pdf-http-cross-check
 
 # The Rust worker (`seera worker`) against Rails' jobs: the handoff, SendOtpEmailJob's SES request
