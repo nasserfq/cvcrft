@@ -146,6 +146,25 @@ impl Buy {
 
     /// An exception the action does not rescue: Rails' 500 page, no cookie.
     fn server_error(&self, visit: &Visit) -> Response {
+        // PublicExceptions answers a JSON request in JSON.
+        if visit.format == html::Format::Json {
+            const BODY: &str = r#"{"status":500,"error":"Internal Server Error"}"#;
+            let mut response = Response::new(axum::body::Body::from(BODY));
+            *response.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
+            let out = response.headers_mut();
+            out.insert(
+                header::CONTENT_TYPE,
+                header::HeaderValue::from_static("application/json; charset=UTF-8"),
+            );
+            out.insert(
+                header::CONTENT_LENGTH,
+                header::HeaderValue::from(BODY.len()),
+            );
+            out.insert(header::STRICT_TRANSPORT_SECURITY, crate::headers::HSTS);
+            out.insert("x-request-id", visit.request_id());
+            out.insert("x-runtime", crate::headers::runtime(visit.started()));
+            return response;
+        }
         html::public_exception(
             StatusCode::INTERNAL_SERVER_ERROR,
             &self.error_page,
@@ -157,6 +176,14 @@ impl Buy {
 
     /// `ActiveRecord::RecordNotFound` or `ActionController::RoutingError`: Rails' 404 page.
     fn not_found(&self, visit: &Visit) -> Response {
+        // PublicExceptions answers a JSON request in JSON.
+        if visit.format == html::Format::Json {
+            return crate::units::not_found::json_not_found(
+                visit.head(),
+                Some(visit.request_id()),
+                visit.started(),
+            );
+        }
         html::not_found(
             self.not_found.page(visit),
             visit.head(),
@@ -209,6 +236,15 @@ pub(crate) fn back_location(headers: &HeaderMap, base_url: &str) -> Option<Strin
         // `request.referer` is "", which `redirect_back` takes as present and on no host:
         // `_url_host_allowed?("")` is false (not a path), so the fallback.
         return Some(format!("{base_url}/"));
+    }
+    // A path (`_url_host_allowed?`: no host, starts with one `/`): `redirect_to` puts it on the
+    // request's own host, fragment and all.
+    if referer.starts_with('/') && !referer.starts_with("//") {
+        let (path, fragment) = referer.split_once('#').unwrap_or((referer, ""));
+        if !plain_tail(path) || !plain_tail(fragment) || fragment.contains(['#', '?']) {
+            return None;
+        }
+        return Some(format!("{base_url}{referer}"));
     }
     let rest = referer
         .strip_prefix("https://")
@@ -286,6 +322,16 @@ mod tests {
     #[test]
     fn goes_back_as_redirect_back_does() {
         assert_eq!(back(None).as_deref(), Some("https://seera.test/"));
+        assert_eq!(
+            back(Some("/profile#x")).as_deref(),
+            Some("https://seera.test/profile#x")
+        );
+        assert_eq!(
+            back(Some("/credits?a=1")).as_deref(),
+            Some("https://seera.test/credits?a=1")
+        );
+        assert_eq!(back(Some("//evil.test/x")), None);
+        assert_eq!(back(Some("/a b")), None);
         assert_eq!(back(Some("")).as_deref(), Some("https://seera.test/"));
         assert_eq!(
             back(Some("https://seera.test/profile")).as_deref(),
@@ -304,7 +350,6 @@ mod tests {
             Some("https://seera.test/")
         );
         for unread in [
-            "/profile",
             "https://seera.test/a#b",
             "https://seera.test/%zz",
             "https://seera.test/%",

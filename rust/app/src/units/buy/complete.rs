@@ -97,25 +97,38 @@ type CompleteVisit = (
     Visit,
     crate::rails_session::WardenUser,
     String,
-    i64,
+    Option<i64>,
     Analytics,
 );
 
 fn read_complete(payments: &Payments, req: &Request) -> Option<CompleteVisit> {
     let keys = payments.buy.site.keys();
-    let (visit, warden) = Visit::read_signed_in_with(req, keys, &["purchase_id"])?;
+    // The action reads no other query key (`ANY_QUERY_KEY`).
+    let (visit, warden) = Visit::read_signed_in_with(
+        req,
+        keys,
+        &["purchase_id", crate::units::html::ANY_QUERY_KEY],
+    )?;
     if visit.path != COMPLETE_PATH {
         return None;
     }
     let base_url = crate::units::html::base_url(req.headers())?;
-    // `find(params[:purchase_id])` for plain decimal ids; anything else Rails casts its own way.
-    let id: i64 = match visit.param("purchase_id")? {
-        Some(text)
-            if (1..=18).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit()) =>
-        {
-            text.parse().ok()?
+    // `find(params[:purchase_id])`: plain decimal ids; no id, or text the integer type casts to
+    // nil (`non_numeric_string?`: not `/\A\s*[+-]?\d/`), finds nothing (`None`). Anything else
+    // (`12abc`, a sign, a number past `i64`) Rails casts its own way.
+    let id: Option<i64> = match visit.param("purchase_id") {
+        None | Some(None) => None,
+        Some(Some(text)) => {
+            let unsigned = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
+            let unsigned = unsigned.strip_prefix(['+', '-']).unwrap_or(unsigned);
+            if !unsigned.starts_with(|c: char| c.is_ascii_digit()) {
+                None
+            } else if (1..=18).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit()) {
+                Some(text.parse().ok()?)
+            } else {
+                return None;
+            }
         }
-        _ => return None,
     };
     let analytics = Analytics::read(&RequestFacts {
         headers: req.headers(),
@@ -157,6 +170,9 @@ async fn complete(
     {
         Ok(user) => user?,
         Err(not_found) => return Some(not_found),
+    };
+    let Some(id) = id else {
+        return Some(buy.not_found(&visit));
     };
     let pool = buy.ledger.pool();
     let row = sqlx::query_as(

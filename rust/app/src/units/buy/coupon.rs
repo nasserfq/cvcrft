@@ -449,18 +449,20 @@ async fn answer(
     headers: &axum::http::HeaderMap,
 ) -> Option<Response> {
     let buy = &coupons.buy;
+    // JSON matters only past the rate limit (`render_rate_limited`); the action redirects.
     if write.visit.path != PATH
         || write.method != Method::POST
         || write.json_body
-        || write.visit.format != Format::Html
+        || !matches!(write.visit.format, Format::Html | Format::Json)
         || write.analytics.unknown()
     {
         return None;
     }
-    // `params[:code].to_s`: a string, or nothing; a list or hash would print as Ruby's inspect.
+    // `params[:code].to_s`: a string, or nothing; a list prints as Ruby's inspect.
     let code = match write.params.get("code") {
         None => String::new(),
         Some(Json::String(code)) if code.is_ascii() || no_original() => code.clone(),
+        Some(Json::Array(items)) if no_original() => ruby_inspect_list(items)?,
         Some(_) => return None,
     };
     let back = back_location(headers, &write.base_url)?;
@@ -507,6 +509,10 @@ async fn answer(
     };
     if count > LIMIT {
         let text = buy.text(locale, "ux_i18n.rate_limited");
+        if visit.format == Format::Json {
+            let body = crate::rails_session::as_json_encode(&serde_json::json!({ "error": text }));
+            return visit.respond_json_status(&buy.site, body, StatusCode::TOO_MANY_REQUESTS);
+        }
         return Some(buy.redirect_to(visit, "alert", text, &back));
     }
     let coupon = match plan {
@@ -532,6 +538,23 @@ async fn answer(
             Some(buy.server_error(&visit))
         }
     }
+}
+
+/// `Array#to_s` (`inspect`) of a list of strings Ruby prints as Rust does here (letters, digits,
+/// space and `-_.`): `["A", "B"]`. `None` for anything else.
+fn ruby_inspect_list(items: &[Json]) -> Option<String> {
+    let mut printed = Vec::with_capacity(items.len());
+    for item in items {
+        let text = item.as_str()?;
+        if !text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'-' | b'_' | b'.'))
+        {
+            return None;
+        }
+        printed.push(format!("\"{text}\""));
+    }
+    Some(format!("[{}]", printed.join(", ")))
 }
 
 pub(super) enum Redeemed {

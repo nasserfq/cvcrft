@@ -22,6 +22,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::Request;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method, header};
+use axum::response::Response;
 use serde_json::{Map, Value as Json};
 
 use super::html::{self, Visit};
@@ -215,6 +216,322 @@ fn write(
         analytics,
         json_body: !form && !body.is_empty(),
         upload,
+    })
+}
+
+/// public/422.html, read once: what ShowExceptions sends for `InvalidAuthenticityToken`.
+static FORGERY_PAGE: std::sync::OnceLock<Option<Bytes>> = std::sync::OnceLock::new();
+
+/// PublicExceptions' JSON for a 422 (`{ status:, error: }.to_json`, Rack 3's wording).
+const FORGERY_JSON: &str = r#"{"status":422,"error":"Unprocessable Content"}"#;
+
+/// The format PublicExceptions answers in (`request.formats.first`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ErrorFormat {
+    Html,
+    Json,
+}
+
+/// With no Rails behind the front door (`SEERA_ORIGINAL=none`): what Rails answers a write that
+/// fails the forgery check. `verify_authenticity_token` is the first callback of every
+/// controller (`protect_from_forgery with: :exception`, from ActionController::Base), so a failed
+/// check raises `InvalidAuthenticityToken` before `allow_browser`, `authenticate_user!` or the
+/// action: ShowExceptions answers 422 with public/422.html, or PublicExceptions' JSON for a JSON
+/// request, with no cookie (the exception skips the session's commit). `None` when the route is
+/// not one of `WRITE_ROUTES`, the check passes or the controller skips it, or the request has a
+/// shape Rust does not read as Rails does: a body that is not a form, JSON object or multipart
+/// form, a `format` parameter, a method override Rack reads otherwise, a session cookie Rust
+/// cannot read, an `Accept` whose format Rust does not pick as Rails.
+fn forgery(sent: &Sent, keys: &Keys) -> Option<Response> {
+    if !super::not_found::no_original() {
+        return None;
+    }
+    let parts = &sent.parts;
+    let headers = &parts.headers;
+    if headers.contains_key("x-http-method-override") || headers.contains_key("x-requested-with") {
+        return None;
+    }
+    let mut params = match parts.uri.query() {
+        Some(query) => parse_nested(query)?,
+        None => Map::new(),
+    };
+    let body = &sent.body[..];
+    let (body_params, form) = match content_type(headers)?.as_deref() {
+        None if body.is_empty() => (Map::new(), false),
+        Some("multipart/form-data") => {
+            let raw = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
+            (multipart::parse(raw, body)?.fields, true)
+        }
+        Some("application/x-www-form-urlencoded") => {
+            (parse_nested(std::str::from_utf8(body).ok()?)?, true)
+        }
+        Some("application/json") if body.is_empty() => (Map::new(), false),
+        Some("application/json") => match serde_json::from_slice::<Json>(body).ok()? {
+            Json::Object(fields) => (fields, false),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let body_method = body_params.get("_method").filter(|_| form).cloned();
+    let query = std::mem::take(&mut params);
+    params = body_params;
+    params.extend(query);
+    if params.contains_key("format") {
+        return None;
+    }
+    let method = match (&parts.method, body_method) {
+        (_, None) if !params.contains_key("_method") => parts.method.clone(),
+        (&Method::POST, Some(Json::String(name))) => match name.to_ascii_uppercase().as_str() {
+            "DELETE" => Method::DELETE,
+            "PATCH" => Method::PATCH,
+            "PUT" => Method::PUT,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    if method == Method::GET || method == Method::HEAD {
+        return None;
+    }
+    let csrf = routed(&method, parts.uri.path())?;
+    let format = error_format(parts.uri.path(), headers)?;
+    if csrf == Csrf::SkippedForJson && format == ErrorFormat::Json {
+        return None;
+    }
+    // The skip's `only: [:create]` is a condition of its own (`Csrf`): `create` skips the check
+    // for any format.
+    let collection = parts.uri.path().trim_end_matches(".json");
+    if csrf == Csrf::SkippedForJson
+        && method == Method::POST
+        && matches!(collection, "/resumes" | "/cv_generations")
+    {
+        return None;
+    }
+    let base_url = html::base_url(headers)?;
+    let origin = match one(headers, header::ORIGIN)? {
+        Some(origin) => Some(origin.to_str().ok()?.to_string()),
+        None => None,
+    };
+    let csrf_header = match one(headers, header::HeaderName::from_static("x-csrf-token"))? {
+        Some(token) => Some(token.to_str().ok()?.to_string()),
+        None => None,
+    };
+    // The session's token (`real_csrf_token`): none without a session, so no token can pass.
+    let real = match rails_session::request_cookie(headers, rails_session::SESSION_COOKIE) {
+        None => None,
+        Some(_) => {
+            let session = keys.read_session(headers, SystemTime::now())?;
+            match session.data.get("_csrf_token") {
+                None => None,
+                Some(token) => Some(rails_session::RealToken::decode(token.as_str()?)?),
+            }
+        }
+    };
+    let param_token = params.get("authenticity_token").and_then(Json::as_str);
+    let verified = rails_session::verified_request(
+        method.as_str(),
+        parts.uri.path(),
+        origin.as_deref(),
+        &base_url,
+        &[param_token, csrf_header.as_deref()],
+        real.as_ref(),
+    )
+    .ok()?;
+    if verified {
+        return None;
+    }
+    let started = std::time::Instant::now();
+    let request_id = headers::request_id(headers);
+    Some(match format {
+        ErrorFormat::Html => {
+            let page = FORGERY_PAGE
+                .get_or_init(|| {
+                    std::fs::read(
+                        std::path::Path::new(crate::original::ROOT).join("public/422.html"),
+                    )
+                    .ok()
+                    .map(Bytes::from)
+                })
+                .as_ref()?;
+            html::public_exception(
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                page,
+                false,
+                request_id,
+                started,
+            )
+        }
+        ErrorFormat::Json => {
+            let mut response = Response::new(Body::from(FORGERY_JSON));
+            *response.status_mut() = axum::http::StatusCode::UNPROCESSABLE_ENTITY;
+            let out = response.headers_mut();
+            out.insert(
+                header::CONTENT_TYPE,
+                header::HeaderValue::from_static("application/json; charset=UTF-8"),
+            );
+            out.insert(
+                header::CONTENT_LENGTH,
+                header::HeaderValue::from(FORGERY_JSON.len()),
+            );
+            out.insert(header::STRICT_TRANSPORT_SECURITY, headers::HSTS);
+            if let Some(id) = request_id {
+                out.insert("x-request-id", id);
+            }
+            out.insert("x-runtime", headers::runtime(started));
+            response
+        }
+    })
+}
+
+/// The write routes of config/routes.rb whose controllers run the forgery check, as
+/// `METHOD /path` with `:x` for a dynamic segment, and whether the controller skips it for JSON
+/// (ResumesController and CvGenerationsController, `Csrf::SkippedForJson`). Any other method or
+/// path is Rails' routing 404, which comes before the check; the admin panel and the sign-out
+/// are left out.
+const WRITE_ROUTES: &[(&str, &str, Csrf)] = &[
+    ("POST", "/api/redeem_coupon", Csrf::Always),
+    ("POST", "/api/translate_job_descriptions", Csrf::Always),
+    ("POST", "/api/translate_professional_summary", Csrf::Always),
+    ("POST", "/auth/send_otp", Csrf::Always),
+    ("POST", "/auth/verify_otp", Csrf::Always),
+    ("POST", "/coach/chats", Csrf::Always),
+    ("POST", "/coach/chats/:x/accept", Csrf::Always),
+    ("POST", "/coach/chats/:x/message", Csrf::Always),
+    ("POST", "/coach/chats/:x/reject", Csrf::Always),
+    ("POST", "/coach/chats/:x/send_to_seera", Csrf::Always),
+    ("POST", "/credits/purchase", Csrf::Always),
+    ("POST", "/cv-analysis", Csrf::Always),
+    ("POST", "/cv-import", Csrf::Always),
+    ("POST", "/cv_generations", Csrf::SkippedForJson),
+    ("DELETE", "/cv_generations/:x", Csrf::SkippedForJson),
+    ("PATCH", "/cv_generations/:x", Csrf::SkippedForJson),
+    ("PUT", "/cv_generations/:x", Csrf::SkippedForJson),
+    ("POST", "/cv_generations/:x/cancel", Csrf::SkippedForJson),
+    (
+        "POST",
+        "/cv_generations/:x/regenerate",
+        Csrf::SkippedForJson,
+    ),
+    (
+        "POST",
+        "/cv_generations/:x/resume_draft",
+        Csrf::SkippedForJson,
+    ),
+    ("POST", "/cv_generations/:x/retry", Csrf::SkippedForJson),
+    (
+        "POST",
+        "/cv_generations/:x/save_draft",
+        Csrf::SkippedForJson,
+    ),
+    ("POST", "/linkedin-import", Csrf::Always),
+    ("DELETE", "/linkedin-import/:x", Csrf::Always),
+    ("PATCH", "/linkedin-import/:x", Csrf::Always),
+    ("POST", "/linkedin-import/:x/save-to-cv", Csrf::Always),
+    ("PATCH", "/locale/:x", Csrf::Always),
+    ("PATCH", "/my-jobs/applications/:x/answer", Csrf::Always),
+    ("PATCH", "/my-jobs/applications/:x/approve", Csrf::Always),
+    ("PATCH", "/my-jobs/applications/:x/skip", Csrf::Always),
+    ("PATCH", "/my-jobs/preferences", Csrf::Always),
+    ("PATCH", "/my-jobs/sending", Csrf::Always),
+    ("PATCH", "/my-jobs/setup", Csrf::Always),
+    ("DELETE", "/profile", Csrf::Always),
+    ("POST", "/profile/redeem_coupon", Csrf::Always),
+    ("POST", "/resumes", Csrf::SkippedForJson),
+    ("DELETE", "/resumes/:x", Csrf::SkippedForJson),
+    ("PATCH", "/resumes/:x", Csrf::SkippedForJson),
+    ("PUT", "/resumes/:x", Csrf::SkippedForJson),
+    ("POST", "/resumes/:x/optimize_ats", Csrf::SkippedForJson),
+    ("POST", "/resumes/:x/resume_draft", Csrf::SkippedForJson),
+    ("POST", "/resumes/:x/save_draft", Csrf::SkippedForJson),
+    ("POST", "/resumes/:x/skills", Csrf::Always),
+    ("DELETE", "/resumes/:x/skills/:x", Csrf::Always),
+    ("PATCH", "/resumes/:x/skills/:x", Csrf::Always),
+    ("PUT", "/resumes/:x/skills/:x", Csrf::Always),
+    ("DELETE", "/resumes/:x/work_experiences/:x", Csrf::Always),
+    ("PATCH", "/resumes/:x/work_experiences/:x", Csrf::Always),
+    ("PUT", "/resumes/:x/work_experiences/:x", Csrf::Always),
+    ("POST", "/test-login", Csrf::Always),
+];
+
+/// The forgery check `WRITE_ROUTES` names for the request, as the router matches it: each
+/// segment as written (a dynamic one has no `.`), the last one with an optional `.format`.
+fn routed(method: &Method, path: &str) -> Option<Csrf> {
+    let rest = path.strip_prefix('/')?;
+    let mut segments: Vec<&str> = rest.split('/').collect();
+    if let Some(last) = segments.last_mut()
+        && let Some((name, format)) = last.split_once('.')
+    {
+        if name.is_empty() || format.is_empty() || format.contains('.') {
+            return None;
+        }
+        *last = name;
+    }
+    let found = WRITE_ROUTES.iter().find(|(m, route, _)| {
+        let pattern: Vec<&str> = route[1..].split('/').collect();
+        *m == method.as_str()
+            && pattern.len() == segments.len()
+            && pattern.iter().zip(&segments).all(|(p, s)| {
+                if *p == ":x" {
+                    !s.is_empty() && !s.contains('.')
+                } else {
+                    p == s
+                }
+            })
+    });
+    found.map(|(_, _, csrf)| *csrf)
+}
+
+/// `request.formats.first` as PublicExceptions reads it for these routes: the path's `.json`
+/// (the route's `format`), else an `Accept` that is exactly `application/json`; HTML for none,
+/// a browser's, `*/*` or `text/html`. `None` for any other `Accept`.
+fn error_format(path: &str, headers: &HeaderMap) -> Option<ErrorFormat> {
+    if path.ends_with(".json") {
+        return Some(ErrorFormat::Json);
+    }
+    if path.ends_with(".xml") {
+        return None;
+    }
+    let accept = match one(headers, header::ACCEPT)? {
+        None => return Some(ErrorFormat::Html),
+        Some(accept) => accept.to_str().ok()?,
+    };
+    // `BROWSER_LIKE_ACCEPTS`: /,\s*\*\/\*|\*\/\*\s*,/
+    let browser_like = accept
+        .split(',')
+        .skip(1)
+        .any(|part| part.trim_start_matches([' ', '\t']).starts_with("*/*"))
+        || accept
+            .split(',')
+            .rev()
+            .skip(1)
+            .any(|part| part.trim_end_matches([' ', '\t']).ends_with("*/*"));
+    match accept {
+        "" | "*/*" | "text/html" => Some(ErrorFormat::Html),
+        "application/json" => Some(ErrorFormat::Json),
+        _ if browser_like => Some(ErrorFormat::Html),
+        _ => None,
+    }
+}
+
+/// With no Rails behind the front door, what `original::proxy` asks before its 503: the forgery
+/// check's 422 (`forgery`) for a write no unit answered, else the request as it came. `Err` when
+/// the body cannot be read whole.
+pub async fn forgery_answer(
+    req: Request,
+    keys: &Keys,
+) -> Result<Result<Response, Request>, Response> {
+    use axum::response::IntoResponse;
+    let (parts, body) = req.into_parts();
+    let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else {
+        return Err((
+            axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+            "front door: request body too large or unreadable",
+        )
+            .into_response());
+    };
+    let sent = Sent { parts, body };
+    Ok(match forgery(&sent, keys) {
+        Some(response) => Ok(response),
+        None => Err(sent.into_request()),
     })
 }
 
@@ -659,6 +976,155 @@ mod tests {
             .body(Body::from(body.to_string()))
             .expect("a request");
         read(req, &keys, csrf).await.expect("a body").0
+    }
+
+    /// The request `read_as` sends, as `Sent`.
+    fn sent(
+        stored: Option<&str>,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> Sent {
+        let keys = Keys::derive("writes-test-not-a-secret");
+        let mut builder = axum::http::Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "seera.test");
+        if let Some(stored) = stored {
+            let session = serde_json::json!({ "session_id": "abc", "_csrf_token": stored });
+            let raw = keys.write_encrypted(rails_session::SESSION_COOKIE, &session, None);
+            builder = builder.header(
+                header::COOKIE,
+                format!(
+                    "{}={}",
+                    rails_session::SESSION_COOKIE,
+                    rails_session::escape(&raw)
+                ),
+            );
+        }
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let (parts, _) = builder.body(()).expect("a request").into_parts();
+        Sent {
+            parts,
+            body: Bytes::from(body.to_string()),
+        }
+    }
+
+    #[tokio::test]
+    async fn answers_a_failed_forgery_check_as_rails() {
+        super::super::not_found::without_original_on_this_thread();
+        let keys = Keys::derive("writes-test-not-a-secret");
+        let stored = rails_session::generate_csrf_token();
+        let real = rails_session::RealToken::decode(&stored).expect("a token");
+        let html = [("accept", PAGE), ("content-type", FORM)];
+        let json = [
+            ("accept", "application/json"),
+            ("content-type", "application/json"),
+        ];
+        let check = |sent: Sent| forgery(&sent, &keys).map(|r| r.status().as_u16());
+        let path = "/credits/purchase";
+
+        // A wrong token, none, or no session: 422, HTML or JSON as asked.
+        let bad = sent(
+            Some(&stored),
+            "POST",
+            path,
+            &html,
+            "authenticity_token=x&pack=a",
+        );
+        let response = forgery(&bad, &keys).expect("a 422");
+        assert_eq!(response.status().as_u16(), 422);
+        assert_eq!(
+            response.headers()["content-type"],
+            "text/html; charset=UTF-8"
+        );
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
+        assert_eq!(check(sent(None, "POST", path, &html, "pack=a")), Some(422));
+        let response = forgery(
+            &sent(
+                Some(&stored),
+                "POST",
+                "/api/redeem_coupon",
+                &json,
+                r#"{"code":"A"}"#,
+            ),
+            &keys,
+        )
+        .expect("a 422");
+        assert_eq!(
+            response.headers()["content-type"],
+            "application/json; charset=UTF-8"
+        );
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("a body");
+        assert_eq!(&body[..], FORGERY_JSON.as_bytes());
+
+        // A token that passes is the unit's to answer.
+        let good = format!(
+            "authenticity_token={}",
+            rails_session::escape(&real.form_authenticity_token())
+        );
+        assert_eq!(check(sent(Some(&stored), "POST", path, &html, &good)), None);
+
+        // A method override to a route Rails has; a POST to a member path is its 404.
+        let body = "_method=delete&authenticity_token=x";
+        assert_eq!(
+            check(sent(Some(&stored), "POST", "/resumes/7", &html, body)),
+            Some(422)
+        );
+        assert_eq!(
+            check(sent(Some(&stored), "POST", "/resumes/7", &html, "a=1")),
+            None
+        );
+        assert_eq!(check(sent(Some(&stored), "GET", path, &html, "")), None);
+        // ResumesController skips the check for JSON, and for `create` in any format.
+        assert_eq!(
+            check(sent(Some(&stored), "PATCH", "/resumes/7", &json, "{}")),
+            None
+        );
+        assert_eq!(
+            check(sent(Some(&stored), "POST", "/resumes", &html, "a=1")),
+            None
+        );
+        // What Rust does not read as Rails: another `Accept`, a `format` parameter, a session
+        // cookie it cannot read.
+        let xml = [("accept", "application/xml"), ("content-type", FORM)];
+        assert_eq!(check(sent(Some(&stored), "POST", path, &xml, "a=1")), None);
+        assert_eq!(
+            check(sent(Some(&stored), "POST", path, &html, "format=json")),
+            None
+        );
+        let mut garbled = sent(None, "POST", path, &html, "a=1");
+        garbled.parts.headers.insert(
+            header::COOKIE,
+            header::HeaderValue::from_static("_cvcraft_session=garbled"),
+        );
+        assert_eq!(check(garbled), None);
+    }
+
+    #[test]
+    fn routes_writes_as_config_routes() {
+        let always = Some(Csrf::Always);
+        let json = Some(Csrf::SkippedForJson);
+        assert_eq!(routed(&Method::POST, "/credits/purchase"), always);
+        assert_eq!(routed(&Method::POST, "/cv-analysis.json"), always);
+        assert_eq!(routed(&Method::PATCH, "/locale/en"), always);
+        assert_eq!(routed(&Method::DELETE, "/resumes/12"), json);
+        assert_eq!(routed(&Method::POST, "/resumes/new/save_draft"), json);
+        assert_eq!(routed(&Method::POST, "/cv_generations/3/retry"), json);
+        assert_eq!(
+            routed(&Method::PATCH, "/resumes/1/work_experiences/2.json"),
+            always
+        );
+        assert_eq!(routed(&Method::POST, "/resumes/12"), None);
+        assert_eq!(routed(&Method::PATCH, "/resumes/1.xml"), json);
+        assert_eq!(routed(&Method::PATCH, "/resumes/1.2.3"), None);
+        assert_eq!(routed(&Method::POST, "/credits/purchase/x"), None);
+        assert_eq!(routed(&Method::POST, "credits/purchase"), None);
     }
 
     #[tokio::test]

@@ -136,6 +136,13 @@ pub async fn serve(
 ) -> Response {
     match sitemap.answer(&req) {
         Some(response) => response,
+        // The route takes GET (and HEAD) only: with no Rails, the routing 404 for the others.
+        None if req.method() != Method::GET
+            && req.method() != Method::HEAD
+            && super::not_found::no_original() =>
+        {
+            super::not_found::serve(super::not_found::pages(), req).await
+        }
         None => original::fallback("sitemap", "declined", State(original), req).await,
     }
 }

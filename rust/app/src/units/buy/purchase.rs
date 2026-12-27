@@ -175,7 +175,7 @@ async fn purchase(
     if write.visit.path != PURCHASE_PATH
         || write.method != Method::POST
         || write.json_body
-        || write.visit.format != Format::Html
+        || !matches!(write.visit.format, Format::Html | Format::Json)
         || write.analytics.unknown()
     {
         return None;
@@ -208,6 +208,11 @@ async fn purchase(
         }
         None => None,
     };
+    // JSON gets the same redirects; only a checkout (whose failures Rails answers in JSON) stays
+    // with Rails, decided before the rate limit counts the request.
+    if write.visit.format == Format::Json && pack.is_some() {
+        return None;
+    }
     let back = back_location(headers, &write.base_url)?;
     let key = rate_limit_key("credits", "purchase", user.id)?;
     // The request's trace, as Rails' Sentry middleware starts it.
@@ -237,6 +242,10 @@ async fn purchase(
     let locale = visit.locale;
     if count > LIMIT {
         let text = buy.text(locale, "ux_i18n.rate_limited");
+        if visit.format == Format::Json {
+            let body = crate::rails_session::as_json_encode(&serde_json::json!({ "error": text }));
+            return visit.respond_json_status(&buy.site, body, StatusCode::TOO_MANY_REQUESTS);
+        }
         return Some(buy.redirect_to(visit, "alert", text, &back));
     }
     let Some((pack, credits, halalas, description)) = pack else {

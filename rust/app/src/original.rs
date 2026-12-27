@@ -515,6 +515,15 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
         return response;
     }
     if original.base.is_empty() {
+        // No Rails: a write that fails the forgery check gets Rails' 422, whichever unit declined.
+        let req = match crate::sign_in::site() {
+            Some(site) => match crate::units::writes::forgery_answer(req, site.keys()).await {
+                Ok(Ok(response)) => return response,
+                Ok(Err(req)) => req,
+                Err(response) => return response,
+            },
+            None => req,
+        };
         // No Rails (`SEERA_ORIGINAL=none`): still one log line, so what is left shows up.
         let fallback = req.extensions().get::<Fallback>().copied();
         let route = route_for_log(

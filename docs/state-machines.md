@@ -494,6 +494,9 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   on Moyasar's error. With that switch `original`, Rails settles and the shadow
   (`rust/app/src/units/moyasar_callback.rs`) re-reads the purchase and its `purchase:<id>` entry and
   logs `moyasar shadow: DIFF` on a transition not listed here. Change both together. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
+  The Rust client goes through `http_proxy` (then `HTTP_PROXY`, `no_proxy`, loopback skipped) as
+  Net::HTTP does, so the recorded `callback-*` and `credits-*` cases settle in Rust under the
+  recorder. Without Rails (`SEERA_ORIGINAL=none`) a `GET` callback is Rails' routing 404; no state changes.
 - The Rust front door can do `start!` (`POST /credits/purchase`, switch `RUST_ANYTHING_UNIT_CREDITS_PURCHASE`)
   and the redirect's `settle!` (`GET /credits/complete`, `RUST_ANYTHING_UNIT_CREDITS_COMPLETE`) in
   `rust/app/src/units/buy/purchase.rs`: the same pending insert, `failed` on any invoice error, and

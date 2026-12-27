@@ -49,6 +49,22 @@ pub fn without_original_on_this_thread() {
 /// PublicExceptions' JSON for a 404 (`{ status:, error: }.to_json`).
 const JSON_BODY: &str = r#"{"status":404,"error":"Not Found"}"#;
 
+/// PublicExceptions' XML for a 404 (`{ status:, error: }.to_xml`).
+const XML_BODY: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<hash>\n  <status type=\"integer\">404</status>\n  <error>Not Found</error>\n</hash>\n";
+
+/// The 404 pages under the Rails root, read once, for the units that answer Rails' routing 404
+/// themselves (a method their route does not take).
+pub fn pages() -> Option<Arc<NotFoundPages>> {
+    static PAGES: std::sync::OnceLock<Option<Arc<NotFoundPages>>> = std::sync::OnceLock::new();
+    PAGES
+        .get_or_init(|| {
+            NotFoundPages::load(std::path::Path::new(crate::original::ROOT))
+                .ok()
+                .map(Arc::new)
+        })
+        .clone()
+}
+
 /// The fallback in `SEERA_ORIGINAL=none` mode: a file in public/ as ActionDispatch::Static sends
 /// it (`public_files`), else the 404. Without the pages (public/ unreadable) it still answers 404,
 /// with an empty body.
@@ -71,6 +87,9 @@ pub async fn serve(pages: Option<Arc<NotFoundPages>>, req: Request) -> Response 
     let head = req.method() == axum::http::Method::HEAD;
     if json_format(req.uri().path(), headers) {
         return json_not_found(head, request_id, started);
+    }
+    if xml_format(req.uri().path(), headers) {
+        return xml_not_found(head, request_id, started);
     }
     let locale = locale(req.uri().query(), headers);
     match pages {
@@ -105,6 +124,53 @@ pub fn json_not_found(head: bool, request_id: Option<HeaderValue>, started: Inst
     }
     out.insert("x-runtime", headers::runtime(started));
     response
+}
+
+/// PublicExceptions' XML 404, as `json_not_found` sends the JSON one.
+fn xml_not_found(head: bool, request_id: Option<HeaderValue>, started: Instant) -> Response {
+    let mut response = Response::new(if head {
+        Body::empty()
+    } else {
+        Body::from(XML_BODY)
+    });
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    let out = response.headers_mut();
+    out.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/xml; charset=UTF-8"),
+    );
+    out.insert(header::CONTENT_LENGTH, HeaderValue::from(XML_BODY.len()));
+    out.insert(header::STRICT_TRANSPORT_SECURITY, headers::HSTS);
+    if let Some(id) = request_id {
+        out.insert("x-request-id", id);
+    }
+    out.insert("x-runtime", headers::runtime(started));
+    response
+}
+
+/// `request.formats.first` is XML: the path's `.xml` with no `Accept` or a browser's (which
+/// Rails does not read), or exactly `application/xml` asked for.
+fn xml_format(path: &str, headers: &HeaderMap) -> bool {
+    let mut accepts = headers.get_all(header::ACCEPT).iter();
+    match (accepts.next(), accepts.next()) {
+        (None, _) => path.ends_with(".xml"),
+        (Some(accept), None) => {
+            let accept = accept.to_str().unwrap_or_default();
+            // `BROWSER_LIKE_ACCEPTS`: /,\s*\*\/\*|\*\/\*\s*,/
+            let browser_like = accept
+                .split(',')
+                .skip(1)
+                .any(|part| part.trim_start_matches([' ', '\t']).starts_with("*/*"))
+                || accept
+                    .split(',')
+                    .rev()
+                    .skip(1)
+                    .any(|part| part.trim_end_matches([' ', '\t']).ends_with("*/*"));
+            accept == "application/xml"
+                || ((accept.is_empty() || browser_like) && path.ends_with(".xml"))
+        }
+        _ => false,
+    }
 }
 
 /// `request.formats.first` is JSON: the path's `.json`, or exactly `application/json` asked for.
@@ -172,6 +238,18 @@ mod tests {
             "ar"
         );
         assert_eq!(locale(None, &headers(&[("cookie", "locale=xx")])), "ar");
+    }
+
+    #[test]
+    fn xml_for_xml_requests() {
+        assert!(xml_format("/sitemap.xml", &headers(&[])));
+        assert!(xml_format(
+            "/sitemap.xml",
+            &headers(&[("accept", "text/html,*/*;q=0.8")])
+        ));
+        assert!(xml_format("/x", &headers(&[("accept", "application/xml")])));
+        assert!(!xml_format("/sitemap.xml", &headers(&[("accept", "*/*")])));
+        assert!(!xml_format("/robots.txt", &headers(&[])));
     }
 
     #[test]

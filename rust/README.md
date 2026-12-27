@@ -976,6 +976,13 @@ Every line has `why=`: for a decline, what the unit could not serve, else the re
 `query`, `cookies`, `remember-me`, `session-unreadable`, `session-rotated`, `session-signed-in`,
 `session-flash`, `session-keys`, `if-none-match`, `request-id`, `csrf-token`, `locale-cookie`,
 `users-count`, `render`. With `SEERA_ORIGINAL=none` the line is still printed, with `status=503`.
+Before that 503, with no Rails, the front door answers what Rails answers before any controller
+code for a write: a POST, PATCH, PUT or DELETE (or `_method`) to a route `config/routes.rb` has,
+whose CSRF check fails (`verified_request?` against the session's `_csrf_token`), gets Rails' 422
+(`public/422.html`, or the JSON error for a JSON request) and changes nothing
+(`units/writes.rs`, `forgery`). Controllers that skip the check (`/resumes`, `/cv_generations` for
+JSON and `create`, logout, admin) are left as they are. `/robots.txt`, `/sitemap.xml` and the
+Moyasar callback's other methods get Rails' routing 404 (HTML, JSON or XML as PublicExceptions picks).
 `RUST_ANYTHING_FALLBACK_LOG` is a file of request lines (query included) that grows for ever.
 It is for record and replay only: never set it in production.
 
@@ -1705,7 +1712,7 @@ rustls with ring (`rustls-tls-manual-roots`; no OpenSSL, no aws-lc), its `Client
 | versions, ALPN, sessions | TLS 1.2+, no ALPN, a new session per `Net::HTTP.start` | TLS 1.2 and 1.3, no ALPN, resumption off |
 | timeouts | `open_timeout: 5` (TCP and handshake), `read_timeout: 15` | `connect_timeout` 5 s (the handshake included), `read_timeout` 15 s |
 | `Host` | the port only when not the scheme's (443, 80) | the same |
-| proxy | `http_proxy` (then `HTTP_PROXY`) for both schemes, `no_proxy`, loopback skipped | none: `http_proxy` or `HTTP_PROXY` set turns both units `off` |
+| proxy | `http_proxy` (then `HTTP_PROXY`) for both schemes, `no_proxy`, loopback skipped | the same (`NetProxy`): a plain `http://host[:port]` proxy, `no_proxy` hosts, domains and CIDRs matched on the resolved address as `URI::Generic.use_proxy?`; a proxy with a user, a `no_proxy` mask Rust cannot read, or `REQUEST_METHOD` set turns both units `off` |
 
 The request is the one Moyasar got before over `http://` (request line, Net::HTTP's headers in its
 order, Basic auth, the JSON body, `sentry-trace`/`baggage` as Rails sends them with no DSN); a
@@ -1789,8 +1796,9 @@ runs (`units/buy/complete.rs`):
 
 Rails keeps: a request with a cookie, `X-Requested-With`, `sentry-trace` or `baggage`, a browser
 `allow_browser` refuses, a chunked or oversized body, an `Accept` Rails would answer otherwise, a
-`locale` or `format` parameter, two purchases for the ids, a row Rust cannot read; and every call
-while `http_proxy` is set (as Buy credits). With the switch `original` the shadow above runs
+`locale` or `format` parameter, two purchases for the ids, a row Rust cannot read. Under
+`http_proxy` the fetch goes through the proxy as Net::HTTP's does (Buying over HTTPS). Without
+Rails a `GET` is Rails' routing 404. With the switch `original` the shadow above runs
 instead (see Billing), so the comparison path stays available.
 
 Cross-check: `fixtures/moyasar-callback-cross-check` (run by `fixtures/cross-check`) runs the TLS
@@ -1801,8 +1809,8 @@ expired, failed for another id, Moyasar down, a garbage or dropped answer, a lis
 a numeric id, failed then paid, JSON, canceled, unknown, `{}`, an id list and five concurrent
 callbacks. It compares the answers, what Moyasar read, Sentry's events and logs, the purchases, the
 ledger and the balances, checks the grants (six of 100, one per paid purchase) and that only Rails'
-side is in the fallback journal. The 19 `callback-*` recorded cases replay against Rails (replay
-sets `http_proxy`).
+side is in the fallback journal. The 19 `callback-*` recorded cases replay through the Rust units
+(replay sets `http_proxy`, the recorder's sink).
 
 ## LinkedIn import
 

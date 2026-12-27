@@ -160,8 +160,13 @@ pub async fn serve(cb: Arc<Callback>, State(original): State<Original>, req: Req
     }
 }
 
-/// What Rust leaves to Rails, with the shadow check beside it when that is on.
+/// What Rust leaves to Rails, with the shadow check beside it when that is on. With no Rails
+/// behind the front door, any method but POST gets what Rails' router answers: its 404
+/// (`not_found::serve`), as for any route it does not have.
 async fn decline(cb: &Callback, original: Original, req: Request) -> Response {
+    if req.method() != Method::POST && crate::units::not_found::no_original() {
+        return crate::units::not_found::serve(crate::units::not_found::pages(), req).await;
+    }
     match &cb.shadow {
         Some(shadow) => moyasar_callback::serve(shadow.clone(), State(original), req).await,
         None => original::proxy(State(original), req).await,

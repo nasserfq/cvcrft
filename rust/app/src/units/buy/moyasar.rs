@@ -590,13 +590,15 @@ pub struct Moyasar {
     sentry: Sentry,
     reporter: Option<Reporter>,
     client: reqwest::Client,
+    /// `http_proxy` and the client that goes through it, for the calls `NetProxy::applies` to.
+    proxy: Option<(NetProxy, reqwest::Client)>,
 }
 
 impl Moyasar {
     /// `Err` (the units stay off) for a blank `MOYASAR_SECRET_KEY` (`MoyasarClient.new` raises,
     /// which the actions answer before any write Rust could share), a base Ruby's `URI` might
-    /// read otherwise, an `http_proxy` (Net::HTTP would go through it), or a Sentry setup Rust
-    /// reads otherwise (`Sentry::from_env`).
+    /// read otherwise, an `http_proxy` Rust reads otherwise (`NetProxy::from_env`), or a Sentry
+    /// setup Rust reads otherwise (`Sentry::from_env`).
     pub fn from_env(env: &impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         Self::with_roots(env, native_roots)
     }
@@ -633,27 +635,34 @@ impl Moyasar {
         if host.is_empty() || !plain(host, b"") || !plain(path, b"/_~") || path.ends_with('/') {
             return Err(format!("MOYASAR_API_URL {base:?}: not a plain URL"));
         }
-        // `Net::HTTP#proxy_uri` reads `http_proxy` (then `HTTP_PROXY`) for both schemes; Rust
-        // connects directly, as Net::HTTP does with neither set.
-        for name in ["http_proxy", "HTTP_PROXY"] {
-            if env(name).is_some_and(|v| !v.is_empty()) {
-                return Err(format!(
-                    "{name} is set: Net::HTTP would reach Moyasar through it"
-                ));
-            }
-        }
+        // `Net::HTTP#proxy_uri` reads `http_proxy` (then `HTTP_PROXY`) for both schemes
+        // (`NetProxy`); with neither set Rust connects directly, as Net::HTTP does.
+        let proxy = NetProxy::from_env(env)?;
         let sentry = Sentry::from_env(env)?;
         let reporter = Reporter::from_sentry(&sentry)?;
         let credentials = base64::engine::general_purpose::STANDARD.encode(format!("{key}:"));
-        let client = reqwest::Client::builder()
-            .use_preconfigured_tls(tls_config(roots()))
-            .no_proxy()
-            .connect_timeout(Duration::from_secs(5))
-            .read_timeout(Duration::from_secs(15))
-            .redirect(reqwest::redirect::Policy::none())
-            .pool_max_idle_per_host(0)
-            .build()
-            .map_err(|e| e.to_string())?;
+        let roots = roots();
+        let builder = || {
+            reqwest::Client::builder()
+                .use_preconfigured_tls(tls_config(roots.clone()))
+                .no_proxy()
+                .connect_timeout(Duration::from_secs(5))
+                .read_timeout(Duration::from_secs(15))
+                .redirect(reqwest::redirect::Policy::none())
+                .pool_max_idle_per_host(0)
+        };
+        let client = builder().build().map_err(|e| e.to_string())?;
+        let proxy = match proxy {
+            None => None,
+            Some(proxy) => {
+                let through = reqwest::Proxy::all(&proxy.url).map_err(|e| e.to_string())?;
+                let client = builder()
+                    .proxy(through)
+                    .build()
+                    .map_err(|e| e.to_string())?;
+                Some((proxy, client))
+            }
+        };
         Ok(Self {
             host: if port == default_port {
                 host.to_string()
@@ -666,6 +675,7 @@ impl Moyasar {
             sentry,
             reporter,
             client,
+            proxy,
         })
     }
 
@@ -709,15 +719,21 @@ impl Moyasar {
                 .unwrap_or_default()
                 .to_string()
         };
-        let (host, port) = (&self.address.0, self.address.1);
+        // Through `http_proxy` when Net::HTTP would be: it then connects to the proxy, and its
+        // errors name the proxy's address.
+        let (client, (host, port)) = match &self.proxy {
+            Some((proxy, client)) if proxy.applies(&self.address.0, self.address.1).await => {
+                (client, (&proxy.address.0, proxy.address.1))
+            }
+            _ => (&self.client, (&self.address.0, self.address.1)),
+        };
         // `transport_request` retries an idempotent request (GET) once, on a new connection, after
         // an EOF, a reset, a broken pipe or a read timeout; never a POST.
         let attempts = if method == reqwest::Method::GET { 2 } else { 1 };
         let mut attempt = 0;
         let (status, encoding, raw) = loop {
             attempt += 1;
-            let mut request = self
-                .client
+            let mut request = client
                 .request(method.clone(), format!("{}{path}", self.base))
                 .header("Accept-Encoding", "gzip;q=1.0,deflate;q=0.6,identity;q=0.3")
                 .header("Accept", "application/json")
@@ -764,6 +780,195 @@ impl Moyasar {
         match inflate(encoding.as_deref(), &raw) {
             Some(body) => answer(status, &body),
             None => Answer::Raised(RubyError::new("Zlib::DataError", "incorrect header check")),
+        }
+    }
+}
+
+/// `http_proxy` as Net::HTTP reads it for a request (`Net::HTTP#proxy_uri`, which asks
+/// `URI::Generic#find_proxy` of an `http://` URI to the target, whatever the target's scheme):
+/// `http_proxy`, else `HTTP_PROXY`; none for a target whose address is a loopback one
+/// (`/\A127\.|\A::1\z/`) or that `no_proxy` (else `NO_PROXY`) names (`URI::Generic.use_proxy?`).
+/// Through it a plain HTTP call is sent whole to the proxy and an HTTPS one tunnels with
+/// `CONNECT`, as reqwest does too.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NetProxy {
+    /// `http://host:port`.
+    url: String,
+    /// The proxy's host and port, as Net::HTTP names them in its errors.
+    address: (String, u16),
+    no_proxy: Option<String>,
+}
+
+impl NetProxy {
+    /// `Ok(None)` with no proxy set; `Err` (the units stay off) for a setting Rust does not read
+    /// as Ruby does: a CGI environment (`REQUEST_METHOD`, where Ruby reads `CGI_HTTP_PROXY`), a
+    /// proxy that is not a plain `http://host[:port][/]` (credentials included), or a `no_proxy`
+    /// entry with a mask `IPAddr` reads and Rust does not.
+    fn from_env(env: &impl Fn(&str) -> Option<String>) -> Result<Option<Self>, String> {
+        let set = |name: &str| env(name).filter(|v| !v.is_empty());
+        let Some((name, value)) = ["http_proxy", "HTTP_PROXY"]
+            .into_iter()
+            .find_map(|name| env(name).map(|value| (name, value)))
+        else {
+            return Ok(None);
+        };
+        if value.is_empty() {
+            return Ok(None);
+        }
+        if env("REQUEST_METHOD").is_some() {
+            return Err("REQUEST_METHOD is set: Ruby reads the proxy as CGI does".into());
+        }
+        let refused = || format!("{name} {value:?}: not a plain http://host[:port] proxy");
+        let rest = value.strip_prefix("http://").ok_or_else(refused)?;
+        let authority = rest.strip_suffix('/').unwrap_or(rest);
+        let (host, port) = match authority.rsplit_once(':') {
+            Some((host, port)) => (host, port.parse::<u16>().map_err(|_| refused())?),
+            None => (authority, 80),
+        };
+        let plain = !host.is_empty()
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+        if !plain {
+            return Err(refused());
+        }
+        let no_proxy = set("no_proxy").or_else(|| set("NO_PROXY"));
+        if let Some(list) = &no_proxy {
+            for (entry, _) in no_proxy_entries(list) {
+                if let Some((_, mask)) = entry.split_once('/')
+                    && (mask.is_empty() || !mask.bytes().all(|b| b.is_ascii_digit()))
+                {
+                    return Err(format!(
+                        "no_proxy entry {entry:?}: a mask Rust does not read"
+                    ));
+                }
+            }
+        }
+        Ok(Some(Self {
+            url: format!("http://{host}:{port}"),
+            address: (host.to_string(), port),
+            no_proxy,
+        }))
+    }
+
+    /// Whether a call to `host:port` goes through the proxy (`find_proxy` returns it).
+    async fn applies(&self, host: &str, port: u16) -> bool {
+        // `IPSocket.getaddress(hostname)`: the first address, `nil` when it does not resolve.
+        let addr = tokio::net::lookup_host((host, port))
+            .await
+            .ok()
+            .and_then(|mut addrs| addrs.next())
+            .map(|addr| addr.ip());
+        self.applies_to(host, addr, port)
+    }
+
+    fn applies_to(&self, host: &str, addr: Option<std::net::IpAddr>, port: u16) -> bool {
+        if let Some(addr) = addr {
+            let text = addr.to_string();
+            if text.starts_with("127.") || text == "::1" {
+                return false;
+            }
+        }
+        match &self.no_proxy {
+            Some(list) => use_proxy(host, addr, port, list),
+            None => true,
+        }
+    }
+}
+
+/// `no_proxy.scan(/([^:,\s]+)(?::(\d+))?/)`: each host and its port, if any.
+fn no_proxy_entries(list: &str) -> Vec<(&str, Option<&str>)> {
+    let separator = |c: char| c == ':' || c == ',' || c.is_whitespace();
+    let mut out = Vec::new();
+    let mut rest = list;
+    loop {
+        let Some(start) = rest.find(|c: char| !separator(c)) else {
+            return out;
+        };
+        rest = &rest[start..];
+        let end = rest.find(separator).unwrap_or(rest.len());
+        let host = &rest[..end];
+        rest = &rest[end..];
+        let mut port = None;
+        if let Some(after) = rest.strip_prefix(':') {
+            let digits = after
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(after.len());
+            if digits > 0 {
+                port = Some(&after[..digits]);
+                rest = &after[digits..];
+            }
+        }
+        out.push((host, port));
+    }
+}
+
+/// `URI::Generic.use_proxy?(hostname, addr, port, no_proxy)`.
+fn use_proxy(host: &str, addr: Option<std::net::IpAddr>, port: u16, list: &str) -> bool {
+    let host = host.to_lowercase();
+    let dothost = format!(".{host}");
+    for (p_host, p_port) in no_proxy_entries(list) {
+        // `p_port.to_i`: the digits as a number (a large one matches no port).
+        if p_port.is_some_and(|p| p.parse::<u32>().ok() != Some(u32::from(port))) {
+            continue;
+        }
+        let p_lower = p_host.to_lowercase();
+        if p_lower.starts_with('.') {
+            if host.ends_with(&p_lower) {
+                return false;
+            }
+        } else if dothost.ends_with(&format!(".{p_lower}")) {
+            return false;
+        }
+        if let (Some(addr), Some(range)) = (addr, ip_range(p_host))
+            && range.contains(addr)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// An address or `address/prefix` as `IPAddr.new` reads it; `None` where it raises
+/// (`InvalidAddressError`: a host name).
+struct IpRange {
+    base: std::net::IpAddr,
+    prefix: u32,
+}
+
+fn ip_range(text: &str) -> Option<IpRange> {
+    let (addr, prefix) = match text.split_once('/') {
+        Some((addr, prefix)) => (addr, Some(prefix.parse::<u32>().ok()?)),
+        None => (text, None),
+    };
+    let addr = addr
+        .strip_prefix('[')
+        .and_then(|a| a.strip_suffix(']'))
+        .unwrap_or(addr);
+    let base: std::net::IpAddr = addr.parse().ok()?;
+    let bits = if base.is_ipv4() { 32 } else { 128 };
+    let prefix = prefix.unwrap_or(bits);
+    (prefix <= bits).then_some(IpRange { base, prefix })
+}
+
+impl IpRange {
+    /// `IPAddr#include?`: same family, same leading `prefix` bits.
+    fn contains(&self, addr: std::net::IpAddr) -> bool {
+        let masked = |bits: u128, width: u32| {
+            if self.prefix == 0 {
+                0
+            } else {
+                bits >> (width - self.prefix)
+            }
+        };
+        match (self.base, addr) {
+            (std::net::IpAddr::V4(a), std::net::IpAddr::V4(b)) => {
+                masked(u128::from(u32::from(a)), 32) == masked(u128::from(u32::from(b)), 32)
+            }
+            (std::net::IpAddr::V6(a), std::net::IpAddr::V6(b)) => {
+                masked(u128::from(a), 128) == masked(u128::from(b), 128)
+            }
+            _ => false,
         }
     }
 }
@@ -1036,8 +1241,86 @@ mod tests {
             assert!(read(Some(refused), None).is_err(), "{refused}");
         }
         assert!(read(None, Some("")).is_ok());
+        // A proxy Net::HTTP would go through: the same base, reached through it.
+        assert!(read(None, Some("http://proxy.test:3128")).is_ok());
+        for refused in [
+            "proxy.test:3128",
+            "https://proxy.test:3128",
+            "http://u:p@proxy.test:3128",
+            "http://proxy.test:x",
+        ] {
+            assert!(
+                read(None, Some(refused)).is_err_and(|why| why.contains("http_proxy")),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_the_proxy_as_find_proxy_does() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        let read = |pairs| NetProxy::from_env(&env(pairs));
+        assert_eq!(read(&[]), Ok(None));
+        assert_eq!(read(&[("http_proxy", "")]), Ok(None));
+        // `https_proxy` is not read: Net::HTTP asks for an http:// URI's proxy.
+        assert_eq!(read(&[("https_proxy", "http://p.test:1")]), Ok(None));
+        let proxy = read(&[("HTTP_PROXY", "http://p.test:3128/")])
+            .expect("reads")
+            .expect("a proxy");
+        assert_eq!(proxy.url, "http://p.test:3128");
+        assert_eq!(proxy.address, ("p.test".to_string(), 3128));
+        let proxy = read(&[
+            ("http_proxy", "http://p.test"),
+            ("HTTP_PROXY", "http://q.test"),
+        ])
+        .expect("reads")
+        .expect("a proxy");
+        assert_eq!(proxy.address, ("p.test".to_string(), 80));
+        assert!(read(&[("http_proxy", "http://p.test"), ("REQUEST_METHOD", "GET")]).is_err());
         assert!(
-            read(None, Some("http://proxy.test:3128")).is_err_and(|why| why.contains("http_proxy"))
+            read(&[
+                ("http_proxy", "http://p.test"),
+                ("no_proxy", "10.0.0.0/255.0.0.0")
+            ])
+            .is_err()
+        );
+
+        let with = |no_proxy: &str| NetProxy {
+            url: "http://p.test:3128".into(),
+            address: ("p.test".into(), 3128),
+            no_proxy: Some(no_proxy.to_string()),
+        };
+        let ip = |text: &str| Some(text.parse::<std::net::IpAddr>().expect("an address"));
+        let all = NetProxy {
+            no_proxy: None,
+            ..with("")
+        };
+        assert!(all.applies_to("sink", None, 80));
+        assert!(!all.applies_to("localhost", ip("127.0.0.1"), 80));
+        assert!(!all.applies_to("localhost", ip("::1"), 80));
+        let list = with(
+            "localhost,127.0.0.0/8,::1,.svc.cluster.local,api.moyasar.com:8443,10.0.0.0/8 Example.TEST",
+        );
+        assert!(list.applies_to("sink", None, 80));
+        assert!(!list.applies_to("LOCALHOST", None, 80));
+        assert!(!list.applies_to("a.svc.cluster.local", None, 443));
+        assert!(list.applies_to("svc.cluster.local", None, 443));
+        assert!(!list.applies_to("api.moyasar.com", None, 8443));
+        assert!(list.applies_to("api.moyasar.com", ip("93.184.216.34"), 443));
+        assert!(!list.applies_to("www.example.test", None, 443));
+        assert!(list.applies_to("myexample.test", None, 443));
+        assert!(!list.applies_to("internal", ip("10.1.2.3"), 443));
+        assert!(list.applies_to("internal", ip("11.1.2.3"), 443));
+        assert_eq!(
+            no_proxy_entries("a:80, ::1 ,b:x"),
+            vec![("a", Some("80")), ("1", None), ("b", None), ("x", None)]
         );
     }
 

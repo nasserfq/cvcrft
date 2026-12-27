@@ -101,6 +101,10 @@ pub async fn serve(
 ) -> Response {
     match robots.answer(&req) {
         Some(response) => response,
+        // No route has the file: with no Rails, ActionDispatch::Static, else the routing 404.
+        None if super::not_found::no_original() => {
+            super::not_found::serve(super::not_found::pages(), req).await
+        }
         None => original::fallback("robots", "declined", State(original), req).await,
     }
 }

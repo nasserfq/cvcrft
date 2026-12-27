@@ -128,6 +128,11 @@ pub fn init(root: &Path) {
 
 /// Rails' answer to a signed-out visit of a route behind `authenticate_user!`, when Rust reads
 /// the request as Rails would; `None` otherwise (Rails, or the caller, answers).
+/// The site the answers read (keys, views), once the router has loaded it.
+pub fn site() -> Option<&'static Arc<Site>> {
+    SITE.get()?.as_ref()
+}
+
 pub fn answer(req: &Request) -> Option<Response> {
     let site = SITE.get()?.as_ref()?;
     answer_with(site, req)
