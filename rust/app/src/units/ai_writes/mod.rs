@@ -335,6 +335,29 @@ impl AiWrites {
         Some(response)
     }
 
+    /// `RecordNotFound` raised in an action (`set_cv_generation`, a résumé that is not the
+    /// user's): public/404.html, or PublicExceptions' JSON for a JSON request. Only with no Rails
+    /// behind the front door (`SEERA_ORIGINAL=none`); `None` leaves it to Rails.
+    fn record_not_found(&self, visit: &Visit) -> Option<Response> {
+        if !crate::units::not_found::no_original() {
+            return None;
+        }
+        if visit.format == crate::units::html::Format::Json {
+            return Some(crate::units::not_found::json_not_found(
+                false,
+                Some(visit.request_id()),
+                visit.started(),
+            ));
+        }
+        let pages = crate::units::not_found::pages()?;
+        Some(crate::units::html::not_found(
+            pages.page(visit),
+            false,
+            Some(visit.request_id()),
+            visit.started(),
+        ))
+    }
+
     /// `render json: body, status:` (with the ETag of a 200 or 201).
     fn json(&self, visit: Visit, body: &serde_json::Value, status: StatusCode) -> Option<Response> {
         let body = rails_session::as_json_encode(body);
