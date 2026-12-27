@@ -8,12 +8,13 @@
 //!   `template` and `job_title` the link brought.
 //! - `GET /cv_generations/:id` (`#show`): one of the user's generations; another's or none is
 //!   Rails' 404 page (`RecordNotFound`). With no Rails behind the front door, also
-//!   `GET /cv_generations/:id/status` as HTML (`#status`'s `render :show`).
+//!   `GET /cv_generations/:id/status` as HTML (`#status`'s `render :show`) and
+//!   `GET /cv_generations/stats` as HTML (`#stats`, after `ensure_user_has_resume`).
 //! - `GET /cv_generations/:id/edit` and `PATCH`/`PUT /cv_generations/:id`: the routes exist
 //!   (`resources :cv_generations`) but the controller has no `edit` or `update`, so Rails answers
 //!   `ActionNotFound` with its 404 page before any callback (no session is read or written).
 //!
-//! index and new first run `ensure_user_has_resume`: without a saved CV (`resumes.not_drafts`) the
+//! index, new and stats first run `ensure_user_has_resume`: without a saved CV (`resumes.not_drafts`) the
 //! user is sent to `/resumes/new` with the `resume.need_resume_for_job` alert.
 //!
 //! Rails keeps: what `units::app_page` and `html::Visit` leave to it (signed out, a flash unless
@@ -105,6 +106,8 @@ enum Action {
     Index,
     New,
     Show(i64),
+    /// `stats` as HTML (no Rails behind the front door only).
+    Stats,
     /// `edit` or `update`: no such action.
     Missing,
 }
@@ -172,7 +175,7 @@ impl Generations {
             return Some(page.not_found(&visit));
         }
         let viewer = page.viewer(SWITCH, &mut visit, &user).await?;
-        if matches!(action, Action::Index | Action::New) {
+        if matches!(action, Action::Index | Action::New | Action::Stats) {
             let has_resume: bool = sqlx::query_scalar(HAS_RESUME_SQL)
                 .bind(viewer.user.id)
                 .fetch_one(page.db.pool())
@@ -203,6 +206,7 @@ impl Generations {
             Action::Index => self.index(visit, parts).await,
             Action::New => self.new_page(visit, parts),
             Action::Show(id) => self.show(visit, parts, id).await,
+            Action::Stats => self.stats(visit, parts).await,
             Action::Missing => None,
         }
     }
@@ -314,6 +318,89 @@ impl Generations {
         parts.respond(visit, route, title, content, &links, extra)
     }
 
+    /// stats.html.erb with `CvGenerationService#get_cv_generation_stats`.
+    async fn stats(&self, visit: Visit, parts: Parts<'_>) -> Option<Response> {
+        let (total, completed, failed, processing, tokens): (i64, i64, i64, i64, Option<i64>) =
+            sqlx::query_as(
+                "SELECT COUNT(*), \
+                 COUNT(*) FILTER (WHERE status = 'completed'), \
+                 COUNT(*) FILTER (WHERE status = 'failed'), \
+                 COUNT(*) FILTER (WHERE status = 'processing'), \
+                 SUM(tokens_used)::bigint \
+                 FROM cv_generations WHERE user_id = $1 \
+                 AND (cv_generations.ai_model IS DISTINCT FROM 'cv_builder')",
+            )
+            .bind(parts.viewer.user.id)
+            .fetch_one(parts.page.db.pool())
+            .await
+            .map_err(|why| eprintln!("front door: {SWITCH}: counting generations: {why}"))
+            .ok()?;
+        let tokens = tokens.unwrap_or(0);
+        // `(n.to_f / total * 100).round(1)`, or the Integer 0 with none.
+        let share = |n: i64| {
+            if total > 0 {
+                super::ruby_float(round_tenths(n as f64 / total as f64 * 100.0))
+            } else {
+                "0".to_string()
+            }
+        };
+        let average = if total > 0 {
+            tokens.div_euclid(total)
+        } else {
+            0
+        };
+        // `(i * 0.06).round(2)` and `(i * 0.1).round(2)` for the four cards.
+        let delays = [
+            ("0.0", "0.0"),
+            ("0.06", "0.1"),
+            ("0.12", "0.2"),
+            ("0.18", "0.3"),
+        ];
+        let cards = [
+            (
+                "Total Generations",
+                total,
+                if total > 0 { "100" } else { "0" }.to_string(),
+            ),
+            ("Completed", completed, share(completed)),
+            ("Failed", failed, share(failed)),
+            ("Processing", processing, share(processing)),
+        ];
+        let cards: Vec<Value> = cards
+            .into_iter()
+            .zip(delays)
+            .map(|((label, value, bar), (rd, bd))| {
+                minijinja::context! { label, value, bar, rd, bd }
+            })
+            .collect();
+        let content = parts
+            .page
+            .site
+            .views
+            .render(
+                "cv_generations/stats.html",
+                visit.context(minijinja::context! {
+                    cards,
+                    total_tokens => tokens,
+                    total_tokens_delimited => super::with_delimiter(tokens),
+                    average_tokens => average,
+                    average_tokens_delimited => super::with_delimiter(average),
+                    success_rate => share(completed),
+                }),
+            )
+            .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
+            .ok()?;
+        let route = "CvGenerationsController#stats";
+        parts.respond(
+            visit,
+            route,
+            String::new(),
+            content,
+            &[],
+            minijinja::context! {},
+        )
+    }
+
     async fn show(&self, visit: Visit, parts: Parts<'_>, id: i64) -> Option<Response> {
         let row: Option<Row> = sqlx::query_as(SHOW_SQL)
             .bind(parts.viewer.user.id)
@@ -396,6 +483,16 @@ impl Parts<'_> {
     }
 }
 
+/// `Float#round(1)` (float.c's `round_half_up(x, 10) / 10`) for a share between 0 and 100,
+/// where neither `float_round_overflow` nor `float_round_underflow` applies.
+fn round_tenths(x: f64) -> f64 {
+    let mut f = (x * 10.0).round();
+    if x > 0.0 && (f + 0.5) / 10.0 <= x {
+        f += 1.0;
+    }
+    f / 10.0
+}
+
 /// `content_for :body_class, "sr-app-long"` and `:ambient_scrolls, true`.
 pub(super) fn long_page() -> Value {
     minijinja::context! { body_class => "sr-app-long", ambient_scrolls => true }
@@ -412,6 +509,7 @@ fn read(page: &AppPage, req: &Request) -> Option<Read> {
     let (action, harmless): (Action, &[&str]) = match (rest, segments.as_slice()) {
         ("", _) if get => (Action::Index, &["resume_id"]),
         (_, ["new"]) if get => (Action::New, &["template", "job_title", "cv_generation_id"]),
+        (_, ["stats"]) if get && crate::units::not_found::no_original() => (Action::Stats, &[]),
         (_, [id]) if get => (Action::Show(app_page::plain_id(id)?), &[]),
         // `status`'s `format.html { render :show }` (show.html.erb reads no `@resume`), with no
         // Rails behind the front door.
@@ -694,6 +792,24 @@ fn ats_templates(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shares_round_as_ruby() {
+        // `(n.to_f / total * 100).round(1)` in Ruby 3.3.
+        for (n, total, ruby) in [
+            (2, 5, "40.0"),
+            (1, 3, "33.3"),
+            (2, 3, "66.7"),
+            (1, 7, "14.3"),
+            (5, 5, "100.0"),
+            (0, 4, "0.0"),
+            (1, 8, "12.5"),
+            (1, 16, "6.3"),
+        ] {
+            let share = round_tenths(f64::from(n) / f64::from(total) * 100.0);
+            assert_eq!(super::super::ruby_float(share), ruby, "{n}/{total}");
+        }
+    }
 
     /// Each page renders shared/flash_alert first in the page's column, as the Rails views did.
     #[test]

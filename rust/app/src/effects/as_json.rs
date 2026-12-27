@@ -135,7 +135,7 @@ pub fn json_gem_float(f: f64) -> Option<String> {
 
 /// Whether serde writes `f` as the JSON gem does (`0.7`, `1.0`; not `1e-7`, `0.0000001` there).
 pub fn serde_spells_as_json_gem(f: f64) -> bool {
-    json_gem_float(f).is_some_and(|gem| Value::from(f).to_string() == gem)
+    json_gem_float(f).is_some_and(|gem| serde_json::to_string(&f).is_ok_and(|serde| serde == gem))
 }
 
 #[cfg(test)]

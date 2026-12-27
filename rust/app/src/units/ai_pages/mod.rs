@@ -69,6 +69,10 @@ pub const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../../templates/cv_generations/show.html"),
     ),
     (
+        "cv_generations/stats.html",
+        include_str!("../../templates/cv_generations/stats.html"),
+    ),
+    (
         "resumes/index.html",
         include_str!("../../templates/resumes/index.html"),
     ),

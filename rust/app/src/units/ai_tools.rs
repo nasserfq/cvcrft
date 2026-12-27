@@ -133,8 +133,9 @@ fn route(path: &str) -> Option<(Endpoint, bool)> {
             "count" => Some((Endpoint::GenerationCount, false)),
             "stats.json" => Some((Endpoint::GenerationStats, true)),
             "stats" => Some((Endpoint::GenerationStats, false)),
-            _ if super::not_found::no_original() => json_api::record_id(rest)
-                .map(|(id, json)| (Endpoint::GenerationShow(id), json)),
+            _ if super::not_found::no_original() => {
+                json_api::record_id(rest).map(|(id, json)| (Endpoint::GenerationShow(id), json))
+            }
             _ => None,
         },
         Some((id, action)) => {
@@ -338,22 +339,24 @@ impl AiTools {
             Endpoint::TranslationStatus(job_id) => {
                 self.translation_status(user.id, &user.email, job_id).await
             }
-            Endpoint::GenerationStatus(id) | Endpoint::GenerationShow(id) => match match &endpoint {
-                Endpoint::GenerationShow(_) => self.generation_show(user.id, *id).await,
-                _ => self.generation_status(user.id, *id).await,
-            } {
-                // `current_user.cv_generations.find`'s `RecordNotFound`: PublicExceptions' JSON.
-                Ok(None) => {
-                    return Some(super::not_found::exception(
-                        StatusCode::NOT_FOUND,
-                        super::not_found::ExceptionFormat::Json,
-                        visit.head(),
-                        Some(visit.request_id()),
-                        visit.started(),
-                    ));
+            Endpoint::GenerationStatus(id) | Endpoint::GenerationShow(id) => {
+                match match &endpoint {
+                    Endpoint::GenerationShow(_) => self.generation_show(user.id, *id).await,
+                    _ => self.generation_status(user.id, *id).await,
+                } {
+                    // `current_user.cv_generations.find`'s `RecordNotFound`: PublicExceptions' JSON.
+                    Ok(None) => {
+                        return Some(super::not_found::exception(
+                            StatusCode::NOT_FOUND,
+                            super::not_found::ExceptionFormat::Json,
+                            visit.head(),
+                            Some(visit.request_id()),
+                            visit.started(),
+                        ));
+                    }
+                    answer => answer,
                 }
-                answer => answer,
-            },
+            }
             Endpoint::GenerationCount => self.generation_count(user.id).await,
             Endpoint::GenerationStats => self.generation_stats(user.id, visit.locale).await,
             Endpoint::GenerationRecent => {
