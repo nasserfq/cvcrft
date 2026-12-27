@@ -23,6 +23,7 @@
 //! Rust has written, it answers.
 
 pub mod as_json;
+pub mod fpconv;
 pub mod https;
 pub mod pg;
 pub mod posthog;
