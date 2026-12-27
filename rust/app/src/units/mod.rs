@@ -707,20 +707,20 @@ pub fn router_with(on: impl Fn(&str) -> bool) -> Router<Original> {
             Err(why) => eprintln!("front door: {} off: {why}", coach::SWITCH),
         }
     }
-    // Seera Apply's writes: `/my-jobs/setup` is the setup page too, so GET and HEAD go to the page.
-    let mut apply: Option<Arc<ai_writes::apply::ApplyWrites>> = None;
-    if let Some(writes) = ai_writes.clone().filter(|_| apply_writes_on) {
-        match ai_writes::apply::ApplyWrites::load(root, writes, |name| std::env::var(name).ok()) {
-            Ok(loaded) => apply = Some(Arc::new(loaded)),
-            Err(why) => eprintln!("front door: {} off: {why}", ai_writes::apply::SWITCH),
-        }
-    }
     let mut jobs_unit: Option<Arc<my_jobs::MyJobs>> = None;
     if on(my_jobs::SWITCH) {
         let vars: Vec<(String, String)> = std::env::vars().collect();
         match site().and_then(|site| my_jobs::MyJobs::load(root, site, db.clone(), &vars)) {
             Ok(jobs) => jobs_unit = Some(Arc::new(jobs)),
             Err(why) => eprintln!("front door: {} off: {why}", my_jobs::SWITCH),
+        }
+    }
+    // Seera Apply's writes: `/my-jobs/setup` is the setup page too, so GET and HEAD go to the page.
+    let mut apply: Option<Arc<ai_writes::apply::ApplyWrites>> = None;
+    if let Some(writes) = ai_writes.clone().filter(|_| apply_writes_on) {
+        match ai_writes::apply::ApplyWrites::load(root, writes, |name| std::env::var(name).ok()) {
+            Ok(loaded) => apply = Some(Arc::new(loaded.with_setup_page(jobs_unit.clone()))),
+            Err(why) => eprintln!("front door: {} off: {why}", ai_writes::apply::SWITCH),
         }
     }
     if let Some(jobs) = &jobs_unit {

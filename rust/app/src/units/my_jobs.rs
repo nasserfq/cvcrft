@@ -31,6 +31,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
+use axum::http::StatusCode;
 use axum::response::Response;
 use minijinja::Value;
 
@@ -51,6 +52,34 @@ pub const PATHS: [&str; 3] = [
     "/my-jobs/setup",
     "/my-jobs/applications/{id}/{action}",
 ];
+
+/// What the setup form shows (`@profile`, its errors, the consent box), for `MyJobs::setup_refused`.
+pub struct SetupForm {
+    pub nationality: Option<String>,
+    pub visa_status: Option<String>,
+    pub notice_period: Option<String>,
+    pub expected_salary_sar: Option<i32>,
+    pub phone: Option<String>,
+    pub linkedin_url: Option<String>,
+    /// `@profile.consented?`.
+    pub consented: bool,
+    /// `params[:consent] == "1"`.
+    pub consent_param: bool,
+    /// `@consent_missing`.
+    pub consent_missing: bool,
+    /// `errors.attribute_names.uniq`, in the validations' order.
+    pub errors: Vec<&'static str>,
+}
+
+/// `Array#to_sentence` with English's `support.array` (Arabic falls back on it).
+pub fn to_sentence(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
 
 /// `PublicApi.latest_complete`: the newest finished résumé's phone (`read(...)["phone_number"]`).
 const LATEST_COMPLETE_SQL: &str = "SELECT \"phone_number\" FROM \"resumes\" \
@@ -266,23 +295,101 @@ impl MyJobs {
                 (None, None, None, None, phone, None, None, false)
             }
         };
-        let (nationality, visa, notice, salary, phone, linkedin, version, consented_at) = row;
+        let (
+            nationality,
+            visa_status,
+            notice_period,
+            salary,
+            phone,
+            linkedin,
+            version,
+            consented_at,
+        ) = row;
         let consented = consented_at && version.as_deref() == Some(self.consent_version.as_str());
-        let visa_options = self.options(&visit, "visa_statuses", &self.visa_statuses, &visa)?;
-        let notice_options =
-            self.options(&visit, "notice_periods", &self.notice_periods, &notice)?;
+        // `params[:consent] == "1"` checks the box too (a query key only with no Rails).
+        let consent_param = visit.param("consent") == Some(Some("1"));
+        let form = SetupForm {
+            nationality,
+            visa_status,
+            notice_period,
+            expected_salary_sar: salary,
+            phone,
+            linkedin_url: linkedin,
+            consented,
+            consent_param,
+            consent_missing: false,
+            errors: Vec::new(),
+        };
+        self.render_setup(visit, viewer, base_url, fullpath, form, StatusCode::OK)
+    }
+
+    /// `ProfilesController#update`'s `render :edit, status: :unprocessable_content`, with no Rails
+    /// behind the front door (`units::ai_writes::apply` decided it after the rate limit): the
+    /// form again with the submitted answers and their errors, for the session's user.
+    pub async fn setup_refused(
+        &self,
+        mut visit: Visit,
+        base_url: String,
+        form: SetupForm,
+    ) -> Option<Response> {
+        let user = visit.warden_user()?;
+        let viewer = self.page.viewer(SWITCH, &mut visit, &user).await?;
+        visit.print_tokens()?;
+        let fullpath = visit.path.clone();
+        self.render_setup(
+            visit,
+            viewer,
+            base_url,
+            fullpath,
+            form,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+    }
+
+    /// edit.html.erb for `form`, in the app layout: `edit` (200) or `update` again (422).
+    fn render_setup(
+        &self,
+        visit: Visit,
+        viewer: Viewer,
+        base_url: String,
+        fullpath: String,
+        form: SetupForm,
+        status: StatusCode,
+    ) -> Option<Response> {
+        let refused = status != StatusCode::OK;
+        let visa_options = self.options(
+            &visit,
+            "visa_statuses",
+            &self.visa_statuses,
+            &form.visa_status,
+            refused,
+        )?;
+        let notice_options = self.options(
+            &visit,
+            "notice_periods",
+            &self.notice_periods,
+            &form.notice_period,
+            refused,
+        )?;
         let views = &self.page.site.views;
+        let alert = self.setup_alert(&visit, &form)?;
+        let errors: std::collections::BTreeMap<&str, bool> =
+            form.errors.iter().map(|field| (*field, true)).collect();
         let content = views
             .render(
                 "job_applications/profiles/edit.html",
                 visit.context(minijinja::context! {
                     profile => minijinja::context! {
-                        nationality => nationality,
-                        expected_salary_sar => salary,
-                        phone => phone,
-                        linkedin_url => linkedin,
+                        nationality => form.nationality,
+                        expected_salary_sar => form.expected_salary_sar,
+                        phone => form.phone,
+                        linkedin_url => form.linkedin_url,
                     },
-                    consented => consented,
+                    consented => form.consented,
+                    consent_checked => form.consented || form.consent_param,
+                    consent_invalid => form.consent_missing,
+                    errors => errors,
+                    alert => alert,
                     visa_options => Value::from_safe_string(visa_options),
                     notice_options => Value::from_safe_string(notice_options),
                     setup_token => visit.form_token("/my-jobs/setup", "patch"),
@@ -292,14 +399,56 @@ impl MyJobs {
             .ok()?;
         let title = views.text(visit.locale, "seera_apply.setup.title").ok()?;
         let page = Page {
-            route: "JobApplications::ProfilesController#edit",
+            route: if refused {
+                "JobApplications::ProfilesController#update"
+            } else {
+                "JobApplications::ProfilesController#edit"
+            },
             title,
             content,
             base_url,
             fullpath,
             view_links: &[],
         };
-        self.page.respond(visit, viewer, page)
+        self.page
+            .respond_status(visit, viewer, page, minijinja::context! {}, status)
+    }
+
+    /// The setup-errors line: `t("seera_apply.flash.invalid", fields: ...to_sentence)` for the
+    /// fields with errors (`t("seera_apply.setup.#{a}")`) and `consent_required`, joined with " · ".
+    /// `Some(None)` when there is nothing to say.
+    fn setup_alert(&self, visit: &Visit, form: &SetupForm) -> Option<Option<String>> {
+        let views = &self.page.site.views;
+        let mut parts = Vec::new();
+        if !form.errors.is_empty() {
+            let labels = form
+                .errors
+                .iter()
+                .map(|field| {
+                    views
+                        .text(visit.locale, &format!("seera_apply.setup.{field}"))
+                        .ok()
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let fields = to_sentence(&labels);
+            parts.push(
+                views
+                    .text_with(
+                        visit.locale,
+                        "seera_apply.flash.invalid",
+                        &[("fields", fields)],
+                    )
+                    .ok()?,
+            );
+        }
+        if form.consent_missing {
+            parts.push(
+                views
+                    .text(visit.locale, "seera_apply.setup.consent_required")
+                    .ok()?,
+            );
+        }
+        Some((!parts.is_empty()).then(|| parts.join(" · ")))
     }
 
     /// What `f.select field, list.map { |s| [t(".#{s}"), s] }, { prompt: t('.choose') }` prints:
@@ -311,6 +460,7 @@ impl MyJobs {
         scope: &str,
         list: &[String],
         value: &Option<String>,
+        refused: bool,
     ) -> Option<String> {
         let views = &self.page.site.views;
         let text = |key: &str| views.text(visit.locale, key).ok().map(|t| html_escape(&t));
@@ -320,7 +470,9 @@ impl MyJobs {
                 "<option value=\"\">{}</option>",
                 text("seera_apply.setup.choose")?
             )),
-            Some(value) if !list.iter().any(|item| item == value) => return None,
+            // `update` again with a value outside the list (the model refused it): no prompt,
+            // nothing selected.
+            Some(value) if !list.iter().any(|item| item == value) && !refused => return None,
             Some(_) => {}
         }
         for item in list {
@@ -354,8 +506,15 @@ pub async fn serve(jobs: Arc<MyJobs>, State(original): State<Original>, req: Req
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
     // A flash (the writes' `redirect_to my_jobs_root_path, notice:`) only with no Rails behind the
     // front door: the dashboard prints it, setup leaves it in the session.
-    // `params[:tab]` (the dashboard's tracker) is read through `Visit::param`; setup reads none.
-    let read = Visit::read_signed_in_flashed(&req, jobs.page.site.keys(), &["tab"]);
+    // `params[:tab]` (the dashboard's tracker) and `params[:consent]` (setup's box) are read
+    // through `Visit::param`.
+    // With no Rails, any plain key (setup reads `consent`).
+    let harmless: &[&str] = if super::not_found::no_original() {
+        &["tab", html::ANY_QUERY_KEY]
+    } else {
+        &["tab"]
+    };
+    let read = Visit::read_signed_in_flashed(&req, jobs.page.site.keys(), harmless);
     let base_url = html::base_url(req.headers());
     if let (Some((visit, user, flash)), Some(base_url)) = (read, base_url) {
         let fullpath = app_page::original_fullpath(req.uri());
