@@ -3,14 +3,14 @@
 White, Seera green, Seera gold accents and near-black ink, in a light and a dark theme. Green leads; gold is
 the accent (see Gold below). Warnings are orange (`--sr-warn`), never gold. Source of the look and motion: the
 "aqrgo" redesign (`plans/2026-12-06-aqrgo-redesign.md`) plus the approved gold accents. Everything lives in `frontend/assets/stylesheets/application.tailwind.css`
-(variables, tokens, components) and `app/views/shared/_site_scripts.html.erb` (behaviour, `window.Seera`).
+(variables, tokens, components) and `rust/app/src/templates/shared/_site_scripts.html` (behaviour, `window.Seera`).
 
 Read this before building or restyling a screen. Reuse these variables and classes; do not add new colours,
 hard-coded gold, `dark:` utilities or one-off motion.
 
 ## Theme
 
-- `app/views/shared/_theme_boot.html.erb` is the first child of every `<head>` (the layout and every
+- `rust/app/src/templates/shared/_theme_boot.html` is the first child of every `<head>` (the layout and every
   standalone page). It reads `localStorage["seera-theme"]` (`"light"`/`"dark"`), falls back to the OS
   preference, sets `html[data-theme]`, toggles `html.dark` and adds `html.sr-js`. No server values, so
   edge-cached pages are safe. No JS = light theme.
@@ -18,7 +18,7 @@ hard-coded gold, `dark:` utilities or one-off motion.
   partial owns both theme-color metas.
 - The header's sun/moon button (`[data-sr-theme-toggle]`) calls `Seera.setTheme(t)`, which saves the choice.
 - `public/*.html` error pages cannot render partials, so each one inlines a copy of the boot script and a
-  minimal palette (`test/lib/public_error_pages_test.rb`).
+  minimal palette (`rust/app/src/design_tests.rs`).
 
 ## Variables
 
@@ -111,8 +111,8 @@ and in `public/*.html`.
 
 Also: no new `dark:` utilities (use the variables); every new string in Arabic and English; animate only
 numbers that already exist; at most ~6 `.sr-box` per viewport.
-`test/lib/brand_colours_test.rb` fails on hard-coded gold outside the `--sr-gold*` tokens and `public/*.html`,
-on any retired gold or old dark-only colour, and on a forced dark theme, outside emails and PDF/ATS templates.
+`rust/app/src/design_tests.rs` fails on hard-coded gold outside the `--sr-gold*` tokens and `public/*.html`,
+on any retired gold or old dark-only colour, and on a forced dark theme, outside the emails.
 
 ## Components
 

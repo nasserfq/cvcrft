@@ -1,5 +1,7 @@
 mod allow_browser;
 mod cv_pdf;
+#[cfg(test)]
+mod design_tests;
 mod effects;
 // `seera fixtures reset|dump NAME`: the recording's state scripts (rust/fixtures/db-reset.sh).
 mod fixtures;
