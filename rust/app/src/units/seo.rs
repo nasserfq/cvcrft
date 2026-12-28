@@ -18,7 +18,7 @@
 //! segment (a `.`, which Rails reads as a format, a `%`, upper case, Arabic) goes to Rails, as does
 //! whatever `units::html::Visit` leaves to it and any page that fails to render.
 //!
-//! With no Rails behind the front door (`SEERA_ORIGINAL=none`) those go to `html::public::Door`
+//! With no Rails behind the front door those go to `html::public::Door`
 //! instead, and the unit reads the path as Rails' router does: `slug.ext` is the slug and
 //! `params[:format]`, the slug is unescaped, any other method or shape is a routing 404, and
 //! `?job_slug=` names the job on `/cv-templates/:slug` (`params[:job_slug] || params[:slug]`).
@@ -40,7 +40,7 @@ use super::html::views::ruby_strip;
 use super::html::{Site, Visit, Why};
 use crate::original::{self, Original};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_SEO=original` leaves the SEO pages to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_SEO";
 
 /// The routes, as Axum writes them. `answer` reads the path itself.
@@ -62,7 +62,7 @@ pub struct Seo {
     job_titles: Vec<Json>,
     /// public/404.html, as PublicExceptions sends it.
     not_found: super::html::NotFoundPages,
-    /// What answers the visits Rails would take, when there is no Rails (`SEERA_ORIGINAL=none`).
+    /// What answers the visits Rails would take, when there is no Rails.
     door: Option<Arc<Door>>,
 }
 
@@ -754,12 +754,7 @@ mod tests {
                 .expect("seo")
                 .with_door(Some(door)),
         );
-        serve(
-            seo,
-            State(Original::none()),
-            request(method, target, headers),
-        )
-        .await
+        serve(seo, State(Original), request(method, target, headers)).await
     }
 
     async fn text(response: Response) -> String {

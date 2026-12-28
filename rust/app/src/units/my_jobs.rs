@@ -2,7 +2,7 @@
 //! its first two states and `GET /my-jobs/setup` (`ProfilesController#edit`), for a signed-in
 //! user, in the app layout (`units::app_page`).
 //!
-//! A session holding a flash stays with Rails; with no Rails (`SEERA_ORIGINAL=none`) Rust serves
+//! A session holding a flash stays with Rails; with no Rails Rust serves
 //! it too (`Visit::read_signed_in_flashed`): the dashboard prints and sweeps it, setup (whose view
 //! never reads `flash`) leaves it in the session.
 //!
@@ -42,7 +42,7 @@ use super::html::{self, Site, Visit};
 use crate::original::{self, Original};
 use crate::rails_session::{PgUsers, WardenUser};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_MY_JOBS=original` leaves Seera Apply's pages to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_MY_JOBS";
 
 /// `my_jobs_root_path`, `my_jobs_setup_path` and the applications' members (`cv` and `proof` are
@@ -221,12 +221,9 @@ impl MyJobs {
             .map_err(|why| eprintln!("front door: {SWITCH}: the preference: {why}"))
             .ok()?;
         let (titles, cities) = preference.unwrap_or_default();
-        // `ready?`: the tracker and the matches, with no Rails behind the front door.
+        // `ready?`: the tracker and the matches.
         let ready = !no_cv && !titles.is_empty() && !cities.is_empty();
         let tracker = if ready {
-            if !super::not_found::no_original() {
-                return None;
-            }
             apply_dashboard::context(
                 self.page.db.pool(),
                 &self.ready,
@@ -498,22 +495,17 @@ pub async fn serve(jobs: Arc<MyJobs>, State(original): State<Original>, req: Req
     let read_only =
         req.method() == axum::http::Method::GET || req.method() == axum::http::Method::HEAD;
     if path.starts_with("/my-jobs/applications/") && document_route(path).is_none() {
-        if read_only && super::not_found::no_original() {
+        if read_only {
             return super::not_found::serve(jobs.not_found.clone(), req).await;
         }
         return original::fallback("my_jobs", "other-route", State(original), req).await;
     }
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    // A flash (the writes' `redirect_to my_jobs_root_path, notice:`) only with no Rails behind the
-    // front door: the dashboard prints it, setup leaves it in the session.
+    // A flash (the writes' `redirect_to my_jobs_root_path, notice:`): the dashboard prints it,
+    // setup leaves it in the session.
     // `params[:tab]` (the dashboard's tracker) and `params[:consent]` (setup's box) are read
-    // through `Visit::param`.
-    // With no Rails, any plain key (setup reads `consent`).
-    let harmless: &[&str] = if super::not_found::no_original() {
-        &["tab", html::ANY_QUERY_KEY]
-    } else {
-        &["tab"]
-    };
+    // through `Visit::param`, and any other plain key is taken (setup reads `consent`).
+    let harmless: &[&str] = &["tab", html::ANY_QUERY_KEY];
     let read = Visit::read_signed_in_flashed(&req, jobs.page.site.keys(), harmless);
     let base_url = html::base_url(req.headers());
     if let (Some((visit, user, flash)), Some(base_url)) = (read, base_url) {

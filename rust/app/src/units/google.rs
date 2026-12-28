@@ -45,7 +45,7 @@ use crate::effects::pg::Databases;
 use crate::effects::sentry::RequestTrace;
 use crate::original::{self, Original};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN=original` leaves both paths to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN";
 
 pub const REQUEST_PATH: &str = "/users/auth/google_oauth2";

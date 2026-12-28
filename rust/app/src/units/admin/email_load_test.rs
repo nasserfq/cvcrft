@@ -9,7 +9,7 @@
 //! visitor's session, the HTML of `monitor` (a 500: its view calls a route helper that does not
 //! exist) and of `results` (no view: 406), a query Rails reads (`locale`), a 401 that would write a
 //! cookie, and any Redis or database error (Rails' rescue). With no Rails behind the front door
-//! (`SEERA_ORIGINAL=none`) Rust also answers a signed-in visitor's index, those two HTML errors and
+//! Rust also answers a signed-in visitor's index, those two HTML errors and
 //! a form's 401 after a token that passes.
 
 use std::collections::HashMap;
@@ -83,14 +83,13 @@ pub async fn serve(
 ) -> Response {
     let read = req.method() == Method::GET || req.method() == Method::HEAD;
     let started = Instant::now();
-    let no_original = crate::units::not_found::no_original();
     let ready = match (action, read, req.method() == Method::POST) {
         ("", true, _) => Visit::read_flashed(&req, admin.site.keys(), &[])
             .map(|(visit, flash)| (visit, flash, None))
             .or_else(|| {
-                // With no Rails, a signed-in visitor too: `switch_locale` reads the user.
-                let (mut visit, user, flash) = no_original
-                    .then(|| Visit::read_signed_in_flashed(&req, admin.site.keys(), &[]))??;
+                // A signed-in visitor too: `switch_locale` reads the user.
+                let (mut visit, user, flash) =
+                    Visit::read_signed_in_flashed(&req, admin.site.keys(), &[])?;
                 visit.sweep_flash();
                 Some((visit, flash, Some(user)))
             })
@@ -110,7 +109,7 @@ pub async fn serve(
                     Some(Ok(())) => Some(Ready::Monitor(visit)),
                     None => None,
                 },
-                None if no_original && action == "monitor" => html_format_error(
+                None if action == "monitor" => html_format_error(
                     &admin,
                     &req,
                     &[],
@@ -132,7 +131,7 @@ pub async fn serve(
                 Some(Ok(())) => results(&admin, visit),
                 None => None,
             },
-            None if no_original && action == "results" => html_format_error(
+            None if action == "results" => html_format_error(
                 &admin,
                 &req,
                 &["job_id"],
@@ -418,9 +417,9 @@ async fn write(
     let started = Instant::now();
     let auth = admin.check_auth(&req, started);
     let granted = matches!(auth, Some(Ok(())));
-    // With no Rails, Rust also sends the 401 after a token that passes, which writes the session
-    // back (`write::denied_with_session`).
-    let denied = matches!(auth, Some(Err(_))) && crate::units::not_found::no_original();
+    // Rust also sends the 401 after a token that passes, which writes the session back
+    // (`write::denied_with_session`).
+    let denied = matches!(auth, Some(Err(_)));
     let trace = admin
         .email_load_test
         .as_ref()

@@ -41,13 +41,13 @@ use serde_json::{Map, Value as Json, json};
 
 use super::html::{self, Format, Site, Visit};
 use super::json_api;
-use super::not_found::{self, no_original};
+use super::not_found;
 use super::writes::{self, Csrf, Write};
 use crate::effects::pg::{Databases, timestamp};
 use crate::original::{self, Original};
 use crate::rails_session::{self, PgUsers};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_LINKEDIN_WRITES=original` leaves these writes to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_LINKEDIN_WRITES";
 
 /// `update` and `destroy`; `save-to-cv` shares `/linkedin-import/{id}/{action}` with
@@ -165,21 +165,17 @@ impl LinkedinWrites {
                 StatusCode::UNPROCESSABLE_ENTITY,
             );
         }
-        let lenient = no_original();
         // `require`: present (a non-empty hash here; anything else raises in Rails).
         let given = match params.get("parsed_data") {
             Some(Json::Object(given)) if !given.is_empty() => given,
             // `ParameterMissing`: absent, nil, or blank.
-            value if lenient && value.is_none_or(json_blank) => {
+            value if value.is_none_or(json_blank) => {
                 return self.bad_request(visit);
             }
             _ => return None,
         };
         let invalid = writes::blank(import.original_filename.as_deref());
-        if invalid && !lenient {
-            return None;
-        }
-        let permitted = permit(given, &PARSED_DATA, lenient)?;
+        let permitted = permit(given, &PARSED_DATA)?;
         if invalid {
             // The validation, before anything is written.
             return self.json(
@@ -197,7 +193,7 @@ impl LinkedinWrites {
         };
         let permitted = Json::Object(permitted);
         // A float the request sends would be written as Ruby prints it.
-        if has_float(&permitted) || (has_float(&stored) && !lenient) {
+        if has_float(&permitted) {
             return None;
         }
         if !ruby_eq(&stored, &permitted)? {
@@ -401,20 +397,11 @@ const PARSED_DATA: [(&str, Filter); 11] = [
 ];
 
 /// `parsed_data_params`' filters as Rust reads them with Rails behind the door.
-#[cfg(test)]
-fn permit_parsed_data(given: &Map<String, Json>) -> Option<Map<String, Json>> {
-    permit(given, &PARSED_DATA, false)
-}
-
 /// `permit` (actionpack 8.1, `explicit_arrays: false`) for JSON parameters. `None` where Rust
-/// would not filter as Rails does: a multiparameter key (`name(1i)`), or, unless `hashes`, a hash
-/// where a list of hashes is declared (with `hashes`, as Rails filters it: its `fields_for` style
-/// entries, or the hash itself).
-fn permit(
-    given: &Map<String, Json>,
-    filters: &[(&str, Filter)],
-    hashes: bool,
-) -> Option<Map<String, Json>> {
+/// would not filter as Rails does: a multiparameter key (`name(1i)`). A hash where a list of
+/// hashes is declared is filtered as Rails filters it: its `fields_for` style entries, or the
+/// hash itself.
+fn permit(given: &Map<String, Json>, filters: &[(&str, Filter)]) -> Option<Map<String, Json>> {
     if given.keys().any(|key| multiparameter(key)) {
         return None;
     }
@@ -446,12 +433,12 @@ fn permit(
                     let mut kept = Vec::new();
                     for item in items {
                         if let Json::Object(fields) = item {
-                            kept.push(Json::Object(permit(fields, inner, hashes)?));
+                            kept.push(Json::Object(permit(fields, inner)?));
                         }
                     }
                     out.insert((*name).into(), Json::Array(kept));
                 }
-                Json::Object(fields) if hashes => {
+                Json::Object(fields) => {
                     let nested = |(key, value): (&String, &Json)| {
                         numeric_key(key) && matches!(value, Json::Object(_))
                     };
@@ -462,20 +449,16 @@ fn permit(
                             if let Json::Object(item) = value
                                 && numeric_key(key)
                             {
-                                kept.insert(
-                                    key.clone(),
-                                    Json::Object(permit(item, inner, hashes)?),
-                                );
+                                kept.insert(key.clone(), Json::Object(permit(item, inner)?));
                             }
                         }
                         kept
                     } else {
                         // `permit_hash`: the hash itself.
-                        permit(fields, inner, hashes)?
+                        permit(fields, inner)?
                     };
                     out.insert((*name).into(), Json::Object(kept));
                 }
-                Json::Object(_) => return None,
                 // A scalar is not `non_scalar?`: dropped.
                 _ => {}
             },
@@ -619,7 +602,7 @@ mod tests {
             "languages": []
         }));
         assert_eq!(
-            Json::Object(permit_parsed_data(&given).expect("permitted")),
+            Json::Object(permit(&given, &PARSED_DATA).expect("permitted")),
             json!({
                 "complete_name": "Sara",
                 "email": null,
@@ -630,10 +613,20 @@ mod tests {
                 "languages": []
             })
         );
-        assert!(permit_parsed_data(&object(json!({ "educations": { "0": {} } }))).is_none());
-        assert!(permit_parsed_data(&object(json!({ "city(1i)": "x" }))).is_none());
+        assert_eq!(
+            Json::Object(
+                permit(&object(json!({ "educations": { "0": {} } })), &PARSED_DATA)
+                    .expect("permitted")
+            ),
+            json!({ "educations": { "0": {} } })
+        );
+        assert!(permit(&object(json!({ "city(1i)": "x" })), &PARSED_DATA).is_none());
         assert!(
-            permit_parsed_data(&object(json!({ "skills": [{ "category(2)": "x" }] }))).is_none()
+            permit(
+                &object(json!({ "skills": [{ "category(2)": "x" }] })),
+                &PARSED_DATA
+            )
+            .is_none()
         );
     }
 
@@ -665,15 +658,15 @@ mod tests {
     }
 
     #[test]
-    fn permits_hashes_where_lists_are_declared_without_rails() {
+    fn permits_hashes_where_lists_are_declared() {
         let nested = object(json!({ "educations": { "0": { "degree": "MSc", "x": 1 }, "a": 2 } }));
         assert_eq!(
-            Json::Object(permit(&nested, &PARSED_DATA, true).expect("permitted")),
+            Json::Object(permit(&nested, &PARSED_DATA).expect("permitted")),
             json!({ "educations": { "0": { "degree": "MSc" } } })
         );
         let single = object(json!({ "educations": { "degree": "MSc", "x": 1 } }));
         assert_eq!(
-            Json::Object(permit(&single, &PARSED_DATA, true).expect("permitted")),
+            Json::Object(permit(&single, &PARSED_DATA).expect("permitted")),
             json!({ "educations": { "degree": "MSc" } })
         );
         assert!(json_blank(&json!(" ")) && json_blank(&json!({})) && json_blank(&json!([])));

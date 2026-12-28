@@ -41,7 +41,7 @@ use super::writes::{self, Csrf, Stamp, Write, blank};
 use crate::original::{self, Original};
 use crate::rails_session::PgUsers;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_ITEMS=original` leaves the item forms to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_ITEMS";
 
 pub const PATHS: [&str; 3] = [

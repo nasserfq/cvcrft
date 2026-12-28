@@ -7,7 +7,7 @@
 //! `Visit::sign_in`), plus:
 //! - a `step` query key, which the redirect from `new` adds and nothing on the server reads;
 //! - only a user Coach and JobApplications are off for (`*_ENABLED`, `*_TESTERS`, read at start):
-//!   the header's coach and jobs links stay with Rails; with no Rails (`SEERA_ORIGINAL=none`) Rust
+//!   the header's coach and jobs links stay with Rails; with no Rails Rust
 //!   prints them, as shared/_site_header does. Billing may be on: the header's credit chip
 //!   (`header_credit_balance`, `billing::Ledger::header_balance`, which may grant the signup bonus
 //!   once the résumé is found) and the form's `data-billing-enabled`;
@@ -36,14 +36,11 @@ use super::resumes::{self, Kind};
 use crate::original::{self, Original};
 use crate::rails_session::{self, PgUsers, WardenUser};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_EDIT=original` leaves the edit page to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_EDIT";
 
 /// `edit_resume_path`, as `config/routes.rb`'s `resources :resumes` names it.
 pub const PATH: &str = "/resumes/{id}/edit";
-
-/// Query keys the edit page carries that its action and view read nowhere.
-const HARMLESS_QUERY: [&str; 1] = ["step"];
 
 /// `@resume.to_json(only: [...])`: these columns, in this order (`only` comes first in
 /// `serializable_hash`), then `updated_at` for `window.resumeData.updated_at`.
@@ -143,14 +140,12 @@ impl Flag {
         test_user || testers.contains(&email)
     }
 
-    /// `enabled_for?(user)`: `None` (Rails answers) where `off_for` is unsure and Rails is behind
-    /// the front door; with no Rails (`SEERA_ORIGINAL=none`), `on_for`.
+    /// `enabled_for?(user)`: `off_for`, or `on_for` where `off_for` is unsure.
     pub fn on(&self, email: &str) -> Option<bool> {
-        match self.off_for(email) {
-            Some(off) => Some(!off),
-            None if super::not_found::no_original() => Some(self.on_for(email)),
-            None => None,
-        }
+        Some(match self.off_for(email) {
+            Some(off) => !off,
+            None => self.on_for(email),
+        })
     }
 }
 
@@ -328,15 +323,11 @@ impl ResumeEdit {
         ))
     }
 
-    /// Coach, Seera Apply and Billing for this email, `None` when Rails should answer: Coach or
-    /// Seera Apply on (the header's links; with no Rails, Rust prints them), a flag Rust cannot
-    /// read, or billing on without the ledger.
+    /// Coach, Seera Apply and Billing for this email (the header's links and credit chip), `None`
+    /// for billing on without the ledger.
     pub(super) fn flags_for(&self, email: &str) -> Option<[bool; 3]> {
         let [coach, seera_apply, billing] = &self.flags;
         let flags = [coach.on(email)?, seera_apply.on(email)?, billing.on(email)?];
-        if (flags[0] || flags[1]) && !super::not_found::no_original() {
-            return None;
-        }
         if flags[2] && self.ledger.is_none() {
             return None;
         }
@@ -448,18 +439,12 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
-    let no_original = super::not_found::no_original();
-    // With no Rails behind the front door any plain query key is read as Rails reads it (edit
-    // reads `step` only, in the page's script).
-    let harmless: &[&str] = if no_original {
-        &["step", html::ANY_QUERY_KEY]
-    } else {
-        &HARMLESS_QUERY
-    };
-    // A JSON request with no Rails: `render :new` finds no JSON template, after `set_resume`.
-    if no_original
-        && let Some((visit, user, _)) =
-            Visit::read_signed_in_json_flashed_with(&req, edit.site.keys(), false, harmless)
+    // Any plain query key is read as Rails reads it (edit reads `step` only, in the page's
+    // script).
+    let harmless: &[&str] = &["step", html::ANY_QUERY_KEY];
+    // A JSON request: `render :new` finds no JSON template, after `set_resume`.
+    if let Some((visit, user, _)) =
+        Visit::read_signed_in_json_flashed_with(&req, edit.site.keys(), false, harmless)
         && visit.format == html::Format::Json
         && let Some(response) = edit.answer_json(visit, user).await
     {
@@ -547,9 +532,10 @@ mod tests {
     #[test]
     fn routes_plain_ids_only() {
         assert_eq!(route("/resumes/12/edit"), Some(12));
+        // `find` casts the id as `to_i` does.
+        assert_eq!(route("/resumes/12abc/edit"), Some(12));
+        assert_eq!(route("/resumes/012/edit"), Some(12));
         for path in [
-            "/resumes/12abc/edit",
-            "/resumes/012/edit",
             "/resumes//edit",
             "/resumes/12/edit.json",
             "/resumes/12/experiences",

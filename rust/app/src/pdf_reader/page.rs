@@ -203,14 +203,6 @@ struct Run {
     text: Vec<char>,
 }
 
-fn same(a: Num, b: Num) -> bool {
-    match (a, b) {
-        (Int(x), Int(y)) => x == y,
-        (Float(x), Float(y)) => x.to_bits() == y.to_bits(),
-        _ => false,
-    }
-}
-
 impl Run {
     fn endx(&self) -> R<Num> {
         self.x.add(self.width)
@@ -218,15 +210,6 @@ impl Run {
 
     fn endy(&self) -> R<Num> {
         self.y.add(self.font_size)
-    }
-
-    /// Two runs nothing downstream can tell apart.
-    fn identical(&self, o: &Run) -> bool {
-        same(self.x, o.x)
-            && same(self.y, o.y)
-            && same(self.width, o.width)
-            && same(self.font_size, o.font_size)
-            && self.text == o.text
     }
 
     /// `<=>`: top to bottom, then left to right.
@@ -304,16 +287,7 @@ fn sort_runs(runs: &mut [Run]) -> R<()> {
     if let Some(e) = failed {
         return Err(e);
     }
-    // Ruby's `sort` is glibc's `qsort_r`, a merge sort: stable, as `sort_by`. Rust relies on that
-    // only with no Rails behind the front door; with Rails, such runs are left to it.
-    if crate::units::not_found::no_original() {
-        return Ok(());
-    }
-    for pair in runs.windows(2) {
-        if pair[0].cmp(&pair[1])? == Ordering::Equal && !pair[0].identical(&pair[1]) {
-            return Err(Unsupported("two runs Ruby's sort orders unknowably"));
-        }
-    }
+    // Ruby's `sort` is glibc's `qsort_r`, a merge sort: stable, as `sort_by`, and so is this.
     Ok(())
 }
 
@@ -341,39 +315,7 @@ fn exclude_redundant_runs(runs: Vec<Run>) -> R<Vec<Run>> {
     if let Some(e) = failed {
         return Err(e);
     }
-    // Equal positions: two starts of the same text, one of which would drop the other, must
-    // be the same run whichever Ruby takes first. With no Rails, Rust takes them in the order
-    // Ruby's stable `sort!` leaves them (`sort_runs`).
-    let mut group_start = if crate::units::not_found::no_original() {
-        events.len()
-    } else {
-        0
-    };
-    while group_start < events.len() {
-        let mut end = group_start + 1;
-        while end < events.len() && events[end].0.eq(events[group_start].0)? {
-            end += 1;
-        }
-        let starts: Vec<usize> = events[group_start..end]
-            .iter()
-            .filter(|e| e.2)
-            .map(|e| e.1)
-            .collect();
-        for (n, &i) in starts.iter().enumerate() {
-            for &j in &starts[n + 1..] {
-                let (a, b) = (&runs[i], &runs[j]);
-                if a.text == b.text
-                    && (a.overlaps_half(b)? || b.overlaps_half(a)?)
-                    && !a.identical(b)
-                {
-                    return Err(Unsupported(
-                        "overlapping runs Ruby's sort orders unknowably",
-                    ));
-                }
-            }
-        }
-        group_start = end;
-    }
+    // Equal positions are taken in the order Ruby's stable `sort!` leaves them (`sort_runs`).
     let mut open: Vec<usize> = Vec::new();
     let mut excluded = vec![false; runs.len()];
     for (x, i, start) in events {
@@ -1349,7 +1291,10 @@ mod tests {
     fn drops_a_run_drawn_twice() {
         let runs = vec![run(10.0, 700.0, 5.0, "a"), run(10.5, 700.0, 5.0, "a")];
         assert_eq!(exclude_redundant_runs(runs).unwrap().len(), 1);
+        // Two starts at one x: the first, in the order they came, drops the second.
         let runs = vec![run(10.0, 700.0, 5.0, "a"), run(10.0, 700.5, 5.0, "a")];
-        assert!(exclude_redundant_runs(runs).is_err());
+        let kept = exclude_redundant_runs(runs).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].y.eq(Float(700.0)).unwrap());
     }
 }

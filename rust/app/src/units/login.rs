@@ -9,7 +9,7 @@
 //! that fails to render. Rust writes nothing but the cookies: the code itself is sent and checked
 //! by Rails (`send_otp`, `verify_otp`).
 //!
-//! With no Rails (`SEERA_ORIGINAL=none`), every `GET`/`HEAD /login` is answered as Rails answers
+//! With no Rails, every `GET`/`HEAD /login` is answered as Rails answers
 //! it (`html::public::Door`): a query Rack cannot parse gets the 400 page, a refused browser the
 //! 406 page, other query keys and headers are read as Rails reads them; the session's user, else
 //! a remember-me cookie, is found as Warden finds it, and a signed-in visitor gets
@@ -31,7 +31,7 @@ use super::html::{self, Flash, Site, Visit, Why};
 use super::otp::verify::safe_return_to;
 use crate::original::{self, Original};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_LOGIN=original` leaves `/login` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_LOGIN";
 
 pub const PATH: &str = "/login";
@@ -540,13 +540,11 @@ mod tests {
         let signed_in = session_cookie(
             json!({"session_id": "a", "warden.user.user.key": [[1], "$2a$04$abcdefghijklmnopqrstuv"]}),
         );
-        let other_flash =
-            session_cookie(json!({"flash": {"discard": [], "flashes": {"timedout": true}}}));
         let numbered_flash =
             session_cookie(json!({"flash": {"discard": [], "flashes": {"notice": 1}}}));
         assert!(rails(Method::POST, "/login", None));
         assert!(rails(Method::GET, "/login", Some(&signed_in)));
-        assert!(rails(Method::GET, "/login", Some(&other_flash)));
+
         assert!(rails(Method::GET, "/login", Some(&numbered_flash)));
         assert!(rails(Method::GET, "/login?page=2", None));
         assert!(rails(Method::GET, "/login?email[]=a", None));
@@ -576,7 +574,7 @@ mod tests {
         let unit = login(&[]);
         let door = Arc::new(Door::for_tests(unit.site.clone()));
         let unit = Arc::new(unit.with_door(Some(door)));
-        let send = |req: Request| serve(unit.clone(), State(Original::none()), req);
+        let send = |req: Request| serve(unit.clone(), State(Original), req);
         let text = |response: Response| async move {
             let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
                 .await

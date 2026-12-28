@@ -9,7 +9,7 @@
 //!   (`entrypoints/cv_analysis_results.jsx`); otherwise the processing page, which polls the
 //!   status (`units::ai_tools`).
 //!
-//! A session holding a flash stays with Rails; with no Rails (`SEERA_ORIGINAL=none`) Rust serves
+//! A session holding a flash stays with Rails; with no Rails Rust serves
 //! it too (`Visit::read_signed_in_flashed`) and leaves the flash in the session, as these actions
 //! never read it.
 //!
@@ -34,9 +34,9 @@ use super::super::html::assets::ViteTag;
 use super::super::html::{self, Visit};
 use super::super::resumes::{self, Kind};
 use crate::effects::posthog::{Analytics, RequestFacts};
-use crate::rails_session::{self, WardenUser, request_cookie};
+use crate::rails_session::{self, WardenUser};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_CV_ANALYSIS_PAGES=original` leaves both pages to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CV_ANALYSIS_PAGES";
 
 const ANALYSIS_SQL: &str = "SELECT \"status\", \"language\", \"original_filename\", \
@@ -244,11 +244,6 @@ fn read(page: &AppPage, req: &Request) -> Option<Read> {
     if req.method() != Method::GET && req.method() != Method::HEAD {
         return None;
     }
-    let consent =
-        request_cookie(req.headers(), "analytics_consent").is_some_and(|v| v == "granted");
-    if consent && !super::super::not_found::no_original() {
-        return None;
-    }
     let path = req.uri().path();
     let id = match path.strip_prefix("/cv-analysis") {
         Some("") => None,
@@ -288,10 +283,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_show_ids_as_rails_casts_them_with_no_rails() {
+    fn reads_show_ids_as_rails_casts_them() {
         assert_eq!(show_id("3000080001"), Some(3_000_080_001));
-        assert_eq!(show_id("3000080001abc"), None);
-        crate::units::not_found::without_original_on_this_thread();
         assert_eq!(show_id("3000080001abc"), Some(3_000_080_001));
         assert_eq!(show_id("abc"), Some(0));
         for left in ["12/status", "12.json", "-1", "", "99999999999999999999"] {

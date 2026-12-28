@@ -40,7 +40,7 @@ use crate::rails_session::ArEncryption;
 use crate::units::html::Visit;
 use crate::units::json_api;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_PROFILE_EXPORT=original` leaves `/profile/export` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_PROFILE_EXPORT";
 
 pub const PATH: &str = "/profile/export";

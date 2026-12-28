@@ -20,19 +20,9 @@ fn drawable_char(ch: char) -> bool {
         || CP1252_EXTRA.contains(ch)
 }
 
-/// `PdfText.sanitize(value)` for text it keeps: tabs become spaces. `Err` for anything else,
-/// unless no Rails is behind the front door (`no_original`): then the text `sanitize` makes, if
-/// Rust draws it.
+/// `PdfText.sanitize(value)`, if Rust draws the text it makes; `Err` for anything else.
 pub fn drawable(text: &str) -> Result<String> {
-    drawable_with(text, crate::units::not_found::no_original())
-}
-
-fn drawable_with(text: &str, sanitized: bool) -> Result<String> {
-    let text = if sanitized {
-        sanitize(text)
-    } else {
-        text.replace('\t', " ")
-    };
+    let text = sanitize(text);
     match text.chars().find(|ch| !drawable_char(*ch)) {
         None => Ok(text),
         Some(ch) => Err(Unsupported(format!("U+{:04X} in the text", u32::from(ch)))),
@@ -256,10 +246,11 @@ mod tests {
     #[test]
     fn draws_windows_1252_only() {
         assert_eq!(drawable("a\tb • é €").unwrap(), "a b • é €");
-        assert!(drawable("مرحبا").is_err());
+        assert_eq!(drawable("مرحبا Sara").unwrap(), " Sara");
         assert!(drawable("soft\u{ad}hyphen").is_err());
+        assert_eq!(drawable("مرحبا").unwrap(), "");
         assert!(drawable("cr\r\n").is_err());
-        assert!(drawable("Ł").is_err());
+        assert_eq!(drawable("Ł").unwrap(), "L");
     }
 
     #[test]
@@ -271,8 +262,6 @@ mod tests {
         );
         assert_eq!(sanitize("a\u{2003}b\u{2029}c ″"), "a b\nc \"");
         assert_eq!(sanitize("plain\ttext é"), "plain text é");
-        assert_eq!(drawable_with("مرحبا Sara", true).unwrap(), " Sara");
-        assert!(drawable_with("soft\u{ad}hyphen", true).is_err());
     }
 
     #[test]

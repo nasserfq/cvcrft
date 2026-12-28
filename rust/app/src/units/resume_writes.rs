@@ -20,7 +20,7 @@ use super::writes::Write;
 use super::{not_found, resume_show};
 use crate::rails_session::PgUsers;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_WRITES=original` leaves the résumé's writes to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_WRITES";
 
 /// The sections, AI translations and generated CVs `has_many ..., dependent: :destroy` deletes

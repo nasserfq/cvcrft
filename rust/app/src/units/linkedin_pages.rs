@@ -36,8 +36,7 @@ use super::{ai_writes, imports, json_api, linkedin_writes};
 use crate::original::{self, Original};
 use crate::rails_session::{self, PgUsers, WardenUser};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_LINKEDIN_PAGES=original` leaves the LinkedIn import's pages
-/// to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_LINKEDIN_PAGES";
 
 /// `linkedin_import_path`.

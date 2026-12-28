@@ -127,7 +127,8 @@ fn dump(name: &str) -> Result<Vec<String>> {
 /// BCrypt of "rust-record" at cost 4 (the seeded users' password, seed.rb's); its first 29
 /// characters are Devise's salt.
 const PASSWORD: &str = "$2a$04$Mmb4uL7.3i.F9llQbC4uaO09QoCE7wwwnq8JYfrqkSUCWYTUShBN.";
-/// rust/rails-server's dummy key, which the encrypted columns are written with.
+/// The recording's dummy key (rust/fixtures/env.sh), which the encrypted columns are written
+/// with.
 const SECRET_KEY_BASE: &str = "rust-record-not-a-secret";
 
 /// DATABASE_NAME, only the recording's database.
@@ -742,10 +743,10 @@ fn checks(items: &[(&str, String)]) -> String {
         .join(" ")
 }
 
-// --- Active Record encryption (`encrypts`), with rust/rails-server's dummy key ---
+// --- Active Record encryption (`encrypts`), with the recording's dummy key (fixtures/env.sh) ---
 
-/// The AES key `encrypts` columns use under rust/rails-server's SECRET_KEY_BASE: the
-/// initializer's keys (the app's key generator, PBKDF2-SHA1), then DerivedSecretKeyProvider's
+/// The AES key `encrypts` columns use under the recording's SECRET_KEY_BASE (rust/fixtures/env.sh):
+/// the initializer's keys (the app's key generator, PBKDF2-SHA1), then DerivedSecretKeyProvider's
 /// PBKDF2-SHA256.
 fn encryption_key() -> [u8; 32] {
     use crate::rails_session::{KeyDigest, generate_key};

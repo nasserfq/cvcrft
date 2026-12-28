@@ -17,7 +17,7 @@
 //! `per_page`, a show page's own table params, an id that is not plain digits, and every write go
 //! to Rails, as do the other resources, the forms and the Sidekiq web UI.
 //!
-//! With no Rails behind the front door (`SEERA_ORIGINAL=none`) Rust also answers what Rails would
+//! With no Rails behind the front door Rust also answers what Rails would
 //! for: credentials with no `:` (the whole text is the name, the password `""`), an index's
 //! `per_page`, the users' `search`, a `_page` that is not a number (kaminari's `to_i`), an order by
 //! a column the index does not list, a JSON index (PublicExceptions' 500: no JSON template), and a
@@ -56,13 +56,13 @@ use crate::original::{self, Original};
 use crate::rails_session::PgUsers;
 use page::{Column, Kind, Order, Row, Table, Value, column};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_ADMIN_USERS=original` leaves the users pages to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const USERS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_USERS";
-/// Kill switch: `RUST_ANYTHING_UNIT_ADMIN_RESUMES=original` leaves the résumés pages to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const RESUMES_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_RESUMES";
-/// Kill switch: `RUST_ANYTHING_UNIT_ADMIN_HEALTH=original` leaves the Health page to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const HEALTH_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_HEALTH";
-/// Kill switches of the other resources' read pages and forms (index, show, new, edit).
+/// The names of the other resources' read pages and forms (index, show, new, edit).
 pub const CV_GENERATIONS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_CV_GENERATIONS";
 pub const AI_TRANSLATIONS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_AI_TRANSLATIONS";
 pub const SKILLS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_SKILLS";
@@ -70,14 +70,11 @@ pub const WORK_EXPERIENCES_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_WORK_EXPERIE
 pub const CERTIFICATIONS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_CERTIFICATIONS";
 pub const EDUCATIONS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_EDUCATIONS";
 pub const LANGUAGES_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_LANGUAGES";
-/// Kill switch: `RUST_ANYTHING_UNIT_ADMIN_WRITES=original` leaves every resource's `create`,
-/// `update` and `destroy` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const WRITES_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_WRITES";
-/// Kill switch: `RUST_ANYTHING_UNIT_ADMIN_EMAIL_LOAD_TEST=original` leaves `/admin/email_load_test`
-/// to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const EMAIL_LOAD_TEST_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_EMAIL_LOAD_TEST";
-/// Kill switch: `RUST_ANYTHING_UNIT_ADMIN_SIDEKIQ=original` sends `/sidekiq` back to Rails' Sidekiq
-/// Web UI.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SIDEKIQ_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_SIDEKIQ";
 /// `POST /admin/cv_generations/regenerate_all_pdfs`: every completed generation's PDF redrawn.
 pub const REGENERATE_PDFS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_REGENERATE_PDFS";
@@ -177,11 +174,10 @@ fn authorize(credentials: &Credentials, headers: &HeaderMap) -> Auth {
         return Auth::Unsure;
     };
     // `split(":", 2)`: with no colon the whole text is the name and the password is nil, which
-    // `to_s` compares as "". Only with no Rails behind the front door (`SEERA_ORIGINAL=none`).
+    // `to_s` compares as "".
     let (name, password) = match decoded.iter().position(|&b| b == b':') {
         Some(colon) => (&decoded[..colon], &decoded[colon + 1..]),
-        None if super::not_found::no_original() => (&decoded[..], &b""[..]),
-        None => return Auth::Unsure,
+        None => (&decoded[..], &b""[..]),
     };
     if credentials.matches(name, password) {
         Auth::Granted
@@ -379,8 +375,8 @@ fn plain_id(text: &str) -> Option<i64> {
     if plain { text.parse().ok() } else { None }
 }
 
-/// A show page's id: `plain_id`, and for a user with no Rails behind the front door also what
-/// `find` casts any other segment to (`12abc` is user 12).
+/// A show page's id: `plain_id`, and for a user also what `find` casts any other segment to
+/// (`12abc` is user 12).
 fn show_id(resource: &crud::Resource, segment: &str) -> Option<i64> {
     if resource.route == "users" {
         crate::units::resume_show::record_id(segment)
@@ -549,7 +545,6 @@ impl Admin {
             return Some(Read::Denied(denied));
         }
         if let Route::Index(_) = route
-            && super::not_found::no_original()
             && json_accept(req.headers())
         {
             // `render` finds no JSON template: PublicExceptions' JSON 500, no cookie.
@@ -590,8 +585,8 @@ impl Admin {
                 self.layout(&visit, &root_url, "health", "Health", &flash, &main)?
             }
             Route::Show(resource, id) => {
-                // With no Rails, the users page also takes its tables' page params.
-                let users = resource.route == "users" && super::not_found::no_original();
+                // The users page also takes its tables' page params.
+                let users = resource.route == "users";
                 if !query.is_empty() && !users {
                     return None;
                 }
@@ -775,7 +770,7 @@ fn parse_query(query: Option<&str>) -> Option<Vec<(String, String)>> {
 
 /// An index page's params: `_page`, `<resource>[order]` and `<resource>[direction]`, each at most
 /// once, kept as given for the links that carry them on. With no Rails behind the front door
-/// (`SEERA_ORIGINAL=none`) also `per_page`, the users' `search`, a `_page` that is not a plain
+/// also `per_page`, the users' `search`, a `_page` that is not a plain
 /// number (kaminari's `to_i`) and an order by a column the table does not list.
 struct IndexParams {
     page: u64,
@@ -792,27 +787,21 @@ struct IndexParams {
 
 impl IndexParams {
     fn read(pairs: &[(String, String)], dashboard: &Dashboard) -> Option<Self> {
-        Self::read_as(pairs, dashboard, super::not_found::no_original())
-    }
-
-    /// `read`; `more` takes the keys only Rust with no Rails takes.
-    fn read_as(pairs: &[(String, String)], dashboard: &Dashboard, more: bool) -> Option<Self> {
         let order_key = format!("{}[order]", dashboard.resource);
         let direction_key = format!("{}[direction]", dashboard.resource);
         let (mut page_param, mut order_param, mut direction_param) = (None, None, None);
         let (mut per_page_param, mut search_param) = (None, None);
         for (key, value) in pairs {
             let slot = if key == "_page" {
-                (plain_number(value) || (more && kaminari_page(value).is_some()))
+                (plain_number(value) || kaminari_page(value).is_some())
                     .then_some(&mut page_param)?
             } else if *key == order_key {
-                (dashboard.sortable(value) || (more && column_name(value)))
-                    .then_some(&mut order_param)?
+                (dashboard.sortable(value) || column_name(value)).then_some(&mut order_param)?
             } else if *key == direction_key {
                 (value == "asc" || value == "desc").then_some(&mut direction_param)?
-            } else if more && key == "per_page" {
+            } else if key == "per_page" {
                 plain_number(value).then_some(&mut per_page_param)?
-            } else if more && key == "search" {
+            } else if key == "search" {
                 // Ruby's `strip` and `split` take ASCII whitespace and NUL; Rust reads no other.
                 let odd = value
                     .chars()
@@ -1969,7 +1958,6 @@ mod tests {
         assert_eq!(auth(&basic("admin:rust-record-admin")), Auth::Denied);
         assert_eq!(auth(&basic("rust-admin:rust-record-admin:")), Auth::Denied);
         assert_eq!(auth("Bearer rust-record-admin"), Auth::Denied);
-        assert_eq!(auth(&basic("rust-admin")), Auth::Unsure);
         assert_eq!(auth("Basic"), Auth::Unsure);
         assert_eq!(auth("Basic  abc"), Auth::Unsure);
         assert_eq!(auth("Basic not*base64"), Auth::Unsure);
@@ -1977,8 +1965,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_name_without_a_colon_with_no_rails() {
-        crate::units::not_found::without_original_on_this_thread();
+    fn reads_a_name_without_a_colon() {
         assert_eq!(auth(&basic("rust-admin")), Auth::Denied);
         let empty = Credentials::from_env(|name| match name {
             "ADMIN_USERNAME" => Some("rust-admin".into()),
@@ -2002,8 +1989,10 @@ mod tests {
         assert_eq!(route("/admin/resumes/7"), Some(Route::Show(resumes, 7)));
         assert_eq!(route("/admin/users/12/edit"), Some(Route::Edit(users, 12)));
         assert_eq!(route("/admin/users/new"), Some(Route::New(users)));
-        assert_eq!(route("/admin/users/12abc"), None);
-        assert_eq!(route("/admin/users/012"), None);
+        // `find` casts a user's id (`12abc` is 12); other resources take plain ids only.
+        assert_eq!(route("/admin/users/12abc"), Some(Route::Show(users, 12)));
+        assert_eq!(route("/admin/resumes/12abc"), None);
+        assert_eq!(route("/admin/resumes/012"), None);
         assert_eq!(route("/admin/health"), Some(Route::Health));
         assert_eq!(
             route("/admin/cv_generations/regenerate_all_pdfs"),
@@ -2017,7 +2006,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_index_params_or_leaves_them_to_rails() {
+    fn reads_index_params() {
         let read =
             |query: &str| IndexParams::read(&parse_query(Some(query)).expect("a query"), &USERS);
         let params = read("_page=2&user%5Border%5D=name&user[direction]=desc").expect("params");
@@ -2031,12 +2020,7 @@ mod tests {
             USERS.order_sql(&read("user%5Border%5D=resume_count").expect("params").order),
             ""
         );
-        assert!(read("search=x").is_none());
-        assert!(read("per_page=5").is_none());
-        assert!(read("_page=0").is_none());
-        assert!(read("_page=two").is_none());
         assert!(read("_page=1&_page=2").is_none());
-        assert!(read("user%5Border%5D=created_at").is_none());
         assert!(read("user%5Bdirection%5D=up").is_none());
         assert_eq!(
             RESUMES.order_sql(&Order {
@@ -2048,10 +2032,9 @@ mod tests {
     }
 
     #[test]
-    fn reads_more_index_params_with_no_rails() {
-        let read = |query: &str| {
-            IndexParams::read_as(&parse_query(Some(query)).expect("a query"), &USERS, true)
-        };
+    fn reads_more_index_params() {
+        let read =
+            |query: &str| IndexParams::read(&parse_query(Some(query)).expect("a query"), &USERS);
         let params = read("_page=two&per_page=5&search=+Rust++CV+").expect("params");
         assert_eq!((params.page, params.per_page), (1, 5));
         assert_eq!(params.search_terms(), "Rust CV");
@@ -2075,18 +2058,7 @@ mod tests {
             " ORDER BY \"users\".\"created_at\" ASC"
         );
         assert!(read("user%5Border%5D=Created").is_none());
-        assert!(
-            IndexParams::read_as(&parse_query(Some("search=x")).expect("q"), &RESUMES, true)
-                .is_none()
-        );
-        // Rails behind the front door reads these itself.
-        let rails = |query: &str| {
-            IndexParams::read_as(&parse_query(Some(query)).expect("a query"), &USERS, false)
-        };
-        assert!(rails("_page=two").is_none());
-        assert!(rails("per_page=5").is_none());
-        assert!(rails("search=rust").is_none());
-        assert!(rails("user%5Border%5D=created_at").is_none());
+        assert!(IndexParams::read(&parse_query(Some("search=x")).expect("q"), &RESUMES).is_none());
         assert_eq!(
             USERS.search_sql("rust"),
             " WHERE (LOWER(CAST(\"users\".\"email\" AS CHAR(256))) LIKE $1 OR \
@@ -2099,7 +2071,6 @@ mod tests {
 
     #[test]
     fn reads_a_user_page_as_given_with_no_rails() {
-        crate::units::not_found::without_original_on_this_thread();
         let users = &crud::USERS;
         assert_eq!(
             route("/admin/users/3000000001abc"),

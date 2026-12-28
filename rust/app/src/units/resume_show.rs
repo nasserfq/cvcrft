@@ -6,7 +6,7 @@
 //! `users` with its salt, the locale Rails would not save on the user, Coach, Seera Apply and
 //! Billing off for the user (the header's links), a host Rails prints as Rust does. Another user's
 //! résumé or none: Rails' 404 page for HTML; JSON's 404 is Rails' own JSON, so Rails answers it.
-//! With no Rails (`SEERA_ORIGINAL=none`) Rust answers those too: the header's links and credit
+//! With no Rails Rust answers those too: the header's links and credit
 //! chip (`billing::Ledger::header_balance`), PublicExceptions' JSON 404, and a session holding a
 //! flash (`Visit::read_signed_in_json_flashed`: show never reads `flash`, which stays for the next
 //! page).
@@ -34,7 +34,7 @@ use super::resumes::{self, Kind};
 use crate::original::{self, Original};
 use crate::rails_session::{self, PgUsers, WardenUser};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_SHOW=original` leaves `GET /resumes/:id` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_SHOW";
 
 /// `resume_path`, as `config/routes.rb`'s `resources :resumes` names it (`/resumes/:id(.:format)`).
@@ -105,9 +105,7 @@ impl ResumeShow {
                 Flag::load(&var, "SEERA_APPLY"),
                 Flag::load(&var, "BILLING"),
             ],
-            ledger: super::not_found::no_original()
-                .then(|| Ledger::from_env(var).ok())
-                .flatten(),
+            ledger: Ledger::from_env(var).ok(),
             importmap,
             sentry: html::assets::Sentry::load(&vite, var)?,
             templates: template_catalog()?,
@@ -134,9 +132,6 @@ impl ResumeShow {
         if visit.format == Format::Html {
             for (on, flag) in flags.iter_mut().zip(&self.flags) {
                 *on = flag.on(&user.email)?;
-            }
-            if flags.contains(&true) && !super::not_found::no_original() {
-                return None;
             }
             if flags[2] && self.ledger.is_none() {
                 return None;
@@ -167,16 +162,13 @@ impl ResumeShow {
             ));
         }
         let Some(row) = row else {
-            // PublicExceptions answers a JSON request with JSON: Rails keeps it, unless there is
-            // no Rails (`SEERA_ORIGINAL=none`).
+            // PublicExceptions answers a JSON request with JSON.
             if visit.format == Format::Json {
-                return super::not_found::no_original().then(|| {
-                    super::not_found::json_not_found(
-                        visit.head(),
-                        Some(visit.request_id()),
-                        visit.started(),
-                    )
-                });
+                return Some(super::not_found::json_not_found(
+                    visit.head(),
+                    Some(visit.request_id()),
+                    visit.started(),
+                ));
             }
             return Some(html::not_found(
                 self.not_found.page(&visit),
@@ -446,19 +438,14 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
-    // With no Rails behind the front door: `?format=` read as the path's format, any other plain
-    // query key read as Rails reads it (show reads none), and `.xml` answered.
-    let no_original = super::not_found::no_original();
-    let (format_param, lenient) = if no_original {
-        match html::take_query_key(&req, "format") {
-            Some((value, rebuilt)) => (value, Some(rebuilt)),
-            None => (None, None),
-        }
-    } else {
-        (None, None)
+    // `?format=` read as the path's format, any other plain query key read as Rails reads it
+    // (show reads none), and `.xml` answered.
+    let (format_param, lenient) = match html::take_query_key(&req, "format") {
+        Some((value, rebuilt)) => (value, Some(rebuilt)),
+        None => (None, None),
     };
     let read_req = lenient.as_ref().unwrap_or(&req);
-    let routed = route_with(req.uri().path(), no_original).and_then(|(id, format)| {
+    let routed = route_with(req.uri().path()).and_then(|(id, format)| {
         match (format, format_param.as_deref()) {
             (format, None) => Some((id, format)),
             (ShowFormat::Html, Some("json")) => Some((id, ShowFormat::Json)),
@@ -467,14 +454,9 @@ pub async fn serve(
         }
     });
     if let Some((id, format)) = routed {
-        let harmless: &[&str] = if no_original {
-            &[html::ANY_QUERY_KEY]
-        } else {
-            &[]
-        };
+        let harmless: &[&str] = &[html::ANY_QUERY_KEY];
         // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-        // A flash only with no Rails behind the front door: neither the view nor the JSON reads
-        // it, so it stays in the session.
+        // A flash: neither the view nor the JSON reads it, so it stays in the session.
         let read = Visit::read_signed_in_json_flashed_with(
             read_req,
             show.site.keys(),
@@ -504,21 +486,8 @@ enum ShowFormat {
     Xml,
 }
 
-/// `route`, and with no Rails behind the front door (`no_original`) also any segment Rails casts
-/// to an id (`record_id`) and the `.xml` format.
-fn route_with(path: &str, no_original: bool) -> Option<(i64, ShowFormat)> {
-    if !no_original {
-        return route(path).map(|(id, json)| {
-            (
-                id,
-                if json {
-                    ShowFormat::Json
-                } else {
-                    ShowFormat::Html
-                },
-            )
-        });
-    }
+/// The show route: any segment Rails casts to an id (`record_id`), as HTML, `.json` or `.xml`.
+fn route_with(path: &str) -> Option<(i64, ShowFormat)> {
     let rest = path.strip_prefix("/resumes/")?;
     if rest.contains('/') {
         return None;
@@ -547,16 +516,15 @@ pub(super) fn route(path: &str) -> Option<(i64, bool)> {
     plain_id(id).map(|id| (id, json))
 }
 
-/// The id `find(params[:id])` looks up: `plain_id`, and with no Rails behind the front door
-/// (`SEERA_ORIGINAL=none`) also what ActiveModel's integer cast (`to_i`) makes of any other
-/// segment: its leading digits (`12abc` is 12), or 0 for none (`abc`; no row has it, so Rails'
+/// The id `find(params[:id])` looks up: `plain_id`, and also what ActiveModel's integer cast
+/// (`to_i`) makes of any other segment: its leading digits (`12abc` is 12), or 0 for none (`abc`; no row has it, so Rails'
 /// 404). `None` for a sign, an underscore after the digits (`to_i` reads `1_2` as 12) or an id
 /// past `bigint`.
 pub(super) fn record_id(id: &str) -> Option<i64> {
     if let Some(id) = plain_id(id) {
         return Some(id);
     }
-    if !super::not_found::no_original() || id.is_empty() {
+    if id.is_empty() {
         return None;
     }
     let digits = id.bytes().take_while(u8::is_ascii_digit).count();
@@ -710,10 +678,9 @@ fn parse_date(value: Option<&str>) -> Result<Option<(i32, u32, u32)>, String> {
     // Anything else: Date.parse, for the shapes `date_parse` reads as Ruby does.
     match date_parse(value, today_year()) {
         Some(parsed) => Ok(parsed),
-        // A shape Rust does not read: Rails answers, or with none behind the front door the
-        // helper's nil (no date shown), where Ruby's `Date._parse` might have found one.
-        None if super::not_found::no_original() => Ok(None),
-        None => Err(format!("date {value:?}")),
+        // A shape Rust does not read: the helper's nil (no date shown), where Ruby's
+        // `Date._parse` might have found one.
+        None => Ok(None),
     }
 }
 
@@ -942,7 +909,12 @@ mod tests {
             range(Some("March 2020"), None, false, false).as_deref(),
             Ok("03/2020 - حتى الآن")
         );
-        for unsure in ["2020-1", "2020-03\nx", "1500-02-29"] {
+        // A shape Rust does not read is the helper's nil (no date shown).
+        assert_eq!(
+            range(Some("2020-1"), None, false, false).as_deref(),
+            Ok("حتى الآن")
+        );
+        for unsure in ["2020-03\nx", "1500-02-29"] {
             assert!(range(Some(unsure), None, false, false).is_err(), "{unsure}");
         }
         assert_eq!(format_date(Some("\u{a0}"), false), Ok(None));

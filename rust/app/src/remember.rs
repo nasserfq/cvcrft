@@ -1,5 +1,5 @@
 //! Devise's Rememberable strategy for a visitor who comes back with only Devise's remember-me
-//! cookie (`remember_user_token`), when no Rails is behind the front door (`SEERA_ORIGINAL=none`).
+//! cookie (`remember_user_token`), when no Rails is behind the front door.
 //!
 //! Every controller asks Warden for `current_user` (`switch_locale`, `authenticate_user!`). Warden
 //! takes the session's user first; with none (or one it cannot find), it runs the Rememberable

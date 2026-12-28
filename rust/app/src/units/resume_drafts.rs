@@ -33,7 +33,6 @@ use serde_json::{Map, Value as Json};
 use sqlx::PgPool;
 
 use super::html::{self, Format, Site};
-use super::not_found::no_original;
 use super::resume_errors::resume_errors;
 use super::resume_show::plain_id;
 use super::resumes::Kind;
@@ -41,7 +40,7 @@ use super::writes::{self, Csrf, Stamp, Write};
 use crate::original::{self, Original};
 use crate::rails_session::{self, PgUsers};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_DRAFTS=original` leaves both draft endpoints to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_DRAFTS";
 
 /// The routes, as `config/routes.rb`'s `resources :resumes` member POSTs.
@@ -96,8 +95,8 @@ impl ResumeDrafts {
         if write.method != Method::POST {
             return None;
         }
-        // With no Rails, `new` too: the starter draft found or made, then saved as any other.
-        let new = no_original() && new_draft(path);
+        // `new` too: the starter draft found or made, then saved as any other.
+        let new = new_draft(path);
         let (id, action) = match route(path) {
             Some(found) => found,
             None if new => (0, Action::SaveDraft),
@@ -484,11 +483,9 @@ async fn save_locked(
         .map_err(|e| e.to_string())?;
     let Some(row) = row else {
         // `current_user.resumes.find(params[:id])`'s `RecordNotFound`.
-        return Ok(no_original().then(|| {
-            SaveDraft::Failed(format!(
-                "Couldn't find Resume with 'id'={id} [WHERE \"resumes\".\"user_id\" = $1]"
-            ))
-        }));
+        return Ok(Some(SaveDraft::Failed(format!(
+            "Couldn't find Resume with 'id'={id} [WHERE \"resumes\".\"user_id\" = $1]"
+        ))));
     };
     let Json::Object(row) = serde_json::from_str::<Json>(&row).map_err(|e| e.to_string())? else {
         return Err("a row that is not an object".into());
@@ -523,7 +520,7 @@ async fn save_locked(
         Some(true) => {}
         // `update!`'s `RecordInvalid`: only the résumé's own validations run (no section is
         // loaded, so autosave validates none).
-        Some(false) if no_original() => {
+        Some(false) => {
             let messages = resume_errors(&row, false, &[], "")
                 .and_then(|errors| errors.full_messages())
                 .filter(|messages| !messages.is_empty());
@@ -531,7 +528,7 @@ async fn save_locked(
                 SaveDraft::Failed(format!("Validation failed: {}", messages.join(", ")))
             }));
         }
-        _ => return Ok(None),
+        None => return Ok(None),
     }
     let new = Json::Object(draft.clone());
     let changed = stored.as_ref() != Some(&new);

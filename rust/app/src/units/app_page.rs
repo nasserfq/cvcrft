@@ -4,7 +4,7 @@
 //!
 //! Who Rust serves is who `units::resumes` serves (`Visit::read_signed_in`, `PgUsers::session_user`,
 //! `Visit::sign_in`), and only a user Billing is off for: the header's credit chip
-//! (`header_credit_balance`) is left to Rails. With no Rails (`SEERA_ORIGINAL=none`) Rust prints
+//! (`header_credit_balance`) is left to Rails. With no Rails Rust prints
 //! the chip too (`billing::Ledger::header_balance`, which may grant the signup bonus), and a flag
 //! `off_for` is unsure of is read with `Flag::on_for`. Coach and JobApplications are read for the user as
 //! `enabled_for?` reads them; the header prints their links, and each controller's
@@ -86,9 +86,7 @@ impl AppPage {
             coach: Flag::load(&var, "COACH"),
             jobs: Flag::load(&var, "SEERA_APPLY"),
             billing: Flag::load(&var, "BILLING"),
-            ledger: super::not_found::no_original()
-                .then(|| Ledger::from_env(var).ok())
-                .flatten(),
+            ledger: Ledger::from_env(var).ok(),
             importmap,
             sentry: Sentry::load(&vite, var)?,
             vite,

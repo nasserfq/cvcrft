@@ -85,7 +85,7 @@ impl Core {
             privacy_policy_version,
             error_page: axum::body::Bytes::from(error_page),
             client,
-            users: super::not_found::no_original().then(PgUsers::from_env),
+            users: Some(PgUsers::from_env()),
         })
     }
 

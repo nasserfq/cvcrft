@@ -47,8 +47,8 @@ use crate::rails_session::{self, Keys, PgUsers, WardenUser};
 use listener::{Delivery, Listener, Subscription};
 use websocket::{Incoming, Stop};
 
-/// Kill switch, off by default: `RUST_ANYTHING_UNIT_CABLE=rust` answers `/cable` in Rust; unset
-/// or anything else leaves it to Rails.
+/// Off by default: `RUST_ANYTHING_UNIT_CABLE=rust` answers `/cable`; unset or anything else
+/// leaves it unanswered (the router's 404).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CABLE";
 
 /// config.action_cable.mount_path's default.

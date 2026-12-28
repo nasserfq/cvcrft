@@ -55,8 +55,7 @@ use crate::original::{self, Original};
 use crate::units::html;
 use crate::units::moyasar_callback::{self, Shadow};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_MOYASAR_CALLBACK=original` leaves the callback to Rails (and
-/// to the shadow check, `RUST_ANYTHING_UNIT_MOYASAR_SHADOW`, when that is on).
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_MOYASAR_CALLBACK";
 
 /// `moyasar_callback_credits_path`.
@@ -160,11 +159,11 @@ pub async fn serve(cb: Arc<Callback>, State(original): State<Original>, req: Req
     }
 }
 
-/// What Rust leaves to Rails, with the shadow check beside it when that is on. With no Rails
-/// behind the front door, any method but POST gets what Rails' router answers: its 404
-/// (`not_found::serve`), as for any route it does not have.
+/// What Rust does not answer, with the shadow check beside it when that is on. Any method but
+/// POST gets what Rails' router answers: its 404 (`not_found::serve`), as for any route it does
+/// not have.
 async fn decline(cb: &Callback, original: Original, req: Request) -> Response {
-    if req.method() != Method::POST && crate::units::not_found::no_original() {
+    if req.method() != Method::POST {
         return crate::units::not_found::serve(crate::units::not_found::pages(), req).await;
     }
     match &cb.shadow {

@@ -61,9 +61,6 @@ pub async fn redeemed<'a>(
     if coupons.is_empty() {
         return Ok(Vec::new());
     }
-    if !email.is_ascii() && !crate::units::not_found::no_original() {
-        return Err("an email that is not ASCII".into());
-    }
     let member = user_id.to_string();
     let keys: Vec<String> = coupons
         .iter()

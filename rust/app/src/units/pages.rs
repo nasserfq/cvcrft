@@ -5,7 +5,7 @@
 //!
 //! Rails answers whatever `units::html::Visit` leaves to it (a signed-in or unreadable session, a
 //! flash, other query keys, other methods, browsers `allow_browser` refuses) and any page that
-//! fails to render. With no Rails behind the front door (`SEERA_ORIGINAL=none`),
+//! fails to render. With no Rails behind the front door,
 //! `html::public::Door` answers those as Rails would: other methods get the routing 404.
 
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use super::html::public::{Door, Entry, Viewer};
 use super::html::{Site, Visit, Why};
 use crate::original::{self, Original};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_PAGES=original` leaves `/privacy` and `/terms` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_PAGES";
 
 pub const PATHS: [&str; 2] = ["/privacy", "/terms"];
@@ -31,7 +31,7 @@ pub struct Pages {
     policy_version: String,
     /// `PrivacyPolicy.last_updated.strftime("%d/%m/%Y")`.
     last_updated: String,
-    /// What answers the visits Rails would take, when there is no Rails (`SEERA_ORIGINAL=none`).
+    /// What answers the visits Rails would take, when there is no Rails.
     door: Option<Arc<Door>>,
 }
 
@@ -213,7 +213,7 @@ mod tests {
         let answer = |method: Method, target: &str, headers: &[(&str, &str)]| {
             serve(
                 pages.clone(),
-                State(Original::none()),
+                State(Original),
                 request(method, target, headers),
             )
         };

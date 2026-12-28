@@ -20,7 +20,7 @@
 //! The fragment caches (`landing_cached?`) leave the page as it renders. The view sets
 //! `preload_links_header: false` on its stylesheet, so neither side sends a preload `Link`.
 //!
-//! With no Rails behind the front door (`SEERA_ORIGINAL=none`) the visits Rails would take go to
+//! With no Rails behind the front door the visits Rails would take go to
 //! `html::public::Door`: a signed-in visitor gets the signed-in links and header (and the pricing
 //! table when `Billing.enabled_for?` them), `?signed_out=true` the same page (its `flash.now`
 //! shows nowhere), and a flash left in the session is dropped once `landing_cached?` reads it.
@@ -42,7 +42,7 @@ use super::html::{Site, Visit, Why};
 use crate::original::{self, Original};
 use crate::rails_session::PgUsers;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_HOME=original` leaves `/` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_HOME";
 
 pub const PATH: &str = "/";
@@ -121,7 +121,7 @@ pub struct Home {
     users: Option<PgUsers>,
     /// `number_with_delimiter(User.count)` (`None` after a failed count) and when it expires.
     users_count: Mutex<Option<(Instant, Option<String>)>>,
-    /// What answers the visits Rails would take, when there is no Rails (`SEERA_ORIGINAL=none`).
+    /// What answers the visits Rails would take, when there is no Rails.
     door: Option<Arc<Door>>,
 }
 
@@ -590,7 +590,7 @@ mod tests {
             }
             builder.body(Body::empty()).expect("a request")
         };
-        let serve = |req| serve(home.clone(), State(Original::none()), req);
+        let serve = |req| serve(home.clone(), State(Original), req);
         // `?signed_out=true`: the same page, its `flash.now` shown nowhere.
         let response = serve(get("/?signed_out=true", &[])).await;
         assert_eq!(response.status(), StatusCode::OK);

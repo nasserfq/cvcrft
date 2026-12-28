@@ -33,10 +33,9 @@ use crate::headers::civil_from_days;
 use crate::original::{self, Original};
 use crate::units::billing::{self, Recorded};
 use crate::units::html::Format;
-use crate::units::not_found::no_original;
 use crate::units::writes::{self, Csrf, Write};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_REDEEM_COUPON=original` leaves the coupon form to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_REDEEM_COUPON";
 
 pub const PATH: &str = "/profile/redeem_coupon";
@@ -461,8 +460,8 @@ async fn answer(
     // `params[:code].to_s`: a string, or nothing; a list prints as Ruby's inspect.
     let code = match write.params.get("code") {
         None => String::new(),
-        Some(Json::String(code)) if code.is_ascii() || no_original() => code.clone(),
-        Some(Json::Array(items)) if no_original() => ruby_inspect_list(items)?,
+        Some(Json::String(code)) => code.clone(),
+        Some(Json::Array(items)) => ruby_inspect_list(items)?,
         Some(_) => return None,
     };
     let back = back_location(headers, &write.base_url)?;
@@ -472,11 +471,7 @@ async fn answer(
         .await
         .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
         .ok()??;
-    // The email's digest (`allowed_for?`) upper-cases it. With Rails behind the front door, ASCII
-    // only (where the two are sure to agree); with no Rails, `digest` as Ruby's `upcase`.
-    if !user.email.is_ascii() && !no_original() {
-        return None;
-    }
+    // The email's digest (`allowed_for?`) upper-cases it, as Ruby's `upcase`.
     write.visit.sign_in_as(user.id, &user.locale).await?;
     let key = rate_limit_key("profiles", "coupon", user.id)?;
     let now = SystemTime::now();

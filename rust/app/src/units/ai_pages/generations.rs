@@ -42,7 +42,7 @@ use super::human_size;
 use crate::headers;
 use crate::rails_session::{self, WardenUser};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_CV_GENERATION_PAGES=original` leaves these pages to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CV_GENERATION_PAGES";
 
 /// `current_user.resumes.not_drafts.exists?`.
@@ -509,13 +509,10 @@ fn read(page: &AppPage, req: &Request) -> Option<Read> {
     let (action, harmless): (Action, &[&str]) = match (rest, segments.as_slice()) {
         ("", _) if get => (Action::Index, &["resume_id"]),
         (_, ["new"]) if get => (Action::New, &["template", "job_title", "cv_generation_id"]),
-        (_, ["stats"]) if get && crate::units::not_found::no_original() => (Action::Stats, &[]),
+        (_, ["stats"]) if get => (Action::Stats, &[]),
         (_, [id]) if get => (Action::Show(app_page::plain_id(id)?), &[]),
-        // `status`'s `format.html { render :show }` (show.html.erb reads no `@resume`), with no
-        // Rails behind the front door.
-        (_, [id, "status"]) if get && crate::units::not_found::no_original() => {
-            (Action::Show(app_page::plain_id(id)?), &[])
-        }
+        // `status`'s `format.html { render :show }` (show.html.erb reads no `@resume`).
+        (_, [id, "status"]) if get => (Action::Show(app_page::plain_id(id)?), &[]),
         (_, [id, "edit"]) if get => {
             app_page::plain_id(id)?;
             (Action::Missing, &[])

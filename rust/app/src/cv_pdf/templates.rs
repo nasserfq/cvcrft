@@ -1213,15 +1213,8 @@ fn legacy_order(experiences: &[Experience]) -> Result<Vec<&Experience>> {
         keyed.push((key, experience));
     }
     // Stable, as MRI's `sort_by` (glibc's `qsort_r`) ordered the recorded ties
-    // (`pdf-resume-dates-original`); with Rails behind the front door, ties stay with it.
+    // (`pdf-resume-dates-original`).
     keyed.sort_by_key(|(key, _)| *key);
-    if !crate::units::not_found::no_original()
-        && keyed.windows(2).any(|pair| pair[0].0 == pair[1].0)
-    {
-        return Err(Unsupported(
-            "two roles Ruby's sort_by may order either way".into(),
-        ));
-    }
     Ok(keyed
         .into_iter()
         .rev()

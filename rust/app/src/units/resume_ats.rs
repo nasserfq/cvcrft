@@ -28,14 +28,13 @@ use sqlx::PgPool;
 
 use super::html::{Format, Site};
 use super::json_api::plain_id;
-use super::not_found::no_original;
 use super::resumes;
 use super::writes::{self, Csrf, Write};
 use crate::effects::pg::timestamp;
 use crate::original::{self, Original};
 use crate::rails_session::PgUsers;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_OPTIMIZE_ATS=original` leaves `optimize_ats` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_OPTIMIZE_ATS";
 
 pub const PATH: &str = "/resumes/{id}/optimize_ats";
@@ -115,8 +114,7 @@ impl ResumeAts {
             .ok()?;
         let resume = match found {
             Some(resume) => resume?,
-            None if no_original() => return resumes::record_not_found(&write.visit),
-            None => return None,
+            None => return resumes::record_not_found(&write.visit),
         };
         let Write {
             mut visit,

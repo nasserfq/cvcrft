@@ -172,7 +172,8 @@ mod tests {
     use super::*;
 
     /// Written by Rails (`ActiveRecord::Encryption::Encryptor.new.encrypt`) with
-    /// rust/rails-server's dummy `SECRET_KEY_BASE`: short, deflated (over 140 bytes) and empty.
+    /// The recording's dummy `SECRET_KEY_BASE` (rust/fixtures/env.sh): short, deflated (over 140
+    /// bytes) and empty.
     const RAILS: &[(&str, &str)] = &[
         (
             "Sara <Dev> & \"Co\"",

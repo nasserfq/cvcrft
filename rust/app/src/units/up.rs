@@ -31,7 +31,7 @@ use crate::headers::{self, Rails};
 use crate::original::{self, Original};
 use crate::rails_session::{PgUsers, SESSION_COOKIE};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_UP=original` leaves `/up` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_UP";
 
 pub const PATH: &str = "/up";

@@ -41,7 +41,7 @@ use crate::rails_session::{self, PgUsers};
 use crate::worker::builder_pdf::{Built, build};
 use crate::worker::generation::{pdf_filename, saved_resume, write_pdf};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_EXPORT_PDF=original` leaves `/api/export_pdf` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_EXPORT_PDF";
 pub const PATH: &str = "/api/export_pdf";
 

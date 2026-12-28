@@ -55,10 +55,9 @@ use crate::units::html::{Format, Visit};
 use crate::units::json_api;
 use crate::units::writes::{self, Csrf, Stamp, Write};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_CV_GENERATION_DRAFTS=original` leaves `save_draft` and
-/// `resume_draft` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const DRAFTS_SWITCH: &str = "RUST_ANYTHING_UNIT_CV_GENERATION_DRAFTS";
-/// Kill switch: `RUST_ANYTHING_UNIT_CV_GENERATION_DESTROY=original` leaves `destroy` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const DESTROY_SWITCH: &str = "RUST_ANYTHING_UNIT_CV_GENERATION_DESTROY";
 
 /// The texts the actions print, checked at start for both locales.

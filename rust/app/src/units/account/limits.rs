@@ -23,7 +23,7 @@ use crate::original::{self, Original};
 use crate::rails_session;
 use crate::units::html::Visit;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_TRANSLATION_LIMIT=original` leaves the endpoint to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_TRANSLATION_LIMIT";
 
 pub const PATH: &str = "/api/translation_limit";

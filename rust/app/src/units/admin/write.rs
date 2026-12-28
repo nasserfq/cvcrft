@@ -4,7 +4,7 @@
 //! (`protect_from_forgery with: :exception`, declared before the Basic auth), then the
 //! credentials. A request Rails would refuse for its token, or for its credentials (a 401 that
 //! writes the session back), goes to Rails; with no Rails behind the front door
-//! (`SEERA_ORIGINAL=none`) Rust answers both (`refusal`).
+//! Rust answers both (`refusal`).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -101,10 +101,9 @@ pub(super) fn refusal(
     started: Instant,
     routed: &dyn Fn(&Method) -> bool,
 ) -> Result<AdminWrite, Option<Response>> {
-    let no_original = crate::units::not_found::no_original();
     let write = match read {
         Ok(write) => write,
-        Err(Refused::Forgery(visit, method)) if no_original && routed(&method) => {
+        Err(Refused::Forgery(visit, method)) if routed(&method) => {
             return Err(forgery_page().map(|page| {
                 html::public_exception(
                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -120,9 +119,7 @@ pub(super) fn refusal(
     let probe = Request::from_parts(clone_parts(parts), Body::empty());
     match admin.check_auth(&probe, started) {
         Some(Ok(())) => Ok(write),
-        Some(Err(_)) if no_original && routed(&write.method) => {
-            Err(denied_with_session(admin, write.visit))
-        }
+        Some(Err(_)) if routed(&write.method) => Err(denied_with_session(admin, write.visit)),
         _ => Err(None),
     }
 }

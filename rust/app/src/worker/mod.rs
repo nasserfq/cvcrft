@@ -4,9 +4,9 @@
 //! - Handoff (`routing`): a job of a class Rust owns is pushed to `rust_<queue>` by Rails' client
 //!   middleware and by the front door. This worker reads only those queues (`BRPOP`, as Sidekiq's
 //!   basic fetch, 2 s at a time, `SIDEKIQ_CONCURRENCY` fetchers, default 5); Rails' Sidekiq never
-//!   reads them. A job it pops but cannot run (its switch now `original`, a class not ported,
-//!   arguments it does not read, SES settings it cannot read) goes back to its own queue, untouched
-//!   but for `queue`, before anything is done, and Rails' Sidekiq runs it.
+//!   reads them. A job it pops but cannot run (a class not ported, arguments it does not read, SES
+//!   settings it cannot read) goes back to its own queue, untouched but for `queue`, before
+//!   anything is done.
 //! - Running: an ActiveJob payload (`Sidekiq::ActiveJob::Wrapper`) runs `wrapped` with
 //!   `args[0]["arguments"]`. `stat:processed` (and `stat:failed` on an error) are counted as
 //!   Sidekiq counts them, with the day's keys.
@@ -140,16 +140,15 @@ pub async fn run() -> std::process::ExitCode {
         &env,
     );
     for class in routing::CLASSES {
-        let switch = routing::switch(class);
         let state = if !routing::rust_owns(class, &env) {
-            "original (Rails)".to_string()
+            "not run: SEERA_RUST_WORKER is not on".to_string()
         } else {
             match jobs.ready(class) {
-                Ok(()) => "on (Rust)".to_string(),
-                Err(why) => format!("off: {why}; its jobs go back to Rails"),
+                Ok(()) => "on".to_string(),
+                Err(why) => format!("off: {why}; its jobs go back to their own queue"),
             }
         };
-        eprintln!("worker: {switch} {state}");
+        eprintln!("worker: {class} {state}");
     }
     let worker = Arc::new(Worker { jobs, redis });
     let concurrency: usize = env("SIDEKIQ_CONCURRENCY")

@@ -29,7 +29,7 @@
 //!   under its lock, the last `MAX_SAVED_ANSWERS` kept; the redirect with `saved`.
 //!
 //! Rails keeps: what the models refuse (the preference's titles or cities, the profile's
-//! validations, a missing consent: Rails' 422 or alert; with no Rails, `SEERA_ORIGINAL=none`, Rust
+//! validations, a missing consent: Rails' 422 or alert; with no Rails, Rust
 //! answers them, the setup form again through `units::my_jobs`), a `linkedin_url` Rust does not parse as
 //! `URI.parse` does (anything but a plain `https://host/path`), values that are not text, a NUL,
 //! answers sent as JSON or not as a hash, an application row the worker did not write as it does,
@@ -55,7 +55,7 @@ use crate::units::my_jobs::{MyJobs, SetupForm, constant_integer, constant_string
 use crate::units::resume_edit::Flag;
 use crate::units::writes::{self, Csrf, Write};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_MY_JOBS_WRITES=original` leaves Seera Apply's writes to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_MY_JOBS_WRITES";
 
 /// The routes this unit takes. `/my-jobs/setup` is also the setup page (`units::my_jobs`), which
@@ -366,11 +366,7 @@ async fn preferences(
         titles.len() <= MAX_TITLES && titles.iter().all(|t| t.chars().count() <= MAX_TITLE_LENGTH);
     let cities_valid = cities.iter().all(|c| apply.cities.contains(c));
     if !(titles_valid && cities_valid) {
-        // `save` fails: nothing written, the alert naming the fields. With Rails behind the front
-        // door, Rails answers.
-        if !crate::units::not_found::no_original() {
-            return None;
-        }
+        // `save` fails: nothing written, the alert naming the fields.
         let mut visit = write.visit;
         let text = apply.invalid_alert(visit.locale, !titles_valid, !cities_valid)?;
         visit.set_flash("alert", text);
@@ -772,11 +768,11 @@ async fn setup(
     assign_profile(&write.params, &mut profile)?;
     let consent_missing = write.params.get("consent") != Some(&Json::String("1".into()));
     let errors = apply.errors(&profile)?;
-    // Missing consent or an invalid profile renders the form again (422): Rails, or with no
-    // Rails behind the front door the setup page (`units::my_jobs`), after the rate limit.
+    // Missing consent or an invalid profile renders the form again (422): the setup page
+    // (`units::my_jobs`), after the rate limit.
     if consent_missing || !errors.is_empty() {
         let page = apply.setup_page.as_ref()?;
-        if !crate::units::not_found::no_original() || errors.contains(&"state") {
+        if errors.contains(&"state") {
             return None;
         }
         let visit = match ai
