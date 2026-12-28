@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The build replay tests, as the image without Ruby runs it (bin/docker-entrypoint-no-ruby):
+# The build replay tests, as the image runs it (bin/docker-entrypoint):
 # Thruster on PORT and the Rust front door behind it, no Rails (SEERA_ORIGINAL=none). The
 # committed recording (rust/app-cases/http) is what Rails answered behind the same Thruster
 # (bin/rust-record, rust/rails-server PORT).
@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 
 port="${1:-${PORT:?usage: rust/front-door PORT (or PORT in the environment)}}"
 seera="${SEERA_BIN:-rust/app/target/release/seera}"
-thrust=tmp/gems/thruster-0.1.17/exe/x86_64-linux/thrust
+thrust=tmp/thruster/thrust
 for file in "$seera" "$thrust"; do
   if [ ! -x "$file" ]; then
     echo "rust/front-door: no $file; run rust/fixtures/prepare-replay (and cargo build --release)" >&2
@@ -29,7 +29,7 @@ done
 export RAILS_ENV=production
 rust_record_database_env
 export VITE_RUBY_PUBLIC_OUTPUT_DIR=vite-rust-record
-# No Rails to hand anything to: the front door answers every route (bin/docker-entrypoint-no-ruby).
+# No Rails to hand anything to: the front door answers every route (bin/docker-entrypoint).
 export SEERA_ORIGINAL=none
 unset SEERA_RAILS_SERVER
 
