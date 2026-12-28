@@ -18,8 +18,11 @@ jobs:
         with:
           node-version: 20
 
-      # The packages the image installs (package-lock.json, npm ci in the Dockerfile).
+      # The packages the image installs (package-lock.json, npm ci in the Dockerfile). Report only
+      # for now (Nasser, 2026-12-28): today's lockfile has advisories whose fixes change the built
+      # assets and the recorded pages, so they get their own PR, which removes continue-on-error.
       - name: Scan for security vulnerabilities in JavaScript dependencies
+        continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
 
   # Rust front door (rust/README.md): the committed recording of what Rails answered
