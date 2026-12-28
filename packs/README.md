@@ -20,7 +20,7 @@ names don't change: `packs/accounts/app/models/user.rb` is still `User`.
 What stays in `app/`: the shared base classes (`ApplicationController`,
 `ApplicationRecord`, `ApplicationJob`), the landing, SEO, static pages and
 sitemap, the PostHog proxy, locale switching, layouts and shared partials, and
-the React frontend in `app/frontend`.
+the React frontend in `frontend/vite`.
 
 Tests stay in `test/`.
 

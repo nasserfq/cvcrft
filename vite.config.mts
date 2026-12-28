@@ -25,7 +25,7 @@ export default defineConfig({
  build: {
   rollupOptions: {
    input: {
-    "entrypoints/resume_form.jsx": "app/frontend/entrypoints/resume_form.jsx",
+    "entrypoints/resume_form.jsx": "frontend/vite/entrypoints/resume_form.jsx",
    },
   },
  },

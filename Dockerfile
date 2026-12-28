@@ -57,8 +57,8 @@ RUN rm -rf node_modules && \
 # Use real npm for CSS building
 
 # Remove problematic CSS files from manifest to avoid SassC processing
-RUN sed -i '/link application.css/d' app/assets/config/manifest.js && \
-    sed -i '/link_directory.*stylesheets/d' app/assets/config/manifest.js
+RUN sed -i '/link application.css/d' frontend/assets/config/manifest.js && \
+    sed -i '/link_directory.*stylesheets/d' frontend/assets/config/manifest.js
 
 # Precompile bootsnap code for faster boot times
 RUN bundle exec bootsnap precompile app/ lib/ packs/
@@ -74,7 +74,7 @@ RUN if [ "$SEERA_ASSETS" = node ]; then \
     fi
 
 # Build CSS and copy to public directory for direct access
-RUN npm run build:css && mkdir -p public/assets && cp app/assets/builds/application.css public/assets/application.css
+RUN npm run build:css && mkdir -p public/assets && cp frontend/assets/builds/application.css public/assets/application.css
 
 
 # Rust front door (rust/app): one binary that takes port 80 and starts Rails

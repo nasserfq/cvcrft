@@ -1,0 +1,4 @@
+/* Tailwind's input (package.json build:css), kept out of Propshaft's load path. Tailwind scans
+   the repository for class names; the gems' prebuilt assets in frontend/vendor are not ours. */
+@import "./assets/stylesheets/application.tailwind.css";
+@source not "./vendor";

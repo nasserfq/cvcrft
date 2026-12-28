@@ -102,7 +102,7 @@
         }
     </style>
 
-    {# Includes all stylesheet files in app/assets/stylesheets #}
+    {# Includes all stylesheet files in frontend/assets/stylesheets #}
     {{ stylesheet_link_tag("application", {"data-turbo-track": "reload"}) }}
     {{ javascript_importmap_tags }}
     {# Rails.env.production? holds wherever the front door runs. #}

@@ -16,7 +16,7 @@ class CvGenerationNewPageFeedbackTest < ActionDispatch::IntegrationTest
     assert_response :success
 
     body = response.body
-    generator = Rails.root.join("app/frontend/entrypoints/cv_generation.jsx").read
+    generator = Rails.root.join("frontend/vite/entrypoints/cv_generation.jsx").read
     [ body, generator ].each { |source| assert_no_match(/(?<![\w.])alert\(/, source) }
     assert_includes body, "window.cvToast = function"
     assert_select "#cv-toast-region", 1

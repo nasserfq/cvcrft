@@ -41,6 +41,9 @@ module Cvcraft
       end
     end
 
+    # The frontend sources live in frontend/ (bin/build-assets reads the same folders).
+    paths.add "app/assets", with: "frontend/assets", glob: "*"
+
     # Configuration for the application, engines, and railties goes here.
     #
     # These settings can be overridden in specific environments using the files

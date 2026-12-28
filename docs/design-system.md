@@ -2,7 +2,7 @@
 
 White, Seera green, Seera gold accents and near-black ink, in a light and a dark theme. Green leads; gold is
 the accent (see Gold below). Warnings are orange (`--sr-warn`), never gold. Source of the look and motion: the
-"aqrgo" redesign (`plans/2026-12-06-aqrgo-redesign.md`) plus the approved gold accents. Everything lives in `app/assets/stylesheets/application.tailwind.css`
+"aqrgo" redesign (`plans/2026-12-06-aqrgo-redesign.md`) plus the approved gold accents. Everything lives in `frontend/assets/stylesheets/application.tailwind.css`
 (variables, tokens, components) and `app/views/shared/_site_scripts.html.erb` (behaviour, `window.Seera`).
 
 Read this before building or restyling a screen. Reuse these variables and classes; do not add new colours,
