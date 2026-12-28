@@ -235,7 +235,7 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `translation_enqueue_failed` does, refunding by `overage_kind` (no row: by the `job_id`). A change to the request actions, `build_translation`, the job's
   arguments or `sidekiq_options` must change it too, or set the switch to `original`.
 - Status: `GET /api/translation_status/:job_id`, answered from the row; 404 `not_found` if none.
-- Pollers: `pollTranslation` in `app/frontend/components/MultiStepResumeForm.jsx` — 1 s × 30, then 5 s,
+- Pollers: `pollTranslation` in `frontend/vite/components/MultiStepResumeForm.jsx` — 1 s × 30, then 5 s,
   up to 45 min; the result is applied to form state even after the "taking longer" notice.
 - The Rust worker can run the job (`rust/app/src/worker/translation.rs`, switch
   `RUST_ANYTHING_JOB_AI_TRANSLATION_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker):

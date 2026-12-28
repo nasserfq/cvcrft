@@ -13,7 +13,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 clean() {
-  rm -rf public/assets public/vite tmp/cache/vite app/assets/builds/application.css
+  rm -rf public/assets public/vite tmp/cache/vite frontend/assets/builds/application.css
 }
 
 echo "== bin/rails assets:precompile"
@@ -22,16 +22,14 @@ RAILS_ENV=production SECRET_KEY_BASE_DUMMY=1 POSTHOG_API_KEY=" " bin/rails asset
   { cat "$work/rails.log"; exit 1; }
 mkdir -p "$work/rails"
 mv public/assets public/vite "$work/rails/"
-cp app/assets/builds/application.css "$work/rails/application.css"
+cp frontend/assets/builds/application.css "$work/rails/application.css"
 
 echo "== node bin/build-assets"
 clean
-# The gems' folders, as Bundler installed them here (the image sets BUNDLE_PATH instead).
-SEERA_GEM_DIRS="$(bundle exec ruby -e 'puts Gem.path.map { |dir| File.join(dir, "gems") }.join(":")')" \
-  node bin/build-assets >"$work/node.log" 2>&1 || { cat "$work/node.log"; exit 1; }
+node bin/build-assets >"$work/node.log" 2>&1 || { cat "$work/node.log"; exit 1; }
 mkdir -p "$work/node"
 cp -r public/assets public/vite "$work/node/"
-cp app/assets/builds/application.css "$work/node/application.css"
+cp frontend/assets/builds/application.css "$work/node/application.css"
 
 status=0
 if ! diff -r -q -x .manifest.json "$work/rails" "$work/node"; then
@@ -52,6 +50,6 @@ if [ "$status" = 0 ]; then
   assets=$(find "$work/node/assets" -type f ! -name .manifest.json | wc -l)
   vite=$(find "$work/node/vite" -type f | wc -l)
   echo "OK: byte-equal: $assets files in public/assets, $vite in public/vite (its manifests too)" \
-    "and app/assets/builds/application.css; public/assets/.manifest.json equal as a map"
+    "and frontend/assets/builds/application.css; public/assets/.manifest.json equal as a map"
 fi
 exit "$status"

@@ -12,8 +12,8 @@ This document explains how the i18n system works in CVCraft and how to complete 
 
 ### Frontend (React)
 - **i18n library**: `react-i18next` with `i18next`
-- **Translation files**: `app/frontend/lib/locales/ar.json` and `app/frontend/lib/locales/en.json`
-- **Configuration**: `app/frontend/lib/i18n.js`
+- **Translation files**: `frontend/vite/lib/locales/ar.json` and `frontend/vite/lib/locales/en.json`
+- **Configuration**: `frontend/vite/lib/i18n.js`
 - **Locale detection**: Reads `lang` attribute from `<html>` or `<meta name="locale">` tag
 
 ## How to Use Translations
@@ -65,11 +65,11 @@ This is handled in `app/views/layouts/application.html.erb`:
 ### High Priority
 1. **Home page** (`app/views/home/index.html.erb`) - Contains its own full HTML structure with hardcoded Arabic
 2. **React CV Builder components** - Large files with Arabic text:
-   - `app/frontend/components/cv-builder/CombinedStep1.jsx`
-   - `app/frontend/components/cv-builder/CombinedStep2.jsx`
-   - `app/frontend/components/cv-builder/CombinedStep3.jsx`
-   - `app/frontend/components/cv-builder/ReviewStep.jsx`
-   - `app/frontend/components/cv-builder/CvImportModal.jsx`
+   - `frontend/vite/components/cv-builder/CombinedStep1.jsx`
+   - `frontend/vite/components/cv-builder/CombinedStep2.jsx`
+   - `frontend/vite/components/cv-builder/CombinedStep3.jsx`
+   - `frontend/vite/components/cv-builder/ReviewStep.jsx`
+   - `frontend/vite/components/cv-builder/CvImportModal.jsx`
 
 ### Medium Priority
 3. **Profile views** (`app/views/profiles/`)
@@ -85,8 +85,8 @@ This is handled in `app/views/layouts/application.html.erb`:
 1. Add Arabic strings to `config/locales/ar.yml`
 2. Add English strings to `config/locales/en.yml`
 3. For React components, also update:
-   - `app/frontend/lib/locales/ar.json`
-   - `app/frontend/lib/locales/en.json`
+   - `frontend/vite/lib/locales/ar.json`
+   - `frontend/vite/lib/locales/en.json`
 
 ## Testing
 

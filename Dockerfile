@@ -1,88 +1,75 @@
 # syntax=docker/dockerfile:1
 # check=error=true
 
-# This Dockerfile is designed for production, not development. Use with Kamal or build'n'run by hand:
-# docker build -t trends .
-# docker run -d -p 80:80 -e RAILS_MASTER_KEY=<value from config/master.key> --name trends trends
+# The production image (rust/README.md "The image"): the Rust front door (rust/app, binary seera)
+# behind Thruster, `seera migrate` and `seera worker`. No Ruby, Bundler or Node in it. Build with
+# Kamal (config/deploy.yml) or by hand:
+#   docker build -t seera .
+#   docker run -d -p 80:80 -e RAILS_MASTER_KEY=<value from config/master.key> --name seera seera
 
-# For a containerized dev environment, see Dev Containers: https://guides.rubyonrails.org/getting_started_with_devcontainer.html
+# config/deploy.yml's builder.args still pass these (none, node), from when the image could hold
+# Ruby; they change nothing. Any other value is refused.
+ARG SEERA_RUBY=none
+ARG SEERA_ASSETS=node
 
-# Make sure RUBY_VERSION matches the Ruby version in .ruby-version
-ARG RUBY_VERSION=3.3.14
-# --build-arg SEERA_RUBY=none: the image without Ruby (stage final-none below, rust/README.md
-# "Image without Ruby"). The default, ruby, is the image production runs.
-ARG SEERA_RUBY=ruby
-FROM docker.io/library/ruby:$RUBY_VERSION-slim AS base
 
-# Rails app lives here
+# The assets: Tailwind, Propshaft's digested files and Vite's build in public/ (bin/build-assets).
+FROM docker.io/library/node:20-bookworm-slim AS assets
+
+ARG SEERA_RUBY
+ARG SEERA_ASSETS
+RUN if [ "$SEERA_RUBY" != none ] || [ "$SEERA_ASSETS" != node ]; then \
+      echo "SEERA_RUBY=$SEERA_RUBY SEERA_ASSETS=$SEERA_ASSETS: the image has no Ruby; use none and node" >&2; \
+      exit 1; \
+    fi
+
+# python3, make and g++ rebuild @parcel/watcher from source.
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y python3 make g++ && \
+    rm -rf /var/lib/apt/lists /var/cache/apt/archives
+
 WORKDIR /rails
-
-# Install base packages
-RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y curl libjemalloc2 libvips postgresql-client && \
-    rm -rf /var/lib/apt/lists /var/cache/apt/archives
-
-# Set production environment
-ENV RAILS_ENV="production" \
-    BUNDLE_DEPLOYMENT="1" \
-    BUNDLE_PATH="/usr/local/bundle" \
-    BUNDLE_WITHOUT="development"
-
-# Throw-away build stage to reduce size of final image
-FROM base AS build
-
-# Install packages needed to build gems and Node.js
-RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y build-essential git libpq-dev libyaml-dev pkg-config curl python3 make g++ && \
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
-    apt-get install --no-install-recommends -y nodejs && \
-    rm -rf /var/lib/apt/lists /var/cache/apt/archives
-
-# Install application gems
-COPY Gemfile Gemfile.lock ./
-RUN bundle install && \
-    rm -rf ~/.bundle/ "${BUNDLE_PATH}"/ruby/*/cache "${BUNDLE_PATH}"/ruby/*/bundler/gems/*/.git && \
-    bundle exec bootsnap precompile --gemfile
-
-# Copy application code
-COPY . .
 
 # Install exactly the JavaScript packages pinned in package-lock.json, so two
 # builds of the same commit get the same packages (bun.lock and yarn.lock are
 # not used here). @parcel/watcher is rebuilt from source for this platform.
-RUN rm -rf node_modules && \
-    npm ci --include=optional && \
+COPY package.json package-lock.json ./
+RUN npm ci --include=optional && \
     npm rebuild @parcel/watcher --build-from-source
 
-# Use real npm for CSS building
+COPY . .
 
-# Remove problematic CSS files from manifest to avoid SassC processing
-RUN sed -i '/link application.css/d' app/assets/config/manifest.js && \
-    sed -i '/link_directory.*stylesheets/d' app/assets/config/manifest.js
+# Propshaft's manifest.js loses its application.css and stylesheets links, as in every production
+# build so far (public/assets/.manifest.json's digests depend on it).
+RUN sed -i '/link application.css/d' frontend/assets/config/manifest.js && \
+    sed -i '/link_directory.*stylesheets/d' frontend/assets/config/manifest.js
 
-# Precompile bootsnap code for faster boot times
-RUN bundle exec bootsnap precompile app/ lib/ packs/
+# The built CSS is also served undigested, at /assets/application.css.
+RUN node bin/build-assets && \
+    mkdir -p public/assets && cp frontend/assets/builds/application.css public/assets/application.css
 
-# Precompiling assets for production without requiring secret RAILS_MASTER_KEY.
-# --build-arg SEERA_ASSETS=node builds the same files without Ruby (bin/build-assets;
-# bin/compare-assets checks they are byte-equal).
-ARG SEERA_ASSETS=rails
-RUN if [ "$SEERA_ASSETS" = node ]; then \
-      node bin/build-assets; \
-    else \
-      SECRET_KEY_BASE_DUMMY=1 ./bin/rails assets:precompile; \
-    fi
-
-# Build CSS and copy to public directory for direct access
-RUN npm run build:css && mkdir -p public/assets && cp app/assets/builds/application.css public/assets/application.css
+# What the image holds under /rails besides the binaries: the data files the front door and the
+# worker read at runtime (config/ YAML, locales, icons and credentials, db/rust_migrate, public/
+# with the built assets, vendor/fonts), the Chromium wrapper and the entrypoint. What Rust took
+# from the Ruby files is compiled in (rust/app/src/ported.json).
+RUN mkdir -p /out/bin /out/log /out/storage /out/tmp/pids && \
+    cp -a config db public vendor /out/ && \
+    cp -a bin/chromium-clean bin/docker-entrypoint /out/bin/
 
 
-# Rust front door (rust/app): one binary that takes port 80 and starts Rails
-# behind it (bin/docker-entrypoint, bin/rails-behind-front-door). Same Debian
-# release as the Ruby image, so it links against the same glibc.
+# Thruster (bin/thrust) from its GitHub tag, checked against the gem's binary (bin/build-thruster).
+# Pure Go, so it is built on the build machine for the target platform.
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.25.5-trixie AS thruster
+ARG TARGETARCH
+COPY bin/build-thruster /usr/local/bin/build-thruster
+RUN build-thruster /out/thrust "${TARGETARCH:-amd64}"
+
+
+# Rust front door (rust/app). Same Debian release as the final image, so it links against the
+# same glibc.
 FROM docker.io/library/rust:1.97-slim-trixie AS front-door
 
-# The front door starts Rails from here (its repository root, read at build time).
+# The repository root, read at build time.
 ENV RUST_ANYTHING_REPO=/rails
 WORKDIR /rails/rust/app
 
@@ -98,53 +85,9 @@ RUN touch src/main.rs && \
     strip target/release/seera
 
 
-# Final stage for app image
-FROM base AS final-ruby
-
-# Seera Apply browser submitters (packs/job_applications): headless Chromium driven by Ferrum.
-RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y chromium fonts-liberation fonts-dejavu-core && \
-    rm -rf /var/lib/apt/lists /var/cache/apt/archives
-
-# Copy built artifacts: gems, application
-COPY --from=build "${BUNDLE_PATH}" "${BUNDLE_PATH}"
-COPY --from=build /rails /rails
-COPY --from=front-door /rails/rust/app/target/release/seera /rails/bin/seera-front-door
-
-# Run and own only the runtime files as a non-root user for security
-RUN groupadd --system --gid 1000 rails && \
-    useradd rails --uid 1000 --gid 1000 --create-home --shell /bin/bash && \
-    chown -R rails:rails db log storage tmp
-USER 1000:1000
-
-# Entrypoint prepares the database.
-ENTRYPOINT ["/rails/bin/docker-entrypoint"]
-
-# Start server via Thruster by default, this can be overwritten at runtime.
-# The entrypoint puts the Rust front door in front of it unless SEERA_FRONT_DOOR=off.
-EXPOSE 80
-CMD ["./bin/thrust", "./bin/rails", "server"]
-
-
-# What the image without Ruby holds, gathered from the build stage: the data files the front door
-# and the worker read at runtime under /rails (config/ YAML, locales, icons and credentials,
-# db/rust_migrate, public/ with the built assets, vendor/fonts), the Chromium wrapper, and
-# Thruster's Go binary from its platform gem (it needs no Ruby). No app/, packs/, lib/ or
-# Gemfile.lock: what Rust took from the Ruby files is compiled in (rust/app/src/ported.json).
-FROM build AS no-ruby-files
-RUN mkdir -p /out/bin /out/log /out/storage /out/tmp/pids && \
-    cp -a config db public vendor /out/ && \
-    rm -rf /out/vendor/bundle && \
-    cp -a bin/chromium-clean /out/bin/ && \
-    thrust=$(find "${BUNDLE_PATH}" -type f -name thrust -path '*/thruster-*/exe/*-linux*/thrust' | head -n 1) && \
-    [ -n "$thrust" ] && cp "$thrust" /out/bin/thrust && \
-    cp bin/docker-entrypoint-no-ruby /out/bin/
-
-
-# Image without Ruby (--build-arg SEERA_RUBY=none): no ruby, bundle or node. The front door serves
-# every route with no Rails behind it (SEERA_ORIGINAL=none), `seera migrate` prepares the databases
-# and `seera worker` runs the jobs and cron. Same Debian release as the front door's build image.
-FROM docker.io/library/debian:trixie-slim AS final-none
+# The image: the front door serves every route with no Rails behind it (SEERA_ORIGINAL=none),
+# `seera migrate` prepares the databases and `seera worker` runs the jobs and cron.
+FROM docker.io/library/debian:trixie-slim AS final
 
 WORKDIR /rails
 
@@ -159,7 +102,8 @@ ENV RAILS_ENV="production" \
     SEERA_RUST_WORKER="on" \
     SEERA_RUST_CRON="on"
 
-COPY --from=no-ruby-files /out /rails
+COPY --from=assets /out /rails
+COPY --from=thruster /out/thrust /rails/bin/thrust
 COPY --from=front-door /rails/rust/app/target/release/seera /rails/bin/seera-front-door
 
 RUN groupadd --system --gid 1000 rails && \
@@ -167,12 +111,8 @@ RUN groupadd --system --gid 1000 rails && \
     chown -R rails:rails db log storage tmp
 USER 1000:1000
 
-# The same role commands as the Ruby image (config/deploy.yml): the default web command and the
-# worker role's `bundle exec sidekiq ...` are mapped to the front door and `seera worker`.
-ENTRYPOINT ["/rails/bin/docker-entrypoint-no-ruby"]
+# config/deploy.yml's role commands, unchanged: the default web command and the worker role's
+# `bundle exec sidekiq ...` run the front door and `seera worker` (bin/docker-entrypoint).
+ENTRYPOINT ["/rails/bin/docker-entrypoint"]
 EXPOSE 80
 CMD ["./bin/thrust", "./bin/rails", "server"]
-
-
-# The image built: final-ruby unless --build-arg SEERA_RUBY=none.
-FROM final-${SEERA_RUBY}

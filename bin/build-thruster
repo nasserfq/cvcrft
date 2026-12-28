@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Builds Thruster's `thrust` (the HTTP/2 proxy in front of the front door, port 80) from its GitHub
+# tag, the version Gemfile.lock locked when Ruby left, and checks its SHA-256. The tag's release has
+# no binaries (the gem carried them); built as the gem's were (Go 1.25.5, -trimpath, no cgo, from
+# the tagged checkout), the binary is byte-identical to the gem's for each platform below.
+#
+#   bin/build-thruster OUT [GOARCH]    GOARCH amd64 (the default) or arm64
+#
+# Needs git and Go (GOTOOLCHAIN fetches 1.25.5 when another Go is installed). Used by the
+# Dockerfile's thruster stage and rust/fixtures/prepare-replay.
+set -euo pipefail
+
+version=0.1.17
+commit=97dd28dc956e79830ff82c3e435c7d2d56977720
+out="${1:?usage: bin/build-thruster OUT [GOARCH]}"
+arch="${2:-amd64}"
+case "$arch" in
+  # The x86_64-linux and aarch64-linux gems' exe/*/thrust.
+  amd64) sha=799fa5f2cd4ff2e7ec16f671e002f8b8a46d51091be68d45a7d2c93f4c17cd6f ;;
+  arm64) sha=56b52f1f614ec34b4a01b321bce87283274b68625038f38a101ae118c5a5131a ;;
+  *) echo "bin/build-thruster: no checked build for GOARCH=$arch (amd64, arm64)" >&2; exit 1 ;;
+esac
+
+if [ -f "$out" ] && echo "$sha  $out" | sha256sum -c --quiet - >/dev/null 2>&1; then
+  exit 0
+fi
+
+src="$(mktemp -d)"
+trap 'rm -rf "$src"' EXIT
+git -c advice.detachedHead=false clone --quiet --depth 1 --branch "v$version" \
+  https://github.com/basecamp/thruster "$src"
+actual="$(git -C "$src" rev-parse HEAD)"
+if [ "$actual" != "$commit" ]; then
+  echo "bin/build-thruster: v$version is $actual, not $commit" >&2
+  exit 1
+fi
+
+mkdir -p "$(dirname "$out")"
+out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
+(
+  cd "$src"
+  GOTOOLCHAIN=go1.25.5 GOFLAGS= CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+    go build -trimpath -o "$out.partial" ./cmd/thrust
+)
+echo "$sha  $out.partial" | sha256sum -c --quiet - || {
+  echo "bin/build-thruster: the build is not the gem's thrust $version ($arch)" >&2
+  rm -f "$out.partial"
+  exit 1
+}
+mv "$out.partial" "$out"

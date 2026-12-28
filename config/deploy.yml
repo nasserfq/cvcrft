@@ -147,9 +147,9 @@ asset_path: /rails/public/assets
 # cache keeps builds on fresh runners fast.
 builder:
   arch: amd64
-  # The image without Ruby (Dockerfile final-none, rust/README.md "Image without Ruby"): the Rust
-  # front door, worker, cron and `seera migrate`, assets built by node. Back to Rails: remove these
-  # two lines and Deploy, or run the Rollback workflow.
+  # The Dockerfile builds only the image without Ruby (rust/README.md "The image"): the Rust
+  # front door, worker, cron and `seera migrate`, assets built by node. It accepts these two args
+  # and needs neither. Back to Rails: run the Rollback workflow.
   args:
     SEERA_RUBY: none
     SEERA_ASSETS: node

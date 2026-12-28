@@ -183,6 +183,13 @@ jobs:
       - name: Set up Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
 
+      # bin/build-thruster builds Thruster from its GitHub tag for the replay.
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: 1.25.5
+          cache: false
+
       - name: Check formatting
         working-directory: rust/app
         run: cargo fmt --check
@@ -195,8 +202,8 @@ jobs:
         working-directory: rust/app
         run: cargo build --release
 
-      # The gems' asset folders and Thruster fetched without Ruby, the assets as the image without
-      # Ruby builds them, and the recording's databases created from db/rust_migrate's baselines.
+      # Thruster built as the image builds it, the assets as the image builds them, and the
+      # recording's databases created from db/rust_migrate's baselines.
       - name: Prepare the replay
         run: rust/fixtures/prepare-replay
 
@@ -407,8 +414,9 @@ jobs:
           curl -fsS -o /dev/null http://localhost:8081/
           docker rm -f web-off > /dev/null
 
-  # The image without Ruby (--build-arg SEERA_RUBY=none, rust/README.md "Image without Ruby"):
-  # `seera migrate`, the front door with no Rails behind it, and `seera worker`.
+  # The image (the Dockerfile's default target, rust/README.md "The image"), with the build args
+  # config/deploy.yml passes: `seera migrate`, the front door with no Rails behind it, and
+  # `seera worker`.
   docker_boot_no_ruby:
     runs-on: ubuntu-latest
 
@@ -432,7 +440,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Build the image without Ruby
+      - name: Build the image
         run: docker build --build-arg SEERA_RUBY=none --build-arg SEERA_ASSETS=node -t seera:no-ruby .
 
       - name: No Ruby, Bundler or Node in it

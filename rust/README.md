@@ -81,13 +81,12 @@ rust/fixtures/replay                  # Thruster -> front door, no Rails
 rust/fixtures/replay --case home-en
 ```
 
-No Rails: `fixtures/prepare-replay` fetches the four gems whose asset folders
-`bin/build-assets` reads and Thruster's Linux build from rubygems.org, each checked against its
-SHA-256 (`fixtures/fetch-gems`), builds the assets as the image without Ruby does, and creates
-the recording's databases from the baselines (`seera migrate`). `fixtures/replay` runs
+No Rails: `fixtures/prepare-replay` builds Thruster from its GitHub tag as the image does
+(`bin/build-thruster`, checked against the gem's binary; needs git and Go), builds the assets as
+the image does, and creates the recording's databases from the baselines (`seera migrate`). `fixtures/replay` runs
 `rust-anything app replay . --build rust/front-door` on the recording's clock
 (`fixtures/clock.sh`). `rust/front-door` starts Thruster in front of the release build
-(`SEERA_BIN` picks another) with `SEERA_ORIGINAL=none`, as `bin/docker-entrypoint-no-ruby` runs
+(`SEERA_BIN` picks another) with `SEERA_ORIGINAL=none`, as `bin/docker-entrypoint` runs
 the image. The databases must sort text as C.UTF-8 did when the recording was made (`seed-snapshot load` checks; CI sets `POSTGRES_INITDB_ARGS=--locale=C.UTF-8`). The report is `app-cases/replay-report.md`. CI runs all of this in the `rust` job,
 with `cargo test` on the seeded rows in between.
 
@@ -828,6 +827,9 @@ the encrypted columns), then add it to the "Load separate secrets" lists (env an
 
 ## Production
 
+The Dockerfile no longer builds this Ruby image: production runs "The image" (below). What follows
+is how the Ruby image ran, until Rails is deleted.
+
 The image holds the front door as `bin/seera-front-door`. For the default web
 command (`./bin/thrust ./bin/rails server`), `bin/docker-entrypoint` runs
 `db:prepare` once, then starts Thruster with the front door in Puma's place:
@@ -863,7 +865,7 @@ step does, checked against it.
 | Switch | Instead of | Checked by |
 | --- | --- | --- |
 | `SEERA_MIGRATE=rust` (runtime env) | `bin/rails db:prepare` in bin/docker-entrypoint | `cargo test migrate` |
-| `--build-arg SEERA_ASSETS=node` (image build) | `bin/rails assets:precompile` in the Dockerfile | `bin/compare-assets` |
+| `node bin/build-assets` (image build, the only way now; `SEERA_ASSETS=node` is accepted) | `bin/rails assets:precompile` in the Dockerfile | `bin/compare-assets` |
 | `AWS_SES_ACCESS_KEY_ID`, `AWS_SES_SECRET_ACCESS_KEY`, `AWS_SES_FROM_EMAIL`, `AWS_SES_REGION` | `credentials.aws.*` for the Rust worker's SES mail | `cargo test ses` |
 
 ### Migrations
@@ -899,22 +901,25 @@ from migrating at once.
 
 `node bin/build-assets` writes what `assets:precompile` writes: `npm run build:css`, Propshaft's
 digested copies and `public/assets/.manifest.json` (its load path, compilers and digests redone in
-Node; the gems' asset folders are read where Bundler installed them, `BUNDLE_PATH` in the image),
-then `vite build` with vite_ruby's settings (`public/vite/.vite/manifest*.json`). The front door
+Node), then `vite build` with vite_ruby's settings (`public/vite/.vite/manifest*.json`). The
+sources are in `frontend/` (`assets/`, `javascript/` for the import map, `vite/` for Vite's
+React entrypoints); the engines' asset folders (administrate 1.0.0, stimulus-rails 1.3.4,
+actioncable 8.1.4, actionview 8.1.4) are copied into `frontend/vendor/<gem>/`, so the build needs
+no gems. Tailwind reads `frontend/tailwind.css`, which leaves `frontend/vendor` out of its scan. The front door
 takes config/importmap.rb's pins from `app/src/ported.json`. `bin/compare-assets` builds both ways and checks every file
 is byte-equal and the Propshaft manifest equal as a map (Ruby lists its keys in file-system order).
-When Ruby leaves the image, copy the gem folders named in bin/build-assets' `LOAD_PATH` into the
-repository and point it at them.
 
-### Image without Ruby
+### The image
 
-`docker build --build-arg SEERA_RUBY=none --build-arg SEERA_ASSETS=node .` builds the Dockerfile's
-`final-none` stage instead of `final-ruby` (the default, what production runs). Ruby is still used
-in the build stage (Bundler installs the gems whose asset folders bin/build-assets reads); the image
-has no ruby, bundle, gem or node. It holds, under /rails:
+`docker build .` builds it: a Node stage (`npm ci`, `node bin/build-assets`), a Go stage for
+Thruster, the `front-door` Rust stage and the final Debian stage. No stage uses Ruby, and the
+image has no ruby, bundle, gem or node. `SEERA_RUBY=none` and `SEERA_ASSETS=node`, which
+config/deploy.yml passes, are accepted; other values fail the build. It holds, under /rails:
 
-- `bin/seera-front-door` (the release binary), `bin/thrust` (Thruster's static Go binary, taken
-  from its platform gem) and `bin/chromium-clean` with Debian's chromium and fonts;
+- `bin/seera-front-door` (the release binary), `bin/thrust` (Thruster 0.1.17's static Go binary,
+  built from its GitHub tag by `bin/build-thruster` and checked by SHA-256 for amd64 and arm64:
+  the tag's release has no binaries, and this build is byte-identical to the gem's) and
+  `bin/chromium-clean` with Debian's chromium and fonts;
 - `config/ db/ public/ vendor/` (fonts and vendored JS): the locales, YAML, icons, credentials,
   migrations and baselines the units read, and the built assets. No `app/`, `packs/`, `lib/` or
   `Gemfile.lock`: what the units and jobs took from Ruby files (`PrivacyPolicy::VERSION`, the
@@ -925,7 +930,7 @@ has no ruby, bundle, gem or node. It holds, under /rails:
   files (`SOURCES` in `worker/apply`, `worker/coach`, `worker/generation`, `units/cable`) are only
   checked by `cargo test`, never at start.
 
-`bin/docker-entrypoint-no-ruby` takes config/deploy.yml's role commands unchanged and always runs
+`bin/docker-entrypoint` takes config/deploy.yml's role commands unchanged and always runs
 with `SEERA_ORIGINAL=none`, `SEERA_RUST_WORKER=on` and `SEERA_RUST_CRON=on` (another value is
 logged and ignored):
 
