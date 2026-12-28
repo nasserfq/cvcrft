@@ -55,15 +55,15 @@ The layout direction is automatically set based on locale:
 - Arabic (ar) → `dir="rtl"`
 - English (en) → `dir="ltr"`
 
-This is handled in `app/views/layouts/application.html.erb`:
-```erb
-<html lang="<%= current_locale %>" dir="<%= text_direction %>">
+This is handled in `rust/app/src/templates/layouts/application.html`:
+```html
+<html lang="{{ locale }}" dir="{{ dir }}" class="scroll-smooth">
 ```
 
 ## Remaining Translation Work
 
 ### High Priority
-1. **Home page** (`app/views/home/index.html.erb`) - Contains its own full HTML structure with hardcoded Arabic
+1. **Home page** (`rust/app/src/templates/home/index.html`) - Contains its own full HTML structure with hardcoded Arabic
 2. **React CV Builder components** - Large files with Arabic text:
    - `frontend/vite/components/cv-builder/CombinedStep1.jsx`
    - `frontend/vite/components/cv-builder/CombinedStep2.jsx`
@@ -72,13 +72,13 @@ This is handled in `app/views/layouts/application.html.erb`:
    - `frontend/vite/components/cv-builder/CvImportModal.jsx`
 
 ### Medium Priority
-3. **Profile views** (`app/views/profiles/`)
-4. **Auth views** (`app/views/auth/`)
-5. **Resume views** (`app/views/resumes/`)
+3. **Profile views** (`rust/app/src/templates/profiles/`)
+4. **Auth views** (`rust/app/src/templates/auth/`)
+5. **Resume views** (`rust/app/src/templates/resumes/`)
 
 ### Lower Priority
 6. **Error pages** (`public/404.html`, etc.)
-7. **Email templates** (`app/views/*_mailer/`)
+7. **Email templates** (`rust/app/src/worker/email.rs`)
 
 ## Adding New Translations
 
@@ -91,7 +91,7 @@ This is handled in `app/views/layouts/application.html.erb`:
 ## Testing
 
 To test the language toggle:
-1. Start the Rails server: `bin/rails server`
+1. Start the front door (`rust/README.md`, Replay: `rust/front-door PORT`)
 2. Click the language toggle button in the header (globe icon with "EN" or "ع")
 3. The page should reload with:
    - Changed direction (RTL ↔ LTR)

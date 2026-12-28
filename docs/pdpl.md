@@ -35,8 +35,8 @@ each transfer relies on the processor's DPA/SCCs. Open owner actions: sign DPAs 
 PostHog, Sentry, TypeSafe and Moyasar; write a transfer risk assessment; consider a Middle East
 Bedrock region.
 
-The retention rules are enforced by `DataRetentionJob` (`packs/accounts/app/jobs`), run daily at
-03:15 by sidekiq-cron (`config/schedule.yml`). It logs counts only. The numbers above must match
+The retention rules are enforced by `DataRetentionJob` (`rust/app/src/worker/jobs.rs`), run daily at
+03:15 by the Rust worker's cron (`config/schedule.yml`). It logs counts only. The numbers above must match
 the job and the retention section of `/privacy`.
 
 ## 2. Consent record

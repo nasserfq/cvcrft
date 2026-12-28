@@ -15,9 +15,9 @@
 //!
 //! A HEAD is answered as the GET, without the body.
 //!
-//! Rails answers: a stale PDF (the redraw writes the row; with no Rails,
-//! Rust sends the stored one as it is), metadata that is not a JSON object, `pdf_data` that is not strict Base64 once its line breaks are taken out (Ruby's
-//! decoder reads more).
+//! Left unanswered (the front door's logged 503): metadata that is not a JSON object, and
+//! `pdf_data` that is not strict Base64 once its line breaks are taken out (Ruby's decoder reads
+//! more).
 
 use std::sync::Arc;
 
