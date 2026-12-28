@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// `bin/rails assets:precompile` without Ruby: the same files in public/assets and public/vite,
-// and the manifests the Rust front door reads (public/assets/.manifest.json, Propshaft's, and
-// public/vite/.vite/manifest*.json, Vite's). config/importmap.rb is read by Rust as is.
+// The assets as Rails' `assets:precompile` built them: the same files in public/assets and
+// public/vite, and the manifests the Rust front door reads (public/assets/.manifest.json,
+// Propshaft's, and public/vite/.vite/manifest*.json, Vite's). The import map's pins are in
+// rust/app/src/ported.json.
 //
-// What assets:precompile runs, in its order:
-//   1. cssbundling-rails' css:build: `npm run build:css` (Tailwind -> app/assets/builds);
+// What assets:precompile ran, in its order:
+//   1. cssbundling-rails' css:build: `npm run build:css` (Tailwind -> frontend/assets/builds);
 //   2. Propshaft 1.3.2: every file under the load path below, copied to public/assets as
 //      name-<digest>.ext, CSS and JS with their url(...), RAILS_ASSET_URL(...) and
 //      sourceMappingURL references pointed at the digested files, and .manifest.json;
@@ -15,8 +16,6 @@
 //
 //   node bin/build-assets              all three steps
 //   node bin/build-assets propshaft    only step 2 (after step 1 has run)
-//
-// bin/compare-assets builds with both and checks the outputs are byte-equal.
 "use strict";
 
 const crypto = require("crypto");
@@ -26,28 +25,29 @@ const { spawnSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
 
-// config.assets.version (config/initializers/assets.rb) and config.assets.prefix.
+// Rails' config.assets.version and config.assets.prefix.
 const VERSION = "1.0";
 const PREFIX = "/assets";
 
 // Rails.application.config.assets.paths in production, in order: the app's folders, then the
-// engines' (`gem:<name>/<folder>` is that gem's folder, at the version Gemfile.lock locks).
-// A folder that does not exist is skipped, as Propshaft skips it. When Ruby leaves the image,
-// copy the gem folders into the repository and name them here instead.
+// engines'. The engines' folders are copied into frontend/vendor/<gem>/ at the versions
+// Gemfile.lock locked when Ruby left (administrate 1.0.0, stimulus-rails 1.3.4, actioncable 8.1.4,
+// actionview 8.1.4), so the build needs no gems. A folder that does not exist is skipped, as
+// Propshaft skips it.
 const LOAD_PATH = [
-  "app/assets/builds",
-  "app/assets/config",
-  "app/assets/images",
-  "app/assets/stylesheets",
-  "app/javascript",
+  "frontend/assets/builds",
+  "frontend/assets/config",
+  "frontend/assets/images",
+  "frontend/assets/stylesheets",
+  "frontend/javascript",
   "vendor/javascript",
-  "gem:administrate/app/assets/builds",
-  "gem:administrate/app/assets/config",
-  "gem:administrate/app/assets/javascripts",
-  "gem:administrate/app/assets/stylesheets",
-  "gem:stimulus-rails/app/assets/javascripts",
-  "gem:actioncable/app/assets/javascripts",
-  "gem:actionview/app/assets/javascripts",
+  "frontend/vendor/administrate/app/assets/builds",
+  "frontend/vendor/administrate/app/assets/config",
+  "frontend/vendor/administrate/app/assets/javascripts",
+  "frontend/vendor/administrate/app/assets/stylesheets",
+  "frontend/vendor/stimulus-rails/app/assets/javascripts",
+  "frontend/vendor/actioncable/app/assets/javascripts",
+  "frontend/vendor/actionview/app/assets/javascripts",
 ];
 
 function main(argv) {
@@ -74,6 +74,7 @@ function run(command, args, env) {
 // vite_ruby 3.9.2's `ViteRuby.config.to_env` for config/vite.json in production, and its
 // command: `npx vite build --mode production` from the repository.
 function vite() {
+  const settings = JSON.parse(fs.readFileSync(path.join(ROOT, "config/vite.json"), "utf8"));
   const env = {
     RAILS_ENV: "production",
     VITE_RUBY_ASSETS_DIR: "assets",
@@ -85,7 +86,7 @@ function vite() {
     VITE_RUBY_PACKAGE_MANAGER: "npm",
     VITE_RUBY_PUBLIC_DIR: "public",
     VITE_RUBY_ENTRYPOINTS_DIR: "entrypoints",
-    VITE_RUBY_SOURCE_CODE_DIR: "app/frontend",
+    VITE_RUBY_SOURCE_CODE_DIR: settings.production?.sourceCodeDir || settings.all?.sourceCodeDir || "app/frontend",
     VITE_RUBY_SKIP_COMPATIBILITY_CHECK: "false",
     VITE_RUBY_SKIP_PROXY: "false",
     VITE_RUBY_HOST: "localhost",
@@ -99,7 +100,6 @@ function vite() {
     VITE_RUBY_MODE: "production",
     VITE_RUBY_ROOT: ROOT,
   };
-  const settings = JSON.parse(fs.readFileSync(path.join(ROOT, "config/vite.json"), "utf8"));
   const known = new Set(["sourceCodeDir", "watchAdditionalPaths"]);
   for (const section of ["all", "production"]) {
     for (const key of Object.keys(settings[section] || {})) {
@@ -189,43 +189,7 @@ function filesUnder(dir) {
 }
 
 function resolveDir(entry) {
-  if (!entry.startsWith("gem:")) return path.join(ROOT, entry);
-  const [name, ...rest] = entry.slice(4).split("/");
-  return path.join(gemDir(name), ...rest);
-}
-
-let lockedVersions;
-// The installed gem's folder: SEERA_GEM_DIRS (colon-separated `gems` folders), else Bundler's
-// BUNDLE_PATH (the image's /usr/local/bundle), GEM_HOME and GEM_PATH.
-function gemDir(name) {
-  if (!lockedVersions) {
-    lockedVersions = new Map();
-    const lock = fs.readFileSync(path.join(ROOT, "Gemfile.lock"), "utf8");
-    for (const match of lock.matchAll(/^ {4}([A-Za-z0-9_.-]+) \(([^)\s]+)\)$/gm)) {
-      if (!lockedVersions.has(match[1])) lockedVersions.set(match[1], match[2]);
-    }
-  }
-  const version = lockedVersions.get(name);
-  if (!version) throw new Error(`Gemfile.lock locks no ${name}`);
-  const roots = [];
-  for (const dir of (process.env.SEERA_GEM_DIRS || "").split(":")) if (dir) roots.push(dir);
-  if (process.env.BUNDLE_PATH) {
-    const ruby = path.join(process.env.BUNDLE_PATH, "ruby");
-    if (fs.existsSync(ruby)) {
-      for (const abi of fs.readdirSync(ruby).sort()) roots.push(path.join(ruby, abi, "gems"));
-    }
-  }
-  for (const dir of [process.env.GEM_HOME, ...(process.env.GEM_PATH || "").split(":")]) {
-    if (dir) roots.push(path.join(dir, "gems"));
-  }
-  for (const root of roots) {
-    const dir = path.join(root, `${name}-${version}`);
-    if (fs.existsSync(dir)) return dir;
-  }
-  throw new Error(
-    `${name} ${version} is not installed in ${roots.join(", ") || "any gem folder"}: ` +
-      "run bundle install, or set SEERA_GEM_DIRS",
-  );
+  return path.join(ROOT, entry);
 }
 
 // Mime::Type.lookup_by_extension, for the two types Propshaft compiles.

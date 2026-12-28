@@ -130,9 +130,6 @@ impl Otp {
         path: &str,
         fields: &[&'static str],
     ) -> Option<Response> {
-        if !crate::units::not_found::no_original() {
-            return None;
-        }
         // A signed-in visitor's stale form too: the rescue runs before anything reads the user.
         let (mut visit, base) = Posted::forgery(
             req,
@@ -203,13 +200,8 @@ impl Posted {
         site: &Site,
     ) -> Option<Self> {
         // Every answer of the email code's actions sets a flash, which replaces one the session
-        // holds: with no Rails behind the front door, such a session is read too.
-        let reader = if super::not_found::no_original() {
-            Visit::read_flashed_form
-        } else {
-            Visit::read_anonymous_form
-        };
-        Self::read_with(req, body, path, fields, site, reader)
+        // holds: such a session is read too.
+        Self::read_with(req, body, path, fields, site, Visit::read_flashed_form)
     }
 
     /// `read` with another reader of the visit (`Visit::read_social_form`).
@@ -268,8 +260,8 @@ impl Posted {
         if req.uri().path() != path || headers.contains_key("x-http-method-override") {
             return None;
         }
-        // With no Rails behind the front door, other plain keys are ignored as Rails ignores them.
-        let form = read_form_with(headers, body, fields, super::not_found::no_original())?;
+        // Other plain keys are ignored as Rails ignores them.
+        let form = read_form_with(headers, body, fields, true)?;
         let visit = read_visit(req, site.keys())?;
         let base = html::base_url(headers)?;
         let mut origins = headers.get_all(header::ORIGIN).iter();
@@ -395,21 +387,15 @@ fn read_form_with(
     Some(form)
 }
 
-/// `value.to_s.strip.downcase` (and `&.strip&.downcase`) for an email: `None` when Ruby's
-/// answer could differ from ASCII's (a control character, anything not ASCII).
+/// `value.to_s.strip.downcase` (and `&.strip&.downcase`) for an email: `None` for a control
+/// character. Ruby's `downcase` is Unicode's full lower-case mapping, as Rust's `to_lowercase`,
+/// but for the final sigma, which Rust maps by context and Ruby never does (`None`).
 fn strip_downcase(value: Option<&str>) -> Option<String> {
-    strip_downcase_with(value, super::not_found::no_original())
-}
-
-/// `strip_downcase`, with `unicode` (no Rails behind the front door) also for text that is not
-/// ASCII: Ruby's `downcase` is Unicode's full lower-case mapping, as Rust's `to_lowercase`, but
-/// for the final sigma, which Rust maps by context and Ruby never does (`None`).
-fn strip_downcase_with(value: Option<&str>, unicode: bool) -> Option<String> {
     let value = value.unwrap_or("");
     let plain = |c: char| (' '..='~').contains(&c);
     if !value
         .chars()
-        .all(|c| plain(c) || (unicode && !c.is_ascii() && !c.is_control()))
+        .all(|c| plain(c) || (!c.is_ascii() && !c.is_control()))
     {
         return None;
     }
@@ -562,13 +548,10 @@ mod tests {
         );
         assert_eq!(strip_downcase(None).as_deref(), Some(""));
         assert_eq!(strip_downcase(Some("\tab@x.com")), None);
-        assert_eq!(strip_downcase(Some("é@x.com")), None);
-        assert_eq!(
-            strip_downcase_with(Some(" É@X.com"), true).as_deref(),
-            Some("é@x.com")
-        );
-        assert_eq!(strip_downcase_with(Some("ΑΣ@x"), true), None);
-        assert_eq!(strip_downcase_with(Some("\u{85}@x"), true), None);
+        assert_eq!(strip_downcase(Some("é@x.com")).as_deref(), Some("é@x.com"));
+        assert_eq!(strip_downcase(Some(" É@X.com")).as_deref(), Some("é@x.com"));
+        assert_eq!(strip_downcase(Some("ΑΣ@x")), None);
+        assert_eq!(strip_downcase(Some("\u{85}@x")), None);
         for good in [
             "a@b",
             "a.b+c@example.com",

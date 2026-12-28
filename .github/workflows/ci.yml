@@ -6,22 +6,6 @@ on:
     branches: [ main ]
 
 jobs:
-  scan_ruby:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
-
-      - name: Scan for common Rails security vulnerabilities using static analysis
-        run: bin/brakeman --no-pager
-
   scan_js:
     runs-on: ubuntu-latest
 
@@ -29,111 +13,22 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
-
-      - name: Scan for security vulnerabilities in JavaScript dependencies
-        run: bin/importmap audit
-
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
-
-      - name: Lint code for consistent style
-        run: bin/rubocop -f github
-
-  packwerk:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
-
-      - name: Check pack boundaries
-        run: bin/packwerk validate && bin/packwerk check
-
-  test:
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=3
-
-      # redis:
-      #   image: redis
-      #   ports:
-      #     - 6379:6379
-      #   options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
-
-    steps:
-      - name: Install packages
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential git libpq-dev libyaml-dev pkg-config google-chrome-stable
-
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
-
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
           node-version: 20
 
-      # Views render with vite_javascript_tag, which needs a built manifest.
-      # public/vite is gitignored, so a fresh checkout has none and every test
-      # that renders such a view fails with "Vite Ruby can't find ... in the
-      # manifests". vite_ruby auto-builds on demand, but only if the JS
-      # dependencies are installed. npm install, not npm ci: the repo carries
-      # three lockfiles and package-lock.json is not kept in sync (the
-      # Dockerfile deletes it and reinstalls).
-      - name: Install JavaScript dependencies
-        run: npm install
+      # The packages the image installs (package-lock.json, npm ci in the Dockerfile). Report only
+      # for now (Nasser, 2026-12-28): today's lockfile has advisories whose fixes change the built
+      # assets and the recorded pages, so they get their own PR, which removes continue-on-error.
+      - name: Scan for security vulnerabilities in JavaScript dependencies
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
 
-      - name: Run tests
-        env:
-          RAILS_ENV: test
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432
-          # REDIS_URL: redis://localhost:6379/0
-        run: bin/rails db:test:prepare test test:system
-
-      - name: Keep screenshots from failed system tests
-        uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: screenshots
-          path: ${{ github.workspace }}/tmp/screenshots
-          if-no-files-found: ignore
-
-  # Rust front door (rust/README.md), without Rails: the committed recording of what Rails
-  # answered (rust/app-cases/http, bin/rust-record) replayed against the front door alone
-  # (rust/front-door, SEERA_ORIGINAL=none, as the image without Ruby runs it), and the Rust tests,
-  # the session's and allow_browser's on the fixtures Rails wrote (rust/fixtures).
+  # Rust front door (rust/README.md): the committed recording of what Rails answered
+  # (rust/app-cases/http) replayed against the front door (rust/front-door, as the image runs it),
+  # and the Rust tests, the session's and allow_browser's on the fixtures Rails wrote
+  # (rust/fixtures).
   rust:
     runs-on: ubuntu-latest
 
@@ -169,13 +64,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      # Plain Ruby, no gems and no Rails: the recording's state scripts (rust/fixtures/*_state.rb
-      # and the like, which db-reset.sh and db-dump.sh run) until step D ports them.
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: .ruby-version
-
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
@@ -190,6 +78,13 @@ jobs:
       - name: Set up Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
 
+      # bin/build-thruster builds Thruster from its GitHub tag for the replay.
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: 1.25.5
+          cache: false
+
       - name: Check formatting
         working-directory: rust/app
         run: cargo fmt --check
@@ -202,12 +97,13 @@ jobs:
         working-directory: rust/app
         run: cargo build --release
 
-      # The gems' asset folders and Thruster fetched without Ruby, the assets as the image without
-      # Ruby builds them, and the recording's databases created from db/rust_migrate's baselines.
+      # Thruster built as the image builds it, the assets as the image builds them, and the
+      # recording's databases created from db/rust_migrate's baselines.
       - name: Prepare the replay
         run: rust/fixtures/prepare-replay
 
-      # The rows the Rails seeds wrote (rust/fixtures/seed.sql) and each state script's own.
+      # The rows the Rails seeds wrote (rust/fixtures/seed.sql) and each recording state's own
+      # (`seera fixtures reset`).
       - name: Seed the recording database
         run: rust/fixtures/db-reset.sh
 
@@ -218,13 +114,10 @@ jobs:
           RAILS_SESSION_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/cvcraft_rust_record
         run: cargo test
 
-      # Every recorded case, answered by the front door alone as the image without Ruby runs it.
-      # The requests it still leaves to Rails get production's 503, and every later case of the
-      # flow sees the state they did not write, so this replay does not pass every case yet.
-      # check-fallbacks pins how many pass and each request left to Rails
+      # Every recorded case, answered by the front door as the image runs it. Not every case
+      # passes; check-fallbacks pins how many pass and each request no unit answers
       # (rust/fixtures/fallbacks.txt): one more fallback or one fewer passing case fails.
-      # rails_replay checks every case with Rails behind the front door.
-      - name: Replay the recording against the front door alone
+      - name: Replay the recording against the front door
         shell: bash
         run: |
           set +e
@@ -244,177 +137,9 @@ jobs:
           path: ${{ github.workspace }}/rust/app-cases/replay-report.md
           if-no-files-found: ignore
 
-  # What still needs a live Rails, without recording it again: the committed recording replayed
-  # with Rails behind the front door (every case must pass, the requests the front door leaves to
-  # Rails answered by Rails), and the live checks of Rust against Rails that are not frozen into
-  # Rust tests yet (rust/fixtures/cross-check). Step D of plans/2026-12-26-remove-ruby.md deletes
-  # it with Rails, once rust/fixtures/fallbacks.txt lists no fallback.
-  rails_replay:
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          # The committed recording sorts rows (ORDER BY email, the admin's lists) the C.UTF-8
-          # way; the image's default is en_US.utf8.
-          POSTGRES_INITDB_ARGS: --locale=C.UTF-8
-        ports:
-          - 5432:5432
-        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=3
-
-      redis:
-        image: redis
-        ports:
-          - 6379:6379
-        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
-
-    env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432
-      REDIS_URL: redis://localhost:6379/0
-
-    steps:
-      - name: Install packages
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential git libpq-dev libyaml-dev pkg-config postgresql-client poppler-utils redis-tools libfaketime
-
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
-
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 20
-
-      - name: Install JavaScript dependencies
-        run: npm install
-
-      - name: Install rust-anything
-        run: npm i -g rust-anything@5.3.1
-
-      - name: Set up Rust
-        run: rustup toolchain install stable --profile minimal && rustup default stable
-
-      - name: Build the front door
-        working-directory: rust/app
-        run: cargo build --release
-
-      # Rails as in production (rust/rails-server), its databases and assets, then the recording's
-      # rows with Rails' landing fragments warmed.
-      - name: Prepare Rails
-        run: |
-          npm run --silent build:css
-          rust/rails-server --prepare
-          RUST_RECORD_RAILS=1 rust/fixtures/db-reset.sh
-
-      # Thruster, the front door and Rails behind it (rust/rails-server --front-door), on the
-      # recording's day (rust/fixtures/clock.sh). Exits non-zero on any mismatch.
-      - name: Replay the recording with Rails behind the front door
-        shell: bash
-        env:
-          RUST_RECORD_RAILS: 1
-        run: |
-          . rust/fixtures/clock.sh
-          rust-anything app replay . --build 'rust/rails-server --front-door {port}'
-
-      - name: Cross-check Rust with Rails
-        run: rust/fixtures/cross-check
-
-      - name: Print the replay report
-        if: failure()
-        run: cat rust/app-cases/replay-report.md 2>/dev/null || true
-
-      - name: Keep the replay report
-        uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: rails-replay-report
-          path: ${{ github.workspace }}/rust/app-cases/replay-report.md
-          if-no-files-found: ignore
-
-  # Builds the production image and boots it the way Kamal does, with the Rust
-  # front door on and off, so a broken image never reaches Deploy.
-  docker_boot:
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=3
-
-      redis:
-        image: redis:7.2
-        ports:
-          - 6379:6379
-        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Build the production image
-        run: docker build -t seera:ci .
-
-      - name: Boot with the front door on, then off
-        shell: bash
-        run: |
-          set -euo pipefail
-          boot() {
-            local mode=$1 port=$2
-            docker run -d --name "web-$mode" --network host \
-              -e RAILS_ENV=production -e SECRET_KEY_BASE=ci-only-not-secret -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=ci-only-not-secret \
-              -e MOYASAR_SECRET_KEY=sk_test_ci_only -e MOYASAR_API_URL=http://127.0.0.1:9 \
-              -e GOOGLE_CLIENT_ID=ci-only.apps.googleusercontent.com -e GOOGLE_CLIENT_SECRET=ci-only-not-secret \
-              -e DATABASE_HOST=localhost -e DATABASE_USER=postgres -e CVCRAFT_DATABASE_PASSWORD=postgres \
-              -e DATABASE_NAME="cvcraft_ci_$mode" -e REDIS_URL=redis://localhost:6379/0 \
-              -e HTTP_PORT="$port" -e SEERA_FRONT_DOOR="$mode" seera:ci
-            for i in $(seq 1 90); do
-              if curl -fsS "http://localhost:$port/up" > /dev/null; then echo "$mode: /up ok after ${i}s"; return 0; fi
-              sleep 1
-            done
-            docker logs "web-$mode"; return 1
-          }
-          boot on 8080
-          # Thruster on port 80, the front door behind it, Puma behind that.
-          processes=$(docker top web-on -eo pid,args)
-          for process in thrust seera-front-door puma; do
-            grep -q "$process" <<< "$processes" || { echo "no $process: $processes"; exit 1; }
-          done
-          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/terms/)
-          [ "$code" = 301 ] || { echo "trailing slash: $code"; docker logs web-on; exit 1; }
-          curl -fsS -o /dev/null http://localhost:8080/
-          # Every unit found its files in the image (a unit that cannot logs "off:").
-          if docker logs web-on 2>&1 | grep 'front door: .* off:'; then exit 1; fi
-          curl -fsS -o /dev/null http://localhost:8080/robots.txt
-          curl -fsS -D - -o /dev/null http://localhost:8080/robots.txt | grep -qi '^x-cache: hit'
-          curl -fsS -D - -o /dev/null http://localhost:8080/sitemap.xml | grep -qi '^strict-transport-security:'
-          # Thruster gzips what the front door answers.
-          curl -fsS -D - -o /dev/null -H 'Accept-Encoding: gzip' http://localhost:8080/sitemap.xml | grep -qi '^content-encoding: gzip'
-          # Graceful stop: Puma must exit before Docker's 10 s timeout.
-          start=$(date +%s); docker stop web-on > /dev/null; echo "stopped in $(( $(date +%s) - start ))s"
-          [ "$(docker inspect -f '{{.State.ExitCode}}' web-on)" != 137 ] || { echo "killed, not stopped"; docker logs web-on; exit 1; }
-          docker rm web-on > /dev/null
-          boot off 8081
-          processes=$(docker top web-off -eo pid,args)
-          grep -q thrust <<< "$processes" && grep -q puma <<< "$processes"
-          ! grep -q seera-front-door <<< "$processes"
-          curl -fsS -o /dev/null http://localhost:8081/
-          docker rm -f web-off > /dev/null
-
-  # The image without Ruby (--build-arg SEERA_RUBY=none, rust/README.md "Image without Ruby"):
-  # `seera migrate`, the front door with no Rails behind it, and `seera worker`.
+  # The image (the Dockerfile's default target, rust/README.md "The image"), with the build args
+  # config/deploy.yml passes: `seera migrate`, the front door and `seera worker`. The job id
+  # stays docker_boot_no_ruby, the name branch protection knows it by.
   docker_boot_no_ruby:
     runs-on: ubuntu-latest
 
@@ -438,7 +163,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Build the image without Ruby
+      - name: Build the image
         run: docker build --build-arg SEERA_RUBY=none --build-arg SEERA_ASSETS=node -t seera:no-ruby .
 
       - name: No Ruby, Bundler or Node in it

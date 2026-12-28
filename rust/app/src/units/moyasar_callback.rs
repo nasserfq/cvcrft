@@ -33,8 +33,7 @@ use super::billing::Ledger;
 use crate::headers;
 use crate::original::{self, Original};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_MOYASAR_SHADOW=original` turns the shadow check off (Rails
-/// answers either way).
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_MOYASAR_SHADOW";
 
 /// `moyasar_callback_credits_path`.

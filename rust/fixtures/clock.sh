@@ -1,5 +1,5 @@
-# The clock the recording runs on, for bin/rust-record and rust/fixtures/replay (sourced): every
-# process they start (the app, the seeds, db-reset.sh and db-dump.sh) sees the same moment,
+# The clock the recording ran on, for rust/fixtures/replay (sourced): every process it starts
+# (the front door, db-reset.sh and db-dump.sh) sees the same moment,
 # RUST_RECORD_CLOCK, at the start of the run, and time passes as usual from there. What the app
 # reads from the calendar (today's caps, "present" in a résumé's dates, the year in the footer,
 # fixed seed timestamps of "this month") is then the same whenever the committed recording is
@@ -11,8 +11,8 @@
 #   . rust/fixtures/clock.sh
 # shellcheck shell=bash
 
-# The recording in rust/app-cases/http was made on this day; re-record (bin/rust-record) before
-# changing it.
+# The recording in rust/app-cases/http was made on this day; it cannot be recorded again (Rails
+# is gone), so this stays.
 RUST_RECORD_CLOCK="${RUST_RECORD_CLOCK:-2026-12-27T06:00:00Z}"
 
 if [ -z "${FAKETIME:-}" ]; then

@@ -7,8 +7,8 @@
 //! default security headers and the CSP on controller answers, `X-Request-Id` and `X-Runtime`,
 //! and cookie dates.
 //!
-//! The recording (`bin/rust-record`, production mode) checks all of it against Rails behind
-//! Thruster on every CI run, so a change on the Rails side fails replay instead of drifting.
+//! The replay checks all of it against the recording of Rails behind Thruster (production mode)
+//! on every CI run, so a change fails replay instead of drifting.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 

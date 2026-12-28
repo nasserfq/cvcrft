@@ -22,13 +22,13 @@ Never pollute the root context window with raw search logs, massive diffs, or ex
 ## In this repo
 
 - The subagents live in `.claude/agents/`. `/plans` means the `plans/` folder at the repo root.
-- The app is a Rails modular monolith. Features live in `packs/<pack>/app/` (see `packs/README.md`); tests stay in `test/`. Give each `software-engineer` one pack, or a set of files no other engineer touches.
+- The app is Rust: `rust/app` (binary `seera`: the web front door, `seera worker`, `seera migrate`), laid out in `rust/README.md`. Routes are units in `rust/app/src/units/`, their HTML in `rust/app/src/templates/`, jobs and cron in `rust/app/src/worker/`; tests sit next to the code (`#[cfg(test)]`), and the committed recording of Rails' answers (`rust/app-cases/http`) is replayed against it. The frontend is in `frontend/`, data files in `config/`, the schema in `db/rust_migrate/`. Ruby is left only for deploys (`bin/kamal`, the `Gemfile`). Give each `software-engineer` one module, or a set of files no other engineer touches.
 - CodeGraph: from a shell use `npx -y @colbymchenry/codegraph@1.6.2 explore "<question>"`, or `callers <Symbol>`, `callees <Symbol>`, `impact <Symbol>`, `query <text>`. Build the local index once per checkout with `npx -y @colbymchenry/codegraph@1.6.2 init`; it lives in `.codegraph/` and is git-ignored. If the `codegraph` MCP server is connected, its `codegraph_explore` tool gives the same answers.
 - Postgres: if the `postgres` MCP server is connected, use it only against the local development database (`cvcraft_development`), read-only. Never point it at production.
 - Skills: `unlazy` is in `.claude/skills/unlazy/`. Use it for long or multi-part tasks.
 - State machines (statuses, transitions, retries, refunds, pollers): read `docs/state-machines.md` before changing any status, AI job, charge or poller, and update it in the same change.
 - Production problems: `docs/runbook.md` (where to look, known fixes, SLOs), `docs/restore.md` (database restore), `docs/incidents.md` (add five lines after every incident).
-- Checks CI runs: `bin/rubocop`, `bin/brakeman --no-pager`, `bin/importmap audit`, `bin/rails db:test:prepare test test:system`.
+- Checks CI runs: in `rust/app`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` (on the seeded database: `rust/fixtures/prepare-replay` once, `rust/fixtures/db-reset.sh`, `RAILS_SESSION_TEST_DATABASE_URL=$DATABASE_URL/cvcraft_rust_record`); the replay (`rust/fixtures/replay`, then `rust/fixtures/check-fallbacks`); `npm audit --omit=dev --audit-level=high`; and the image's boot and E2E (`docker_boot_no_ruby`).
 
 ## Product and design rules
 

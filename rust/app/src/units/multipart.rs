@@ -169,8 +169,8 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 mod tests {
     use super::*;
 
-    /// For `fixtures/multipart-cross-check`: what `parse` reads in every `*.body` of
-    /// `MULTIPART_DIR` (with its `content-type`), as JSON in `MULTIPART_OUT`.
+    /// What `parse` reads in every `*.body` of `MULTIPART_DIR` (with its `content-type`), as JSON
+    /// in `MULTIPART_OUT` (what the cross-check with Rack read while Rails was there).
     #[test]
     #[ignore]
     fn dump_forms() {

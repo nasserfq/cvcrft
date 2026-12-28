@@ -1,6 +1,6 @@
 # Remove Ruby: the steps after the Rust port
 
-Date: 2026-12-26. Status: A and B are open as PRs; C is open as a PR stacked on B (see "C: what landed"). D and E are not started.
+Date: 2026-12-26. Status: A and B are open as PRs; C is open as a PR stacked on B (see "C: what landed"). D is done (see "D: what landed"). E is not started.
 
 Production has run the image without Ruby (`SEERA_RUBY=none`, `SEERA_ASSETS=node`, `SEERA_ORIGINAL=none`) since Deploy #113. Nasser asked to "remove rails completely". This plan lists what still ties the repository to Ruby, and the order in which to cut each tie without breaking deploys.
 
@@ -65,8 +65,8 @@ Goal: CI proves the Rust app is correct without starting Rails, and keeps the en
 Left for D (or a follow-up before it):
 - Port what `rust/fixtures/fallbacks.txt` lists (or re-record a case from the Rust answer, reviewed, where Rust's answer is the one to keep), until it lists no fallback and every case passes; then the `rails_replay` job's replay goes.
 - The live cross-checks in `rust/fixtures/cross-check` (email code, AI requests, Coach writes, `/cable`, CV PDFs, the worker, Seera Apply, the coach's turn, Moyasar TLS, Sentry and callback, Google, the PDPL export) still run Rails, in their own CI job `rails_replay`. Each must become a Rust test on committed data, or be deleted with Rails on purpose (most check that Rails reads what Rust wrote, which stops mattering once Rails is gone).
-- `db-reset.sh` and `db-dump.sh` still run the plain-Ruby state scripts (`otp_state.rb` and ten others: no gems, no Rails), so the `rust` job still installs Ruby. Port them to SQL or a Rust helper, then drop `setup-ruby` from the job.
-- `migrate::rails_versions` still lists db/migrate's file names at run time; it finds none once db/migrate is deleted.
+- Done: `db-reset.sh` and `db-dump.sh` run `seera fixtures reset|dump NAME` (rust/app/src/fixtures/, the eleven plain-Ruby state scripts ported line for line), and the `rust` job no longer installs Ruby. The `.rb` state scripts' `reset`/`dump` modes are unused; their `--inputs` modes stay for re-recording with Rails.
+- Done: `seera migrate` no longer reads db/migrate: the primary baseline's versions (db/rust_migrate/baseline/primary.sql) are every Rails migration, and a database missing one is refused as before.
 
 ## D. Delete the Rails app
 
@@ -99,6 +99,18 @@ Do D only after C is merged and green. Make it one PR, so that a revert is one c
    - AGENTS.md: the pack layout and Rails rules give way to the Rust layout. The subagents in `.claude/agents/` that mention packs or RuboCop get the same update.
    - `docs/runbook.md`, `docs/restore.md` and `docs/state-machines.md`: replace `bin/rails` and `kamal app exec "bin/rails runner ..."` with the `seera` and SQL equivalents.
    - `rust/README.md`: the "Image without Ruby" section becomes "The image".
+
+### D: what landed
+
+- Done (D.1, D.2): the frontend sources in `frontend/`, the gem asset folders in `frontend/vendor/`, and the Dockerfile's Node, Go and Rust stages with no Ruby.
+- Done (D.3): the front door starts no Rails and proxies nothing. A request no unit answers gets the logged 503 or the 404 page, as production already did. The `original` value of the `RUST_ANYTHING_UNIT_*`/`RUST_ANYTHING_JOB_*` switches and `SEERA_FRONT_DOOR=off` are gone. The code that only ran with Rails behind the front door is gone too, so the no-Rails answers are the only ones. The replay is still 1168/1226 with no fallback.
+- Done (D.4): `app/`, `packs/`, `lib/` and `test/` are deleted, along with the Rails binstubs and Procfiles, `config.ru`, `Rakefile`, the RuboCop, Packwerk and Brakeman config, `config/`'s Ruby, `db/`'s Ruby schemas, seeds and migrations, `rust/rails-server`, and `rust/fixtures`' Ruby scripts with the cross-checks and writers they drove.
+  - Kept: `.ruby-version`, which the deploy workflows' `ruby/setup-ruby` reads.
+  - Kept: the `config/*.yml` data and every fixture the Rust tests read.
+  - The two Ruby tests that checked files still in the site (brand colours, the public error pages) are now `rust/app/src/design_tests.rs`.
+- Done (D.5): the root `Gemfile` holds only `kamal` 2.10.1. `Gemfile.lock` holds its dependencies at the versions that were already locked. deploy.yml and rollback.yml are unchanged.
+- Done (D.6): CI keeps `scan_js`, `rust` and `docker_boot_no_ruby` (same job id). `scan_js` runs `npm audit --omit=dev --audit-level=high`. Branch protection's required checks must drop `test`, `lint`, `scan_ruby`, `packwerk`, `docker_boot` and `rails_replay` (Nasser, GitHub settings).
+- Done (D.7): AGENTS.md, `.claude/agents/`, the runbook, state machines, design system, PDPL and i18n docs, and `rust/README.md` ("The image") now describe the Rust layout. The Rails-only guides are deleted: email load testing, Azure OpenAI, background CV PDFs and the ATS PDF notes.
 
 ## E. After D
 

@@ -6,7 +6,7 @@
 //! `TEST_USER_EMAIL`, read at start as the deploy sets them). Otherwise every request gets
 //! `require_enabled`'s `head :not_found` (after `allow_browser` and `switch_locale`, as the
 //! callbacks run): Rust answers it for a visitor `Visit::read` serves, with the cookies Rails
-//! writes; other requests go to Rails, or, with no Rails (`SEERA_ORIGINAL=none`), get the same
+//! writes; other requests go to Rails, or, with no Rails, get the same
 //! empty 404. When on, for a visitor who is not signed in:
 //!
 //! - `GET /test-login` (`show`): the token form (`show.html.erb`, `layout false`), `no-store`.
@@ -19,7 +19,7 @@
 //!   user has none, Devise's `sign_in` on the session and the redirect to `/resumes/new`. No
 //!   analytics event: the page and the action track nothing, as in Rails.
 //!
-//! With no Rails (`SEERA_ORIGINAL=none`), a signed-in visitor (a flash in the session too, which
+//! With no Rails, a signed-in visitor (a flash in the session too, which
 //! neither action reads) gets what the controller gives anyone, which never asks who is signed in:
 //! `switch_locale` settles the locale from the session's user (`Visit::settle_session_user`), the
 //! form, and on the right token Devise's `sign_in`, which does nothing more than
@@ -32,7 +32,7 @@
 //! would save): the unit stays off then. Everything that could send a request to Rails is decided
 //! before the rate limit's write. The token is never logged.
 //!
-//! With no Rails (`SEERA_ORIGINAL=none`), a post the forgery check refuses (a stale form, another
+//! With no Rails, a post the forgery check refuses (a stale form, another
 //! origin) gets what `ActionController::InvalidAuthenticityToken` gets, public/422.html. With no
 //! Rails also: `show` for any visit `html::public::Door` reads (a flash, which the page never
 //! reads and so stays, other query keys, a remember-me cookie) that asks for HTML; a post with
@@ -61,7 +61,7 @@ use crate::effects::solid_cache::{self, namespaced};
 use crate::original::{self, Original};
 use crate::rails_session::{PgUsers, WardenUser};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_TEST_LOGIN=original` leaves `/test-login` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_TEST_LOGIN";
 
 pub const PATH: &str = "/test-login";
@@ -190,7 +190,7 @@ impl TestLogin {
             error_page: Bytes::from(error_page),
             forgery_page: Bytes::from(forgery_page),
             enabled: true,
-            users: super::not_found::no_original().then(PgUsers::from_env),
+            users: Some(PgUsers::from_env()),
             door: None,
         })
     }
@@ -244,14 +244,11 @@ impl TestLogin {
         visit.respond_page_status(&self.site, body, NO_STORE, status)
     }
 
-    /// `ActionController::InvalidAuthenticityToken`, not rescued here, with no Rails behind the
-    /// front door: ShowExceptions' public/422.html for an HTML request (no cookies: the error
+    /// `ActionController::InvalidAuthenticityToken`, not rescued here: ShowExceptions'
+    /// public/422.html for an HTML request (no cookies: the error
     /// skips the session and the locale). `None` for a post that passes the check, or one Rust
     /// does not read.
     fn forgery(&self, req: &Request, body: &[u8]) -> Option<Response> {
-        if !super::not_found::no_original() {
-            return None;
-        }
         let (mut visit, _) = Posted::forgery(
             req,
             body,
@@ -358,8 +355,7 @@ impl TestLogin {
         // The form a failure renders prints the request's `Vary`: decided before any write.
         let no_template = match visit.render_html_from_form(req.headers()) {
             Some(()) => None,
-            None if super::not_found::no_original() => Some(template_less(req.headers())?),
-            None => return None,
+            None => Some(template_less(req.headers())?),
         };
         Some(Plan {
             visit,
@@ -533,12 +529,9 @@ pub async fn serve(
         if let Some(response) = unit.not_found(&req) {
             return response;
         }
-        if super::not_found::no_original() {
-            // No Rails to read the rest (a POST, a signed-in visitor, other query keys): the
-            // same empty 404, with what every answer carries.
-            return bare_not_found(&req);
-        }
-        return original::fallback("test_login", "off", State(original), req).await;
+        // The rest (a POST, a signed-in visitor, other query keys): the same empty 404, with
+        // what every answer carries.
+        return bare_not_found(&req);
     }
     if req.method() == axum::http::Method::POST {
         let (req, body) = match read_body(req).await {
@@ -685,19 +678,6 @@ mod tests {
             builder.body(axum::body::Body::empty()).expect("a request")
         };
         let body = b"authenticity_token=stale&token=x";
-        let with_rails = unit(&"x".repeat(32), "tester@example.com").expect("on");
-        assert!(
-            with_rails
-                .read_show(&request(axum::http::Method::GET))
-                .is_none()
-        );
-        assert!(
-            with_rails
-                .forgery(&request(axum::http::Method::POST), body)
-                .is_none()
-        );
-
-        super::super::not_found::without_original_on_this_thread();
         let unit = unit(&"x".repeat(32), "tester@example.com").expect("on");
         let visit = unit
             .read_show(&request(axum::http::Method::GET))
@@ -712,7 +692,6 @@ mod tests {
 
     #[tokio::test]
     async fn shows_the_form_to_what_the_door_reads_without_rails() {
-        super::super::not_found::without_original_on_this_thread();
         let site = Arc::new(Site::for_tests("test-login-not-a-secret"));
         let door = Arc::new(Door::for_tests(site));
         let unit = Arc::new(
@@ -738,7 +717,7 @@ mod tests {
         };
         let browser = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
         for target in [PATH, "/test-login?token=x"] {
-            let response = serve(unit.clone(), State(Original::none()), get(target, browser)).await;
+            let response = serve(unit.clone(), State(Original), get(target, browser)).await;
             assert_eq!(response.status(), StatusCode::OK, "{target}");
             assert_eq!(response.headers()[header::CACHE_CONTROL], NO_STORE);
             // The page never reads the flash: the session written again still holds it.

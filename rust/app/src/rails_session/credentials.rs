@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(marshal_string(b"\x04\x08[\x00"), None);
     }
 
-    /// Files Rails wrote (rust/fixtures/credentials/make.rb) with its dummy key.
+    /// Files Rails wrote (rust/fixtures/credentials) with its dummy key.
     #[test]
     fn reads_the_files_rails_writes() {
         const KEY: &str = "00112233445566778899aabbccddeeff";

@@ -30,7 +30,7 @@
 //! request whose chat is missing or whose user has no coach (Rails' JSON 404), a chat whose
 //! `path`, `draft` or `proposals` Rust does not read as Rails does, a draft `create_from_draft`
 //! would cast otherwise, and whatever `AiWrites` and `units::writes` leave to it. With no Rails
-//! (`SEERA_ORIGINAL=none`) Rust answers the refused `path` (after the rate limit, as Rails),
+//! Rust answers the refused `path` (after the rate limit, as Rails),
 //! an integer `content` (`to_s`, stored with the `US-ASCII` header) or a boolean (`"t"`, `"f"`),
 //! and the JSON 404s.
 //!
@@ -61,7 +61,7 @@ use crate::units::resume_edit::Flag;
 use crate::units::writes::{self, Csrf, Stamp, Write};
 use crate::worker::coach::CoachPrompts;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_COACH_WRITES=original` leaves the coach's writes to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_COACH_WRITES";
 
 /// `coach_chats_path` and the chat's member POSTs.
@@ -187,18 +187,16 @@ impl CoachWrites {
     }
 
     /// `RecordNotFound` or `RoutingError`: public/404.html, or for a JSON request
-    /// PublicExceptions' JSON (Rails keeps that one while it is behind the front door).
-    fn missing(&self, visit: &Visit, no_original: bool) -> Option<Response> {
+    /// PublicExceptions' JSON.
+    fn missing(&self, visit: &Visit) -> Option<Response> {
         if visit.format != Format::Json {
             return Some(self.not_found_page(visit));
         }
-        no_original.then(|| {
-            crate::units::not_found::json_not_found(
-                false,
-                Some(visit.request_id()),
-                visit.started(),
-            )
-        })
+        Some(crate::units::not_found::json_not_found(
+            false,
+            Some(visit.request_id()),
+            visit.started(),
+        ))
     }
 
     fn not_found_page(&self, visit: &Visit) -> Response {
@@ -281,10 +279,9 @@ async fn answer(
     }
     let ai = &coach.ai;
     let user = ai.user(&mut write, SWITCH).await?;
-    let no_original = crate::units::not_found::no_original();
     if coach.coach.off_for(&user.email)? {
         // `require_coach!`'s `RoutingError`: the 404 page, in JSON for a JSON request.
-        return coach.missing(&write.visit, no_original);
+        return coach.missing(&write.visit);
     }
     let Some(chat_id) = chat else {
         if write.params.get("path") == Some(&Json::String("import".into())) {
@@ -305,7 +302,7 @@ async fn answer(
     .ok()?;
     let Some((path, draft)) = found else {
         // `RecordNotFound`: the HTML 404 page, in JSON for a JSON request.
-        return coach.missing(&write.visit, no_original);
+        return coach.missing(&write.visit);
     };
     if !CHAT_PATHS.contains(&path.as_str()) {
         return None;
@@ -330,16 +327,15 @@ async fn message(
     let user_id = payer.id;
     // `params[:content]`: text, or nothing (the model refuses a blank one). Anything else Active
     // Record casts with an encoding of its own: Rails.
-    // With no Rails, also an integer or a boolean, as the string type casts them (`to_s`, in
-    // US-ASCII for an integer; `"t"`, `"f"`).
-    let no_original = crate::units::not_found::no_original();
+    // Also an integer or a boolean, as the string type casts them (`to_s`, in US-ASCII for an
+    // integer; `"t"`, `"f"`).
     let content = match write.params.get("content") {
         None | Some(Json::Null) => None,
         Some(Json::String(text)) => Some((text.clone(), None)),
-        Some(Json::Number(n)) if no_original && (n.is_i64() || n.is_u64()) => {
+        Some(Json::Number(n)) if n.is_i64() || n.is_u64() => {
             Some((n.to_string(), Some("US-ASCII")))
         }
-        Some(Json::Bool(on)) if no_original => Some((if *on { "t" } else { "f" }.into(), None)),
+        Some(Json::Bool(on)) => Some((if *on { "t" } else { "f" }.into(), None)),
         Some(_) => return None,
     };
     let trace = ai.trace(headers)?;
@@ -798,10 +794,10 @@ async fn create(
 ) -> Option<Response> {
     let ai = &coach.ai;
     // A `path` the model refuses (none, or text not in `PATHS`): `create!` raises
-    // `RecordInvalid` after the rate limit, public/422.html. Rust answers it with no Rails.
+    // `RecordInvalid` after the rate limit, public/422.html.
     let invalid = match write.params.get("path") {
         Some(Json::String(path)) if path == "scratch" => false,
-        None | Some(Json::Null | Json::String(_)) if crate::units::not_found::no_original() => true,
+        None | Some(Json::Null | Json::String(_)) => true,
         _ => return None,
     };
     let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;

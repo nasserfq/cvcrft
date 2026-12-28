@@ -32,7 +32,7 @@ use crate::effects::pg::timestamp;
 use crate::effects::solid_cache::{self, namespaced};
 use crate::original::{self, Original};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_VERIFY_OTP=original` leaves `/auth/verify_otp` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_VERIFY_OTP";
 
 pub const PATH: &str = "/auth/verify_otp";
@@ -111,14 +111,10 @@ fn plan(otp: &Otp, req: &Request, body: &[u8]) -> Option<Plan> {
             true,
         ),
     };
-    // `redirect_to safe_return_to(return_to)` must not raise once the user is signed in. With no
-    // Rails behind the front door, the NUL, CR and LF `redirect_to` deletes are read too.
+    // `redirect_to safe_return_to(return_to)` must not raise once the user is signed in. The NUL,
+    // CR and LF `redirect_to` deletes are read too.
     if let Some(path) = return_to.as_deref().and_then(safe_return_to) {
-        let path = if super::super::not_found::no_original() {
-            redirect_path(path)
-        } else {
-            path.to_string()
-        };
+        let path = redirect_path(path);
         if !path.bytes().all(|b| (0x21..0x7f).contains(&b)) {
             return None;
         }

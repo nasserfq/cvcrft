@@ -7,7 +7,7 @@
 //! name, `to_i` on a reference), leave to an unstable sort, or read with a part Rust does not
 //! port (encryption, ASCII85/LZW/RunLength/TIFF filters, gzip or damaged zlib streams, widths from
 //! an embedded TrueType program, a `Bignum`) is [`Unsupported`], and the upload goes to Rails.
-//! `fixtures/pdf-text-cross-check` compares the two on every fixture PDF and on damaged copies.
+//! The tests compare the two on every fixture PDF (rust/fixtures/pdf_text/expected.json, Ruby's).
 
 mod buffer;
 mod filter;

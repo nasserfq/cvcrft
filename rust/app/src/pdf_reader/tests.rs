@@ -13,7 +13,7 @@ fn root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// What Rust gives a PDF, as `fixtures/pdf_text/expected.rb` writes Ruby's: the import's text and
+/// What Rust gives a PDF, as `fixtures/pdf_text/expected.json` holds Ruby's: the import's text and
 /// language, the analysis' text, or `rails` where Rust leaves it to Rails.
 fn outcome(data: &[u8]) -> serde_json::Value {
     let import = match import_text(data) {
@@ -28,16 +28,8 @@ fn outcome(data: &[u8]) -> serde_json::Value {
     serde_json::json!({"import": import, "analysis": analysis})
 }
 
-/// The fixtures Rust leaves to Rails, and why.
-const RAILS_READS: [(&str, &str); 1] = [(
-    // Rotated 90 degrees: the same letter stacked in one column, where which copy Ruby's
-    // `sort!` keeps cannot be known.
-    "rust/fixtures/pdf_text/files/reportlab-rotated.pdf",
-    "overlapping runs Ruby's sort orders unknowably",
-)];
-
-/// Every fixture PDF: Rust gives pdf-reader's text through both services, or leaves the ones
-/// listed to Rails.
+/// Every fixture PDF: Rust gives pdf-reader's text through both services. Ruby's `sort!` is
+/// stable (glibc's `qsort_r`), so equal runs stay in the order they came in (the rotated one).
 #[test]
 fn reads_every_fixture_as_pdf_reader() {
     let expected: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
@@ -48,11 +40,6 @@ fn reads_every_fixture_as_pdf_reader() {
     let mut failures = Vec::new();
     for (path, ruby) in &expected {
         let rust = outcome(&std::fs::read(root().join(path)).unwrap());
-        if let Some((_, why)) = RAILS_READS.iter().find(|(p, _)| p == path) {
-            assert_eq!(rust["import"]["rails"], *why, "{path}");
-            assert_eq!(rust["analysis"]["rails"], *why, "{path}");
-            continue;
-        }
         for service in ["import", "analysis"] {
             // Where Ruby raises, Rails answers: Rust must leave it.
             let same = match (rust[service].get("ok"), ruby[service].get("ok")) {
@@ -71,23 +58,8 @@ fn reads_every_fixture_as_pdf_reader() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// With no Rails, the fixtures Rust leaves to Rails otherwise read as Ruby read them: Ruby's
-/// `sort!` is stable (glibc's `qsort_r`), so equal runs stay in the order they came in.
-#[test]
-fn reads_the_rails_fixtures_with_no_rails() {
-    crate::units::not_found::without_original_on_this_thread();
-    let expected: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
-        &std::fs::read_to_string(root().join("rust/fixtures/pdf_text/expected.json")).unwrap(),
-    )
-    .unwrap();
-    for (path, _) in RAILS_READS {
-        let rust = outcome(&std::fs::read(root().join(path)).unwrap());
-        assert_eq!(rust, expected[path], "{path}");
-    }
-}
-
-/// For `fixtures/pdf-text-cross-check`: Rust's outcome for every PDF in `PDF_TEXT_DIR`, as JSON
-/// in `PDF_TEXT_OUT`.
+/// Rust's outcome for every PDF in `PDF_TEXT_DIR`, as JSON in `PDF_TEXT_OUT` (what the cross-check
+/// with Ruby read while Rails was there).
 #[test]
 #[ignore]
 fn dump_outcomes() {

@@ -122,7 +122,6 @@ impl Names {
                 migrations: (*role == "primary").then(|| {
                     migrations.map_or_else(|| root().join("db/rust_migrate"), Path::to_path_buf)
                 }),
-                rails_migrations: (*role == "primary").then(|| self.rails_migrations()),
             })
             .collect();
         Settings {
@@ -131,15 +130,6 @@ impl Names {
             targets,
             environment: "production".into(),
         }
-    }
-
-    /// A db/migrate stand-in for these names: one Rails migration, which the primary baseline
-    /// lists as run.
-    fn rails_migrations(&self) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("{}_rails_migrate", self.prefix));
-        std::fs::create_dir_all(&dir).expect("a folder");
-        std::fs::write(dir.join("20261130000100_example.rb"), "").expect("writes");
-        dir
     }
 
     /// Each baseline's SQL loaded as it is with psql into these names, as a database looks that
@@ -463,7 +453,8 @@ async fn applies_plain_sql_migrations_in_order() {
     assert!(error.contains("remove_column"), "{error}");
     std::fs::remove_file(dir.join("20990101000300_drop_nickname.sql")).expect("removes");
 
-    // A Rails migration that has not run: Rust leaves the database to Rails.
+    // A Rails migration that has not run (the primary baseline lists db/migrate's versions): Rust
+    // leaves the database to Rails.
     sqlx::query("DELETE FROM schema_migrations WHERE version = '20261130000100'")
         .execute(&mut conn)
         .await
@@ -532,5 +523,25 @@ fn takes_rails_advisory_lock() {
     assert_eq!(
         MIGRATOR_SALT * i64::from(crc32fast::hash(b"cvcraft_production")),
         2_899_947_638_005_702_515
+    );
+}
+
+/// The primary baseline's versions are the Rails migrations `seera migrate` requires (db/migrate
+/// held exactly these when Rails was removed; Rails adds no more): the folder is not read.
+#[test]
+fn the_primary_baseline_lists_every_rails_migration() {
+    let baseline =
+        Baseline::read(&root().join("db/rust_migrate/baseline/primary.sql")).expect("reads");
+    assert_eq!(baseline.versions.len(), 48);
+    assert_eq!(
+        baseline.versions.first().map(String::as_str),
+        Some("20250823225337")
+    );
+    assert_eq!(baseline.latest(), 20_261_130_000_100);
+    assert!(
+        baseline
+            .versions
+            .iter()
+            .all(|v| v.len() == 14 && v.bytes().all(|b| b.is_ascii_digit()))
     );
 }

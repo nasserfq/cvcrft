@@ -5,9 +5,8 @@
 //! the copy read from config/locales/emails.{ar,en}.yml, built into the binary.
 //!
 //! The HTML is escaped as ERB escapes it (`ERB::Util.html_escape`); the text part is not (Rails
-//! does not escape a `text` template). `rust/fixtures/emails/` holds what Rails renders
-//! (`rust/fixtures/emails.rb`), and the tests compare the bytes: a change to the views or the copy
-//! fails them until this file follows.
+//! does not escape a `text` template). `rust/fixtures/emails/` holds what Rails rendered, and the
+//! tests compare the bytes: a change to the copy fails them until the fixtures follow.
 //!
 //! `otp` is `SendOtpEmailJob`'s; `welcome` and `notification` are the admin's load test's
 //! (`SimultaneousEmailLoadTestJob`, `worker::jobs::load_test`).
@@ -393,7 +392,7 @@ mod tests {
         assert_eq!(email.html, rails);
     }
 
-    /// What Rails renders for `SeeraEmail.otp("042917")` (rust/fixtures/emails.rb).
+    /// What Rails rendered for `SeeraEmail.otp("042917")` (rust/fixtures/emails/otp.*).
     #[test]
     fn renders_the_otp_email_as_rails_does() {
         same_as_rails(

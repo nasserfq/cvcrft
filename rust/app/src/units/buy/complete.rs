@@ -24,7 +24,7 @@ use crate::effects::sentry_report::{RubyError, Scope};
 use crate::original::{self, Original};
 use crate::units::billing;
 use crate::units::html::Visit;
-/// Kill switch: `RUST_ANYTHING_UNIT_CREDITS_COMPLETE=original` leaves the return from the checkout to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const COMPLETE_SWITCH: &str = "RUST_ANYTHING_UNIT_CREDITS_COMPLETE";
 
 pub const COMPLETE_PATH: &str = "/credits/complete";

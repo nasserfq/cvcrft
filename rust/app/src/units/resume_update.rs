@@ -49,7 +49,7 @@ use super::writes::{self, Csrf, Stamp, Write};
 use crate::original::{self, Original};
 use crate::rails_session::{self, PgUsers};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_UPDATE=original` leaves `update` and `create` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_UPDATE";
 
 /// The résumé's own fields `resume_params` permits.
@@ -236,10 +236,9 @@ impl ResumeUpdate {
         }
     }
 
-    /// With no Rails behind the front door, an HTML update the model refuses renders the edit
-    /// page again (422) with this unit's page.
+    /// An HTML update the model refuses renders the edit page again (422) with this unit's page.
     pub fn with_edit_page(mut self, edit: Option<Arc<ResumeEdit>>) -> Self {
-        self.edit = edit.filter(|_| super::not_found::no_original());
+        self.edit = edit;
         self
     }
 
@@ -478,10 +477,10 @@ enum Outcome {
     Form(Map<String, Json>),
 }
 
-/// The model's errors, for a JSON answer with no Rails behind the front door (`{ errors: }`,
-/// 422); otherwise the request goes to Rails, which renders them.
+/// The model's errors, for a JSON answer (`{ errors: }`, 422); otherwise `Outcome::Rails`, which
+/// no unit answers.
 fn refused(errors: Errors, json: bool) -> Outcome {
-    if json && super::not_found::no_original() {
+    if json {
         Outcome::Invalid(errors)
     } else {
         Outcome::Rails
@@ -502,10 +501,6 @@ async fn save(
 ) -> Result<Outcome, String> {
     let this_month = &now.iso8601(0)[..7];
     let rows_valid = params.rows.iter().all(|row| row_valid(row, this_month));
-    // Without the JSON errors or the form to print, Rails answers before anything is read.
-    if !rows_valid && !super::not_found::no_original() {
-        return Ok(Outcome::Rails);
-    }
     let mut leading = Vec::new();
     let mut created = action == Action::Create;
     let id = match action {
@@ -517,11 +512,7 @@ async fn save(
                 .await
                 .map_err(|e| e.to_string())?;
             if locked.is_none() {
-                return Ok(if super::not_found::no_original() {
-                    Outcome::NotFound
-                } else {
-                    Outcome::Rails
-                });
+                return Ok(Outcome::NotFound);
             }
             let row = read_row(tx, user_id, id).await?.ok_or("the locked row")?;
             let Some((assigned, attributes, english_before)) = assign(&row, params, finish) else {
@@ -530,7 +521,7 @@ async fn save(
             let valid = writes::resume_valid(&attributes) == Some(true)
                 && !arabic(&assigned.fields, english_before.as_deref());
             if !valid || !rows_valid {
-                // With no Rails, the form again (`form` says the page is there), unless the
+                // The form again (`form` says the page is there), unless the
                 // summaries were assigned (`to_json` would print them otherwise than Rust).
                 let summaries = params.fields.iter().any(|(name, _)| {
                     matches!(
@@ -939,13 +930,10 @@ fn wrap_parameters(params: &mut Map<String, Json>) {
 }
 
 /// A scalar key's value as `permit` keeps it and a `string`/`text` column casts it: `Some(None)`
-/// when `permit` drops it (a list or a hash). With Rails behind the front door, only text or nil
-/// (what `text_value` takes); with no Rails also an integer (`to_s`) and `true`/`false` (`"t"`,
-/// `"f"`, as `ActiveModel::Type::String` casts them). `None` (Rails) for a float.
+/// when `permit` drops it (a list or a hash). Text or nil (what `text_value` takes), an integer
+/// (`to_s`) and `true`/`false` (`"t"`, `"f"`, as `ActiveModel::Type::String` casts them). `None`
+/// for a float.
 fn permitted_text(value: &Json) -> Option<Option<Option<String>>> {
-    if !super::not_found::no_original() {
-        return text_value(value).map(Some);
-    }
     match value {
         Json::Array(_) | Json::Object(_) => Some(None),
         Json::Number(n) if n.is_i64() || n.is_u64() => Some(Some(Some(n.to_string()))),
@@ -1002,13 +990,11 @@ fn permit_row(section: usize, given: &Map<String, Json>) -> Option<Option<NewRow
         let Some((name, cast)) = nested.fields.iter().find(|(name, _)| *name == key) else {
             continue;
         };
-        // With no Rails, what `permit` drops: a list or hash for a scalar key, a scalar for a
-        // `key: []`.
-        let dropped = super::not_found::no_original()
-            && match cast {
-                Cast::Text | Cast::Boolean => matches!(value, Json::Array(_) | Json::Object(_)),
-                Cast::JsonList | Cast::InspectList => !value.is_array(),
-            };
+        // What `permit` drops: a list or hash for a scalar key, a scalar for a `key: []`.
+        let dropped = match cast {
+            Cast::Text | Cast::Boolean => matches!(value, Json::Array(_) | Json::Object(_)),
+            Cast::JsonList | Cast::InspectList => !value.is_array(),
+        };
         if dropped {
             continue;
         }
@@ -1082,10 +1068,9 @@ pub(crate) fn inspect(items: &[String]) -> Option<String> {
                 '\\' => out.push_str("\\\\"),
                 '#' if matches!(chars.peek(), Some('{' | '$' | '@')) => out.push_str("\\#"),
                 ' '..='~' => out.push(c),
-                // Printable text outside ASCII, with no Rails only (an unassigned code point Ruby
-                // would escape is the rare case this could print otherwise).
-                c if super::not_found::no_original()
-                    && !c.is_ascii()
+                // Printable text outside ASCII (an unassigned code point Ruby would escape is the
+                // rare case this could print otherwise).
+                c if !c.is_ascii()
                     && !c.is_control()
                     && !super::draft_dedup::format_character(c) =>
                 {
@@ -1169,8 +1154,8 @@ pub async fn serve(
         Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
     };
     if let Some(mut write) = write {
-        // Without Rails, ParamsWrapper as Rails runs it, for a body Rust reads apart.
-        if super::not_found::no_original() && write.json_body && !query {
+        // ParamsWrapper as Rails runs it, for a body Rust reads apart.
+        if write.json_body && !query {
             wrap_parameters(&mut write.params);
         }
         let answer = if path == "/resumes" {
@@ -1249,9 +1234,8 @@ mod tests {
             list(&["", " ", "~`!@$%^&*()_+-=[]{}|;:',.<>/?"]),
             Some(r#"["", " ", "~`!@$%^&*()_+-=[]{}|;:',.<>/?"]"#.into())
         );
-        assert_eq!(list(&["caf\u{e9}"]), None);
+        assert_eq!(list(&["caf\u{e9}"]), Some("[\"caf\u{e9}\"]".into()));
         assert_eq!(list(&["a\nb"]), None);
-        crate::units::not_found::without_original_on_this_thread();
         assert_eq!(
             list(&["caf\u{e9}", "أ"]),
             Some("[\"caf\u{e9}\", \"أ\"]".into())
@@ -1300,10 +1284,17 @@ mod tests {
         assert_eq!(read.rows[0].boolean("is_current"), Some(Some(false)));
         assert_eq!(read.rows[1].text("skill_names"), Some(r#"["Go","Rust"]"#));
         assert_eq!(read.rows[2].text("degree"), Some("BSc"));
-        // Left to Rails: no hash, an empty one, a list for a text field, a mixed hash.
+        // Not read: no hash, an empty one, a mixed hash. A list for a text field is dropped, as
+        // `permit` drops it.
         assert_eq!(params(json!("x")), None);
         assert_eq!(params(json!({})), None);
-        assert_eq!(params(json!({"city": ["x"]})), None);
+        assert_eq!(
+            params(json!({"city": ["x"]})),
+            Some(Params {
+                fields: vec![],
+                rows: vec![]
+            })
+        );
         assert_eq!(params(json!({"languages_attributes": {"a": {}}})), None);
         assert_eq!(params(json!({"languages_attributes": [1]})), None);
     }

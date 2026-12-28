@@ -1,58 +1,44 @@
 #!/bin/bash -e
 
-# Enable jemalloc for reduced memory usage and latency.
-if [ -z "${LD_PRELOAD+x}" ]; then
-    LD_PRELOAD=$(find /usr/lib -name libjemalloc.so.2 -print -quit)
-    export LD_PRELOAD
-fi
+# The image's entrypoint (Dockerfile; rust/README.md "The image"). It takes config/deploy.yml's
+# role commands, unchanged from when the image ran Rails, and runs the Rust binary for each:
+#
+#   ./bin/thrust ./bin/rails server   seera migrate, then Thruster (port 80) with the front door
+#                                     behind it on TARGET_PORT, no Rails (SEERA_ORIGINAL=none)
+#   ./bin/rails server                seera migrate, then the front door alone on PORT (3000)
+#   ... sidekiq ...                   seera worker (the ported jobs and config/schedule.yml's cron)
+#
+# Anything else runs as given (`./bin/seera-front-door migrate lint`, `bash`).
 
-# If running the rails server then create or migrate existing database
+# There is no Rails to hand anything to: the front door answers every route, the Rust worker takes
+# every job class it owns and schedules the cron.
+for setting in SEERA_ORIGINAL=none SEERA_RUST_WORKER=on SEERA_RUST_CRON=on; do
+  name=${setting%%=*}
+  if [ -n "${!name}" ] && [ "${!name}" != "${setting#*=}" ]; then
+    echo "docker-entrypoint: ${name}=${!name} ignored: this image has no Ruby (${setting})" >&2
+  fi
+  export "${setting?}"
+done
+
 if [ "${@: -2:1}" == "./bin/rails" ] && [ "${@: -1:1}" == "server" ]; then
-  # SEERA_MIGRATE=rust: `seera migrate` (rust/app/src/migrate) prepares the databases instead,
-  # without Ruby. Default: Rails.
-  if [ "${SEERA_MIGRATE:-rails}" == "rust" ]; then
-    ./bin/seera-front-door migrate
-  else
-    ./bin/rails db:prepare
-  fi
+  case "${SEERA_MIGRATE:-rust}" in
+    rust) ./bin/seera-front-door migrate ;;
+    off) echo "docker-entrypoint: SEERA_MIGRATE=off: the databases are not prepared" >&2 ;;
+    *)
+      echo "docker-entrypoint: SEERA_MIGRATE=${SEERA_MIGRATE}: this image has no Ruby for db:prepare; use rust" >&2
+      exit 1
+      ;;
+  esac
 
-  # The default web command puts the Rust front door (rust/app) between
-  # Thruster and Puma: Thruster keeps port 80 and runs the front door in
-  # Puma's place (TARGET_PORT, 3000), and the front door runs Puma on a free
-  # internal port with bin/rails-behind-front-door. SEERA_FRONT_DOOR=off
-  # starts Thruster and Puma as before.
-  if [ "$*" == "./bin/thrust ./bin/rails server" ] && [ -x ./bin/seera-front-door ]; then
-    case "${SEERA_FRONT_DOOR:-on}" in
-      off|false|0) ;;
-      *)
-        export SEERA_RAILS_SERVER=bin/rails-behind-front-door
-        exec ./bin/thrust ./bin/seera-front-door
-        ;;
-    esac
+  if [ "$1" == "./bin/thrust" ]; then
+    exec ./bin/thrust ./bin/seera-front-door
   fi
+  export PORT="${PORT:-3000}"
+  exec ./bin/seera-front-door
 fi
 
-# The worker role (`bundle exec sidekiq ...`) with SEERA_RUST_WORKER=on (default off) also runs the
-# Rust worker (`seera-front-door worker`, rust/README.md "Worker") for the job classes Rust owns
-# (lib/rust_job_routing.rb). Both are children of this shell: SIGTERM goes to both, and if either
-# exits the other is stopped, so the container exits and Docker restarts it.
-if [ "${SEERA_RUST_WORKER:-off}" == "on" ] && [[ " $* " == *" sidekiq "* ]] && [ -x ./bin/seera-front-door ]; then
-  ./bin/seera-front-door worker &
-  rust_worker=$!
-  "${@}" &
-  sidekiq=$!
-  stopping=
-  trap 'stopping=1; kill -TERM "$rust_worker" "$sidekiq" 2>/dev/null' TERM INT
-  set +e
-  wait -n "$rust_worker" "$sidekiq"
-  status=$?
-  kill -TERM "$rust_worker" "$sidekiq" 2>/dev/null
-  wait "$rust_worker"
-  wait "$sidekiq"
-  sidekiq_status=$?
-  # Stopped from outside: exit as Sidekiq did.
-  [ -n "$stopping" ] && status=$sidekiq_status
-  exit "$status"
+if [[ " $* " == *" sidekiq "* ]]; then
+  exec ./bin/seera-front-door worker
 fi
 
 exec "${@}"

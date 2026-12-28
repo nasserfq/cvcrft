@@ -37,7 +37,7 @@ use crate::pdf_reader;
 use crate::units::html::{Format, Visit};
 use crate::units::writes::{self, Csrf, Write};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_CV_ANALYSIS=original` leaves CV analysis uploads to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CV_ANALYSIS";
 
 pub const PATHS: [&str; 2] = ["/cv-analysis", "/cv-analysis.json"];

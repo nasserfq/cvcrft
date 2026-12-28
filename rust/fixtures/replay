@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Replays the committed recording (rust/app-cases/http, bin/rust-record) against the front door
-# without Rails (rust/front-door), on the clock the recording was made on (rust/fixtures/clock.sh).
+# Replays the committed recording (rust/app-cases/http, what Rails answered) against the front
+# door (rust/front-door), on the clock the recording was made on (rust/fixtures/clock.sh).
 # Run rust/fixtures/prepare-replay first. Extra arguments go to `rust-anything app replay`
 # (e.g. --case NAME).
 #

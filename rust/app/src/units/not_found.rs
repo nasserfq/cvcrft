@@ -1,8 +1,5 @@
-//! The front door without Rails (`SEERA_ORIGINAL=none`): the routes no unit claims get Rails' 404
-//! instead of the proxy.
-//!
-//! Only in that mode, which starts no Rails at all (`main.rs`); every other start keeps today's
-//! fallback, `original::proxy`. The page is the one Rails sends for an unknown route
+//! The routes no unit claims get Rails' 404 (`main.rs`, `units::router_with`). The page is the
+//! one Rails sent for an unknown route
 //! (`ActionController::RoutingError` through lib/localized_public_exceptions.rb): public/404.html,
 //! or public/404.en.html for `?locale=en` (else the `en` locale cookie), with its type and length,
 //! HSTS, the request id and runtime, no cookie. A request whose format is JSON (`Accept:
@@ -11,9 +8,8 @@
 //! A GET or HEAD for a file in public/ (the built assets, icons, previews) gets the file first, as
 //! ActionDispatch::Static sends it (`units::public_files`); a missing one gets the 404.
 //!
-//! In that mode a unit that would hand a request to Rails (`original::proxy`) gets 503: there is
-//! no Rails to answer it. Both ask `sign_in` first: a signed-out visit to a route behind
-//! `authenticate_user!` gets Rails' login redirect.
+//! A request a unit routes but does not answer gets 503 (`original::proxy`). Both ask `sign_in`
+//! first: a signed-out visit to a route behind `authenticate_user!` gets Rails' login redirect.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -26,25 +22,6 @@ use axum::response::Response;
 use super::html::{self, NotFoundPages};
 use crate::headers;
 use crate::rails_session::request_cookie;
-
-/// `SEERA_ORIGINAL=none`: the front door starts no Rails, and answers unknown routes itself.
-pub const MODE_ENV: &str = "SEERA_ORIGINAL";
-
-/// Whether the front door runs without Rails (`SEERA_ORIGINAL=none`).
-pub fn no_original() -> bool {
-    #[cfg(test)]
-    if tests::NO_ORIGINAL.with(std::cell::Cell::get) {
-        return true;
-    }
-    std::env::var(MODE_ENV).is_ok_and(|mode| mode == "none")
-}
-
-/// Tests of what Rust answers with no Rails: `no_original()` is true on this thread (each test
-/// has its own; a `#[tokio::test]` runtime polls on it) without touching the environment.
-#[cfg(test)]
-pub fn without_original_on_this_thread() {
-    tests::NO_ORIGINAL.with(|on| on.set(true));
-}
 
 /// PublicExceptions' JSON for a 404 (`{ status:, error: }.to_json`).
 const JSON_BODY: &str = r#"{"status":404,"error":"Not Found"}"#;
@@ -65,7 +42,7 @@ pub fn pages() -> Option<Arc<NotFoundPages>> {
         .clone()
 }
 
-/// The fallback in `SEERA_ORIGINAL=none` mode: a file in public/ as ActionDispatch::Static sends
+/// The router's fallback: a file in public/ as ActionDispatch::Static sends
 /// it (`public_files`), else the 404. Without the pages (public/ unreadable) it still answers 404,
 /// with an empty body.
 pub async fn serve(pages: Option<Arc<NotFoundPages>>, req: Request) -> Response {
@@ -259,11 +236,6 @@ fn locale(query: Option<&str>, headers: &HeaderMap) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    thread_local! {
-        /// `without_original_on_this_thread`.
-        pub(super) static NO_ORIGINAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    }
 
     fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
         let mut out = HeaderMap::new();

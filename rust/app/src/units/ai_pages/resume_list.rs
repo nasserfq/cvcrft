@@ -28,13 +28,12 @@ use axum::response::Response;
 use serde_json::Value as Json;
 
 use super::super::app_page::{self, AppPage, Page};
-use super::super::html::views::ruby_strip;
 use super::super::html::{self, Visit};
 use super::generations::long_page;
 use super::ruby_float;
 use crate::headers;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_LIST=original` leaves the HTML list to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_LIST";
 
 /// `current_user.resumes.{drafts,not_drafts}.recent` (`$2`: drafts or not), with the counts the
@@ -136,9 +135,7 @@ async fn answer(
     fullpath: String,
 ) -> Option<Response> {
     let viewer = page.viewer(SWITCH, &mut visit, &user).await?;
-    if super::super::not_found::no_original() {
-        super::super::draft_dedup::call(html::writer(), viewer.user.id, SWITCH).await?;
-    }
+    super::super::draft_dedup::call(html::writer(), viewer.user.id, SWITCH).await?;
     let db = page.db.pool();
     let fail = |what: &str| {
         let what = what.to_string();
@@ -151,9 +148,6 @@ async fn answer(
         .await
         .map_err(fail("the drafts"))
         .ok()?;
-    if !super::super::not_found::no_original() && !distinct_emails(&draft_rows)? {
-        return None;
-    }
     let resume_rows: Vec<ResumeRow> = sqlx::query_as(RESUMES_SQL)
         .bind(viewer.user.id)
         .bind(false)
@@ -335,21 +329,6 @@ async fn answer(
         view_links: &[],
     };
     page.respond_with(visit, viewer, parts, long_page())
-}
-
-/// No two drafts share an email as the deduplicator compares them (`to_s.strip.downcase`).
-/// `None` for an email outside ASCII.
-fn distinct_emails(rows: &[ResumeRow]) -> Option<bool> {
-    let mut emails = Vec::with_capacity(rows.len());
-    for row in rows {
-        let email = row.2.as_deref().unwrap_or_default();
-        if !email.is_ascii() {
-            return None;
-        }
-        emails.push(ruby_strip(email).to_ascii_lowercase());
-    }
-    emails.sort();
-    Some(emails.windows(2).all(|pair| pair[0] != pair[1]))
 }
 
 /// A draft's step (as the view prints it) and "last updated" text, from its `draft_data` and

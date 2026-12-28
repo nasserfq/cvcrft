@@ -14,7 +14,7 @@
 //! links are not ported), HTML, browsers `allow_browser` lets through. Rails keeps visitors who
 //! gave analytics consent (`track_event("profile_viewed")` sends PostHog an event) and
 //! generations whose metadata is not a JSON object (Rails' `without_pdf_data` or `dig` fails).
-//! With no Rails (`SEERA_ORIGINAL=none`) Rust also prints the header's Coach and Seera Apply links
+//! With no Rails Rust also prints the header's Coach and Seera Apply links
 //! and sends `profile_viewed` through `effects::posthog`.
 
 use std::sync::Arc;
@@ -33,7 +33,7 @@ use crate::units::billing;
 use crate::units::html::{self, Visit, views};
 use crate::units::resume_edit::original_fullpath;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_PROFILE=original` leaves the page to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_PROFILE";
 
 /// `profile_path`.
@@ -85,10 +85,10 @@ pub async fn serve(
     let base_url = html::base_url(req.headers());
     let consent =
         request_cookie(req.headers(), "analytics_consent").is_some_and(|v| v == "granted");
-    // With no Rails, `track_event("profile_viewed")` goes through `effects::posthog`.
+    // `track_event("profile_viewed")` goes through `effects::posthog`.
     let analytics = match (consent, &base_url) {
         (false, _) => Some(Analytics::Off),
-        (true, Some(base_url)) if super::super::not_found::no_original() => {
+        (true, Some(base_url)) => {
             let analytics = Analytics::read(&RequestFacts {
                 headers: req.headers(),
                 method: req.method().as_str(),
@@ -207,9 +207,6 @@ async fn answer(
     let [coach, seera_apply, _] = &account.flags;
     let billing_on = account.billing_on(&user.email)?;
     let (coach_on, jobs_on) = (coach.on(&user.email)?, seera_apply.on(&user.email)?);
-    if (coach_on || jobs_on) && !super::super::not_found::no_original() {
-        return None;
-    }
     visit.sign_in_as(user.id, &user.locale).await?;
     // The page's forms print tokens from here on (`form_authenticity_token` makes the session's
     // token when it has none, as after a remember-me sign-in).

@@ -30,7 +30,7 @@
 //! (`generation_writes`), another user's generation or résumé (404), `metadata` Rust would not
 //! print back as Active Support does (floats outside plain decimals), parameters Rails reads
 //! differently, and what `AiWrites` and `units::writes` leave to it. With no Rails
-//! (`SEERA_ORIGINAL=none`) Rust answers the 404s (after the rate limit, as Rails), a
+//! Rust answers the 404s (after the rate limit, as Rails), a
 //! temperature `to_f` reads whole (`1e-5`; the column and the job's arguments written as the JSON
 //! gem spells floats, `effects::fpconv`) and a
 //! `regenerating_at` held as text (`to_i`).
@@ -54,8 +54,7 @@ use crate::units::html::{Format, Visit};
 use crate::units::json_api;
 use crate::units::writes::{self, Csrf, Write};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_AI_GENERATE=original` leaves create, retry, cancel and
-/// regenerate to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_AI_GENERATE";
 
 pub const PATHS: [&str; 2] = ["/cv_generations", "/cv_generations/{id}/{action}"];
@@ -257,17 +256,16 @@ fn params(write: &Write) -> Option<Params> {
     if complete_name.iter().chain(&email).any(|t| t.contains('\0')) {
         return None;
     }
-    // `(temperature.presence || 0.7).to_f.clamp(0.0, 1.0)`, for plain decimals only; with no
-    // Rails, any float `to_f` reads whole (`1e-5`), written as the JSON gem spells it.
+    // `(temperature.presence || 0.7).to_f.clamp(0.0, 1.0)`: a plain decimal, or any float `to_f`
+    // reads whole (`1e-5`), written as the JSON gem spells it.
     let temperature = match text("temperature")? {
         Some(t) if !writes::blank(Some(&t)) => match plain_decimal(&t) {
             Some(t) => t.clamp(0.0, 1.0),
-            None if crate::units::not_found::no_original() => {
+            None => {
                 let t = ruby_float_text(&t)?.clamp(0.0, 1.0);
                 crate::effects::as_json::json_gem_float(t)?;
                 t
             }
-            None => return None,
         },
         _ => 0.7,
     };
@@ -400,11 +398,8 @@ async fn create(
     .map_err(|why| eprintln!("front door: {SWITCH}: reading: {why}"))
     .ok()?;
     let (has_resume, owned) = read;
-    // Another user's résumé: `find` raises after the checks (Rails' 404; Rust answers it with no
-    // Rails behind the front door). With no saved résumé, `ensure_user_has_resume` answers first.
-    if has_resume && !owned && !crate::units::not_found::no_original() {
-        return None;
-    }
+    // Another user's résumé: `find` raises after the checks (Rails' 404). With no saved résumé,
+    // `ensure_user_has_resume` answers first.
     // `ensure_user_has_resume` halts before `refuse_when_ai_busy` reads the breaker.
     let busy = if has_resume {
         ai.busy("default", SystemTime::now(), SWITCH).await?
@@ -901,11 +896,8 @@ enum Regeneration {
 }
 
 /// `set_cv_generation` finding none of the user's for `retry` or `regenerate`: the rate limit
-/// counted the request first (it may refuse it), then `RecordNotFound`. With no Rails only.
+/// counted the request first (it may refuse it), then `RecordNotFound`.
 async fn missing(ai: &AiWrites, write: Write, user_id: i64, refusal: &Refusal) -> Option<Response> {
-    if !crate::units::not_found::no_original() {
-        return None;
-    }
     match ai
         .gate(
             write.visit,
@@ -928,10 +920,8 @@ fn claimable(status: &str, metadata: Option<&Map<String, Json>>, now: i64) -> Op
     let claimed_at = match metadata.and_then(|m| m.get("regenerating_at")) {
         None | Some(Json::Null) => 0,
         Some(Json::Number(n)) => n.as_i64()?,
-        // `String#to_i`, read so with no Rails behind the front door.
-        Some(Json::String(text)) if crate::units::not_found::no_original() => {
-            super::ruby_to_i(text)?
-        }
+        // `String#to_i`.
+        Some(Json::String(text)) => super::ruby_to_i(text)?,
         Some(_) => return None,
     };
     Some(status == "completed" && claimed_at < now - REGENERATE_CLAIM_TTL)
@@ -967,7 +957,7 @@ async fn regenerate(
         Regeneration::NoResume
     } else if !claimable(&generation.status, generation.metadata.as_ref(), unix_now())? {
         Regeneration::Claimed
-    } else if let (Err(why), true) = (&ai.inline, crate::units::not_found::no_original()) {
+    } else if let Err(why) = &ai.inline {
         log(format!(
             "regenerating {id}: the model is out of reach ({why})"
         ));
@@ -1279,7 +1269,15 @@ mod tests {
             claimable("completed", meta(json!(now - 600)).as_ref(), now),
             Some(false)
         );
-        assert_eq!(claimable("completed", meta(json!("1")).as_ref(), now), None);
+        // `to_i` of text: "1" is long past the TTL, the current time's text is not.
+        assert_eq!(
+            claimable("completed", meta(json!("1")).as_ref(), now),
+            Some(true)
+        );
+        assert_eq!(
+            claimable("completed", meta(json!(now.to_string())).as_ref(), now),
+            Some(false)
+        );
         assert_eq!(claimable("completed", meta(json!(1.5)).as_ref(), now), None);
     }
 

@@ -1,4 +1,4 @@
-# The recording's coupons (rust/README.md, Buying): rust/rails-server points COUPONS_FILE here, so
+# The recording's coupons (rust/README.md, Buying): rust/fixtures/env.sh points COUPONS_FILE here, so
 # the coupon cases redeem codes whose text is known. Never production's (config/coupons.yml).
 coupons:
   # RUST-GIFT-100

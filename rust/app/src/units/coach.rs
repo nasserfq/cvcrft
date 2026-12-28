@@ -13,7 +13,7 @@
 //! `jsonb` column, two résumés updated at the same instant (their order in the picker is the
 //! database's).
 //!
-//! With no Rails (`SEERA_ORIGINAL=none`) Rust also answers any plain query key (neither action
+//! With no Rails Rust also answers any plain query key (neither action
 //! reads one), an id as `find` casts it (`12abc` is 12), plain text from before encryption (as
 //! `support_unencrypted_data` reads it), and a JSON request (PublicExceptions' 404, else the
 //! 406 of an action with only an HTML template).
@@ -40,7 +40,7 @@ use crate::headers;
 use crate::original::{self, Original};
 use crate::rails_session::{self, ArEncryption, PgUsers};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_COACH=original` leaves the coach's pages to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_COACH";
 
 /// `coach_root_path` and `coach_chat_path`, as config/routes.rb's `namespace :coach` names them.
@@ -275,12 +275,10 @@ impl Coach {
         let mut messages = Vec::with_capacity(rows.len());
         for (message_id, role, content, fields, _, _) in rows {
             // `support_unencrypted_data`: Rails reads what is no message as the text itself
-            // (rows from before encryption). Rust does so only with no Rails behind it.
+            // (rows from before encryption).
             let content = match self.encryption.decrypt(&content) {
                 Some(text) => text,
-                None if super::not_found::no_original() && !ArEncryption::is_message(&content) => {
-                    content
-                }
+                None if !ArEncryption::is_message(&content) => content,
                 None => {
                     eprintln!(
                         "front door: {SWITCH}: message {message_id}: content Rust cannot read"
@@ -346,18 +344,11 @@ impl Coach {
 }
 
 pub async fn serve(coach: Arc<Coach>, State(original): State<Original>, req: Request) -> Response {
-    let no_original = super::not_found::no_original();
-    // With no Rails behind the front door any plain query key is read as Rails reads it: neither
-    // action reads one.
-    let harmless: &[&str] = if no_original {
-        &[html::ANY_QUERY_KEY]
-    } else {
-        &[]
-    };
-    // A JSON request with no Rails: the actions run, then find no JSON template.
-    if no_original
-        && let Some((visit, user, _)) =
-            Visit::read_signed_in_json_flashed_with(&req, coach.page.site.keys(), false, harmless)
+    // Any plain query key is read as Rails reads it: neither action reads one.
+    let harmless: &[&str] = &[html::ANY_QUERY_KEY];
+    // A JSON request: the actions run, then find no JSON template.
+    if let Some((visit, user, _)) =
+        Visit::read_signed_in_json_flashed_with(&req, coach.page.site.keys(), false, harmless)
         && visit.format == html::Format::Json
         && let Some(response) = coach.answer_json(visit, user).await
     {
@@ -457,8 +448,6 @@ mod tests {
         assert_eq!(route("/coach/chats/12"), Some(Some(12)));
         assert_eq!(route("/coach/chats/12.json"), None);
         assert_eq!(route("/coach/chats/12/x"), None);
-        assert_eq!(route("/coach/chats/12abc"), None);
-        crate::units::not_found::without_original_on_this_thread();
         assert_eq!(route("/coach/chats/12abc"), Some(Some(12)));
         assert_eq!(route("/coach/chats/abc"), Some(Some(0)));
     }

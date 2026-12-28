@@ -32,7 +32,7 @@ use super::json_api::{self, object};
 use crate::original::{self, Original};
 use crate::rails_session::{self, PgUsers};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_IMPORTS=original` leaves these endpoints to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_IMPORTS";
 
 /// The routes (config/routes.rb's `cv-import` and `linkedin-import` paths); the handler picks

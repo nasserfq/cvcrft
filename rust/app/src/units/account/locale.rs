@@ -29,7 +29,7 @@ use crate::rails_session::{self, WardenUser};
 use crate::units::buy::back_location;
 use crate::units::html::{self, Visit};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_LOCALE=original` leaves `/locale/:locale` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_LOCALE";
 
 pub const PATH: &str = "/locale/{locale}";

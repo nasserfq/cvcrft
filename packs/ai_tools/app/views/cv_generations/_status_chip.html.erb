@@ -1,6 +1,0 @@
-<%# Status dot label for one CV generation. Locals: generation. %>
-<% status = generation.draft? ? "draft" : generation.status.to_s %>
-<% tones = { "completed" => "ok", "draft" => "neu", "processing" => "warn", "pending" => "warn", "failed" => "err" } %>
-<span class="sr-st <%= tones[status] || 'neu' %>" data-status="<%= status %>">
-  <%= t("ux_i18n2.cv_generations.statuses.#{status}", default: status.humanize) %>
-</span>

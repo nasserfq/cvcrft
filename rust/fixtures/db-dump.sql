@@ -1,4 +1,4 @@
--- The seeded users' rows (fixtures/seed.rb), one line each, for the recording's --db-dump.
+-- The seeded users' rows (rust/fixtures/seed.sql), one line each, for the recording's db_dump.
 -- Timestamps the seed wrote print as they are; one a request wrote prints as "written" (the
 -- moment differs from run to run), with whether created_at equals updated_at. json columns print
 -- as stored text, so a write must store the same bytes Rails does.
@@ -44,7 +44,7 @@ SELECT 'ai_translations ' || jsonb_build_object('id', id, 'resume_id', resume_id
          'updated_at', pg_temp.ts(updated_at))::text
   FROM ai_translations WHERE user_id BETWEEN 3000000001 AND 3000000009 ORDER BY id;
 
--- The billing users' rows (fixtures/billing.rb): balances and locales, ledger, purchases. Ids of
+-- The billing users' rows (rust/fixtures/seed.sql): balances and locales, ledger, purchases. Ids of
 -- rows a case inserted and times a case wrote differ from run to run, so they print as what Rails
 -- guarantees about them instead (set or not, equal or not).
 SELECT 'user', id, locale, credit_balance FROM users

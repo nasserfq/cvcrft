@@ -11,7 +11,7 @@
 //! locale is saved), a query other than plain `key=value` pairs, and an `X-Request-Id` Rails
 //! would empty.
 //!
-//! With no Rails behind the front door (`SEERA_ORIGINAL=none`), `html::public::Door` reads what
+//! With no Rails behind the front door, `html::public::Door` reads what
 //! this declines as Rails reads it: a query Rack cannot parse (400), a browser `allow_browser`
 //! turns away (406), a nested `locale` (`params[:locale]` an Array or Hash: present, never valid,
 //! so `switch_locale` saves the cookie of the locale it falls back on), any cookie (a session that
@@ -33,7 +33,7 @@ use super::html::public::{Door, Entry};
 use crate::headers::{self, Rails};
 use crate::original::{self, Original};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_SITEMAP=original` leaves `/sitemap.xml` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_SITEMAP";
 
 pub const PATH: &str = "/sitemap.xml";
@@ -191,10 +191,8 @@ pub async fn serve(
     let read = req.method() == Method::GET || req.method() == Method::HEAD;
     match &sitemap.door {
         Some(door) if read => sitemap.lenient(door, req).await,
-        // The route takes GET (and HEAD) only: with no Rails, the routing 404 for the others.
-        _ if !read && super::not_found::no_original() => {
-            super::not_found::serve(super::not_found::pages(), req).await
-        }
+        // The route takes GET (and HEAD) only: the routing 404 for the others.
+        _ if !read => super::not_found::serve(super::not_found::pages(), req).await,
         _ => original::fallback("sitemap", "declined", State(original), req).await,
     }
 }
@@ -632,7 +630,7 @@ mod tests {
         let answer = |target: &str, headers: &[(&str, &str)]| {
             serve(
                 sitemap.clone(),
-                State(Original::none()),
+                State(Original),
                 request(Method::GET, target, headers),
             )
         };

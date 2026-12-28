@@ -2,7 +2,7 @@
   "schema": "rust-anything/app-cases@1",
   "name": "seera",
   "run": [
-    "rust/rails-server",
+    "rust/front-door",
     "{port}"
   ],
   "normalize": [

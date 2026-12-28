@@ -628,13 +628,13 @@ fn span_hex() -> String {
 }
 
 /// `SampleRand#generate_from_trace_id`: the trace's random number floored to 6 decimals.
-fn sample_rand(trace_id: &str) -> f64 {
+pub(crate) fn sample_rand(trace_id: &str) -> f64 {
     let seed = u64::from_str_radix(&trace_id[..16], 16).unwrap_or(0);
     (MersenneTwister::seeded(seed).rand_float() * 1_000_000.0).floor() / 1_000_000.0
 }
 
 /// `SampleRand.format`: floored to 6 decimals again, printed with 6.
-fn format_sample_rand(value: f64) -> String {
+pub(crate) fn format_sample_rand(value: f64) -> String {
     format!("{:.6}", (value * 1_000_000.0).floor() / 1_000_000.0)
 }
 

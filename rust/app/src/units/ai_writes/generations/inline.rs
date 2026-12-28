@@ -8,7 +8,7 @@
 //! `AiCircuit::OpenError`, else `Failed to regenerate PDF: <message>`.
 //!
 //! Rails keeps the run when Rust cannot run the job as Rails does (no Bedrock settings, a changed
-//! Ruby file: `Inline::load`). With no Rails behind the front door (`SEERA_ORIGINAL=none`) the
+//! Ruby file: `Inline::load`). With no Rails behind the front door the
 //! model is out of Rust's reach then, so the request gets what Rails answers while its model is
 //! unavailable: `refuse_when_ai_busy`'s busy answer, after the rate limit, with nothing claimed
 //! or charged. Rails also keeps it when the worker's port would send it back before the model is
@@ -51,13 +51,12 @@ pub(super) async fn regenerate(
     let log = |why: String| eprintln!("front door: {SWITCH}: {why}");
     let inline = match &ai.inline {
         Ok(inline) => inline,
-        Err(why) if crate::units::not_found::no_original() => {
+        Err(why) => {
             log(format!(
                 "regenerating {id}: the model is out of reach ({why}): busy"
             ));
             return unavailable(ai, write, user_id, refusal).await;
         }
-        Err(_) => return None,
     };
     let resume_id = generation.resume_id?;
     let metadata = generation.metadata.unwrap_or_default();

@@ -1,8 +1,0 @@
-enforce_dependencies: true
-enforce_privacy: false
-dependencies:
-  - "."
-  - packs/accounts
-  - packs/billing
-  - packs/imports
-  - packs/resume_builder

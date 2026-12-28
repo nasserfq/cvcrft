@@ -1,6 +1,6 @@
-//! `seera migrate`: what `bin/rails db:prepare` does to the four production databases
-//! (config/database.yml: primary, cache, queue, cable), without Ruby. bin/docker-entrypoint runs it
-//! in place of `rails db:prepare` when `SEERA_MIGRATE=rust`.
+//! `seera migrate`: what Rails' `db:prepare` did to the four production databases (primary,
+//! cache, queue, cable). bin/docker-entrypoint runs it before the web role starts
+//! (`SEERA_MIGRATE=rust`, the default).
 //!
 //! For each database:
 //! - missing: created (`CREATE DATABASE ... ENCODING = 'unicode'`, from the `postgres` database),
@@ -16,9 +16,10 @@
 //!
 //! A database Rails prepared is left as it is when nothing is pending: today's production databases
 //! hold every baseline version, so `seera migrate` writes nothing there. A database missing a
-//! version of the baseline or of db/migrate (a Rails migration not run yet) is an error: Rust
-//! does not run Ruby migrations, `bin/rails db:prepare` does. Each database is worked on under the
-//! advisory lock Rails' migrator takes, so Rails and Rust never migrate one at the same time.
+//! version of its baseline is an error: the primary baseline's versions are every Rails migration
+//! (db/migrate's files, which `db:prepare` recorded when the baseline was dumped; Rails adds no
+//! more), and Rust does not run Ruby migrations. Each database is worked on under the advisory
+//! lock Rails' migrator took.
 
 pub mod sql;
 #[cfg(test)]
@@ -46,8 +47,6 @@ pub struct Target {
     pub database: String,
     /// The plain-SQL migrations folder (db/rust_migrate) for primary; none for the others.
     pub migrations: Option<PathBuf>,
-    /// Rails' migrations (db/migrate), each of which must have run, when the folder exists.
-    pub rails_migrations: Option<PathBuf>,
 }
 
 /// What `seera migrate` works on: the server, the databases, and the repository the baselines are
@@ -72,11 +71,9 @@ impl Settings {
             role,
             database,
             migrations: None,
-            rails_migrations: None,
         };
         let primary = Target {
             migrations: Some(root.join("db/rust_migrate")),
-            rails_migrations: Some(root.join("db/migrate")),
             ..target("primary", named("DATABASE_NAME", "cvcraft_production"))
         };
         Self {
@@ -436,24 +433,18 @@ async fn migrate_locked(
         .map_err(fail)?
         .into_iter()
         .collect();
+    // The baseline's versions, the primary's being every Rails migration (db/migrate's files).
     let mut missing: Vec<String> = baseline
         .versions
         .iter()
         .filter(|v| !ran.contains(*v))
         .cloned()
         .collect();
-    if let Some(dir) = &target.rails_migrations {
-        for version in rails_versions(dir)? {
-            if !ran.contains(&version) && !missing.contains(&version) {
-                missing.push(version);
-            }
-        }
-    }
     if !missing.is_empty() {
         missing.sort();
         return Err(format!(
-            "{database}: Rails migrations have not run: {}. Run `bin/rails db:prepare` \
-             (SEERA_MIGRATE unset) first",
+            "{database}: Rails migrations have not run: {}. The database predates the \
+             baseline; restore it from a backup (docs/restore.md)",
             missing.join(" ")
         ));
     }
@@ -518,26 +509,4 @@ async fn migrate_locked(
         .map_err(fail)?;
     }
     Ok(())
-}
-
-/// The versions of db/migrate's `<version>_<name>.rb` files; none when the folder is gone.
-fn rails_versions(dir: &Path) -> Result<Vec<String>, String> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(format!("{}: {e}", dir.display())),
-    };
-    let mut versions = Vec::new();
-    for entry in entries {
-        let name = entry.map_err(|e| e.to_string())?.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if let Some((version, _)) = name.strip_suffix(".rb").and_then(|n| n.split_once('_'))
-            && !version.is_empty()
-            && version.bytes().all(|b| b.is_ascii_digit())
-        {
-            versions.push(version.to_string());
-        }
-    }
-    versions.sort();
-    Ok(versions)
 }

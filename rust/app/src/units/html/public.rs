@@ -1,5 +1,5 @@
 //! The public pages (home, `/privacy`, `/terms`, the SEO pages) when no Rails is behind the front
-//! door (`SEERA_ORIGINAL=none`): the visits `Visit::read_page` leaves to Rails, answered as Rails
+//! door: the visits `Visit::read_page` leaves to Rails, answered as Rails
 //! answers them. With Rails behind it the front door still hands those visits over
 //! (`original::declined`), so this only runs where nothing else could answer.
 //!

@@ -1,4 +1,0 @@
----
-# rust/fixtures holds test-only scripts run by CI against throwaway databases, not app code.
-:skip_files:
-- rust/

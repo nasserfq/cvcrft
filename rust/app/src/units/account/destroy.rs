@@ -36,7 +36,7 @@ use crate::units::buy::coupon::Registry;
 use crate::units::html;
 use crate::units::writes::{self, Csrf};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_PROFILE_DELETE=original` leaves `DELETE /profile` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_PROFILE_DELETE";
 
 /// The erasure, statement by statement, in the order `user.destroy!` runs it. `$1` is the user's

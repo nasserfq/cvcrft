@@ -172,17 +172,11 @@ impl AiWrites {
     }
 
     /// The signed-in user, as Devise finds them, with what billing knows about them
-    /// (`Billing.enabled_for?`, the coupons they redeemed). `None` sends the request to Rails:
-    /// an email whose `downcase` Ruby and Rust might read apart while Rails is there, Redis or
-    /// the database failing. With consent but no PostHog client Rust can send with
-    /// (`Analytics::Unknown`): Rails answers while it is there; with no Rails, the event is
-    /// skipped, as `track_event` skips it when PostHog cannot take it.
+    /// (`Billing.enabled_for?`, the coupons they redeemed). `None` when Redis or the database
+    /// fails. With consent but no PostHog client Rust can send with (`Analytics::Unknown`), the
+    /// event is skipped, as `track_event` skips it when PostHog cannot take it.
     async fn user(&self, write: &mut Write, switch: &str) -> Option<Member> {
-        let no_rails = crate::units::not_found::no_original();
         if write.analytics.unknown() {
-            if !no_rails {
-                return None;
-            }
             write.analytics = crate::effects::posthog::Analytics::Off;
         }
         let user = self
@@ -194,8 +188,7 @@ impl AiWrites {
         write.visit.sign_in_as(user.id, &user.locale).await?;
         let billing = match self.billing.off_for(&user.email) {
             Some(off) => !off,
-            None if no_rails => self.billing.on_for(&user.email),
-            None => return None,
+            None => self.billing.on_for(&user.email),
         };
         let payer = match &self.registry {
             Ok(registry) => {
@@ -336,12 +329,8 @@ impl AiWrites {
     }
 
     /// `RecordNotFound` raised in an action (`set_cv_generation`, a résumé that is not the
-    /// user's): public/404.html, or PublicExceptions' JSON for a JSON request. Only with no Rails
-    /// behind the front door (`SEERA_ORIGINAL=none`); `None` leaves it to Rails.
+    /// user's): public/404.html, or PublicExceptions' JSON for a JSON request.
     fn record_not_found(&self, visit: &Visit) -> Option<Response> {
-        if !crate::units::not_found::no_original() {
-            return None;
-        }
         if visit.format == crate::units::html::Format::Json {
             return Some(crate::units::not_found::json_not_found(
                 false,
@@ -416,32 +405,13 @@ enum Refusal {
 }
 
 impl Refusal {
-    /// `None` when Rails' redirect could go elsewhere than Rust can tell (a `Referer` on another
-    /// host or with characters Rails might refuse in a `Location`).
+    /// `redirect_back` as `units::buy` reads it: the `Referer` on the request's host
+    /// (`_url_host_allowed?`), else `/`.
     fn read(visit: &Visit, headers: &HeaderMap, base_url: &str) -> Option<Self> {
         if visit.format == Format::Json {
             return Some(Self::Json);
         }
-        // With no Rails, `redirect_back` as `units::buy` reads it: the `Referer` on the request's
-        // host (`_url_host_allowed?`), else `/`.
-        if crate::units::not_found::no_original() {
-            return crate::units::buy::back_location(headers, base_url).map(Self::Back);
-        }
-        let mut referers = headers.get_all(header::REFERER).iter();
-        match (referers.next(), referers.next()) {
-            (None, _) => Some(Self::Back(format!("{base_url}/"))),
-            (Some(referer), None) => {
-                let referer = referer.to_str().ok()?;
-                let path = referer.strip_prefix(base_url)?;
-                let plain = path.starts_with('/')
-                    && !path.starts_with("//")
-                    && path
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"/-._~?=&%+:@!$'()*,;".contains(&b));
-                plain.then(|| Self::Back(referer.to_string()))
-            }
-            _ => None,
-        }
+        crate::units::buy::back_location(headers, base_url).map(Self::Back)
     }
 }
 

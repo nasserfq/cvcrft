@@ -1,15 +1,11 @@
-//! Which Sidekiq jobs the Rust worker runs, decided the same way on both sides of the handoff:
-//! `lib/rust_job_routing.rb` (Rails' Sidekiq client middleware, so every Rails enqueue, the
-//! cron's and the retry poller's included) and `effects::sidekiq::Redis::push` (the front door's
-//! enqueues) both send a job of a class Rust owns to `rust_<queue>` instead of `<queue>`. Rails'
-//! Sidekiq never listens to a `rust_` queue (config/sidekiq.yml), so it never runs such a job; the
-//! Rust worker listens only to them.
+//! Which Sidekiq jobs the Rust worker runs: `effects::sidekiq::Redis::push` (the front door's
+//! enqueues), the cron and the retry poller send a job of a class Rust owns to `rust_<queue>`
+//! instead of `<queue>`, the queues the Rust worker listens to (as Rails' Sidekiq client
+//! middleware, `RustJobRouting`, did).
 //!
-//! A class is Rust's when `SEERA_RUST_WORKER` is `on`, the class is in `CLASSES` (the same list
-//! as `RustJobRouting::CLASSES`; a test reads the Ruby file) and its switch
-//! `RUST_ANYTHING_JOB_<CLASS>` is not `original`. Anything else keeps its own queue, and a job
-//! found in a `rust_` queue whose class is no longer Rust's goes back to its own queue (Rails'
-//! middleware does the same on its next push of it; the Rust worker hands it back when it pops it).
+//! A class is Rust's when `SEERA_RUST_WORKER` is `on` and the class is in `CLASSES`. Anything else
+//! keeps its own queue, and a job found in a `rust_` queue whose class is not Rust's goes back to
+//! its own queue (the Rust worker hands it back when it pops it).
 
 /// The prefix of the queues only the Rust worker reads.
 pub const PREFIX: &str = "rust_";
@@ -55,18 +51,9 @@ pub fn enabled(env: &impl Fn(&str) -> Option<String>) -> bool {
     env("SEERA_RUST_WORKER").as_deref() == Some("on")
 }
 
-/// `RUST_ANYTHING_JOB_<CLASS>`: `"JobApplications::MatchJob"` → `RUST_ANYTHING_JOB_JOB_APPLICATIONS_MATCH_JOB`,
-/// as Ruby's `klass.underscore.tr("/", "_").upcase`.
-pub fn switch(class: &str) -> String {
-    format!(
-        "RUST_ANYTHING_JOB_{}",
-        underscore(class).to_ascii_uppercase()
-    )
-}
-
-/// Whether Rust runs `class`: the worker on, the class ported, its switch not `original`.
+/// Whether Rust runs `class`: the worker on and the class ported.
 pub fn rust_owns(class: &str, env: &impl Fn(&str) -> Option<String>) -> bool {
-    enabled(env) && CLASSES.contains(&class) && env(&switch(class)).as_deref() != Some("original")
+    enabled(env) && CLASSES.contains(&class)
 }
 
 /// The queue a job of `class` meant for `queue` (with or without the prefix) goes to.
@@ -87,27 +74,6 @@ pub fn job_class(payload: &serde_json::Value) -> Option<&str> {
         .or_else(|| payload.get("class").and_then(|v| v.as_str()))
 }
 
-/// ActiveSupport's `underscore` for a constant name (`::` → `/`, acronym-free CamelCase).
-fn underscore(class: &str) -> String {
-    let word = class.replace("::", "/");
-    let chars: Vec<char> = word.chars().collect();
-    let mut out = String::new();
-    for (i, &c) in chars.iter().enumerate() {
-        if c.is_ascii_uppercase() && i > 0 {
-            let prev = chars[i - 1];
-            let next_lower = chars.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
-            if prev.is_ascii_lowercase()
-                || prev.is_ascii_digit()
-                || (prev.is_ascii_uppercase() && next_lower)
-            {
-                out.push('_');
-            }
-        }
-        out.push(c.to_ascii_lowercase());
-    }
-    out.replace('/', "_").replace("__", "_")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,27 +84,6 @@ mod tests {
                 .find(|(key, _)| *key == name)
                 .map(|(_, v)| v.to_string())
         }
-    }
-
-    #[test]
-    fn names_switches_as_ruby_does() {
-        assert_eq!(
-            switch("SendOtpEmailJob"),
-            "RUST_ANYTHING_JOB_SEND_OTP_EMAIL_JOB"
-        );
-        assert_eq!(
-            switch("DataRetentionJob"),
-            "RUST_ANYTHING_JOB_DATA_RETENTION_JOB"
-        );
-        assert_eq!(
-            switch("JobApplications::MatchJob"),
-            "RUST_ANYTHING_JOB_JOB_APPLICATIONS_MATCH_JOB"
-        );
-        assert_eq!(switch("Coach::TurnJob"), "RUST_ANYTHING_JOB_COACH_TURN_JOB");
-        assert_eq!(
-            switch("CvGeneratorJob"),
-            "RUST_ANYTHING_JOB_CV_GENERATOR_JOB"
-        );
     }
 
     #[test]
@@ -161,18 +106,6 @@ mod tests {
             "rust_default"
         );
         assert_eq!(queue_for("UnportedJob", "default", &on), "default");
-        let original = env(&[
-            ("SEERA_RUST_WORKER", "on"),
-            ("RUST_ANYTHING_JOB_SEND_OTP_EMAIL_JOB", "original"),
-        ]);
-        assert_eq!(
-            queue_for("SendOtpEmailJob", "rust_default", &original),
-            "default"
-        );
-        assert_eq!(
-            queue_for("DataRetentionJob", "default", &original),
-            "rust_default"
-        );
         let other = env(&[("SEERA_RUST_WORKER", "true")]);
         assert_eq!(queue_for("SendOtpEmailJob", "default", &other), "default");
     }

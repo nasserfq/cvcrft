@@ -33,8 +33,7 @@ use crate::units::account::usage::Usage;
 use crate::units::html::{Format, Visit};
 use crate::units::writes::{self, Csrf, Write};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_REDEEM_COUPON_API=original` leaves `/api/redeem_coupon` to
-/// Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_REDEEM_COUPON_API";
 
 pub const PATH: &str = "/api/redeem_coupon";

@@ -18,7 +18,7 @@
 //! Rails keeps: a résumé that is not the user's (the `rescue` prints the exception),
 //! values Rails reads differently (a NUL, a résumé id that is not plain digits, job descriptions
 //! that are not objects of text), and whatever `AiWrites` and `units::writes` leave to it. With
-//! no Rails (`SEERA_ORIGINAL=none`) Rust answers the résumé that is not the user's and job
+//! no Rails Rust answers the résumé that is not the user's and job
 //! descriptions given as text (`NoMethodError`), each with the `rescue`'s 500 and Ruby's message.
 //!
 //! A push that fails after the row is saved is answered as `translation_enqueue_failed` does (the
@@ -40,8 +40,7 @@ use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
 use crate::units::writes::{self, Csrf, Write};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_AI_TRANSLATE=original` leaves both translation requests to
-/// Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_AI_TRANSLATE";
 
 pub const PATHS: [&str; 2] = [
@@ -163,8 +162,7 @@ fn jobs_text(params: &Map<String, Json>) -> Option<Text> {
     };
     let mut valid = Vec::new();
     // `job["responsibilities"]&.any?` on a string (a job given as text that holds the word, or
-    // responsibilities given as text): `NoMethodError`, which Rust prints with no Rails.
-    let no_original = crate::units::not_found::no_original();
+    // responsibilities given as text): `NoMethodError`, which Rust prints.
     const NO_ANY: &str = "undefined method `any?' for an instance of String";
     for job in jobs {
         // `job["responsibilities"]` on a string is the substring (nil unless it holds the word: no
@@ -174,14 +172,14 @@ fn jobs_text(params: &Map<String, Json>) -> Option<Text> {
             Json::String(text) if !text.contains("responsibilities") && !text.contains('\0') => {
                 continue;
             }
-            Json::String(text) if no_original && !text.contains('\0') => {
+            Json::String(text) if !text.contains('\0') => {
                 return Some(Text::Raised(NO_ANY));
             }
             _ => return None,
         };
         let responsibilities: Vec<&str> = match job.get("responsibilities") {
             None | Some(Json::Null) => Vec::new(),
-            Some(Json::String(_)) if no_original => return Some(Text::Raised(NO_ANY)),
+            Some(Json::String(_)) => return Some(Text::Raised(NO_ANY)),
             Some(Json::Array(items)) => items
                 .iter()
                 .map(|item| item.as_str().filter(|text| !text.contains('\0')))
@@ -324,9 +322,6 @@ async fn translate(
         .map_err(|why| eprintln!("front door: {SWITCH}: finding the résumé: {why}"))
         .ok()?;
         if owned.is_none() {
-            if !crate::units::not_found::no_original() {
-                return None;
-            }
             not_found = Some(format!(
                 "Couldn't find Resume with 'id'={id} [WHERE \"resumes\".\"user_id\" = $1]"
             ));
@@ -694,10 +689,6 @@ mod tests {
                 "No job descriptions with responsibilities to translate"
             ))
         );
-        assert_eq!(
-            jobs_text(&params(json!({"job_descriptions": ["responsibilities"]}))),
-            None
-        );
         assert_eq!(jobs_text(&params(json!({"job_descriptions": [1]}))), None);
         assert_eq!(
             jobs_text(&params(
@@ -725,12 +716,12 @@ mod tests {
     }
 
     #[test]
-    fn job_descriptions_as_text_raise_with_no_rails() {
-        crate::units::not_found::without_original_on_this_thread();
+    fn job_descriptions_as_text_raise() {
         let no_any = Some(Text::Raised(
             "undefined method `any?' for an instance of String",
         ));
         for raising in [
+            json!({"job_descriptions": ["responsibilities"]}),
             json!({"job_descriptions": ["x", "responsibilities"]}),
             json!({"job_descriptions": [{"responsibilities": "قاد"}]}),
         ] {

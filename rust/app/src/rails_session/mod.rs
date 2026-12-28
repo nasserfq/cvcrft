@@ -5,8 +5,7 @@
 //! Every parameter below is Rails' own (the gem paths are in `rust/README.md`, Session), and
 //! `fixture_tests` proves both directions against what real Rails wrote and accepted:
 //! `rust/fixtures/rails.json` is what Rails wrote, read here; `rust.json` is what this module
-//! wrote and Rails read (`rust/fixtures/verify.rb`), read back here, and what it writes now must
-//! keep its shape. `rust/fixtures/write-session-fixtures` writes both again with Rails.
+//! wrote and Rails read, read back here, and what it writes now must keep its shape.
 //!
 //! - Keys: `ActiveSupport::KeyGenerator` (PBKDF2, 1000 iterations, from `SECRET_KEY_BASE`) with
 //!   ActionDispatch's salts. The digest is HMAC-SHA1, not the SHA256 `load_defaults 8.0`

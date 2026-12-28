@@ -32,9 +32,9 @@
 
 # Ignore assets.
 /node_modules/
-/app/assets/builds/*
-!/app/assets/builds/.keep
-!/app/assets/builds/application.css
+/frontend/assets/builds/*
+!/frontend/assets/builds/.keep
+!/frontend/assets/builds/application.css
 /public/assets
 
 # Ignore Rust build output and the recording (rust/README.md).

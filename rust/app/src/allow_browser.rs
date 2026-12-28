@@ -15,8 +15,8 @@
 //!   lib/user_agent/operating_systems.rb (`normalize_os`, for Safari's iOS version).
 //!
 //! `rust/fixtures/user_agents.json` holds Rails' verdict for every `User-Agent` in
-//! `rust/fixtures/user_agents.txt` (`rust/fixtures/user_agents.rb`, run by
-//! `rust/fixtures/write-session-fixtures`); the tests below must agree with every one of them.
+//! `rust/fixtures/user_agents.txt`, written by Rails before it was removed; the tests below must
+//! agree with every one of them.
 //!
 //! Where Rust is unsure it says "blocked" and Rails decides, which is always safe: a
 //! `User-Agent` with a byte that is not printable ASCII (Ruby's regexps and `downcase` then
@@ -691,7 +691,7 @@ mod tests {
                 .map(|v| v["user_agent"].as_str().expect("user_agent"))
                 .collect::<Vec<_>>(),
             corpus,
-            "rust/fixtures/user_agents.json is stale: run rust/fixtures/write-session-fixtures"
+            "rust/fixtures/user_agents.json is Rails' verdict for rust/fixtures/user_agents.txt as it was"
         );
         let mut disagree = Vec::new();
         let mut counts = std::collections::BTreeMap::<(&str, bool), usize>::new();

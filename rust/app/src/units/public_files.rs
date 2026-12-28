@@ -1,4 +1,4 @@
-//! ActionDispatch::Static for the front door without Rails (`SEERA_ORIGINAL=none`): the files in
+//! ActionDispatch::Static for the front door without Rails: the files in
 //! `public/` (the built assets under `public/assets` and `public/vite`, the icons, the ATS
 //! previews, the error pages) as Rails serves them before any route, through `units::not_found`.
 //!

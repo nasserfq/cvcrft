@@ -1,4 +1,4 @@
-//! With no Rails behind the front door (`SEERA_ORIGINAL=none`): ApplicationController's
+//! With no Rails behind the front door: ApplicationController's
 //! `allow_browser` for a request no unit answered. The pages that port it themselves (home,
 //! `/privacy`, `/terms`, SEO, `/login`) answer it before this; here is every other route of
 //! config/routes.rb whose controller inherits it.
@@ -107,9 +107,6 @@ const SKIPS_FORGERY: &[(&str, &str)] = &[("DELETE", "/auth/logout")];
 /// `forgery_passes` is true when the request is a write whose forgery check Rust settled as
 /// passing (`writes::forgery`).
 pub(crate) fn answer(sent: &Sent, site: &Site, forgery_passes: bool) -> Option<Response> {
-    if !crate::units::not_found::no_original() {
-        return None;
-    }
     let parts = &sent.parts;
     let headers = &parts.headers;
     let mut agents = headers.get_all(header::USER_AGENT).iter();
@@ -213,7 +210,7 @@ const OTHER_ROUTES: &[(&str, &str)] = &[
 /// one no route names here (the admin panel, the PostHog proxy, Devise's OmniAuth paths,
 /// mounted apps, Rails' own), which this table does not cover.
 pub(crate) fn unrouted(method: &Method, path: &str) -> bool {
-    if !crate::units::not_found::no_original() || path.contains('.') {
+    if path.contains('.') {
         return false;
     }
     let method = if *method == Method::HEAD {
@@ -331,7 +328,6 @@ mod tests {
 
     #[test]
     fn turns_away_old_browsers_as_allow_browser() {
-        crate::units::not_found::without_original_on_this_thread();
         let site = Site::for_tests("old-browser-secret");
         let page = sent("GET", "/coach", OLD_SAFARI, None, "");
         let response = answer(&page, &site, false).expect("a 406");
@@ -415,7 +411,6 @@ mod tests {
 
     #[test]
     fn finds_methods_the_router_has_no_route_for() {
-        crate::units::not_found::without_original_on_this_thread();
         assert!(unrouted(&Method::GET, "/auth/logout"));
         assert!(!unrouted(&Method::DELETE, "/auth/logout"));
         assert!(unrouted(&Method::POST, "/resumes/12/experiences"));

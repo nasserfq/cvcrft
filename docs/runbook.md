@@ -22,14 +22,16 @@ ssh -i ~/.ssh/cvcraft_netcup root@159.195.9.248 'rm -rf .kamal/lock-cvcraft'
 **A release broke something.** Actions › Rollback › Run workflow (leave the version empty for the previous
 one). Rollback does not undo migrations; if data must go back too, follow `docs/restore.md`.
 
-**Something broke since the Rust front door went live** (`front door:` lines in `bin/kamal app logs`). One
-route Rust answers: add `RUST_ANYTHING_UNIT_<NAME>: original` (names in `rust/README.md`) to `env.clear` in
-`config/deploy.yml` and Deploy. The whole front door: `SEERA_FRONT_DOOR: "off"` there instead; Rails then
-starts exactly as before it.
+**A route answers wrongly or 503s** (`front door:` lines in `bin/kamal app logs`; a request no unit answers
+logs `front door: fallback ... status=503`). There is no Rails to hand it back to: roll back (above) and fix
+the unit in `rust/app/src/units/` (names in `rust/README.md`).
 
-**Boot fails with `seera migrate:` lines** (only with `SEERA_MIGRATE: rust` in `env.clear`). Remove it and
-Deploy: Rails' `db:prepare` takes over. "Rails migrations have not run" means a db/migrate file is new: Rails
-must run it.
+**Boot fails with `seera migrate:` lines.** The web role runs `seera migrate` before it starts
+(bin/docker-entrypoint). A file in db/rust_migrate/ that fails: fix it and Deploy, or roll back. To see what
+the lint says without booting: `bin/kamal app exec --reuse "./bin/seera-front-door migrate lint"`.
+"Rails migrations have not run" means the database lacks a version the primary baseline
+(db/rust_migrate/baseline/primary.sql) lists, which only a database from before the baseline can: restore
+it (`docs/restore.md`).
 
 **`/up` says redis or database is down** (often after a netcup reboot). Mac:
 
@@ -75,9 +77,10 @@ billing, the coach and Seera Apply, with normal quotas and credits.
 
 When an SLO is missed two weeks running, fix reliability before new features.
 
-Recurring jobs (config/schedule.yml) run from sidekiq-cron, or from the Rust worker when `SEERA_RUST_CRON=on`
-(worker logs `worker: cron: <name> ... to <queue>` per run). A run missing: check that variable and
-`SEERA_RUST_WORKER`, then the `cron_job:default:<name>:enqueued` set in Redis (docs/state-machines.md).
+Recurring jobs (config/schedule.yml) run from the Rust worker (`seera worker`, the worker role; it logs
+`worker: cron: <name> ... to <queue>` per run). A run missing: check the worker role is up
+(`bin/kamal app logs -r worker`), then the `cron_job:default:<name>:enqueued` set in Redis
+(docs/state-machines.md).
 
 ## 4. After an incident
 

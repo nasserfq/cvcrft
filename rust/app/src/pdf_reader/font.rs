@@ -1,7 +1,7 @@
 //! `PDF::Reader::Font` (font.rb) with what it builds: `Encoding` (encoding.rb), `GlyphHash`
 //! (glyph_hash.rb), `CMap` (cmap.rb), `FontDescriptor` (font_descriptor.rb), `CidWidths`
 //! (cid_widths.rb) and the `WidthCalculator`s. The data files are the tables
-//! `fixtures/pdf_reader_tables.rb` writes from the gem. A width read from an embedded TrueType
+//! written from the gem (pdf-reader 2.16.0). A width read from an embedded TrueType
 //! program (`TTFunk`) is [`Unsupported`].
 
 use std::cell::RefCell;

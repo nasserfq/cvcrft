@@ -48,7 +48,7 @@ use crate::units::app_page;
 use crate::units::html::{self, Format, Visit};
 use crate::units::writes::{self, Csrf, Write};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT=original` leaves LinkedIn PDF uploads to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_LINKEDIN_IMPORT";
 
 pub const PATH: &str = "/linkedin-import";

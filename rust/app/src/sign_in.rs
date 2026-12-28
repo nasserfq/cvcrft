@@ -16,10 +16,7 @@
 //! answer is made only when Rust reads the request as Rails would (`Visit`): no Warden user in
 //! the session (a session cookie Rails could not read is an empty session, as in Rails), no
 //! remember-me cookie, no XHR, a browser `allow_browser` lets through, and a session holding no
-//! more than `Visit` takes. Anything else goes on to Rails (`original::proxy`), or with no Rails
-//! to the 503 it answers.
-//!
-//! Kill switch: `RUST_ANYTHING_UNIT_SIGN_IN_REDIRECT=original` leaves these answers to Rails.
+//! more than `Visit` takes. Anything else goes on to the 503 `original::proxy` answers.
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -35,7 +32,7 @@ use crate::units::app_page::original_fullpath;
 use crate::units::html::{self, Site, Visit};
 use crate::units::writes::cgi_escape;
 
-/// Kill switch: `original` leaves the signed-out answers to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_SIGN_IN_REDIRECT";
 
 /// `t("auth.login_required")`.
@@ -101,28 +98,18 @@ const ROUTES: &[&str] = &[
 
 static SITE: OnceLock<Option<Arc<Site>>> = OnceLock::new();
 
-/// At start: on unless the kill switch says `original`, with the page units' `Site` (keys,
-/// texts). Off, and says why, when it cannot load.
+/// At start: the page units' `Site` (keys, texts). Off, and says why, when it cannot load.
 pub fn init(root: &Path) {
-    let on = std::env::var(SWITCH).map_or(true, |value| value != "original");
-    eprintln!(
-        "front door: {SWITCH} {}",
-        if on { "on (Rust)" } else { "original (Rails)" }
-    );
-    let site = on
-        .then(|| {
-            Site::load(root)
-                .and_then(|site| {
-                    for locale in ["ar", "en"] {
-                        site.views.text(locale, LOGIN_REQUIRED)?;
-                    }
-                    Ok(site)
-                })
-                .map_err(|why| eprintln!("front door: {SWITCH} off: {why}"))
-                .ok()
-                .map(Arc::new)
+    let site = Site::load(root)
+        .and_then(|site| {
+            for locale in ["ar", "en"] {
+                site.views.text(locale, LOGIN_REQUIRED)?;
+            }
+            Ok(site)
         })
-        .flatten();
+        .map_err(|why| eprintln!("front door: {SWITCH} off: {why}"))
+        .ok()
+        .map(Arc::new);
     let _ = SITE.set(site);
 }
 
@@ -223,7 +210,7 @@ fn signed_out(
 /// (`AuthController` but `logout`, `LocalesController`, `TestLoginsController`).
 const OPEN_WRITES: &[&str] = &["/auth/send_otp", "/auth/verify_otp", "/test-login"];
 
-/// With no Rails behind the front door (`SEERA_ORIGINAL=none`), what `answer` leaves to Rails on
+/// With no Rails behind the front door, what `answer` leaves to Rails on
 /// a route behind `authenticate_user!`, answered as Rails does:
 ///
 /// - a session naming a user Warden cannot find (gone, or a stale salt): `SessionSerializer#fetch`
@@ -239,9 +226,6 @@ pub async fn answer_without_rails(
     sent: &crate::units::writes::Sent,
     forgery_passed: bool,
 ) -> Option<Response> {
-    if !crate::units::not_found::no_original() {
-        return None;
-    }
     let site = SITE.get()?.as_ref()?;
     let parts = &sent.parts;
     let headers = &parts.headers;

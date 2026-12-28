@@ -32,7 +32,7 @@ use crate::effects::https::{native_roots, tls_config};
 use crate::headers::{self, Rails};
 use crate::original::{self, Original};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_POSTHOG_PROXY=original` leaves the proxy to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_POSTHOG_PROXY";
 
 /// The routes (config/routes.rb: `match ..., via: :all`).

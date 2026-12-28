@@ -10,8 +10,8 @@
 //!
 //! Who Rust serves is who the résumé edit page serves (`units::resume_edit`): a readable signed-in
 //! session without a flash (the page prints `flash[:notice]` and `[:alert]`, which `complete` and
-//! `purchase` leave; with no Rails, `SEERA_ORIGINAL=none`, Rust prints them too), the user's saved locale, Coach and Seera Apply off for the user (their header
-//! links are left to Rails; with no Rails, `SEERA_ORIGINAL=none`, Rust prints them), no query (with no Rails, any plain key), HTML, browsers `allow_browser` lets
+//! `purchase` leave; with no Rails, Rust prints them too), the user's saved locale, Coach and Seera Apply off for the user (their header
+//! links are left to Rails; with no Rails, Rust prints them), no query (with no Rails, any plain key), HTML, browsers `allow_browser` lets
 //! through. Signed-out visits get Rails' redirect to the login page.
 
 use std::path::Path;
@@ -28,7 +28,7 @@ use super::resume_edit::{Flag, original_fullpath};
 use crate::original::{self, Original};
 use crate::rails_session::{PgUsers, WardenUser};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_CREDITS=original` leaves `/credits` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CREDITS";
 
 /// `credits_path`.
@@ -106,9 +106,6 @@ impl Credits {
             ));
         }
         let (coach_on, jobs_on) = (coach.on(&user.email)?, seera_apply.on(&user.email)?);
-        if (coach_on || jobs_on) && !super::not_found::no_original() {
-            return None;
-        }
         let balance = self
             .ledger
             .balance(user.id)
@@ -215,13 +212,8 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
-    // With no Rails behind the front door any plain query key is read as Rails reads it: the
-    // action reads none.
-    let harmless: &[&str] = if super::not_found::no_original() {
-        &[html::ANY_QUERY_KEY]
-    } else {
-        &[]
-    };
+    // Any plain query key is read as Rails reads it: the action reads none.
+    let harmless: &[&str] = &[html::ANY_QUERY_KEY];
     let read = Visit::read_signed_in_flashed(&req, credits.site.keys(), harmless);
     let base_url = html::base_url(req.headers());
     if let (Some((visit, user, flash)), Some(base_url)) = (read, base_url)

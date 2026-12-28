@@ -13,7 +13,7 @@
 //! Rails answers, before anything is counted: a preview of a résumé with draft data (Rails saves
 //! the draft into the résumé first, `ResumeDraftSync`; with no Rails, Rust does for a draft whose
 //! sections make no row: the header picked, the sections emptied, written once drawn), a HEAD of a résumé of one's own, a filename that is not ASCII
-//! while Rails is behind the front door (with no Rails, `SEERA_ORIGINAL=none`, Rust answers it,
+//! while Rails is behind the front door (with no Rails, Rust answers it,
 //! the filename transliterated as Rails does), and anything `cv_pdf` does not draw as Prawn would
 //! (text `PdfText.sanitize` changes, dates only `Date.parse` reads, ...). Past the limit already
 //! (read before drawing, as Rails counts first), Rust counts and refuses whatever the résumé holds.
@@ -25,7 +25,7 @@
 //! compression.
 //!
 //! What differs from Rails by design: the PDF's bytes (and so `ETag` and `Content-Length`); its
-//! pages, text, positions, font and colours are Prawn's (rust/fixtures/pdf-render-cross-check).
+//! pages, text, positions, font and colours are Prawn's (`cv_pdf`, `draws_what_matched_prawn`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -46,7 +46,7 @@ use crate::effects::solid_cache::{self, namespaced};
 use crate::original::{self, Original};
 use crate::rails_session::PgUsers;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_PDF=original` leaves the builder's PDF to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_PDF";
 pub const PATH: &str = "/resumes/{id}/generate_pdf";
 
@@ -145,13 +145,10 @@ impl ResumePdf {
             saved.data.professional_summary = Some(english);
         }
         let preview = visit.param("preview") == Some(Some("true"));
-        // A preview of a draft: `ResumeDraftSync.sync!` and `reload` (with no Rails, for a draft
-        // whose sections make no row), drawn from what they leave and written once it is drawn.
+        // A preview of a draft: `ResumeDraftSync.sync!` and `reload` (for a draft whose sections
+        // make no row), drawn from what they leave and written once it is drawn.
         let mut synced = None;
         if preview && saved.has_draft_data {
-            if !super::not_found::no_original() {
-                return None;
-            }
             let draft: Option<String> = sqlx::query_scalar(
                 "SELECT \"draft_data\"::text FROM \"resumes\" WHERE \"id\" = $1",
             )
@@ -190,9 +187,6 @@ impl ResumePdf {
                 .or(saved.title.as_deref())
                 .unwrap_or("resume")
         );
-        if !answers_filename(&filename, super::not_found::no_original()) {
-            return None;
-        }
         let disposition =
             content_disposition(if preview { "inline" } else { "attachment" }, &filename)?;
 
@@ -470,12 +464,6 @@ fn route(path: &str) -> Option<i64> {
         && id.bytes().all(|b| b.is_ascii_digit())
         && !id.starts_with('0');
     plain.then(|| id.parse().ok()).flatten()
-}
-
-/// Whether Rust sends a PDF under this filename: an ASCII one always; another only with no Rails
-/// behind the front door (`no_original`), where nothing else could.
-fn answers_filename(filename: &str, no_original: bool) -> bool {
-    filename.is_ascii() || no_original
 }
 
 /// `ActionDispatch::Http::ContentDisposition.format(disposition:, filename:)`. Its ASCII
@@ -786,14 +774,6 @@ mod tests {
             "inline; filename=\"%3F%3F%3F%3F_CV.pdf\"; \
              filename*=UTF-8''%D8%B3%D8%A7%D8%B1%D8%A9_CV.pdf"
         );
-    }
-
-    #[test]
-    fn leaves_non_ascii_filenames_to_rails_while_rails_is_there() {
-        assert!(answers_filename("Sara Al-Ahmad_CV.pdf", false));
-        assert!(!answers_filename("José Müller-Øberg_CV.pdf", false));
-        assert!(answers_filename("José Müller-Øberg_CV.pdf", true));
-        assert!(answers_filename("سارة_CV.pdf", true));
     }
 
     #[test]

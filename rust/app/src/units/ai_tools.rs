@@ -45,7 +45,7 @@ use crate::rails_session::{self, PgUsers};
 use crate::units::account::usage::Usage;
 use crate::units::buy::coupon::Registry;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_AI_TOOLS=original` leaves these endpoints to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_AI_TOOLS";
 
 /// The routes; the handler picks the actions it answers and sends the rest to Rails.
@@ -137,10 +137,7 @@ fn route(path: &str) -> Option<(Endpoint, bool)> {
             "count" => Some((Endpoint::GenerationCount, false)),
             "stats.json" => Some((Endpoint::GenerationStats, true)),
             "stats" => Some((Endpoint::GenerationStats, false)),
-            _ if super::not_found::no_original() => {
-                json_api::record_id(rest).map(|(id, json)| (Endpoint::GenerationShow(id), json))
-            }
-            _ => None,
+            _ => json_api::record_id(rest).map(|(id, json)| (Endpoint::GenerationShow(id), json)),
         },
         Some((id, action)) => {
             let id = json_api::plain_id(id)?;
@@ -152,12 +149,9 @@ fn route(path: &str) -> Option<(Endpoint, bool)> {
     }
 }
 
-/// `/cv_generations(.json)`, for `index` with `recent_with_pdf=true`, with no Rails behind the
-/// front door: whether the path named `.json`.
+/// `/cv_generations(.json)`, for `index` with `recent_with_pdf=true`: whether the path named
+/// `.json`.
 fn recent_path(path: &str) -> Option<bool> {
-    if !super::not_found::no_original() {
-        return None;
-    }
     match path {
         "/cv_generations" => Some(false),
         "/cv_generations.json" => Some(true),
@@ -320,11 +314,8 @@ impl AiTools {
     ) -> Option<Response> {
         let (mut visit, user) = read;
         // `count`'s `respond_to` has JSON alone: an HTML `Accept` raises `UnknownFormat` after
-        // `authenticate_user!`, Rails' 406 with no page (no public/406.html). Rust answers it only
-        // with no Rails behind the front door.
-        let not_acceptable = endpoint == Endpoint::GenerationCount
-            && visit.format == Format::Html
-            && super::not_found::no_original();
+        // `authenticate_user!`, Rails' 406 with no page (no public/406.html).
+        let not_acceptable = endpoint == Endpoint::GenerationCount && visit.format == Format::Html;
         if !endpoint.renders_json(visit.format) && !not_acceptable {
             return None;
         }
@@ -1000,12 +991,15 @@ mod tests {
             route("/api/translation_status/a%27b"),
             Some((Endpoint::TranslationStatus("a'b".into()), false))
         );
+        assert_eq!(
+            route("/cv_generations/9"),
+            Some((Endpoint::GenerationShow(9), false))
+        );
         for path in [
             "/api/translation_status/a%2",
             "/api/translation_status/a%20b",
             "/api/translation_status/a.b",
             "/api/translation_status/",
-            "/cv_generations/9",
             "/cv_generations/9/preview",
             "/cv_generations/count.xml",
             "/cv-analysis/7",

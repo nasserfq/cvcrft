@@ -33,8 +33,8 @@
 # Ignore master key for decrypting credentials and more.
 /config/master.key
 
-/app/assets/builds/*
-!/app/assets/builds/.keep
+/frontend/assets/builds/*
+!/frontend/assets/builds/.keep
 
 /node_modules
 
@@ -54,7 +54,7 @@ node_modules
 /.codegraph/
 
 # Rust port (rust/README.md): build output, and what record and replay write next to the
-# committed recording (rust/app-cases/http, bin/rust-record; CI replays it without Rails).
+# committed recording (rust/app-cases/http; CI replays it).
 /rust/app/target/
 /rust/app-cases/*
 !/rust/app-cases/http/

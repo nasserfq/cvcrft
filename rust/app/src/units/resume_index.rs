@@ -40,25 +40,14 @@ use super::writes::Stamp;
 use crate::original::{self, Original};
 use crate::rails_session::{self, PgUsers, WardenUser};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_RESUME_INDEX=original` leaves `/resumes` and `/resumes/new`
-/// to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUME_INDEX";
 
 pub const PATHS: [&str; 3] = ["/resumes", "/resumes.json", "/resumes/new"];
 
-/// The user's drafts (two are enough to know Rails must answer), with what
-/// `empty_starter_draft?` reads.
-const DRAFTS_SQL: &str = "SELECT r.\"id\", r.\"draft_data\"::text, r.\"professional_summary\", \
-     r.\"professional_summary_english\", \
-     EXISTS (SELECT 1 FROM \"work_experiences\" WHERE \"resume_id\" = r.\"id\") \
-     OR EXISTS (SELECT 1 FROM \"educations\" WHERE \"resume_id\" = r.\"id\") \
-     OR EXISTS (SELECT 1 FROM \"skills\" WHERE \"resume_id\" = r.\"id\") \
-     OR EXISTS (SELECT 1 FROM \"certifications\" WHERE \"resume_id\" = r.\"id\") \
-     OR EXISTS (SELECT 1 FROM \"languages\" WHERE \"resume_id\" = r.\"id\") \
-     FROM \"resumes\" r WHERE r.\"user_id\" = $1 AND r.\"is_draft\" = TRUE LIMIT 2";
-
 /// `current_user.resumes.drafts.order(updated_at: :desc)` (`find_empty_starter_draft`), after the
-/// deduplicator ran (`units::draft_dedup`, with no Rails): `DRAFTS_SQL`'s columns and `updated_at`.
+/// deduplicator ran (`units::draft_dedup`), with what `empty_starter_draft?` reads and
+/// `updated_at`.
 const ORDERED_DRAFTS_SQL: &str = "SELECT r.\"id\", r.\"draft_data\"::text, \
      r.\"professional_summary\", r.\"professional_summary_english\", \
      EXISTS (SELECT 1 FROM \"work_experiences\" WHERE \"resume_id\" = r.\"id\") \
@@ -149,37 +138,16 @@ impl ResumeIndex {
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
             .ok()??;
         let flags = if new {
-            let flags = self.edit.flags_for(&user.email)?;
-            // Billing's credit chip on the new page: Rails' while it is behind the front door.
-            if flags[2] && !super::not_found::no_original() {
-                return None;
-            }
-            Some(flags)
+            Some(self.edit.flags_for(&user.email)?)
         } else {
             None
         };
         visit.sign_in_as(user.id, &user.locale).await?;
-        let starter = if super::not_found::no_original() {
-            super::draft_dedup::call(&self.writer, user.id, SWITCH).await?;
-            if new {
-                empty_starter(&self.writer, SWITCH, user.id).await?
-            } else {
-                None
-            }
+        super::draft_dedup::call(&self.writer, user.id, SWITCH).await?;
+        let starter = if new {
+            empty_starter(&self.writer, SWITCH, user.id).await?
         } else {
-            let drafts = sqlx::query_as::<_, Draft>(DRAFTS_SQL)
-                .bind(user.id)
-                .fetch_all(self.db.pool())
-                .await
-                .map_err(|why| eprintln!("front door: {SWITCH}: reading the drafts: {why}"))
-                .ok()?;
-            if drafts.len() > 1 {
-                return None;
-            }
-            match drafts.first() {
-                Some(draft) => empty_starter_step(draft)?.map(|step| (draft.0, step)),
-                None => None,
-            }
+            None
         };
         if !new {
             let rows = sqlx::query_scalar::<_, String>(LIST_SQL)

@@ -17,9 +17,9 @@ use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 
 use crate::headers::{self, HSTS};
-use crate::original::{self, Original};
+use crate::original::Original;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_ROBOTS=original` leaves `/robots.txt` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_ROBOTS";
 
 pub const PATH: &str = "/robots.txt";
@@ -94,18 +94,11 @@ impl Robots {
     }
 }
 
-pub async fn serve(
-    robots: Arc<Robots>,
-    State(original): State<Original>,
-    req: Request,
-) -> Response {
+pub async fn serve(robots: Arc<Robots>, State(_): State<Original>, req: Request) -> Response {
     match robots.answer(&req) {
         Some(response) => response,
-        // No route has the file: with no Rails, ActionDispatch::Static, else the routing 404.
-        None if super::not_found::no_original() => {
-            super::not_found::serve(super::not_found::pages(), req).await
-        }
-        None => original::fallback("robots", "declined", State(original), req).await,
+        // No route has the file: ActionDispatch::Static, else the routing 404.
+        None => super::not_found::serve(super::not_found::pages(), req).await,
     }
 }
 
@@ -114,7 +107,7 @@ mod tests {
     use super::*;
 
     fn robots() -> Robots {
-        Robots::load(Path::new(original::ROOT)).expect("public/robots.txt")
+        Robots::load(Path::new(crate::original::ROOT)).expect("public/robots.txt")
     }
 
     fn request(method: Method, headers: &[(&str, &str)]) -> Request {
@@ -151,8 +144,8 @@ mod tests {
         );
         assert!(h["last-modified"].to_str().expect("text").ends_with(" GMT"));
         assert_eq!(h.len(), 5, "Thruster adds Vary and X-Cache");
-        let file =
-            std::fs::read(Path::new(original::ROOT).join("public/robots.txt")).expect("file");
+        let file = std::fs::read(Path::new(crate::original::ROOT).join("public/robots.txt"))
+            .expect("file");
         assert_eq!(body(ok).await, file);
 
         let head = robots

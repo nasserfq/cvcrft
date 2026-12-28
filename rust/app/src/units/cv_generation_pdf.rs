@@ -3,9 +3,9 @@
 //!
 //! In Rails' order: the user (`authenticate_user!`, `switch_locale`), then `set_cv_generation`
 //! (`current_user.cv_generations.find`: Rails' 404 page), then the action: `regenerate` present
-//! redirects to the generation; a PDF drawn by an older layout is redrawn first
-//! (`CvGenerationPdfRegenerator.refresh_if_stale`: a write, left to Rails); then the stored PDF
-//! (`metadata["pdf_data"]`, `Base64.decode64`) is sent as it is, `attachment` with
+//! redirects to the generation; then the stored PDF (`metadata["pdf_data"]`, `Base64.decode64`)
+//! is sent as it is, whatever layout drew it (Rails first redrew one drawn by an older layout,
+//! `CvGenerationPdfRegenerator.refresh_if_stale`; Rust does not), `attachment` with
 //! `metadata["pdf_filename"] || "generated_cv.pdf"` (download_pdf), or `inline` as
 //! `cv_preview_<id>.pdf` with `Accept-Ranges: bytes` (view_pdf, preview); without one, a redirect
 //! to the generation with the alert "PDF not available for this CV generation".
@@ -15,9 +15,9 @@
 //!
 //! A HEAD is answered as the GET, without the body.
 //!
-//! Rails answers: a stale PDF (the redraw writes the row; with no Rails, `SEERA_ORIGINAL=none`,
-//! Rust sends the stored one as it is), metadata that is not a JSON object, `pdf_data` that is not strict Base64 once its line breaks are taken out (Ruby's
-//! decoder reads more).
+//! Left unanswered (the front door's logged 503): metadata that is not a JSON object, and
+//! `pdf_data` that is not strict Base64 once its line breaks are taken out (Ruby's decoder reads
+//! more).
 
 use std::sync::Arc;
 
@@ -33,7 +33,7 @@ use super::resume_pdf::content_disposition;
 use crate::original::{self, Original};
 use crate::rails_session::{PgUsers, WardenUser};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_CV_GENERATION_PDF=original` leaves these routes to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CV_GENERATION_PDF";
 pub const PATHS: [&str; 4] = [
     "/cv_generations/{id}/download_pdf",
@@ -42,8 +42,6 @@ pub const PATHS: [&str; 4] = [
     "/cv_generations/{id}/preview_resume",
 ];
 
-/// `CvGenerator::PdfRenderer::VERSION`: a PDF stored with another is redrawn when opened.
-const PDF_VERSION: &str = "2.2";
 const NOT_AVAILABLE: &str = "PDF not available for this CV generation";
 const DEFAULT_FILENAME: &str = "generated_cv.pdf";
 
@@ -116,8 +114,8 @@ impl CvGenerationPdf {
             return visit.redirect(&self.site, &location);
         }
 
-        let row: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
-            "SELECT status, ai_model, metadata::text FROM cv_generations \
+        let row: Option<(Option<String>,)> = sqlx::query_as(
+            "SELECT metadata::text FROM cv_generations \
              WHERE cv_generations.user_id = $1 AND cv_generations.id = $2 LIMIT 1",
         )
         .bind(user.id)
@@ -126,7 +124,7 @@ impl CvGenerationPdf {
         .await
         .map_err(|why| eprintln!("front door: {SWITCH}: reading generation {id}: {why}"))
         .ok()?;
-        let Some((status, ai_model, metadata)) = row else {
+        let Some((metadata,)) = row else {
             return Some(self.not_found(&visit));
         };
         let generation = format!("{base_url}/cv_generations/{id}");
@@ -136,7 +134,7 @@ impl CvGenerationPdf {
         {
             return visit.redirect(&self.site, &generation);
         }
-        match stored(status.as_deref(), ai_model.as_deref(), metadata.as_deref()) {
+        match stored(metadata.as_deref()) {
             Stored::Rails(why) => {
                 eprintln!("front door: {SWITCH}: generation {id} left to Rails: {why}");
                 None
@@ -211,26 +209,14 @@ fn truthy(value: Option<&Value>) -> bool {
 }
 
 /// What download_pdf and view_pdf do with the row, after `regenerate`.
-fn stored(status: Option<&str>, ai_model: Option<&str>, metadata: Option<&str>) -> Stored {
+fn stored(metadata: Option<&str>) -> Stored {
     let metadata = match metadata.map(serde_json::from_str::<Value>) {
         None | Some(Ok(Value::Null)) => return Stored::Missing,
         Some(Ok(Value::Object(map))) => map,
         Some(Ok(_)) => return Stored::Rails("metadata is not a JSON object"),
         Some(Err(_)) => return Stored::Rails("metadata Rust cannot read"),
     };
-    // CvGenerationPdfRegenerator#stale?
     let generated = metadata.get("pdf_generated");
-    let generated_true = matches!(generated, Some(Value::Bool(true)))
-        || matches!(generated, Some(Value::String(s)) if s == "true");
-    let current = matches!(metadata.get("pdf_version"), Some(Value::String(v)) if v == PDF_VERSION);
-    if status == Some("completed")
-        && ai_model != Some("cv_builder")
-        && generated_true
-        && !current
-        && !super::not_found::no_original()
-    {
-        return Stored::Rails("stale PDF (redrawn by refresh_if_stale)");
-    }
     if !truthy(generated) || !truthy(metadata.get("pdf_data")) {
         return Stored::Missing;
     }
@@ -265,7 +251,7 @@ mod tests {
     const PDF: &str = "JVBERi0xLjQK";
 
     fn meta(json: &str) -> Stored {
-        stored(Some("completed"), Some("gpt-4o-mini"), Some(json))
+        stored(Some(json))
     }
 
     #[test]
@@ -295,17 +281,12 @@ mod tests {
             )),
             Stored::Pdf(pdf.clone(), "A_CV.pdf".into())
         );
-        // Not stale: the CV builder's, or not completed.
-        let old = format!(r#"{{"pdf_generated":"true","pdf_data":"{PDF}"}}"#);
+        // A stored PDF is sent whatever its `pdf_version` (no redraw when opened).
+        let old = format!(r#"{{"pdf_generated":"true","pdf_data":"{PDF}","pdf_version":"2.1"}}"#);
         assert_eq!(
-            stored(Some("completed"), Some("cv_builder"), Some(&old)),
+            meta(&old),
             Stored::Pdf(pdf.clone(), DEFAULT_FILENAME.into())
         );
-        assert_eq!(
-            stored(Some("failed"), None, Some(&old)),
-            Stored::Pdf(pdf.clone(), DEFAULT_FILENAME.into())
-        );
-        // A truthy pdf_generated that `to_s` is not "true" is not stale either.
         assert_eq!(
             meta(&format!(
                 r#"{{"pdf_generated":1,"pdf_data":"{PDF}","pdf_filename":false}}"#
@@ -315,19 +296,7 @@ mod tests {
     }
 
     #[test]
-    fn leaves_stale_and_odd_rows_to_rails() {
-        assert!(matches!(
-            meta(&format!(
-                r#"{{"pdf_generated":true,"pdf_data":"{PDF}","pdf_version":"2.1"}}"#
-            )),
-            Stored::Rails(_)
-        ));
-        assert!(matches!(
-            meta(&format!(
-                r#"{{"pdf_generated":true,"pdf_data":"{PDF}","pdf_version":2.2}}"#
-            )),
-            Stored::Rails(_)
-        ));
+    fn leaves_odd_rows() {
         assert!(matches!(meta("[]"), Stored::Rails(_)));
         assert!(matches!(meta(r#""x""#), Stored::Rails(_)));
         let odd = |extra: &str| {
@@ -346,7 +315,7 @@ mod tests {
 
     #[test]
     fn redirects_without_a_pdf() {
-        assert_eq!(stored(Some("completed"), None, None), Stored::Missing);
+        assert_eq!(stored(None), Stored::Missing);
         assert_eq!(meta("null"), Stored::Missing);
         assert_eq!(meta("{}"), Stored::Missing);
         assert_eq!(
@@ -357,13 +326,6 @@ mod tests {
             meta(r#"{"pdf_generated":true,"pdf_data":null,"pdf_version":"2.2"}"#),
             Stored::Missing
         );
-        assert_eq!(
-            stored(
-                Some("processing"),
-                None,
-                Some(r#"{"pdf_data":"JVBERi0xLjQK"}"#)
-            ),
-            Stored::Missing
-        );
+        assert_eq!(meta(r#"{"pdf_data":"JVBERi0xLjQK"}"#), Stored::Missing);
     }
 }

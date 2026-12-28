@@ -3,7 +3,14 @@
 Every status in this app is a plain string column (no Rails `enum`, no gem). The allowed values are a
 `STATUSES` constant with an `inclusion` validation, but `update_all` and `update_columns` skip it, so
 code that uses them must only write values from the constant. Read this page before you change a
-status, a job that writes one, a charge or a poller. Paths are under `packs/` unless they say otherwise.
+status, a job that writes one, a charge or a poller.
+
+Rails is gone (plans/2026-12-26-remove-ruby.md, step D). The Ruby names below (models, jobs, services,
+paths under `packs/`, `app/` and `lib/`) say which Rails code each rule was ported from; the rules now
+live only in `rust/app/src/` (rust/README.md), so "a change to X must change it too" means: change the
+Rust code that ports X. Where a request "goes to Rails" or "stays in Rails", the front door now
+answers it with the logged 503 (`front door: fallback ... status=503`); a job that "goes back to Rails"
+stays in its own Sidekiq queue, which no worker runs.
 
 ## Rules for every machine
 
@@ -32,7 +39,7 @@ Status endpoints read rows only and never change them. The Rust front door may a
 them (`cv-import`/`linkedin-import`/`cv-analysis` status, `translation_status`, a CV generation's
 status, count and stats; `rust/README.md`, Imports and AI tools) with the same JSON: when a status
 or the JSON a poller reads changes here, change `rust/app/src/units/imports.rs` or `ai_tools.rs`
-too, or switch them to `original`.
+too.
 
 ## AI breaker and backpressure
 
@@ -75,25 +82,23 @@ unfinished; pollers use it.
   `UsageGate.refund!` as Rails makes it (the charge found by its ledger key, `Credits.grant!` of its
   amount under `refund:<ledger key>`, user row lock). A `sent` application waiting for its charge is
   charged as `Sender#charge!` does (`rust/app/src/worker/apply/send.rs`, below); only when the worker
-  could not load Seera Apply (its pinned sources changed) does the job go back to Rails before anything
-  is written. A change to any model's `fail_stale!`/`fail_*!`, `refund_overage`, `refund!` or
-  `MODEL_NAMES` must change it too, or set the switch to `original`.
+  could not load Seera Apply does the job go back to its queue before anything is written. A change to
+  any model's `fail_stale!`/`fail_*!`, `refund_overage`, `refund!` or
+  `MODEL_NAMES` must change it too.
 
 ## Recurring jobs (who schedules)
 
 `config/schedule.yml` (all UTC): `DataRetentionJob` 03:15 daily, `StaleWorkSweeperJob` every 10
 minutes, `SloCheckJob` at :05 hourly, `JobApplications::FetchPostingsJob` 04:30 daily,
-`JobApplications::DispatchJob` every 15 minutes. One scheduler runs them, chosen by `SEERA_RUST_CRON`:
+`JobApplications::DispatchJob` every 15 minutes. The Rust worker schedules them
+(`rust/app/src/worker/cron.rs`, its own copy of the table; a test compares it with the YAML;
+`SEERA_RUST_CRON=on`, which the image always sets).
 
-- off (default): sidekiq-cron in Rails' Sidekiq (config/initializers/sidekiq.rb).
-- `on`: the Rust worker (`rust/app/src/worker/cron.rs`, its own copy of the table; a test compares
-  it with the YAML), only where `SEERA_RUST_WORKER=on` runs the worker. Rails then neither loads the
-  file nor starts sidekiq-cron's poller.
-
-Either way a run is claimed once in Redis before it is enqueued (`ZADD cron_job:default:<name>:enqueued`,
-the key both use), at most 60 s late, so two worker containers or a deploy's overlap never enqueue it
-twice. A change to an entry changes `cron.rs` and the YAML together. The enqueued job then goes to
-Rails or Rust by its class's switch (`lib/rust_job_routing.rb`).
+A run is claimed once in Redis before it is enqueued (`ZADD cron_job:default:<name>:enqueued`, the
+key sidekiq-cron used), at most 60 s late, so two worker containers or a deploy's overlap never
+enqueue it twice. A change to an entry changes `cron.rs` and the YAML together. The enqueued job then
+goes to the Rust worker's `rust_<queue>` when its class is ported (`rust/app/src/worker/routing.rs`),
+otherwise to its own queue, which no worker runs.
 
 ## CV generation
 
@@ -129,11 +134,10 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   same (`rust/app/src/units/admin/regenerate_pdfs.rs`, switch `RUST_ANYTHING_UNIT_ADMIN_REGENERATE_PDFS`)
   only when it can redraw every row, decided before the first write; otherwise Rails runs it. Change
   both together.
-- The Rust front door (`rust/app/src/units/cv_generation_pdf.rs`, switch
-  `RUST_ANYTHING_UNIT_CV_GENERATION_PDF`) sends a stored PDF only when `refresh_if_stale` would not redraw
-  it; a stale one (and so every redraw, the only write on these routes) goes to Rails. It writes nothing,
-  charges nothing and changes no status. A change to `stale?`, `PdfRenderer::VERSION` or the metadata
-  keys must change it too, or set the switch to `original` (rust/README.md, CV PDFs).
+- The Rust front door (`rust/app/src/units/cv_generation_pdf.rs`, `RUST_ANYTHING_UNIT_CV_GENERATION_PDF`
+  in its log) sends the stored PDF as it is, whatever layout drew it: Rails' `refresh_if_stale` redrew
+  a stale one (the only write on these routes); Rust does not. It writes nothing, charges nothing and
+  changes no status. A change to the metadata keys must change it too (rust/README.md, CV PDFs).
 - The Rust front door (`rust/app/src/units/ai_writes/generations.rs`, switch
   `RUST_ANYTHING_UNIT_AI_GENERATE`) makes these transitions for every signed-in user, charging
   through `rust/app/src/units/ai_writes/charge.rs` (`UsageGate.allow!`/`refund!` with the same
@@ -198,7 +202,7 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   gem's text, or the request goes to Rails), `consume!(:document_ai)` under the user row lock, the row
   (`extracted_text` encrypted as `encrypts` does), then `CvAnalysisJob` pushed. A failed push fails the
   row as the action's `rescue` does (`fail_unfinished!`). A change to `create`, the model's defaults or
-  validations, the job's arguments or `sidekiq_options` must change it too, or set the switch to `original`.
+  validations, the job's arguments or `sidekiq_options` must change it too.
 - The Rust worker can run the job (`rust/app/src/worker/analysis.rs`, switch
   `RUST_ANYTHING_JOB_CV_ANALYSIS_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker): the same
   early return, `mark_processing!`, both parts streamed side by side (ConverseStream, `bedrock.rs`),
@@ -206,7 +210,7 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `PARTS` order raised, `merge_parts`, `mark_completed!`, `sidekiq_retry_in` (the breaker's delay, else
   Sidekiq's) and `sidekiq_retries_exhausted` (`fail_unfinished!`). Intermediate `progress` values depend
   on timing in both. A change to the job, `ProgressTracker`, the model's `mark_*!`/validations or
-  `AiModel` must change it too, or set the switch to `original`.
+  `AiModel` must change it too.
 
 ## AI translation
 
@@ -233,9 +237,9 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   use under the user row lock, or a credit; `charge.rs`), the row with `overage_kind` when a credit
   paid, then `AiTranslationJob` pushed with Rails' arguments. A failed push fails the row as
   `translation_enqueue_failed` does, refunding by `overage_kind` (no row: by the `job_id`). A change to the request actions, `build_translation`, the job's
-  arguments or `sidekiq_options` must change it too, or set the switch to `original`.
+  arguments or `sidekiq_options` must change it too.
 - Status: `GET /api/translation_status/:job_id`, answered from the row; 404 `not_found` if none.
-- Pollers: `pollTranslation` in `app/frontend/components/MultiStepResumeForm.jsx` — 1 s × 30, then 5 s,
+- Pollers: `pollTranslation` in `frontend/vite/components/MultiStepResumeForm.jsx` — 1 s × 30, then 5 s,
   up to 45 min; the result is applied to form state even after the "taking longer" notice.
 - The Rust worker can run the job (`rust/app/src/worker/translation.rs`, switch
   `RUST_ANYTHING_JOB_AI_TRANSLATION_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker):
@@ -247,8 +251,7 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `sidekiq_retry_in` and `sidekiq_retries_exhausted`. `metadata.backtrace` is `[]`. Jobs without
   `translation_id`, work-experience translations and a résumé that is gone or invalid go back to Rails
   before anything is written. A change to the job, `AiTranslation`'s validations, `fail_unfinished!`,
-  `ProfessionalSummaryText` or `Resume`'s summary validations must change it too, or set the switch
-  to `original`.
+  `ProfessionalSummaryText` or `Resume`'s summary validations must change it too.
 
 ## CV import and LinkedIn import
 
@@ -291,7 +294,7 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `mark_processing!`, `mark_completed!` under the row lock unless terminal, `sidekiq_retry_in` and
   `sidekiq_retries_exhausted` (`fail_active!` with the error's message, then `refund_overage`), and
   `AiModel.complete` through the same breaker rows. A change to the jobs, the models' validations,
-  `fail_active!` or `AiModel` must change it too, or set the switches to `original`.
+  `fail_active!` or `AiModel` must change it too.
 
 ## Resume draft
 
@@ -305,7 +308,7 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 | open a draft | `resume_draft` → redirect to edit; it stays a draft (`can_be_resumed?` is `draft?`) |
 | coach → finished | `ResumeBuilder::PublicApi.create_from_draft` (one transaction) |
 
-- With no Rails (`SEERA_ORIGINAL=none`) the Rust front door runs `ResumeDraftDeduplicator` itself before
+- The Rust front door runs `ResumeDraftDeduplicator` itself before
   the résumé list and `new` (`rust/app/src/units/draft_dedup.rs`): each doomed draft destroyed as
   `destroy` does (its sections, AI translations and CV generations deleted with it: none of those
   models has a callback), in its own transaction; a group with an `updated_at` tie is left alone (503). Its `save_draft` answers the `rescue`'s 422 for
@@ -325,16 +328,15 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   anything else to Rails. With no Rails it also serves `POST /resumes/new/save_draft`:
   `find_or_create_draft_resume` (the newest empty starter draft with the form's header assigned, or a
   new draft, `save(validate: false)`, written before the lock as Rails does), then the same autosave. A change to `Resume#save_draft`, its validations or `resume_draft` must change
-  it too, or set the switch to `original` (rust/README.md, Résumé writes).
+  it too (rust/README.md, Résumé writes).
 - `ResumesController#new` is served by the front door too (`rust/app/src/units/resume_index.rs`, switch
   `RUST_ANYTHING_UNIT_RESUME_INDEX`) for a user with at most one draft: the empty starter redirect or a
   new draft with the same columns. A change to `new`, `empty_starter_draft?`, `current_draft_step` or
-  `ResumeDraftDeduplicator` must change it too, or set the switch to `original`.
+  `ResumeDraftDeduplicator` must change it too.
 - draft → finished (`finish_resume`) and the HTML `update`/`create` are served by the front door too
   (`rust/app/src/units/resume_update.rs`, switch `RUST_ANYTHING_UNIT_RESUME_UPDATE`), with the same
   validations, sections replaced in one transaction, and Rails for anything the models refuse. A change
-  to `finish_resume`, `resume_params` or the section models' validations must change it too, or set the
-  switch to `original`.
+  to `finish_resume`, `resume_params` or the section models' validations must change it too.
 
 ## Coach turn and send_to_seera
 
@@ -369,7 +371,7 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   transaction that stores `coach_chats.resume_id`; nothing is charged. A draft the validations
   refuse (`RecordInvalid`) rolls it all back and answers public/422.html, as Rails' `rescue_responses` do. A change to `create`,
   `message`, `turn_running?`, `charge!`, `settle_proposal`, `Coach::Draft`, `PublicApi`,
-  the job's arguments or queue must change it too, or set the switch to `original`.
+  the job's arguments or queue must change it too.
 - `TurnJob` can run in the Rust worker (`rust/app/src/worker/coach.rs`, switch
   `RUST_ANYTHING_JOB_COACH_TURN_JOB`, only with `SEERA_RUST_WORKER=on`): the same end of a turn
   (the reply saved, or `end_turn!` and `Coach.refund!` with the same ledger keys), the same
@@ -404,10 +406,7 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   `matching.rs`; switches `RUST_ANYTHING_JOB_JOB_APPLICATIONS_FETCH_POSTINGS_JOB` and `..._MATCH_JOB`,
   only with `SEERA_RUST_WORKER=on`; rust/README.md Worker): the same seeding, feeds (one request per
   page, as each fetcher asks), Gulf filter, upsert, closing, `last_error`, retention, batches,
-  reservations and `insert_all`, checked against Rails by `rust/fixtures/apply-cross-check` on fake
-  boards. The worker refuses to load Seera Apply (its jobs go back to Rails) when any Ruby file it
-  ported changed (`apply::SOURCES`, SHA-256 per file): a change to the pack's jobs, models or services
-  changes `rust/app/src/worker/apply/` and the digests together, or sets the switches to `original`.
+  reservations and `insert_all`, checked against Rails on fake boards before Rails was removed.
 
 ## Seera Apply applications
 
@@ -496,12 +495,10 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   `rust/app/src/units/buy/callback.rs`, switch `RUST_ANYTHING_UNIT_MOYASAR_CALLBACK`) with the same
   `settle!` as the redirect: paid stays paid (no fetch), else the invoice fetched with the secret key,
   `failed` from pending, or the `purchase:<id>` grant and `paid` under `FOR UPDATE`; `head :ok`, 503
-  on Moyasar's error. With that switch `original`, Rails settles and the shadow
-  (`rust/app/src/units/moyasar_callback.rs`) re-reads the purchase and its `purchase:<id>` entry and
-  logs `moyasar shadow: DIFF` on a transition not listed here. Change both together. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
+  on Moyasar's error. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
   The Rust client goes through `http_proxy` (then `HTTP_PROXY`, `no_proxy`, loopback skipped) as
   Net::HTTP does, so the recorded `callback-*` and `credits-*` cases settle in Rust under the
-  recorder. Without Rails (`SEERA_ORIGINAL=none`) a `GET` callback is Rails' routing 404; no state changes.
+  recorder. A `GET` callback is Rails' routing 404; no state changes.
 - The Rust front door can do `start!` (`POST /credits/purchase`, switch `RUST_ANYTHING_UNIT_CREDITS_PURCHASE`)
   and the redirect's `settle!` (`GET /credits/complete`, `RUST_ANYTHING_UNIT_CREDITS_COMPLETE`) in
   `rust/app/src/units/buy/purchase.rs`: the same pending insert, `failed` on any invoice error, and
@@ -547,11 +544,10 @@ Derived states: pending (`scope :valid`), verified, expired, burned.
 - `SendOtpEmailJob` takes the id and sends only if the code is still `valid`.
 - `DataRetentionJob` deletes codes after 1 day.
 - The Rust worker (`seera worker`, `rust/app/src/worker/`, rust/README.md Worker) runs `SendOtpEmailJob`
-  and `DataRetentionJob` when `SEERA_RUST_WORKER=on` and their `RUST_ANYTHING_JOB_*` switch is not
-  `original`: the same `valid` read before mailing, the same deletes and clears, and Sidekiq's retry
+  and `DataRetentionJob`: the same `valid` read before mailing, the same deletes and clears, and Sidekiq's retry
   rules (rust_ queues, `retry` set, `dead` set). A change to either job, `OtpVerification.valid`,
-  `SeeraEmail`'s views or copy, `AmazonSesService` or the retention periods must change it too, or
-  set the switch to `original`. `lib/rust_job_routing.rb` decides which jobs go to it.
+  `SeeraEmail`'s views or copy, `AmazonSesService` or the retention periods must change it too.
+  `rust/app/src/worker/routing.rs` decides which jobs go to it.
 - The Rust front door does `generate_for`, `verify!` and the enqueue too (`rust/app/src/units/otp/`, rust/README.md Email code), the job's Sentry trace headers included (`rust/app/src/effects/sentry.rs`, rust/README.md Email code with Sentry): change both together, and the Sentry setup (`config/initializers/sentry.rb`, `lib/sentry_traces_sampler.rb`, the sentry gems) with them.
 
 ## Coupons (unchanged by owner decision)

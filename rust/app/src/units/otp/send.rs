@@ -26,7 +26,7 @@ use crate::effects::sidekiq::Job;
 use crate::effects::solid_cache::{self, namespaced};
 use crate::original::{self, Original};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_SEND_OTP=original` leaves `/auth/send_otp` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_SEND_OTP";
 
 pub const PATH: &str = "/auth/send_otp";

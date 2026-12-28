@@ -38,7 +38,7 @@ use super::html::{self, Site, Visit};
 use crate::original::{self, Original};
 use crate::rails_session::{self, PgUsers, WardenUser};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_RESUMES=original` leaves the section endpoints to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_RESUMES";
 
 /// The routes, as `config/routes.rb`'s `resources :resumes` member GETs.
@@ -336,19 +336,16 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
-    // With no Rails behind the front door: any plain query key, and an XHR, read as Rails reads
-    // them (the sections render JSON whatever the request asks for).
-    let no_original = super::not_found::no_original();
-    let lenient = (no_original && req.headers().contains_key("x-requested-with"))
+    // Any plain query key, and an XHR, read as Rails reads them (the sections render JSON
+    // whatever the request asks for).
+    let lenient = req
+        .headers()
+        .contains_key("x-requested-with")
         .then(|| html::without_header(&req, "x-requested-with"))
         .flatten();
-    let harmless: &[&str] = if no_original {
-        &[html::ANY_QUERY_KEY]
-    } else {
-        &[]
-    };
+    let harmless: &[&str] = &[html::ANY_QUERY_KEY];
     // The request (its body is not `Sync`) is not borrowed across the queries' `await`.
-    let json_path = no_original && req.uri().path().ends_with(".json");
+    let json_path = req.uri().path().ends_with(".json");
     let read = if json_path {
         Visit::read_signed_in_json_flashed_with(
             lenient.as_ref().unwrap_or(&req),
@@ -381,11 +378,8 @@ fn route(path: &str) -> Option<(i64, Section)> {
     if id.contains('.') {
         return None;
     }
-    // With no Rails, the `.json` routes (`JSON_PATHS`).
-    let endpoint = match endpoint.strip_suffix(".json") {
-        Some(plain) if super::not_found::no_original() => plain,
-        _ => endpoint,
-    };
+    // The `.json` routes (`JSON_PATHS`).
+    let endpoint = endpoint.strip_suffix(".json").unwrap_or(endpoint);
     Some((super::resume_show::record_id(id)?, section(endpoint)?))
 }
 
@@ -524,13 +518,21 @@ mod tests {
             route("/resumes/3000000101/languages_section").map(|(id, s)| (id, s.table)),
             Some((3_000_000_101, "languages"))
         );
+        // `find` casts the id as `to_i` does.
+        for (path, id) in [
+            ("/resumes/12abc/experiences", 12),
+            ("/resumes/abc/experiences", 0),
+            ("/resumes/012/experiences", 12),
+        ] {
+            assert_eq!(
+                route(path).map(|(id, s)| (id, s.table)),
+                Some((id, "work_experiences")),
+                "{path}"
+            );
+        }
         for path in [
-            "/resumes/12abc/experiences",
-            "/resumes/abc/experiences",
-            "/resumes/012/experiences",
             "/resumes//experiences",
             "/resumes/9999999999999999999/experiences",
-            "/resumes/12/experiences.json",
             "/resumes/12/edit",
         ] {
             assert!(route(path).is_none(), "{path}");
@@ -539,7 +541,6 @@ mod tests {
 
     #[test]
     fn routes_json_paths_with_no_rails() {
-        crate::units::not_found::without_original_on_this_thread();
         assert_eq!(
             route("/resumes/12/experiences.json").map(|(id, s)| (id, s.table)),
             Some((12, "work_experiences"))

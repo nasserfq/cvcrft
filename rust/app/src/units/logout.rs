@@ -9,7 +9,7 @@
 //! `forget_me!` writes nothing while `remember_created_at` is nil), then `redirect_to
 //! root_path(signed_out: "true")`.
 //!
-//! With no Rails (`SEERA_ORIGINAL=none`): a session signed in by the remember-me cookie
+//! With no Rails: a session signed in by the remember-me cookie
 //! (`crate::remember`), a user with `remember_created_at` set (`forget_me!`: the column cleared
 //! with `updated_at`, and the cookie deleted when the request sent it), a flash, and a locale
 //! saved on the user (`Visit::sign_in_as`).
@@ -33,7 +33,7 @@ use crate::headers;
 use crate::original::{self, Original};
 use crate::rails_session::{PgUsers, WardenUser, authenticatable_salt};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_LOGOUT=original` leaves `/auth/logout` to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_LOGOUT";
 
 pub const PATH: &str = "/auth/logout";
@@ -65,8 +65,7 @@ impl Logout {
         if req.uri().path() != PATH {
             return None;
         }
-        let no_original = super::not_found::no_original();
-        let body_locale = form_locale(req.method(), req.headers(), body, no_original)?;
+        let body_locale = form_locale(req.method(), req.headers(), body)?;
         let (mut visit, warden) = Visit::read_signed_in_form(req, self.site.keys())?;
         if let Some(locale) = body_locale {
             visit.take_param_locale(locale);
@@ -105,10 +104,7 @@ impl Logout {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: {why}"))
             .ok()??;
-        // `forget_me!` saves the user when `remember_created_at` is set (with no Rails, here).
-        if !user.forgotten && !super::not_found::no_original() {
-            return None;
-        }
+        // `forget_me!` saves the user when `remember_created_at` is set (below).
         visit.sign_in_as(warden.id, &user.locale).await?;
         analytics.track(warden.id, "user_logged_out", serde_json::json!({}));
         if !user.forgotten {
@@ -196,18 +192,12 @@ fn cut_off() -> Response {
 /// (DELETE in any case) and at most an `authenticity_token`, each once, or a DELETE with no body.
 #[cfg(test)]
 fn form_ok(method: &Method, headers: &HeaderMap, body: &[u8]) -> bool {
-    form_locale(method, headers, body, false).is_some()
+    form_locale(method, headers, body).is_some()
 }
 
-/// `form_ok`, and the body's `locale` (`params[:locale]`, which `switch_locale` reads). With no
-/// Rails behind the front door (`any_keys`), other plain keys are taken too: the action reads
-/// none of them.
-fn form_locale(
-    method: &Method,
-    headers: &HeaderMap,
-    body: &[u8],
-    any_keys: bool,
-) -> Option<Option<String>> {
+/// `form_ok`, and the body's `locale` (`params[:locale]`, which `switch_locale` reads). Other
+/// plain keys are taken too: the action reads none of them.
+fn form_locale(method: &Method, headers: &HeaderMap, body: &[u8]) -> Option<Option<String>> {
     if headers.contains_key("x-http-method-override") {
         return None;
     }
@@ -243,9 +233,8 @@ fn form_locale(
         match key {
             "_method" if value.eq_ignore_ascii_case("delete") => method_override += 1,
             "authenticity_token" => token += 1,
-            "locale" if any_keys => locale = Some(value),
-            _ if any_keys
-                && !key.is_empty()
+            "locale" => locale = Some(value),
+            _ if !key.is_empty()
                 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
                 && key != "_method"
                 && key != "format" => {}
@@ -324,7 +313,9 @@ mod tests {
         assert!(!ok("_method=patch"));
         assert!(!ok("authenticity_token=x"));
         assert!(!ok("_method=delete&_method=delete"));
-        assert!(!ok("_method=delete&locale=en"));
+        // `locale` and other plain keys are taken: the action reads none.
+        assert!(ok("_method=delete&locale=en"));
+        assert!(ok("_method=delete&commit=out"));
         assert!(!ok("_method=delete&user[email]=a"));
         assert!(!ok("_method"));
         assert!(!ok("_method=delete&authenticity_token=%zz"));

@@ -291,7 +291,7 @@ pub fn read_params(sent: &Sent) -> Option<(Method, Map<String, Json>)> {
     Some((method, params))
 }
 
-/// With no Rails behind the front door (`SEERA_ORIGINAL=none`): what Rails answers a write that
+/// With no Rails behind the front door: what Rails answers a write that
 /// fails the forgery check. `verify_authenticity_token` is the first callback of every
 /// controller (`protect_from_forgery with: :exception`, from ActionController::Base), so a failed
 /// check raises `InvalidAuthenticityToken` before `allow_browser`, `authenticate_user!` or the
@@ -301,9 +301,6 @@ pub fn read_params(sent: &Sent) -> Option<(Method, Map<String, Json>)> {
 /// request has a shape Rust does not read as Rails does (`read_params`, a session cookie Rust
 /// cannot read, an `Accept` whose format Rust does not pick as Rails).
 fn forgery(sent: &Sent, keys: &Keys) -> Option<Forgery> {
-    if !super::not_found::no_original() {
-        return None;
-    }
     let (method, params) = read_params(sent)?;
     let parts = &sent.parts;
     let headers = &parts.headers;
@@ -1059,7 +1056,6 @@ mod tests {
 
     #[tokio::test]
     async fn answers_a_failed_forgery_check_as_rails() {
-        super::super::not_found::without_original_on_this_thread();
         let keys = Keys::derive("writes-test-not-a-secret");
         let stored = rails_session::generate_csrf_token();
         let real = rails_session::RealToken::decode(&stored).expect("a token");

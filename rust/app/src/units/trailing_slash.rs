@@ -10,7 +10,7 @@ use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
-/// Kill switch: `RUST_ANYTHING_UNIT_TRAILING_SLASH=original` leaves the redirect to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_TRAILING_SLASH";
 
 const PASS_THROUGH: [&str; 3] = ["/ingest", "/decide", "/ph-static"];

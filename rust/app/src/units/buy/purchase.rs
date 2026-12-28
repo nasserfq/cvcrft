@@ -32,7 +32,7 @@ use crate::units::billing::PACKS;
 use crate::units::html::{Format, Visit};
 use crate::units::writes::{self, Csrf, Write};
 
-/// Kill switch: `RUST_ANYTHING_UNIT_CREDITS_PURCHASE=original` leaves buying to Rails.
+/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const PURCHASE_SWITCH: &str = "RUST_ANYTHING_UNIT_CREDITS_PURCHASE";
 pub const PURCHASE_PATH: &str = "/credits/purchase";
 
