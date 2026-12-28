@@ -25,7 +25,7 @@
 //! compression.
 //!
 //! What differs from Rails by design: the PDF's bytes (and so `ETag` and `Content-Length`); its
-//! pages, text, positions, font and colours are Prawn's (rust/fixtures/pdf-render-cross-check).
+//! pages, text, positions, font and colours are Prawn's (`cv_pdf`, `draws_what_matched_prawn`).
 
 use std::path::Path;
 use std::sync::Arc;

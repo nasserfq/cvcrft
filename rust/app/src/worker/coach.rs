@@ -24,8 +24,7 @@
 //! Broadcasts are rows in Solid Cable's `solid_cable_messages` (`effects::solid_cable`), which
 //! Rails' Action Cable (or the front door's `/cable`) delivers. What Rust copies from the Ruby
 //! files (instructions, tool specs, schemas, Jev questions) is in `coach/prompts.json`, written
-//! by rust/fixtures/coach_prompts.rb from the Ruby files when they were ported; the JSON is the
-//! source of truth now.
+//! from the Ruby files when they were ported; the JSON is the source of truth now.
 
 use std::time::{Instant, SystemTime};
 

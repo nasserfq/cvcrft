@@ -95,7 +95,7 @@ impl Google {
     /// `Err` (the unit stays off) when Rails has no Google sign-in (`GOOGLE_CLIENT_ID` or
     /// `GOOGLE_CLIENT_SECRET` blank: no route), when Faraday would go through a proxy, or for
     /// anything the unit cannot read as Rails does. `GOOGLE_OAUTH_URL` points both at a local
-    /// fake Google (rust/fixtures/google-cross-check); unset, Google's own endpoints.
+    /// fake Google; unset, Google's own endpoints.
     pub fn load(
         root: &std::path::Path,
         site: Arc<Site>,
@@ -717,7 +717,7 @@ mod tests {
             content_type: Some("application/json; charset=utf-8".into()),
             body: body.as_bytes().to_vec(),
         };
-        // The messages Rails logged against rust/fixtures/fake_google.rb.
+        // The messages Rails logged against a fake Google.
         let body = r#"{"error":"invalid_grant","error_description":"Bad Request"}"#;
         let failure = oauth2_error(&reply(body), &rb(body));
         assert_eq!(

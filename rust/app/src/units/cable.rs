@@ -22,7 +22,7 @@
 //!   payload parsed and encoded again (`effects::as_json`).
 //!
 //! The frames are websocket-driver's (`websocket`). rust/README.md (Action Cable) lists what
-//! differs from Rails; rust/fixtures/cable-cross-check compares the frames of both.
+//! differs from Rails.
 
 mod listener;
 mod websocket;

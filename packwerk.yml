@@ -1,8 +1,0 @@
-# Pack boundaries. See packs/README.md.
-include:
-  - "**/*.{rb,rake,erb}"
-exclude:
-  - "{bin,node_modules,vendor,tmp,log,public,storage,rust}/**/*"
-  - "frontend/**/*"
-require:
-  - packwerk/privacy/checker

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # The build replay tests, as the image runs it (bin/docker-entrypoint):
-# Thruster on PORT and the Rust front door behind it, no Rails (SEERA_ORIGINAL=none). The
-# committed recording (rust/app-cases/http) is what Rails answered behind the same Thruster
-# (bin/rust-record, rust/rails-server PORT).
+# Thruster on PORT and the Rust front door behind it. The committed recording
+# (rust/app-cases/http) is what Rails answered behind the same Thruster.
 #
 #   rust/fixtures/prepare-replay                       once: databases, assets, Thruster
 #   rust-anything app replay . --build rust/front-door
@@ -24,14 +23,11 @@ for file in "$seera" "$thrust"; do
   fi
 done
 
-# The testers, dummy keys and flags the recording ran with (shared with rust/rails-server).
+# The testers, dummy keys and flags the recording ran with.
 . rust/fixtures/env.sh
 export RAILS_ENV=production
 rust_record_database_env
 export VITE_RUBY_PUBLIC_OUTPUT_DIR=vite-rust-record
-# No Rails to hand anything to: the front door answers every route (bin/docker-entrypoint).
-export SEERA_ORIGINAL=none
-unset SEERA_RAILS_SERVER
 
 # Thruster on PORT, the front door on a free port behind it (Thruster passes it as PORT).
 TARGET_PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})')
@@ -39,7 +35,7 @@ export HTTP_PORT="$port" TARGET_PORT
 # Under rust-anything (replay sets RUST_ANYTHING_FALLBACK_LOG): it sends every case to the first
 # loopback address that took its connect probe, 127.0.0.1 then [::1], and names that address in
 # Host, which ends up in absolute URLs. Thruster binds both at once, so the probe is answered on
-# 127.0.0.1 alone first (as rust/rails-server does for the recording); then Thruster takes the
+# 127.0.0.1 alone first (as Rails was for the recording); then Thruster takes the
 # port, and /up (--ready) waits for it.
 if [ -n "${RUST_ANYTHING_FALLBACK_LOG:-}" ]; then
   node -e '

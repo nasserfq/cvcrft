@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
-# Compares a Rails-free replay with rust/fixtures/fallbacks.txt: how many recorded cases the front
-# door alone answers as Rails did, and every request it left to Rails (method, route, unit, why,
-# and how often). Without Rails those requests get the 503 production logs as
-# `front door: fallback ... status=503`. Any change fails, so a port that answers one more case
-# updates the list in the same PR, and a regression cannot hide behind it.
+# Compares a replay with rust/fixtures/fallbacks.txt: how many recorded cases the front door
+# answers as Rails did, and every request no unit answers (method, route, unit, why, and how
+# often). Those requests get the 503 production logs as `front door: fallback ... status=503`.
+# Any change fails, so a port that answers one more case updates the list in the same PR, and a
+# regression cannot hide behind it.
 #
 #   RUST_FRONT_DOOR_LOG=tmp/front-door.log rust/fixtures/replay | tee tmp/replay.txt
 #   rust/fixtures/check-fallbacks tmp/replay.txt tmp/front-door.log           # check
 #   rust/fixtures/check-fallbacks tmp/replay.txt tmp/front-door.log --write   # write it again
-#
-# The rails_replay CI job replays the same cases with Rails behind the front door, where every
-# case must pass.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

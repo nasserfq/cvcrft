@@ -483,7 +483,7 @@ impl Visit {
     /// and asks the store to renew the session (a new `session_id`, in the old one's place). Keys
     /// starting with `devise.` go (`expire_data_after_sign_in!`). The CSRF token stays where it
     /// was, unchanged: after a POST that passed the forgery check, Rails' session still holds the
-    /// request's token (rust/fixtures/otp_cross_check.rb checks it), so forms already on the page
+    /// request's token, so forms already on the page
     /// keep working.
     pub fn sign_in_user(&mut self, id: i64, encrypted_password: &str) {
         self.expire_data_after_sign_in();

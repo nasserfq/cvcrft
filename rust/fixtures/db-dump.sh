@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Prints the seeded users' rows (fixtures/db-dump.sql: seed.rb's résumé users, billing.rb's
-# wallets), then each recording state's (`seera fixtures dump NAME`, rust/app/src/fixtures/: no
-# Ruby): bin/rust-record's --db-dump, run after every request, so replay checks that Rust leaves
-# the database as Rails does. The parts read only, so they run at once (each is mostly waiting on
+# Prints the seeded users' rows (fixtures/db-dump.sql: the résumé users and the billing
+# wallets), then each recording state's (`seera fixtures dump NAME`, rust/app/src/fixtures/): the
+# replay's db_dump (rust/app-cases/rust-anything.json), run after every request, so replay checks
+# that Rust leaves the database as Rails did. The parts read only, so they run at once (each is mostly waiting on
 # psql), and print in this order. SEERA_BIN picks the binary (default the release build).
 set -euo pipefail
 cd "$(dirname "$0")/../.."

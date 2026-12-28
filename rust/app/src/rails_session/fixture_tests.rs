@@ -1,13 +1,14 @@
 //! Both directions against this app's Rails, frozen in committed files (CI runs no Rails):
 //!
-//! - Rails to Rust: `rust/fixtures/rails.json`, written by `generate.rb` with this app's Rails in
+//! - Rails to Rust: `rust/fixtures/rails.json`, written with this app's Rails in
 //!   production mode and a dummy `SECRET_KEY_BASE`, read here. Cookies are read at the time they
 //!   were made, so the committed file never expires.
-//! - Rust to Rails: `rust/fixtures/rust.json`, what Rust wrote and Rails' `verify.rb` accepted.
+//! - Rust to Rails: `rust/fixtures/rust.json`, what Rust wrote and Rails accepted.
 //!   `reads_what_rails_accepted` reads it back; `writes_what_rails_accepted` checks that what Rust
 //!   writes now has its shape and the same token verdicts. With `RAILS_SESSION_FIXTURES_OUT` set,
-//!   `writes_fixtures_for_rails` writes a new one for `verify.rb`
-//!   (`rust/fixtures/write-session-fixtures`).
+//!   `writes_fixtures_for_rails` writes a new one in that shape.
+//!
+//! Rails is gone, so neither file can be written again: they are what Rails last wrote and accepted.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -260,8 +261,8 @@ fn judges_csrf_tokens_as_rails() {
     }
 }
 
-/// Rust to Rails: what `verify.rb` checks (rust/fixtures/write-session-fixtures). Writes only
-/// with `RAILS_SESSION_FIXTURES_OUT` set.
+/// Rust to Rails: what Rails checked when rust/fixtures/rust.json was made. Writes only with
+/// `RAILS_SESSION_FIXTURES_OUT` set.
 #[test]
 fn writes_fixtures_for_rails() {
     let Ok(out) = std::env::var("RAILS_SESSION_FIXTURES_OUT") else {
@@ -358,7 +359,7 @@ fn writes_what_rails_accepted() {
     assert_eq!(
         shape(&opened(&fresh)),
         shape(&opened(&accepted)),
-        "what Rust writes for Rails changed: check it with Rails (rust/fixtures/write-session-fixtures)"
+        "what Rust writes changed shape from what Rails accepted (rust/fixtures/rust.json)"
     );
 }
 

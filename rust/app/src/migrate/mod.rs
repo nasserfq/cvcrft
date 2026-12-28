@@ -1,6 +1,6 @@
-//! `seera migrate`: what `bin/rails db:prepare` does to the four production databases
-//! (config/database.yml: primary, cache, queue, cable), without Ruby. bin/docker-entrypoint runs it
-//! in place of `rails db:prepare` when `SEERA_MIGRATE=rust`.
+//! `seera migrate`: what Rails' `db:prepare` did to the four production databases (primary,
+//! cache, queue, cable). bin/docker-entrypoint runs it before the web role starts
+//! (`SEERA_MIGRATE=rust`, the default).
 //!
 //! For each database:
 //! - missing: created (`CREATE DATABASE ... ENCODING = 'unicode'`, from the `postgres` database),
@@ -18,8 +18,8 @@
 //! hold every baseline version, so `seera migrate` writes nothing there. A database missing a
 //! version of its baseline is an error: the primary baseline's versions are every Rails migration
 //! (db/migrate's files, which `db:prepare` recorded when the baseline was dumped; Rails adds no
-//! more), and Rust does not run Ruby migrations, `bin/rails db:prepare` does. Each database is worked on under the
-//! advisory lock Rails' migrator takes, so Rails and Rust never migrate one at the same time.
+//! more), and Rust does not run Ruby migrations. Each database is worked on under the advisory
+//! lock Rails' migrator took.
 
 pub mod sql;
 #[cfg(test)]
@@ -443,8 +443,8 @@ async fn migrate_locked(
     if !missing.is_empty() {
         missing.sort();
         return Err(format!(
-            "{database}: Rails migrations have not run: {}. Run `bin/rails db:prepare` \
-             (SEERA_MIGRATE unset) first",
+            "{database}: Rails migrations have not run: {}. The database predates the \
+             baseline; restore it from a backup (docs/restore.md)",
             missing.join(" ")
         ));
     }

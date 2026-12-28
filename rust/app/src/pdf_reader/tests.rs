@@ -13,7 +13,7 @@ fn root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// What Rust gives a PDF, as `fixtures/pdf_text/expected.rb` writes Ruby's: the import's text and
+/// What Rust gives a PDF, as `fixtures/pdf_text/expected.json` holds Ruby's: the import's text and
 /// language, the analysis' text, or `rails` where Rust leaves it to Rails.
 fn outcome(data: &[u8]) -> serde_json::Value {
     let import = match import_text(data) {
@@ -58,8 +58,8 @@ fn reads_every_fixture_as_pdf_reader() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// For `fixtures/pdf-text-cross-check`: Rust's outcome for every PDF in `PDF_TEXT_DIR`, as JSON
-/// in `PDF_TEXT_OUT`.
+/// Rust's outcome for every PDF in `PDF_TEXT_DIR`, as JSON in `PDF_TEXT_OUT` (what the cross-check
+/// with Ruby read while Rails was there).
 #[test]
 #[ignore]
 fn dump_outcomes() {

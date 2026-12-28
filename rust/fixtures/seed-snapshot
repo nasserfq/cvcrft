@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
-# The recording database as the Rails seeds leave it (seed.rb, seed_ai.rb, seed_coach.rb,
-# seed_pdf.rb), frozen in rust/fixtures/seed.sql, so replay starts every run from the same rows
-# without Rails.
+# The recording database as the Rails seeds left it when the recording was made, frozen in
+# rust/fixtures/seed.sql, so replay starts every run from the same rows.
 #
-#   rust/fixtures/seed-snapshot write   after bin/rust-record ran the seeds: dump the rows (Rails;
-#                                       SEEDED_AT is when seed.rb started, default now)
-#   rust/fixtures/seed-snapshot load    rust/fixtures/db-reset.sh: the rows back (no Rails)
+#   rust/fixtures/seed-snapshot write   dump the database's rows into seed.sql again
+#                                       (SEEDED_AT is when the rows were written, default now)
+#   rust/fixtures/seed-snapshot load    rust/fixtures/db-reset.sh: the rows back
 #
 # `load` empties every table of the primary database but the migration bookkeeping and the Solid
 # Cache entries (the seeds' Rails.cache.clear), loads the rows, moves the timestamps the seeds take
 # from the clock (`Time.current`, an hour ago for the health page's analyses: anything within a
-# day of the `seeded_at` line) by the time since, and adds the coupon redemption seed_ai.rb keeps
+# day of the `seeded_at` line) by the time since, and adds the coupon redemption the AI seeds kept
 # in Redis. The other timestamps are fixed; rust/fixtures/clock.sh pins the day the recording ran.
 #
 # Reads DATABASE_URL (postgres://USER:PASSWORD@HOST:PORT), DATABASE_NAME (cvcraft_rust_record or a
@@ -35,7 +34,7 @@ else
 fi
 cache_url="$server/${CACHE_DATABASE_NAME:-cvcraft_production_cache}"
 snapshot=rust/fixtures/seed.sql
-# seed_ai.rb: a redeemed coupon for its coupon user (CouponRedemptionStore's Redis set), the first
+# The AI seeds: a redeemed coupon for its coupon user (CouponRedemptionStore's Redis set), the first
 # code of rust/fixtures/coupons.yml.
 coupon_set="coupon:redemptions:481580233EEC5632417E4709AAE2FECB25B49CCF4B839298AB16968E73D3DFC7"
 coupon_user=3000000023

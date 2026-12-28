@@ -1,6 +1,6 @@
 //! `seera fixtures reset|dump NAME`: the recording's state scripts (rust/fixtures/db-reset.sh and
-//! db-dump.sh, bin/rust-record's --db-reset and --db-dump), without Ruby. Each NAME is one of the
-//! plain-Ruby scripts they replace (`otp` for rust/fixtures/otp_state.rb and so on, `NAMES`):
+//! db-dump.sh, the replay's db_reset and db_dump). Each NAME is one of the plain-Ruby scripts they
+//! replaced (`otp` for the email code's state and so on, `NAMES`):
 //! `reset` puts its users, rows, Solid Cache entries and Sidekiq jobs back as every run starts
 //! from, `dump` prints what the recording compares after every request, line for line as the Ruby
 //! printed it.

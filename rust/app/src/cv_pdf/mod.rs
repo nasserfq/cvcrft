@@ -1,8 +1,9 @@
 //! CV PDFs drawn in Rust, laid out as the Rails app's Prawn services lay them out
 //! (`AtsTemplatePdfService`, `AtsPdfGenerator`): the same pages, the same text in the same
 //! order at the same places, in the same embedded font (Liberation Sans, PdfFonts). The bytes
-//! differ (object layout, subsetting, compression): the owner's equivalence rule, checked by
-//! `rust/fixtures/pdf-render-cross-check` (pdf-reader text runs and pixels against Prawn's).
+//! differ (object layout, subsetting, compression): the owner's equivalence rule, checked against
+//! Prawn's (pdf-reader text runs and pixels) while Rails was there; `draws_what_matched_prawn`
+//! pins what matched (rust/fixtures/pdf_render/drawn.json).
 //!
 //! What Rust does not draw as Prawn would (text `PdfText.sanitize` would change, a date only
 //! `Date.parse` reads, roles Ruby's unstable sort may order either way) is `Unsupported`, and the

@@ -1,8 +1,7 @@
-//! `dump_pdfs` (ignored; rust/fixtures/pdf-render-cross-check runs it): every résumé of
-//! rust/fixtures/seed_pdf.rb in every template, read from the database as the unit reads it and
-//! drawn, into `PDF_RENDER_DIR/<resume>-<template>.pdf`, or `.unsupported` with the reason Rust
-//! leaves it to Rails. The script then compares them with Prawn's. `draws_what_matched_prawn`
-//! checks the same drawings, without Rails, against what last matched (pdf_render/drawn.json).
+//! `dump_pdfs` (ignored): every seeded PDF résumé in every template, read from the database as the
+//! unit reads it and drawn, into `PDF_RENDER_DIR/<resume>-<template>.pdf`, or `.unsupported` with
+//! the reason Rust cannot draw it, to look at by hand. `draws_what_matched_prawn` checks the same
+//! drawings against what last matched Prawn's (pdf_render/drawn.json).
 
 use std::path::Path;
 
@@ -10,7 +9,7 @@ use super::load::{LoadError, saved_resume};
 use super::templates::TEMPLATES;
 use super::{Fonts, render};
 
-/// rust/fixtures/seed_pdf.rb's `RESUMES` and their owners.
+/// The PDF seeds' résumés (rust/fixtures/seed.sql) and their owners.
 const RESUMES: [(&str, i64, i64); 13] = [
     ("sample", 3_000_008_101, 3_000_008_001),
     ("long", 3_000_008_102, 3_000_008_001),
@@ -53,7 +52,7 @@ async fn draw_all(pool: &sqlx::PgPool) -> Vec<(String, Result<Vec<u8>, String>)>
 }
 
 #[tokio::test]
-#[ignore = "needs the seeded database; run by rust/fixtures/pdf-render-cross-check"]
+#[ignore = "needs the seeded database; writes the drawings to PDF_RENDER_DIR"]
 async fn dump_pdfs() {
     let dir = std::env::var("PDF_RENDER_DIR").expect("PDF_RENDER_DIR");
     let dir = Path::new(&dir);
@@ -67,11 +66,11 @@ async fn dump_pdfs() {
     }
 }
 
-/// What Rust drew when rust/fixtures/pdf-render-cross-check last found it the same as Prawn's
-/// (pages, text runs, positions, page 1's pixels): the SHA-256 of each PDF, or the reason Rust
-/// leaves it to Rails. Against the seeded recording database (rust/fixtures/seed.sql), when
+/// What Rust drew when the cross-check with Prawn last found it the same (pages, text runs,
+/// positions, page 1's pixels): the SHA-256 of each PDF, or the reason Rust cannot draw it.
+/// Against the seeded recording database (rust/fixtures/seed.sql), when
 /// `RAILS_SESSION_TEST_DATABASE_URL` names it (CI's `rust` job): every drawing must be the same
-/// bytes. `PDF_RENDER_WRITE=1` writes the file again; check the drawings with Prawn first.
+/// bytes. `PDF_RENDER_WRITE=1` writes the file again, for a change to the drawing made on purpose.
 #[tokio::test]
 async fn draws_what_matched_prawn() {
     let Ok(url) = std::env::var("RAILS_SESSION_TEST_DATABASE_URL") else {
@@ -109,7 +108,7 @@ async fn draws_what_matched_prawn() {
         assert_eq!(
             Some(value),
             committed.get(base),
-            "{base}: drawn differently from what matched Prawn (rust/fixtures/pdf-render-cross-check)"
+            "{base}: drawn differently from what matched Prawn (rust/fixtures/pdf_render/drawn.json)"
         );
     }
 }

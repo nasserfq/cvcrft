@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
-# Puts the recording database back as every run starts from: bin/rust-record's --db-reset, run
-# before every start of the app in record (Rails) and replay (the front door, no Rails), so the
-# write cases always start from the same rows. First the rows the Rails seeds wrote
-# (rust/fixtures/seed.sql through seed-snapshot load: seed.rb with billing.rb, seed_ai.rb,
-# seed_coach.rb, seed_pdf.rb), then each recording state's own rows, rate limits and jobs
-# (`seera fixtures reset NAME`, rust/app/src/fixtures/: no Ruby). SEERA_BIN picks the binary
-# (default the release build: cd rust/app && cargo build --release).
-# When recording (RUST_RECORD_RAILS=1, bin/rust-record), the landing is rendered once more with
-# Rails (seed.rb --warm-home), so every recorded visit finds Rails' fragments cached; the front
-# door keeps no such cache. Then the tables pages read with no ORDER BY (the admin lists, the
-# résumé sections) are rewritten in id order, so every run finds its rows in the same places,
+# Puts the recording database back as every run starts from: the replay's db_reset
+# (rust/app-cases/rust-anything.json), run before every start of the front door, so the write
+# cases always start from the same rows. First the rows the Rails seeds wrote when the recording
+# was made (rust/fixtures/seed.sql through seed-snapshot load), then each recording state's own
+# rows, rate limits and jobs (`seera fixtures reset NAME`, rust/app/src/fixtures/). SEERA_BIN picks
+# the binary (default the release build: cd rust/app && cargo build --release).
+# Then the tables pages read with no ORDER BY (the admin lists, the résumé sections) are
+# rewritten in id order, so every run finds its rows in the same places,
 # and analyzed, so the planner joins them the same way every run (an admin page's `through`
 # association has no order) and autovacuum has no reason to analyze them mid-run.
 set -euo pipefail
@@ -21,9 +18,9 @@ rust/fixtures/seed-snapshot load
 # Sidekiq's queues, sets and counters (rust/app/src/fixtures/admin.rs), emptied first: the ones below only
 # take out their own jobs, and the admin email load test page prints the counts.
 "$seera" fixtures reset admin
-# The email code cases' users, codes, rate limits and jobs (rust/app/src/fixtures/otp.rs), after the seeds
-# (seed_coach.rb clears the cache it writes the rate limits into). Before the landing: it removes the
-# users the last run's verify cases created, which the landing's cached user count would keep.
+# The email code cases' users, codes, rate limits and jobs (rust/app/src/fixtures/otp.rs), after the seeds.
+# Before the landing: it removes the users the last run's verify cases created, which the landing's
+# cached user count would keep.
 "$seera" fixtures reset otp
 # The AI requests' users, rows, rate limits and jobs (rust/app/src/fixtures/ai_writes.rs), also before the landing.
 "$seera" fixtures reset ai_writes
@@ -44,10 +41,6 @@ rust/fixtures/seed-snapshot load
 "$seera" fixtures reset cvgen_writes
 # The AI pages' users, résumés, generations, analyses, rate limits and jobs (rust/app/src/fixtures/ai_pages.rs).
 "$seera" fixtures reset ai_pages
-# The landing's fragments in Rails.cache, for Rails only (the seeds' Rails.cache.clear took them).
-if [ "${RUST_RECORD_RAILS:-}" = 1 ]; then
-  RAILS_LOG_LEVEL=error rust/rails-server --runner rust/fixtures/seed.rb --warm-home
-fi
 url="${DATABASE_URL%/}"
 [[ "${url#*://}" == */* ]] || url="$url/${DATABASE_NAME:-cvcraft_rust_record}"
 tables="users resumes work_experiences skills educations certifications languages cv_generations
