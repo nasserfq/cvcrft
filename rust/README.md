@@ -46,11 +46,14 @@ The cases run one at a time, sorted by name, on a database put back before each 
 (`--db-reset fixtures/db-reset.sh`): `fixtures/seed-snapshot load` empties the tables and loads
 `fixtures/seed.sql` (what `fixtures/seed.rb` with `billing.rb`, `seed_ai.rb`, `seed_coach.rb` and
 `seed_pdf.rb` wrote, the timestamps the seeds took from the clock moved by the time since, an
-empty Solid Cache), then each state script's `reset` (`otp_state.rb` and the others: plain Ruby,
-no Rails), when recording the landing's fragments rendered again by Rails, then the tables pages
+empty Solid Cache), then each recording state's `reset` (`seera fixtures reset NAME`,
+`app/src/fixtures/`, one module per state: `otp`, `ai_writes` and the others, ported from the
+plain-Ruby `otp_state.rb` and the like, whose `--inputs` modes still write the requests; no Ruby),
+when recording the landing's fragments rendered again by Rails, then the tables pages
 read with no `ORDER BY` rewritten in id order with `CLUSTER`. After every request `--db-dump
 fixtures/db-dump.sh` prints the seeded users' rows (`fixtures/db-dump.sql`: timestamps a request
-wrote print as `written`, `json` columns as stored text) and each state script's `dump`, and
+wrote print as `written`, `json` columns as stored text) and each state's `dump` (`seera fixtures
+dump NAME`, line for line what the Ruby printed), and
 replay compares it: a write must leave the rows Rails leaves. The write cases are named
 `write-NN-…`, so they run after every read, in that order. `rails-server` blanks
 `POSTHOG_API_KEY`, which turns the server-side PostHog client off: it reports every exception
@@ -960,7 +963,7 @@ this image.
 What still needs Rails, so answers 503 or waits in a Rails queue here: a request a unit hands to
 Rails (the cases each unit's comment lists; the 503 is logged as a fallback with `status=503`), a job the worker sends back to Rails (its
 switch `original`, a class not ported such as the email load tests, arguments it does not read), a
-Rails migration in db/migrate that has not run (`seera migrate` stops). CI job `docker_boot_no_ruby` builds this image and boots both roles.
+Rails migration that has not run (one of the primary baseline's versions: `seera migrate` stops). CI job `docker_boot_no_ruby` builds this image and boots both roles.
 
 ## Fallbacks, traces and analytics
 

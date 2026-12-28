@@ -65,8 +65,8 @@ Goal: CI proves the Rust app is correct without starting Rails, and keeps the en
 Left for D (or a follow-up before it):
 - Port what `rust/fixtures/fallbacks.txt` lists (or re-record a case from the Rust answer, reviewed, where Rust's answer is the one to keep), until it lists no fallback and every case passes; then the `rails_replay` job's replay goes.
 - The live cross-checks in `rust/fixtures/cross-check` (email code, AI requests, Coach writes, `/cable`, CV PDFs, the worker, Seera Apply, the coach's turn, Moyasar TLS, Sentry and callback, Google, the PDPL export) still run Rails, in their own CI job `rails_replay`. Each must become a Rust test on committed data, or be deleted with Rails on purpose (most check that Rails reads what Rust wrote, which stops mattering once Rails is gone).
-- `db-reset.sh` and `db-dump.sh` still run the plain-Ruby state scripts (`otp_state.rb` and ten others: no gems, no Rails), so the `rust` job still installs Ruby. Port them to SQL or a Rust helper, then drop `setup-ruby` from the job.
-- `migrate::rails_versions` still lists db/migrate's file names at run time; it finds none once db/migrate is deleted.
+- Done: `db-reset.sh` and `db-dump.sh` run `seera fixtures reset|dump NAME` (rust/app/src/fixtures/, the eleven plain-Ruby state scripts ported line for line), and the `rust` job no longer installs Ruby. The `.rb` state scripts' `reset`/`dump` modes are unused; their `--inputs` modes stay for re-recording with Rails.
+- Done: `seera migrate` no longer reads db/migrate: the primary baseline's versions (db/rust_migrate/baseline/primary.sql) are every Rails migration, and a database missing one is refused as before.
 
 ## D. Delete the Rails app
 
