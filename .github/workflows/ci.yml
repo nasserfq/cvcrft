@@ -169,13 +169,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      # Plain Ruby, no gems and no Rails: the recording's state scripts (rust/fixtures/*_state.rb
-      # and the like, which db-reset.sh and db-dump.sh run) until step D ports them.
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: .ruby-version
-
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
@@ -207,7 +200,8 @@ jobs:
       - name: Prepare the replay
         run: rust/fixtures/prepare-replay
 
-      # The rows the Rails seeds wrote (rust/fixtures/seed.sql) and each state script's own.
+      # The rows the Rails seeds wrote (rust/fixtures/seed.sql) and each recording state's own
+      # (`seera fixtures reset`, no Ruby).
       - name: Seed the recording database
         run: rust/fixtures/db-reset.sh
 

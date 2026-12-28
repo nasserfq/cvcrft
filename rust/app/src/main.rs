@@ -1,6 +1,8 @@
 mod allow_browser;
 mod cv_pdf;
 mod effects;
+// `seera fixtures reset|dump NAME`: the recording's state scripts (rust/fixtures/db-reset.sh).
+mod fixtures;
 #[cfg(test)]
 mod front_door_tests;
 mod headers;
@@ -35,6 +37,9 @@ async fn main() -> std::process::ExitCode {
         Some("worker") => return worker::run().await,
         // `seera migrate [lint]`: `rails db:prepare` without Ruby (src/migrate/).
         Some("migrate") => return migrate::run(&args[1..]).await,
+        // `seera fixtures reset|dump NAME...`: the recording's state, for rust/fixtures/db-reset.sh
+        // and db-dump.sh (src/fixtures/).
+        Some("fixtures") => return fixtures::run(&args[1..]),
         _ => {}
     }
     front_door().await;
