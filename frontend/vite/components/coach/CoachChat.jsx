@@ -26,7 +26,44 @@ export default function CoachChat({ chatId, messageUrl, acceptUrl, rejectUrl, in
   const pendingRef = useRef(initialTurnRunning ? "" : null); // `done` needs the text without waiting for a render
   const listRef = useRef(null);
   const watchdogRef = useRef(null);
+  const messagesRef = useRef(initialMessages); // the list as it is now, for a retry made from an older render
   const busy = pending !== null;
+  messagesRef.current = messages;
+  const chatUrl = messageUrl.replace(/\/message$/, "");
+
+  // The chat as the server has it, read from its page (the page is the only view of a chat).
+  const loadChat = async () => {
+    const response = await fetch(chatUrl, { headers: { Accept: "text/html" }, credentials: "same-origin" });
+    if (!response.ok) return null;
+    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    const root = page.getElementById("coach-chat-root");
+    if (!root) return null;
+    return {
+      messages: JSON.parse(root.dataset.messages || "[]"),
+      draft: JSON.parse(root.dataset.draft || "{}"),
+      proposals: JSON.parse(root.dataset.proposals || "[]"),
+      turnRunning: root.dataset.turnRunning === "true",
+    };
+  };
+
+  // Takes the server's chat. A turn still running keeps "Thinking…" and waits for its chunks.
+  const adopt = (chat) => {
+    setMessages(chat.messages);
+    setDraft(chat.draft);
+    setProposals(chat.proposals);
+    if (chat.turnRunning) {
+      if (pendingRef.current === null) {
+        pendingRef.current = "";
+        setPending("");
+      }
+      armWatchdog();
+    } else {
+      finish(null);
+      const last = chat.messages[chat.messages.length - 1];
+      // The turn ended with no reply (the job failed and gave the credit back).
+      if (last?.role === "user") setError({ text: t("coach.error"), kind: "other", retry: null });
+    }
+  };
 
   const clearWatchdog = () => {
     clearTimeout(watchdogRef.current);
@@ -109,6 +146,8 @@ export default function CoachChat({ chatId, messageUrl, acceptUrl, rejectUrl, in
   // Shared by the text box and the input boxes under a question.
   const post = async (content) => {
     setError(null);
+    const knownIds = messagesRef.current.map((m) => m.id).filter((id) => typeof id === "number");
+    const lastKnownId = knownIds.length ? Math.max(...knownIds) : 0;
     const localId = `local-${Date.now()}`;
     setMessages((list) => [...list, { id: localId, role: "user", content }]);
     pendingRef.current = "";
@@ -140,6 +179,11 @@ export default function CoachChat({ chatId, messageUrl, acceptUrl, rejectUrl, in
         },
         body: JSON.stringify({ content }),
       });
+      if (response.status === 409) {
+        // A turn is already running (a retry after the first send got through): follow it.
+        const chat = await loadChat().catch(() => null);
+        if (chat?.turnRunning) return adopt(chat);
+      }
       if (!response.ok) {
         // The 429 daily cap and the 402 out-of-credits carry their own message; 402 also links to /credits.
         const body = await response.json().catch(() => ({}));
@@ -147,7 +191,12 @@ export default function CoachChat({ chatId, messageUrl, acceptUrl, rejectUrl, in
         failed(body.error || t("coach.error"), upgrade);
       }
     } catch {
-      failed(t("coach.error"));
+      // The connection dropped: the message may have arrived. Look before offering Retry,
+      // which would send it twice.
+      const chat = await loadChat().catch(() => null);
+      const arrived = chat?.messages.some((m) => typeof m.id === "number" && m.id > lastKnownId && m.role === "user" && m.content === content);
+      if (arrived) adopt(chat);
+      else failed(t("coach.error"));
     }
   };
 

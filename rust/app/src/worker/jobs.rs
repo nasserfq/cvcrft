@@ -104,7 +104,7 @@ impl Jobs {
         }
     }
 
-    /// Why Rust cannot run `class` now (it goes back to Rails), or `Ok`.
+    /// Why the worker cannot run `class` now (its jobs fail terminally), or `Ok`.
     pub fn ready(&self, class: &str) -> Result<(), String> {
         match class {
             "SendOtpEmailJob" => self.ses.as_ref().map(|_| ()).map_err(Clone::clone),
@@ -230,6 +230,11 @@ impl Jobs {
             ("AiTranslationJob", None) => self.translation_exhausted(arguments, failure).await,
             ("CvAnalysisJob", None) => self.analysis_exhausted(arguments, failure).await,
             ("CvGeneratorJob", None) => self.generation_exhausted(arguments, failure).await,
+            ("Coach::TurnJob", None) => self.coach_turn_exhausted(arguments, failure).await,
+            ("CvBuilderPdfJob", None) => {
+                super::builder_pdf::builder_pdf_exhausted(failure);
+                Ok(())
+            }
             _ => Ok(()),
         };
         if let Err(e) = done {
@@ -385,3 +390,117 @@ impl Jobs {
 
 /// `DataRetentionJob::BATCH_SIZE`.
 const BATCH_SIZE: u64 = 1_000;
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    /// The jobs as the worker loads them with no settings, on the test database named by
+    /// `RAILS_SESSION_TEST_DATABASE_URL` (`None`, and the test skipped, when it names none).
+    pub(in crate::worker) async fn on_test_database() -> Option<Jobs> {
+        let Ok(url) = std::env::var("RAILS_SESSION_TEST_DATABASE_URL") else {
+            eprintln!("RAILS_SESSION_TEST_DATABASE_URL not set: skipped");
+            return None;
+        };
+        let db = PgPool::connect(&url).await.expect("the test database");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let redis = redis::Client::open("redis://localhost:6379/15").expect("a Redis URL");
+        Some(Jobs::load(
+            &root,
+            db.clone(),
+            db.clone(),
+            db,
+            redis,
+            &|_: &str| None,
+        ))
+    }
+
+    pub(in crate::worker) fn unique() -> String {
+        let mut bytes = [0u8; 8];
+        getrandom::fill(&mut bytes).expect("the system's random numbers");
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    pub(in crate::worker) async fn user(db: &PgPool, balance: i32) -> i64 {
+        sqlx::query_scalar(
+            "INSERT INTO users (email, created_at, updated_at, credit_balance) \
+             VALUES ($1, now(), now(), $2) RETURNING id",
+        )
+        .bind(format!("worker-test-{}@example.com", unique()))
+        .bind(balance)
+        .fetch_one(db)
+        .await
+        .expect("a user")
+    }
+
+    /// A charge as `UsageGate.allow!` / `Coach.charge!` leaves it: -1 credit under `key`.
+    pub(in crate::worker) async fn charge(db: &PgPool, user_id: i64, key: &str) {
+        let mut tx = db.begin().await.unwrap();
+        crate::units::billing::record(&mut tx, user_id, -1, "spend", key, "{}", SystemTime::now())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    pub(in crate::worker) async fn refunds(db: &PgPool, user_id: i64) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT idempotency_key FROM credit_ledger_entries WHERE user_id = $1 \
+             AND reason = 'refund' ORDER BY id",
+        )
+        .bind(user_id)
+        .fetch_all(db)
+        .await
+        .unwrap()
+    }
+
+    /// A charged translation whose job cannot run (no AI settings here): `retries_exhausted`
+    /// fails the row and refunds once; a second run refunds nothing more.
+    #[tokio::test]
+    async fn an_unrunnable_translation_fails_and_refunds_once() {
+        let Some(jobs) = on_test_database().await else {
+            return;
+        };
+        let db = jobs.db.clone();
+        assert!(
+            jobs.ready("AiTranslationJob").is_err(),
+            "no AI settings in a test"
+        );
+        let user_id = user(&db, 5).await;
+        let job_id = unique();
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO ai_translations (user_id, status, metadata, created_at, updated_at) \
+             VALUES ($1, 'pending', $2::jsonb, now(), now()) RETURNING id",
+        )
+        .bind(user_id)
+        .bind(serde_json::json!({"overage_kind": "translation", "job_id": job_id}).to_string())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        let key = format!("overage:translation:{user_id}:{job_id}");
+        charge(&db, user_id, &key).await;
+        let arguments = [
+            Value::from("text"),
+            Value::from(user_id),
+            Value::Null,
+            serde_json::json!({"translation_id": id, "overage_kind": "translation", "job_id": job_id}),
+        ];
+        let failure = Failure::new(super::super::NOT_RUNNABLE, "no Bedrock settings");
+        jobs.retries_exhausted("AiTranslationJob", &arguments, &failure)
+            .await;
+        jobs.retries_exhausted("AiTranslationJob", &arguments, &failure)
+            .await;
+        let status: String = sqlx::query_scalar("SELECT status FROM ai_translations WHERE id = $1")
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(status, "failed");
+        assert_eq!(refunds(&db, user_id).await, vec![format!("refund:{key}")]);
+        let balance: i32 = sqlx::query_scalar("SELECT credit_balance FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(balance, 5);
+    }
+}

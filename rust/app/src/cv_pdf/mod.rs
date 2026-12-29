@@ -5,10 +5,11 @@
 //! Prawn's (pdf-reader text runs and pixels) while Rails was there; `draws_what_matched_prawn`
 //! pins what matched (rust/fixtures/pdf_render/drawn.json).
 //!
-//! What Rust does not draw as Prawn would (text `PdfText.sanitize` would change, a date only
-//! `Date.parse` reads, roles Ruby's unstable sort may order either way) is `Unsupported`, and the
-//! caller leaves the request to Rails. With no Rails, the text is what `sanitize` makes of it
-//! and tied roles keep their order (a stable sort, as the recording shows MRI's).
+//! Text, summaries and dates always draw: the text is what `sanitize` makes of it, folded as
+//! Prawn shows control characters; a summary that only looks like JSON is plain text; a year
+//! before 1583 counts in the Julian calendar as Ruby's `Date` does; and tied roles keep their
+//! order (a stable sort, as the recording shows MRI's). `Unsupported` is left for a document past
+//! `prawn::MAX_DRAWN_CHARS` (`prawn::too_long`) and the rare layouts Prawn raises on.
 
 pub mod font;
 pub mod load;

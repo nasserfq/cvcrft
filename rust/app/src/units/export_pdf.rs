@@ -12,10 +12,13 @@
 //! `"<parameterized name>_resume.pdf"` as an attachment; any failure is the 500 JSON
 //! `PDF generation failed`.
 //!
+//! The drawing runs under `RENDER_LIMIT`; past it, or when the drawing fails, the answer is the
+//! 500 JSON `PDF generation failed`. A résumé with more text than `cv_pdf` draws
+//! (`prawn::MAX_DRAWN_CHARS`) is a 422 JSON with `break_test_u4.pdf_too_long`.
+//!
 //! Rails answers, before the count: a HEAD, JSON or XHR requests (another refusal), a `Referer`
 //! the refusal could not follow as Rails does, a `resume_id` that is not plain digits (Active
-//! Record casts `12abc` to 12), a name `parameterize` transliterates, text the PDF port does not
-//! draw as Prawn, `skill_names` Rust does not decode as Rails.
+//! Record casts `12abc` to 12), `skill_names` Rust does not decode as Rails.
 //!
 //! What differs from Rails by design: the PDF's bytes (and so `Content-Length`), as for the
 //! builder's other PDF (rust/README.md, CV PDFs).
@@ -50,6 +53,9 @@ const LIMIT: i64 = 10;
 const WITHIN: Duration = Duration::from_secs(60);
 const RAILS_ENV: &str = "production";
 const RATE_LIMITED: &str = "ux_i18n.rate_limited";
+const TOO_LONG: &str = "break_test_u4.pdf_too_long";
+/// The longest a drawing may take before the friendly failure answers instead.
+const RENDER_LIMIT: Duration = Duration::from_secs(30);
 
 pub struct ExportPdf {
     root: PathBuf,
@@ -79,6 +85,7 @@ impl ExportPdf {
         }
         for locale in ["ar", "en"] {
             site.views.text(locale, RATE_LIMITED)?;
+            site.views.text(locale, TOO_LONG)?;
         }
         Ok(Self {
             root: root.to_path_buf(),
@@ -156,6 +163,11 @@ impl ExportPdf {
                 )
             }
             Plan::NotFound => failed(&self.site, visit, "Resume not found"),
+            Plan::Failed(why) => failed(&self.site, visit, &why),
+            Plan::TooLong => {
+                let text = self.site.views.text(visit.locale, TOO_LONG).ok()?;
+                json_error(&self.site, visit, &text, StatusCode::UNPROCESSABLE_ENTITY)
+            }
             Plan::Draw {
                 resume_id,
                 summary,
@@ -192,8 +204,8 @@ impl ExportPdf {
         }
     }
 
-    /// The job's work up to its first write: the résumé, the summary and the pages. `None` sends
-    /// the request to Rails (nothing counted yet).
+    /// The job's work up to its first write: the résumé, the summary and the pages, drawn within
+    /// `RENDER_LIMIT`. `None` only when the résumé cannot be read (nothing counted yet).
     async fn plan(&self, resume_id: i64, user_id: i64, template: &str) -> Option<Plan> {
         let saved = saved_resume(self.db.pool(), resume_id, None)
             .await
@@ -202,25 +214,27 @@ impl ExportPdf {
         let Some(saved) = saved.filter(|s| s.user_id == Some(user_id)) else {
             return Some(Plan::NotFound);
         };
-        let filename = pdf_filename(saved.resume.complete_name.as_deref())?;
+        let filename = pdf_filename(saved.resume.complete_name.as_deref());
         // The controller normalizes the key, then `AtsTemplatePdfService` reads it again.
         let template = crate::cv_pdf::template(template).key;
         let fonts = self.fonts.clone();
-        let built = tokio::task::spawn_blocking(move || build(&fonts, &saved, template))
-            .await
-            .ok()?;
-        match built {
-            Built::Rails(why) => {
-                eprintln!("front door: {SWITCH}: résumé {resume_id} left to Rails: {why}");
-                None
+        let built = bounded(RENDER_LIMIT, move || build(&fonts, &saved, template)).await;
+        Some(match built {
+            None => Plan::Failed(format!(
+                "drawing résumé {resume_id} did not finish within {RENDER_LIMIT:?}"
+            )),
+            Some(Built::Undrawn(why)) if crate::cv_pdf::prawn::too_long(&why) => {
+                eprintln!("front door: {SWITCH}: résumé {resume_id}: {why}");
+                Plan::TooLong
             }
-            Built::Drawn { summary, pdf } => Some(Plan::Draw {
+            Some(Built::Undrawn(why)) => Plan::Failed(format!("résumé {resume_id}: {why}")),
+            Some(Built::Drawn { summary, pdf }) => Plan::Draw {
                 resume_id,
                 summary,
                 pdf,
                 filename,
-            }),
-        }
+            },
+        })
     }
 
     /// One `rate_limit` increment, in its own transaction. `Ok(None)` when the entry holds what
@@ -247,6 +261,10 @@ enum Plan {
     Blank,
     /// "Resume not found": the job's error, the 500 JSON.
     NotFound,
+    /// The drawing failed or ran past `RENDER_LIMIT`: the 500 JSON, the reason logged.
+    Failed(String),
+    /// More text than `cv_pdf` draws: the 422 JSON.
+    TooLong,
     /// The job's summary write, then the file (`None`: `skill_names.join` raised).
     Draw {
         resume_id: i64,
@@ -254,6 +272,18 @@ enum Plan {
         pdf: Option<Vec<u8>>,
         filename: String,
     },
+}
+
+/// `work` on the blocking pool, `None` when it panics or runs past `limit` (it is left to finish
+/// on its own; `cv_pdf`'s text bound keeps that short).
+async fn bounded<T: Send + 'static>(
+    limit: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    tokio::time::timeout(limit, tokio::task::spawn_blocking(work))
+        .await
+        .ok()?
+        .ok()
 }
 
 /// `render json: { error: }, status:`.
@@ -340,6 +370,37 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn gives_up_on_a_drawing_past_its_limit() {
+        let slow = bounded(Duration::from_millis(50), || {
+            std::thread::sleep(Duration::from_millis(500));
+            1
+        });
+        assert_eq!(slow.await, None);
+        assert_eq!(bounded(Duration::from_secs(5), || 2).await, Some(2));
+        assert_eq!(
+            bounded(Duration::from_secs(5), || -> i32 { panic!("drawing") }).await,
+            None
+        );
+    }
+
+    #[test]
+    fn has_the_too_long_message_in_both_locales() {
+        use crate::units::html::i18n::{I18n, Translation};
+        let locales = Path::new(crate::original::ROOT).join("config/locales");
+        let text = |locale: &str| {
+            let file = locales.join(format!("break_test_u4.{locale}.yml"));
+            let i18n = I18n::from_yaml(&std::fs::read_to_string(file).unwrap());
+            match i18n.translate(locale, TOO_LONG, &[]).unwrap() {
+                Translation::Text(text) => text,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(text("en").starts_with("This resume has too much text"));
+        assert!(text("ar").contains("PDF"));
+        assert_ne!(text("ar"), text("en"));
+    }
 
     #[test]
     fn reads_plain_ids_only() {

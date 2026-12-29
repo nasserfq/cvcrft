@@ -691,8 +691,8 @@ fn work_experience(pdf: &mut Document, resume: &Resume, config: &Config) -> Resu
     Ok(())
 }
 
-/// A date as `parse_resume_date` reads it, as a Julian day; `None` for blank. `Err` for a text
-/// only `Date.parse` reads, whose rules Rust does not port.
+/// A date as `parse_resume_date` reads it, as a Julian day; `None` for blank or unreadable.
+/// Text none of its patterns match goes to `date_parse`. Never `Err`.
 fn resume_date(value: Option<&str>, today: i64) -> Result<Option<i64>> {
     let text = ruby_strip(value.unwrap_or(""));
     if blank(text) {
@@ -746,24 +746,59 @@ fn resume_date(value: Option<&str>, today: i64) -> Result<Option<i64>> {
                 month.parse::<i64>().unwrap_or(0),
                 day.parse::<i64>().unwrap_or(0),
             );
-            if year < 1583 {
-                // Ruby's Date counts these in the Julian calendar.
-                return Err(Unsupported(format!("a date before 1583: {text:?}")));
-            }
             Ok(julian_day(year, month, day))
         }
-        None => Err(Unsupported(format!(
-            "a date only Date.parse reads: {text:?}"
-        ))),
+        None => Ok(date_parse(text)),
     }
 }
 
-/// `Date.new(y, m, d).jd` when `Date.valid_date?`, proleptic Gregorian.
+/// The part of `Date.parse` résumé dates use: an English month name (or its first three
+/// letters) with a four-digit year, and a day when one is there (`March 2020`, `5 Mar 2020`).
+/// `None` for anything else, which `parse_resume_date` rescues as `nil` or Rust cannot read: the
+/// role sorts last.
+fn date_parse(text: &str) -> Option<i64> {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let (mut year, mut month, mut day) = (None, None, None);
+    for word in text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+    {
+        let lower = word.to_ascii_lowercase();
+        if word.bytes().all(|b| b.is_ascii_alphabetic()) && word.len() >= 3 {
+            if month.is_none() {
+                month = MONTHS
+                    .iter()
+                    .position(|m| lower.starts_with(m))
+                    .map(|i| i as i64 + 1);
+            }
+        } else if word.bytes().all(|b| b.is_ascii_digit()) {
+            match word.len() {
+                4 if year.is_none() => year = word.parse().ok(),
+                1 | 2 if day.is_none() => day = word.parse().ok(),
+                _ => {}
+            }
+        }
+    }
+    julian_day(year?, month?, day.unwrap_or(1))
+}
+
+/// `Date.new(y, m, d).jd` when `Date.valid_date?`, with Ruby's default start (`Date::ITALY`):
+/// the Julian calendar before 1582-10-15, the ten days before it missing.
 fn julian_day(year: i64, month: i64, day: i64) -> Option<i64> {
     if !(1..=12).contains(&month) || day < 1 {
         return None;
     }
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let julian = (year, month, day) < (1582, 10, 15);
+    if julian && (year, month) == (1582, 10) && day > 4 {
+        return None;
+    }
+    let leap = if julian {
+        year.rem_euclid(4) == 0
+    } else {
+        year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    };
     let days = [
         31,
         if leap { 29 } else { 28 },
@@ -784,6 +819,9 @@ fn julian_day(year: i64, month: i64, day: i64) -> Option<i64> {
     let a = (14 - month) / 12;
     let y = year + 4800 - a;
     let m = month + 12 * a - 3;
+    if julian {
+        return Some(day + (153 * m + 2) / 5 + 365 * y + y.div_euclid(4) - 32083);
+    }
     Some(
         day + (153 * m + 2) / 5 + 365 * y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400)
             - 32045,
@@ -1190,10 +1228,8 @@ fn legacy_order(experiences: &[Experience]) -> Result<Vec<&Experience>> {
             continue;
         }
         let date = s(&experience.start_date);
-        if date.contains('\n') {
-            // `/^\d{4}-\d{2}$/` anchors at lines.
-            return Err(Unsupported("a start date with a newline".into()));
-        }
+        // `/^\d{4}-\d{2}$/` anchors at lines, but `strptime` then leaves the rest over and
+        // raises: a date with a newline is rescued as 1900-01, as is any other shape.
         let b = date.as_bytes();
         let shaped = b.len() == 7
             && b[..4].iter().all(u8::is_ascii_digit)
@@ -1204,9 +1240,6 @@ fn legacy_order(experiences: &[Experience]) -> Result<Vec<&Experience>> {
             let year: i64 = date[..4].parse().unwrap_or(0);
             let month: i64 = date[5..].parse().unwrap_or(0);
             if (1..=12).contains(&month) {
-                if year < 1583 {
-                    return Err(Unsupported(format!("a date before 1583: {date:?}")));
-                }
                 key = month_start(year, month);
             }
         }
@@ -1258,8 +1291,36 @@ mod tests {
         assert_eq!(resume_date(Some("2021-13"), today).unwrap(), None);
         assert_eq!(resume_date(Some(" Present "), today).unwrap(), Some(today));
         assert_eq!(resume_date(Some(""), today).unwrap(), None);
-        assert!(resume_date(Some("March 2020"), today).is_err());
+        assert_eq!(
+            resume_date(Some("March 2020"), today).unwrap(),
+            julian_day(2020, 3, 1)
+        );
+        assert_eq!(
+            resume_date(Some("jan 2019"), today).unwrap(),
+            julian_day(2019, 1, 1)
+        );
+        assert_eq!(resume_date(Some("garbage"), today).unwrap(), None);
         assert_eq!(julian_day(2000, 1, 1), Some(2_451_545));
-        assert!(resume_date(Some("0999-01"), today).is_err());
+        // Ruby's Date: the Julian calendar before 1582-10-15, the ten days between do not exist.
+        assert_eq!(julian_day(1582, 10, 15), Some(2_299_161));
+        assert_eq!(julian_day(1582, 10, 4), Some(2_299_160));
+        assert_eq!(julian_day(1582, 10, 10), None);
+        assert_eq!(julian_day(1500, 2, 29), Some(2_268_992));
+        assert_eq!(
+            resume_date(Some("0999-01"), today).unwrap(),
+            Some(2_085_943)
+        );
+    }
+
+    #[test]
+    fn orders_legacy_roles_whatever_their_dates() {
+        let role = |start: &str| Experience {
+            start_date: Some(start.into()),
+            ..Default::default()
+        };
+        let roles = [role("2020-01"), role("1500-03"), role("x\n2021-01")];
+        let order = legacy_order(&roles).unwrap();
+        let starts: Vec<_> = order.iter().map(|r| s(&r.start_date)).collect();
+        assert_eq!(starts, ["2020-01", "x\n2021-01", "1500-03"]);
     }
 }

@@ -11,8 +11,11 @@
 //!   Rails) and `AtsTemplatePdfService.generate_pdf` (`crate::cv_pdf`), the PDF written to
 //!   `tmp/pdfs/generated` under a new UUID as Prawn writes it.
 //!
-//! Rails runs it instead (before anything is written) for `resume_params` (an unsaved résumé),
-//! ids and options Rust does not read as Ruby does, and text the PDF port does not draw as Prawn.
+//! It fails terminally (`Outcome::Rails`, before anything is written) for `resume_params` (an
+//! unsaved résumé), ids and options Rust does not read as Ruby does, and text the PDF port does not
+//! draw as Prawn. The job has no row, no status and no charge (the export's PDF is drawn inline by
+//! `units::export_pdf`, which answers its own errors), so its `retries_exhausted` only logs, as
+//! its `rescue` does, and the sweeper has nothing of it to sweep.
 
 use serde_json::{Map, Value};
 
@@ -80,8 +83,9 @@ fn joined(names: &Result<Value, String>) -> Result<Option<String>, String> {
 /// What `generate_pdf` makes of a saved résumé, decided before anything is written: shared by
 /// the job and the front door's `export_pdf` (`units::export_pdf`).
 pub(crate) enum Built {
-    /// Rust does not draw it as Rails would (or reads a value otherwise): Rails runs it.
-    Rails(String),
+    /// What Rails raised on (a PDF past `cv_pdf`'s text bound, Prawn's `CannotFit`): the job
+    /// fails terminally, `export_pdf` answers its error JSON.
+    Undrawn(String),
     /// `summary_to_use` (written back when present) and the PDF; `None` when
     /// `skill_names.join` raises, after that write, as in Rails.
     Drawn {
@@ -98,13 +102,13 @@ pub(crate) fn build(fonts: &cv_pdf::Fonts, saved: &SavedResume, template: &str) 
         .or(resume.professional_summary.as_deref());
     let summary = match normalize_summary(summary) {
         Ok(summary) => summary,
-        Err(why) => return Built::Rails(why.0),
+        Err(why) => return Built::Undrawn(why.0),
     };
     let mut skills = Vec::new();
     let mut join_error = false;
     for skill in &saved.skills {
         match joined(&skill.skill_names) {
-            Err(why) => return Built::Rails(why),
+            Err(why) => return Built::Undrawn(why),
             Ok(None) => {
                 join_error = true;
                 break;
@@ -141,7 +145,7 @@ pub(crate) fn build(fonts: &cv_pdf::Fonts, saved: &SavedResume, template: &str) 
     } else {
         match cv_pdf::render(fonts, key, resume, &data) {
             Ok(pdf) => Some(pdf),
-            Err(why) => return Built::Rails(format!("a PDF Rust does not draw: {}", why.0)),
+            Err(why) => return Built::Undrawn(format!("a PDF Rust does not draw: {}", why.0)),
         }
     };
     Built::Drawn { summary, pdf }
@@ -179,7 +183,7 @@ impl Jobs {
         }
         let key = template.as_str().unwrap_or("");
         let (summary, pdf) = match build(fonts, &saved, key) {
-            Built::Rails(why) => return Ok(Outcome::Rails(why)),
+            Built::Undrawn(why) => return Ok(Outcome::Rails(why)),
             Built::Drawn { summary, pdf } => (summary, pdf),
         };
         // `update_column(:professional_summary_english, summary_to_use)`: no validations, no
@@ -208,6 +212,12 @@ impl Jobs {
             Err(failure) => Ok(error(&failure.message)),
         }
     }
+}
+
+/// The job could not run (or died): there is no row to fail and nothing was charged, so it is
+/// logged as the job's `rescue` logs it.
+pub(super) fn builder_pdf_exhausted(failure: &Failure) {
+    error(&format!("{}: {}", failure.class, failure.message));
 }
 
 /// `rescue => e`: logged, `{ status: "error", message: }` returned, nothing raised.

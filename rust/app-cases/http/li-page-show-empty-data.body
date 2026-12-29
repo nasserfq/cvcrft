@@ -41,11 +41,11 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
 <meta [..] />
     <meta name="csp-nonce" />
     <meta name="locale" content="ar">
-      <script src="/vite-rust-record/assets/linkedin_import-q3g8evP9.js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/sentry-BnpDpU9t.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/index-DD_ENuGX.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/client-B8Bomqhq.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/posthog-CmEuYhPp.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/i18n-BHSDlDLf.js" as="script" crossorigin="anonymous">
+      <script src="/vite-rust-record/assets/linkedin_import-[..].js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/sentry-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/index-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/client-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/posthog-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/i18n-[..].js" as="script" crossorigin="anonymous">
   <script>
     window.linkedinImportId = '3000069007';
     window.linkedinImportData = {};

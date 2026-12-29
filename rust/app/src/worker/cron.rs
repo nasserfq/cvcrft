@@ -15,7 +15,8 @@
 //!   during a deploy cannot enqueue the same run a second time.
 //! - An entry sidekiq-cron marks `disabled` (the Sidekiq web page's Disable) stays off here too.
 //! - The push is the ActiveJob payload `perform_later` makes (`effects::sidekiq::Job`), to
-//!   `rust_<queue>` when Rust owns the class (`routing::queue_for`), else to `<queue>` for Rails.
+//!   `rust_<queue>` whenever the worker is on (`routing::queue_for`), whatever the class: a class
+//!   the worker does not run fails terminally there, as no Rails reads `<queue>`.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

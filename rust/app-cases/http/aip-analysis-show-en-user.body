@@ -342,10 +342,10 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
     </div>
   </div>
 
-  <script src="/vite-rust-record/assets/cv_analysis_results-Dww7dHd0.js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/sentry-BnpDpU9t.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/index-DD_ENuGX.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/client-B8Bomqhq.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/posthog-CmEuYhPp.js" as="script" crossorigin="anonymous">
+  <script src="/vite-rust-record/assets/cv_analysis_results-[..].js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/sentry-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/index-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/client-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/posthog-[..].js" as="script" crossorigin="anonymous">
 
     </main>
     <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6">

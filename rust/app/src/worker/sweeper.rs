@@ -15,11 +15,18 @@
 //!   (`prepare_failed`), stale `sending` rows as `fail_stale_send` moves them, then stale `sent`
 //!   rows still without a charge through `Sender#charge!` (`apply::send`, `UsageGate.allow!`).
 //!
+//! - Coach turns (not in Rails' `MODEL_NAMES`; added when Rails was removed, so a turn whose job
+//!   died is not left charged): a user message created in the 7 days before the cutoff, not ended
+//!   (`updated_at <= created_at`) and not followed by the assistant's reply, ended and refunded
+//!   under the chat lock as the job's rescue does (`coach::end_unanswered_turn`).
+//!
 //! Refunds are `Billing::UsageGate.refund!`: the charge found by its ledger key, `Credits.grant!`
 //! of its amount back under `refund:<ledger key>` (`units::billing::record`, the user row lock).
 //!
-//! Rails runs the job instead (it goes back before anything is written) while a `sent` application
-//! waits for its charge and Rust cannot read Seera Apply's settings (`apply::Apply`).
+//! While Rust cannot read Seera Apply's settings (`apply::Apply`), `sent` applications waiting for
+//! their charge are left for a later run (logged); everything else is swept.
+//!
+//! `CvBuilderPdfJob` has no row (`builder_pdf`): nothing of it is swept.
 
 use std::time::{Duration, SystemTime};
 
@@ -38,24 +45,13 @@ const APPLICATION_UNFINISHED: &str =
     "('preparing', 'needs_answer', 'needs_approval', 'queued', 'sending')";
 /// `JobApplications::Application::MAX_ATTEMPTS`.
 const MAX_ATTEMPTS: i32 = 3;
+/// How far back before the cutoff coach turns are swept: older ones predate the sweep.
+const COACH_LOOKBACK: Duration = Duration::from_secs(7 * 86_400);
 
 impl Jobs {
     pub(super) async fn stale_work_sweeper(&self) -> Result<Outcome, Failure> {
         let now = SystemTime::now();
         let cutoff = timestamp(now - STALE_AFTER);
-        let charge_waiting: Option<i64> = sqlx::query_scalar(
-            "SELECT id FROM apply_applications WHERE status = 'sent' AND charge IS NULL \
-             AND sent_at < $1::timestamp LIMIT 1",
-        )
-        .bind(&cutoff)
-        .fetch_optional(&self.db)
-        .await
-        .map_err(Failure::pg)?;
-        if let (Some(id), Err(why)) = (charge_waiting, self.apply()) {
-            return Ok(Outcome::Rails(format!(
-                "application {id} waits for Sender#charge! and Seera Apply's settings are not read: {why}"
-            )));
-        }
         let counts = [
             ("cv_generations", self.sweep_generations(&cutoff).await?),
             ("cv_analyses", self.sweep_analyses(&cutoff).await?),
@@ -73,6 +69,10 @@ impl Jobs {
             (
                 "job_applications_applications",
                 self.sweep_applications(&cutoff).await?,
+            ),
+            (
+                "coach_turns",
+                self.sweep_coach_turns(now - STALE_AFTER).await?,
             ),
         ];
         let line: Vec<String> = counts
@@ -298,8 +298,47 @@ impl Jobs {
                 cutoff,
             )
             .await?;
+        if let (Some(id), Err(why)) = (unpaid.first(), self.apply()) {
+            eprintln!(
+                "worker: [StaleWorkSweeperJob] application {id} and {} more wait for Sender#charge!; \
+                 left for a later run: Seera Apply's settings are not read: {why}",
+                unpaid.len() - 1
+            );
+            return Ok(count);
+        }
         for id in unpaid {
             if self.charge(id).await?.is_some() {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    /// Coach turns whose job died: each user message created between `cutoff - COACH_LOOKBACK`
+    /// and `cutoff`, not ended, whose next message is not the assistant's, ended and refunded
+    /// (`end_unanswered_turn`, under the chat lock, which checks it all again).
+    pub(super) async fn sweep_coach_turns(&self, cutoff: SystemTime) -> Result<u64, Failure> {
+        let turns: Vec<(i64, i64, i64)> = sqlx::query_as(
+            "SELECT m.id, m.coach_chat_id, c.user_id FROM coach_messages m \
+             JOIN coach_chats c ON c.id = m.coach_chat_id \
+             WHERE m.role = 'user' AND m.created_at < $1::timestamp \
+             AND m.created_at > $2::timestamp AND m.updated_at <= m.created_at \
+             AND (SELECT n.role FROM coach_messages n WHERE n.coach_chat_id = m.coach_chat_id \
+                  AND n.id > m.id ORDER BY n.id LIMIT 1) IS DISTINCT FROM 'assistant' \
+             ORDER BY m.id",
+        )
+        .bind(timestamp(cutoff))
+        .bind(timestamp(cutoff - COACH_LOOKBACK))
+        .fetch_all(&self.db)
+        .await
+        .map_err(Failure::pg)?;
+        let mut count = 0;
+        for (turn, chat_id, user_id) in turns {
+            if self
+                .end_unanswered_turn(chat_id, user_id, Some(turn))
+                .await?
+                .is_some()
+            {
                 count += 1;
             }
         }
@@ -526,5 +565,34 @@ mod tests {
     #[test]
     fn keeps_the_ruby_constants() {
         assert_eq!(STALE_AFTER.as_secs(), 1800);
+    }
+
+    /// A charged turn whose job died 31 minutes ago is ended and refunded once; a fresh turn and
+    /// an answered one are left alone.
+    #[tokio::test]
+    async fn sweeps_coach_turns_whose_job_died() {
+        use crate::worker::coach::tests::{chat_with_turn, turn_ended};
+        use crate::worker::jobs::tests::{charge, on_test_database, refunds, user};
+        let Some(jobs) = on_test_database().await else {
+            return;
+        };
+        let db = jobs.db.clone();
+        let user_id = user(&db, 5).await;
+        let (_, stale) = chat_with_turn(&db, user_id, 31 * 60, false).await;
+        let (_, fresh) = chat_with_turn(&db, user_id, 5, false).await;
+        let (_, answered) = chat_with_turn(&db, user_id, 31 * 60, true).await;
+        for turn in [stale, fresh, answered] {
+            charge(&db, user_id, &format!("coach_message:{turn}")).await;
+        }
+        let cutoff = SystemTime::now() - STALE_AFTER;
+        assert!(jobs.sweep_coach_turns(cutoff).await.unwrap() >= 1);
+        jobs.sweep_coach_turns(cutoff).await.unwrap();
+        assert!(turn_ended(&db, stale).await);
+        assert!(!turn_ended(&db, fresh).await);
+        assert!(!turn_ended(&db, answered).await);
+        assert_eq!(
+            refunds(&db, user_id).await,
+            vec![format!("refund:coach_message:{stale}")]
+        );
     }
 }

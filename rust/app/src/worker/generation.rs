@@ -24,13 +24,14 @@
 //!   breaker) or Sidekiq's own backoff; `sidekiq_retries_exhausted` fails the row
 //!   (`fail_processing!`) and refunds the run (`refund_overage`).
 //!
-//! Rails runs the job instead (it goes back before anything is written) when the options have no
+//! The job fails terminally instead (`Outcome::Rails`: the dead set, `retries_exhausted` fails the
+//! row and refunds; no Rails is left to run it) when the options have no
 //! `cv_generation_id` (the legacy finder, which may create the row), for a `regenerate` run (the
 //! controller runs those inline anyway), for arguments Rust does not read as Ruby does, for a
 //! résumé whose text the PDF port does not draw as Prawn would, a name `parameterize` would
 //! transliterate, `skill_names` that are not a list of strings, and a row whose validations
 //! already fail. After the model answered, a summary that is not a string (or one the PDF port
-//! does not draw) also goes back to Rails, which asks the model again: nothing was written.
+//! does not draw) fails the same way: nothing was written.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -213,23 +214,27 @@ pub(super) fn pdf_safe(text: &str) -> bool {
         .all(|c| c <= '\u{7f}' || ('\u{a0}'..='\u{ff}').contains(&c) || EXTRA.contains(c))
 }
 
-/// `name.to_s.parameterize.presence&.then { "#{slug}_resume.pdf" } || "resume.pdf"`; `None`
-/// when `I18n.transliterate` would spell a character in Latin letters (Rails decides then).
-pub(crate) fn pdf_filename(name: Option<&str>) -> Option<String> {
-    let name = name.unwrap_or("");
-    let latin = |c: char| {
-        ('\u{c0}'..='\u{17f}').contains(&c)
-            || ('\u{300}'..='\u{36f}').contains(&c)
-            || c == '\u{1e9e}'
-    };
-    if name.chars().any(latin) {
-        return None;
+/// `name.to_s.parameterize.presence&.then { "#{slug}_resume.pdf" } || "resume.pdf"`:
+/// `parameterize` runs `I18n.transliterate` on the NFC text first, so Latin letters lose their
+/// accents (`José` is `jose`), and every other character outside ASCII is `?`.
+pub(crate) fn pdf_filename(name: Option<&str>) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let mut ascii = String::new();
+    for c in name.unwrap_or("").nfc() {
+        if c.is_ascii() {
+            ascii.push(c);
+        } else if c == '\u{1e9e}' {
+            ascii.push_str("SS");
+        } else {
+            // `?` when it has no Latin spelling, which the separator rule below drops.
+            let spelled = crate::worker::apply::text::parameterize(&c.to_string());
+            ascii.push_str(if spelled.is_empty() { "?" } else { &spelled });
+        }
     }
-    // Every other character outside ASCII is transliterated to `?`: `/[^a-z0-9\-_]+/i` makes
-    // each run of anything but letters, digits, `-` and `_` one `-`, `/-{2,}/` squeezes, `/^-|-$/`
-    // goes.
+    // `/[^a-z0-9\-_]+/i` makes each run of anything but letters, digits, `-` and `_` one `-`,
+    // `/-{2,}/` squeezes, `/^-|-$/` goes.
     let mut slug = String::new();
-    for c in name.chars() {
+    for c in ascii.chars() {
         let kept = c.is_ascii_alphanumeric() || c == '_' || c == '-';
         let c = if kept { c.to_ascii_lowercase() } else { '-' };
         if c == '-' && slug.ends_with('-') {
@@ -239,11 +244,11 @@ pub(crate) fn pdf_filename(name: Option<&str>) -> Option<String> {
     }
     let slug = slug.strip_prefix('-').unwrap_or(&slug);
     let slug = slug.strip_suffix('-').unwrap_or(slug);
-    Some(if slug.is_empty() {
+    if slug.is_empty() {
         "resume.pdf".into()
     } else {
         format!("{slug}_resume.pdf")
-    })
+    }
 }
 
 /// `Base64.encode64`: lines of 60 characters, each ending in a newline.
@@ -748,7 +753,8 @@ fn generation(row: &sqlx::postgres::PgRow) -> Result<Generation, Failure> {
 
 /// How a run ends before anything is stored.
 enum Stop {
-    /// Back to Rails, with why.
+    /// What Rust cannot run, with why: the job fails terminally (`Outcome::Rails`, refunded by
+    /// `generation_exhausted`), the inline regenerate shows the `rescue` alert.
     Rails(String),
     /// Raised: handled as `handle_cv_generation_error` does.
     Raise(Failure),
@@ -806,9 +812,7 @@ impl Generator<'_> {
                 "a temperature or max_tokens Ruby cannot convert".into(),
             ));
         };
-        let Some(filename) = pdf_filename(saved.resume.complete_name.as_deref()) else {
-            return Err(Stop::Rails("a name parameterize transliterates".into()));
-        };
+        let filename = pdf_filename(saved.resume.complete_name.as_deref());
         let template = match args.options.get("ats_template") {
             Some(value) if truthy(Some(value)) => value.clone(),
             _ => found
@@ -1452,14 +1456,22 @@ mod tests {
     #[test]
     fn spells_filenames_as_parameterize() {
         assert_eq!(
-            pdf_filename(Some("Sara Al-Ahmad_x  !")).unwrap(),
+            pdf_filename(Some("Sara Al-Ahmad_x  !")),
             "sara-al-ahmad_x_resume.pdf"
         );
-        assert_eq!(pdf_filename(Some("سارة")).unwrap(), "resume.pdf");
-        assert_eq!(pdf_filename(None).unwrap(), "resume.pdf");
-        assert_eq!(pdf_filename(Some("-a--b-")).unwrap(), "a-b_resume.pdf");
-        assert_eq!(pdf_filename(Some("Sara سارة")).unwrap(), "sara_resume.pdf");
-        assert!(pdf_filename(Some("José")).is_none());
+        assert_eq!(pdf_filename(Some("سارة")), "resume.pdf");
+        assert_eq!(pdf_filename(None), "resume.pdf");
+        assert_eq!(pdf_filename(Some("-a--b-")), "a-b_resume.pdf");
+        assert_eq!(pdf_filename(Some("Sara سارة")), "sara_resume.pdf");
+        // `I18n.transliterate`: Latin letters lose their accents, `ß`/`ẞ` spell out.
+        assert_eq!(pdf_filename(Some("José")), "jose_resume.pdf");
+        assert_eq!(pdf_filename(Some("José Ñúñez")), "jose-nunez_resume.pdf");
+        assert_eq!(
+            pdf_filename(Some("Jose\u{301} Straße")),
+            "jose-strasse_resume.pdf"
+        );
+        assert_eq!(pdf_filename(Some("GROẞ Łukasz")), "gross-lukasz_resume.pdf");
+        assert_eq!(pdf_filename(Some("\u{301}")), "resume.pdf");
     }
 
     #[test]

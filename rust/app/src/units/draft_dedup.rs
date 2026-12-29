@@ -3,12 +3,12 @@
 //! of two or more every draft but the most recently updated one destroyed (`resume.destroy`, one
 //! transaction each, `units::resume_writes::destroy_locked`).
 //!
-//! `None` when Rust cannot tell the groups as Ruby would, so Rails should answer: a `draft_data`
-//! that is not a JSON object, a step `current_draft_step` reads otherwise, a value whose
-//! `to_s` Rust does not write as Ruby 3.3 does (a float, a nested string with control or format
-//! characters, `"`, `\`, `#` or `|`), JSON text that `JSON.parse` might read otherwise (with a
-//! `/`, which may be a comment), or two drafts of a group updated at the same instant (`max_by`
-//! then keeps the database's first). Nothing is destroyed before every group is known.
+//! Where Rust cannot tell a draft's group as Ruby would (a `draft_data` that is not a JSON
+//! object, a step `current_draft_step` reads otherwise, a value whose `to_s` Rust does not write
+//! as Ruby 3.3 does: a float, a nested string with control or format characters, `"`, `\`, `#`
+//! or `|`), or two drafts of a group were updated at the same instant (`max_by` then keeps the
+//! database's first), the draft is kept: with no Rails, the page is answered all the same.
+//! `None` only for a database error. Nothing is destroyed before every group is known.
 
 use std::collections::HashMap;
 
@@ -123,24 +123,29 @@ pub async fn call(writer: &PgPool, user_id: i64, unit: &str) -> Option<usize> {
     Some(removed)
 }
 
-/// The drafts the deduplicator destroys, `None` when Rails should answer.
+/// The drafts the deduplicator destroys. With no Rails to leave the page to, what Rust cannot
+/// tell as Ruby would is kept instead of declining the page: a draft whose signature Rust does
+/// not compute is in no group, a group whose newest two share an instant destroys none, and a
+/// draft with callbacks Rust does not port (translations, generations) stays. Keeping a
+/// duplicate draft shows one more card; destroying the wrong one would lose work.
 fn doomed(rows: &[Row]) -> Option<Vec<i64>> {
     let mut groups: HashMap<Signature, Vec<&Row>> = HashMap::new();
     for row in rows {
-        groups.entry(signature(row)?).or_default().push(row);
+        if let Some(signature) = signature(row) {
+            groups.entry(signature).or_default().push(row);
+        }
     }
     let mut doomed = Vec::new();
     for group in groups.values().filter(|group| group.len() > 1) {
-        let latest = group.iter().map(|row| &row.9).max()?;
+        let Some(latest) = group.iter().map(|row| &row.9).max() else {
+            continue;
+        };
         let keepers: Vec<&&Row> = group.iter().filter(|row| &row.9 == latest).collect();
         if keepers.len() != 1 {
-            return None;
+            continue;
         }
         let keeper = keepers[0].0;
-        for row in group.iter().filter(|row| row.0 != keeper) {
-            if row.11 {
-                return None;
-            }
+        for row in group.iter().filter(|row| row.0 != keeper && !row.11) {
             doomed.push(row.0);
         }
     }
@@ -209,7 +214,8 @@ fn meaningful_value(value: &Json) -> Option<String> {
             Ok(parsed) if depth(&parsed) <= MAX_NESTING => parsed,
             // `JSON::NestingError` is a `ParserError`: rescued.
             Ok(_) => return Some(downcase(ruby_strip(text))),
-            Err(_) if text.contains('/') => return None,
+            // Not JSON (the json gem would also read `/* */` comments here; such text is taken
+            // as it is, never a decline).
             Err(_) => return Some(downcase(ruby_strip(text))),
         };
         if effectively_empty(&parsed) {
@@ -360,16 +366,23 @@ mod tests {
             row(3, other, "a@x.com", "2026-01-01 00:00:00.000001"),
         ];
         assert_eq!(doomed(&rows), Some(vec![2]));
-        // A tie for the latest: `max_by` keeps the database's first.
+        // A tie for the latest (`max_by` keeps the database's first): both kept, the page answered.
         let tied = [
             row(1, filled, "a@x.com", "2026-01-01 00:00:00.000003"),
             row(2, same, "a@x.com", "2026-01-01 00:00:00.000003"),
         ];
-        assert_eq!(doomed(&tied), None);
-        // One with callbacks Rust does not port.
+        assert_eq!(doomed(&tied), Some(vec![]));
+        // One with callbacks Rust does not port: kept.
         let mut guarded = row(2, same, "a@x.com", "2026-01-01 00:00:00.000002");
         guarded.11 = true;
-        assert_eq!(doomed(&[rows[0].clone(), guarded]), None);
+        assert_eq!(doomed(&[rows[0].clone(), guarded]), Some(vec![]));
+        // A draft whose signature Rust does not compute (a float): in no group, the rest still go.
+        let float = r#"{"current_step":2,"skills":[1.5]}"#;
+        let odd = row(4, float, "a@x.com", "2026-01-01 00:00:00.000004");
+        assert_eq!(
+            doomed(&[rows[0].clone(), rows[1].clone(), odd]),
+            Some(vec![2])
+        );
     }
 
     #[test]
@@ -390,7 +403,15 @@ mod tests {
             Some(r#"[{"a":"\u003cb\u003e"}]"#.into())
         );
         assert_eq!(meaningful_value(&Json::from("[oops")), Some("[oops".into()));
-        assert_eq!(meaningful_value(&Json::from("[/* c */ 1]")), None);
+        // Not JSON to serde (the json gem's comments): the text as it is, never a decline.
+        assert_eq!(
+            meaningful_value(&Json::from("[/* c */ 1]")),
+            Some("[/* c */ 1]".into())
+        );
+        assert_eq!(
+            meaningful_value(&Json::from("[Senior] Dev/Ops")),
+            Some("[senior] dev/ops".into())
+        );
         assert_eq!(
             meaningful_value(&serde_json::json!([{"Job": "X", "n": 2}])),
             Some(r#"[{"job"=>"x", "n"=>2}]"#.into())

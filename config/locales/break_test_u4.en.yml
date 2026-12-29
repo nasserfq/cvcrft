@@ -1,0 +1,3 @@
+en:
+  break_test_u4:
+    pdf_too_long: "This resume has too much text to make a PDF. Shorten the longest sections and try again."

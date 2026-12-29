@@ -94,6 +94,11 @@ A case Rust answers differently from the recording is either a bug in Rust, or a
 review the case's diff in `app-cases/replay-report.md` and write `fixtures/fallbacks.txt` again in
 the same pull request.
 
+Asset names carry digests that change with the frontend: the recording writes them as
+`/assets/application[..]` and `/vite-rust-record/assets/coach_chat-[..].js`, so a frontend edit
+changes no case. A page whose markup changes on purpose gets the new markup in its cases' `.body`
+files in the same pull request (the coach index's `submit-once` forms did).
+
 Every run sends its cases to `127.0.0.1`. rust-anything sends them to the first loopback
 address that took its connect probe (`127.0.0.1`, then `[::1]`) and names it in `Host`, which
 ends up in every absolute URL (redirects, `og:url`, the admin's "Back to app"). Thruster
@@ -159,7 +164,7 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Moyasar callback | `RUST_ANYTHING_UNIT_MOYASAR_CALLBACK` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`, Moyasar's redirect and webhook): the invoice ids, the purchase, `Checkout#settle!` (the invoice fetched with the secret key, the grant under the row lock, paid or failed), `head :ok`, 503 on Moyasar's error, Sentry and Rails' 500 otherwise. Off as Buy credits. See Billing |
 | LinkedIn pages | `RUST_ANYTHING_UNIT_LINKEDIN_PAGES` | `LinkedinImportsController#new` and `#show` (`GET /linkedin-import`, `/linkedin-import/:id`, `/linkedin-import/:id/edit`) for every signed-in user, in the app layout. See LinkedIn import |
 | LinkedIn import | `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT` | `LinkedinImportsController#create` (`POST /linkedin-import`, JSON or the form's redirects) for a signed-in user: the rate limit, the AI breaker and queue, `available?`, the PDF's text (`pdf_reader`), the encrypted `linkedin_imports` row, the free use or a credit (or the row destroyed at the limit) and `LinkedinImportJob` in Sidekiq. See LinkedIn import |
-| Action Cable | `RUST_ANYTHING_UNIT_CABLE` | `/cable`: the WebSocket, `ApplicationCable::Connection` (the session's Warden user), `Coach::ChatChannel` and `ApplicationCable::Channel`, Solid Cable's rows streamed. Off by default: on only with `RUST_ANYTHING_UNIT_CABLE=rust`. See Action Cable |
+| Action Cable | `RUST_ANYTHING_UNIT_CABLE` | `/cable`: the WebSocket, `ApplicationCable::Connection` (the session's Warden user), `Coach::ChatChannel` and `ApplicationCable::Channel`, Solid Cable's rows streamed. See Action Cable |
 | Health check | `RUST_ANYTHING_UNIT_UP` | `ApplicationController#health_check` (`GET`/`HEAD /up`): `HealthProbe`'s Postgres `SELECT 1` and Redis `PING`, 200 or 503 with `status`, `checks`, `failing`, `timestamp`, `no-store`. Rails keeps a session or remember-me cookie, a body, `If-None-Match`, XHR. See Account |
 | PostHog proxy | `RUST_ANYTHING_UNIT_POSTHOG_PROXY` | `PosthogProxyController` (`/ingest`, `/ingest/*`, `/decide`, `/decide/*`, `/ph-static/*`): GET, POST and OPTIONS streamed to `VITE_PUBLIC_POSTHOG_HOST` (or its `-assets` host) with Rails' path, headers, timeouts and proxy, gzip and deflate decoded, Rails' CORS and response headers, 502 on failure. See Account |
 | Auth status | `RUST_ANYTHING_UNIT_AUTH_STATUS` | `AuthController#status` (`GET /auth/status`) for anyone: `{"authenticated":false}`, or the user's id, email and `created_at`. See Account |
@@ -926,6 +931,18 @@ had one. Then the routing 404 for a method no route has on a path config/routes.
 (`GET /auth/logout`, `POST /resumes/:id/experiences`). `/robots.txt`, `/sitemap.xml` and the
 Moyasar callback's other methods get Rails' routing 404 too (HTML, JSON or XML as
 PublicExceptions picks).
+Before all of that, a query Rack cannot parse (`%ff`, `a=1&a[]=2`) gets `public/400.html`, and
+after it a GET whose `Accept` no page renders (`image/webp`) gets the empty 406 of
+`UnknownFormat` (`original::before_any_unit`, which `units/otp` also asks before its own answer).
+Every 503 that is left goes to Sentry as a warning (`original::report_decline`: unit, why, method
+and route, never the query or params), grouped per unit, why and route: with no Rails, each one is
+a bug. A unit that answers Rails' 500 for a database or Redis error reports it the same way
+(`units::not_found::server_error`, `original::report_error`). The open ones are listed in
+`plans/2026-12-29-decline-inventory.md`; `front_door_tests::no_break_test_input_reaches_the_503`
+fires the break-test battery (signed out and signed in) and fails on any 503. It runs with the
+replay's environment (`. rust/fixtures/env.sh`, `RAILS_ENV=production`,
+`VITE_RUBY_PUBLIC_OUTPUT_DIR=vite-rust-record`, `RAILS_SESSION_TEST_DATABASE_URL`) and is
+skipped without `SECRET_KEY_BASE`.
 `RUST_ANYTHING_FALLBACK_LOG` is a file of request lines (query included) that grows for ever.
 It is for record and replay only: never set it in production.
 
@@ -1495,10 +1512,12 @@ Rust. There is no Rails Sidekiq: it runs every class in `CLASSES`, always.
 | Seera Apply: `JobApplications::FetchPostingsJob`, `MatchJob`, `QueueJob`, `PrepareJob`, `DispatchJob`, `SendJob` | `app/src/worker/apply/` (docs/state-machines.md, Seera Apply): ActiveJob payloads, gated by `SEERA_APPLY_ENABLED`/`SEERA_APPLY_TESTERS`/`TestLogin` as `JobApplications.enabled_for?`. Fetch (`fetch.rs`): `EmployerSeeder` on `config/employers.yml`, each fetcher's requests (`Net::HTTP`'s headers and timeouts), Gulf filter, `upsert_all`, closing, `last_error`, retention, `MatchJob`. Match (`matching.rs`): candidates, `AiUsage.reserve!`, one Converse per batch, `insert_all`, `QueueJob`. Queue (`queueing.rs`): `Channel.for`, the pack budget, `insert_all`, one `PrepareJob` each. Prepare (`prepare.rs`, `questions.rs`, `answers.rs`): the ATS questions, `CvFacts`, the CV PDF through `crate::cv_pdf`, `TailoredSummary`, `CoverLetter`, `Answerer`, `ProfileAnswers`, `finish_pack!`, ActiveJob's `retry_on` (3 attempts, 3 s and 15 % jitter; 5 at 60-90 s for an open breaker), `prepare_failed`. Send (`send.rs`, `browser.rs`): `BrowserSlot` (busy: the `schedule` set, 60 s), `Sender#claim!` under the profile lock with every hold, the disclosure, the email channel through SES `SendRawEmail` (a MIME message built as the mail gem builds it), the browser channel through headless Chromium with chromiumoxide (`CHROMIUM_PATH`, Ferrum's flags, requests limited to the ATS's hosts, the submitters' selectors and scripts, `mark_submit_clicked!` before the click, the JPEG proof), `SEERA_APPLY_DRY_RUN`, `charge!`. Dispatch (`mod.rs`): one `SendJob` per user. Every Ruby file it follows is pinned by SHA-256 (`apply::SOURCES`; a changed file fails `cargo test`) |
 
 The routing (`app/src/worker/routing.rs`, once `lib/rust_job_routing.rb`): a class is Rust's when it
-is in `CLASSES`. Every push of it goes to `rust_<queue>` instead of `<queue>`: the front door's
-`effects::sidekiq::Redis::push`, the cron, the retry poller and the worker's own pushes. The Rust
-worker reads only `rust_` queues. A job the worker pops and cannot run (its class not ported,
-arguments it does not read, no SES settings) goes back to its own queue before anything is done.
+is in `CLASSES`. Every push of any class goes to `rust_<queue>` instead of `<queue>`: the front
+door's `effects::sidekiq::Redis::push`, the cron, the retry poller and the worker's own pushes. The
+Rust worker reads only `rust_` queues. A job the worker pops and cannot run (its class not ported,
+arguments it does not read, no SES settings) fails terminally before anything is done:
+`Seera::NotRunnable`, the class's `sidekiq_retries_exhausted` port, a Sentry report and the `dead`
+set; it is never pushed to a queue nobody reads.
 
 As Sidekiq: `BRPOP` 2 s at a time with `SIDEKIQ_CONCURRENCY` fetchers (default 5); `stat:processed`
 and `stat:failed`; on an error `JobRetry`'s fields (`error_class`, `error_message`, `failed_at` or

@@ -15,9 +15,10 @@
 //! `CorruptedFileError` (no pages, no text, the gem's `MalformedPDFError`) are answered after the
 //! gate, as 422 JSON.
 //!
-//! Rails keeps: a PDF `pdf_reader` leaves to it (any construct it does not read as the gem does),
-//! a `pdf_file` sent as a plain field, a body `multipart::parse` does not read, and whatever
-//! `AiWrites` and `units::writes` leave to it.
+//! With no Rails behind the front door Rust answers every upload: a `pdf_file` sent as a plain
+//! field is `pdf_only` (text has no `content_type`), and a PDF `pdf_reader` cannot read is
+//! `corrupted_file` with the translated `malformed_file`. Rails keeps only what `AiWrites` and
+//! `units::writes` leave to it.
 //!
 //! A write that fails after the row is saved is answered as the action's `rescue` does
 //! (`CvImport.fail_active!` with Rust's error text and its refund, 500 JSON).
@@ -38,6 +39,7 @@ use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
 use crate::pdf_reader::{self, ImportOutcome};
 use crate::units::html::Visit;
+use crate::units::multipart::Upload;
 use crate::units::writes::{self, Csrf, Write};
 
 /// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
@@ -46,8 +48,9 @@ pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CV_IMPORT";
 pub const PATH: &str = "/cv-import";
 
 /// The texts the action prints, checked at start.
-pub(super) const TEXTS: [&str; 8] = [
+pub(super) const TEXTS: [&str; 9] = [
     "ux_credits.get_credits",
+    "ux_i18n.cv_analyses.malformed_file",
     "ux_i18n2.cv_imports.analyzing",
     "ux_i18n2.cv_imports.arabic_content",
     "ux_i18n2.cv_imports.file_too_large",
@@ -107,6 +110,45 @@ enum Checked {
     Refused(&'static str),
     /// `CorruptedFileError`'s message, 422 JSON with `error_type`.
     Corrupted(String),
+    /// A PDF Rust's reader cannot read (encryption, a filter it does not port, damage it does
+    /// not name as pdf-reader does): `corrupted_file` with the translated `malformed_file`.
+    Unreadable,
+}
+
+/// `params[:pdf_file]` as the action checks and parses it. A plain field that is not blank is
+/// text, not a file (`content_type` would raise): `pdf_only`.
+fn check(file: Option<&Upload>, field: Option<&Json>) -> Checked {
+    let Some(file) = file else {
+        return match field {
+            Some(Json::String(text)) if !writes::blank(Some(text)) => {
+                Checked::Refused("ux_i18n2.cv_imports.pdf_only")
+            }
+            None | Some(Json::Null | Json::String(_)) => {
+                Checked::Refused("ux_i18n2.cv_imports.pdf_required")
+            }
+            Some(_) => Checked::Refused("ux_i18n2.cv_imports.pdf_only"),
+        };
+    };
+    if file.content_type.as_deref() != Some("application/pdf") {
+        return Checked::Refused("ux_i18n2.cv_imports.pdf_only");
+    }
+    if file.data.len() > MAX_PDF {
+        return Checked::Refused("ux_i18n2.cv_imports.file_too_large");
+    }
+    match pdf_reader::import_outcome(&file.data) {
+        Ok(ImportOutcome::Parsed(parsed)) => Checked::Parsed(parsed, file.filename.clone()),
+        Ok(ImportOutcome::NoPages) => Checked::Corrupted("الملف فارغ أو تالف".into()),
+        Ok(ImportOutcome::NoText) => Checked::Corrupted(
+            "لم نتمكن من استخراج النص من الملف. قد يكون الملف عبارة عن صورة أو محمي".into(),
+        ),
+        Ok(ImportOutcome::Malformed(message)) => {
+            Checked::Corrupted(format!("الملف تالف أو محمي: {message}"))
+        }
+        Err(why) => {
+            eprintln!("front door: {SWITCH}: a PDF Rust cannot read: {}", why.0);
+            Checked::Unreadable
+        }
+    }
 }
 
 async fn create(
@@ -119,33 +161,7 @@ async fn create(
     if write.method != Method::POST {
         return None;
     }
-    let checked = match pdf_file(&write) {
-        // `params[:pdf_file]` a plain field: blank, or a String the action calls `content_type` on.
-        None if write
-            .params
-            .get("pdf_file")
-            .is_some_and(|v| v.as_str() != Some("")) =>
-        {
-            return None;
-        }
-        None => Checked::Refused("ux_i18n2.cv_imports.pdf_required"),
-        Some(file) if file.content_type.as_deref() != Some("application/pdf") => {
-            Checked::Refused("ux_i18n2.cv_imports.pdf_only")
-        }
-        Some(file) if file.data.len() > MAX_PDF => {
-            Checked::Refused("ux_i18n2.cv_imports.file_too_large")
-        }
-        Some(file) => match pdf_reader::import_outcome(&file.data).ok()? {
-            ImportOutcome::Parsed(parsed) => Checked::Parsed(parsed, file.filename.clone()),
-            ImportOutcome::NoPages => Checked::Corrupted("الملف فارغ أو تالف".into()),
-            ImportOutcome::NoText => Checked::Corrupted(
-                "لم نتمكن من استخراج النص من الملف. قد يكون الملف عبارة عن صورة أو محمي".into(),
-            ),
-            ImportOutcome::Malformed(message) => {
-                Checked::Corrupted(format!("الملف تالف أو محمي: {message}"))
-            }
-        },
-    };
+    let checked = check(pdf_file(&write), write.params.get("pdf_file"));
     let user = ai.user(&mut write, SWITCH).await?;
     let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;
     let pool = ai.db.primary();
@@ -165,6 +181,18 @@ async fn create(
             return ai.json(
                 visit,
                 &json!({ "success": false, "error": error }),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            );
+        }
+        Checked::Unreadable => {
+            let error = ai
+                .site
+                .views
+                .text(visit.locale, "ux_i18n.cv_analyses.malformed_file")
+                .ok()?;
+            return ai.json(
+                visit,
+                &json!({ "success": false, "error": error, "error_type": "corrupted_file" }),
                 StatusCode::UNPROCESSABLE_ENTITY,
             );
         }
@@ -334,4 +362,58 @@ fn unexpected(ai: &AiWrites, visit: Visit, why: &str) -> Option<Response> {
         &json!({ "success": false, "error": error, "error_type": "unknown" }),
         StatusCode::INTERNAL_SERVER_ERROR,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn upload(content_type: &str, data: Vec<u8>) -> Upload {
+        Upload {
+            name: "pdf_file".into(),
+            filename: "cv.pdf".into(),
+            content_type: Some(content_type.into()),
+            data,
+        }
+    }
+
+    fn refused(checked: Checked) -> Option<&'static str> {
+        match checked {
+            Checked::Refused(key) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// Every upload gets the action's own answer, none is left for Rails.
+    #[test]
+    fn answers_every_upload() {
+        assert_eq!(
+            refused(check(None, None)),
+            Some("ux_i18n2.cv_imports.pdf_required")
+        );
+        assert_eq!(
+            refused(check(None, Some(&json!("x")))),
+            Some("ux_i18n2.cv_imports.pdf_only")
+        );
+        assert_eq!(
+            refused(check(Some(&upload("text/plain", b"hi".to_vec())), None)),
+            Some("ux_i18n2.cv_imports.pdf_only")
+        );
+        let big = upload("application/pdf", vec![b'%'; MAX_PDF + 1]);
+        assert_eq!(
+            refused(check(Some(&big), None)),
+            Some("ux_i18n2.cv_imports.file_too_large")
+        );
+        for bad in [
+            Vec::new(),
+            b"hello, not a PDF".to_vec(),
+            b"%PDF-1.4\nnot a pdf\nstartxref\n0\n%%EOF\n".to_vec(),
+        ] {
+            let checked = check(Some(&upload("application/pdf", bad.clone())), None);
+            assert!(
+                matches!(checked, Checked::Unreadable | Checked::Corrupted(_)),
+                "{bad:?}"
+            );
+        }
+    }
 }

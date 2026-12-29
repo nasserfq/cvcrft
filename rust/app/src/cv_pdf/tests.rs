@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use super::load::{LoadError, saved_resume};
+use super::load::saved_resume;
 use super::templates::TEMPLATES;
 use super::{Fonts, render};
 
@@ -34,12 +34,6 @@ async fn draw_all(pool: &sqlx::PgPool) -> Vec<(String, Result<Vec<u8>, String>)>
     for (name, id, user) in RESUMES {
         let saved = match saved_resume(pool, user, id).await {
             Ok(saved) => saved,
-            Err(LoadError::Unsupported(why)) => {
-                for template in &TEMPLATES {
-                    out.push((format!("{name}-{}", template.key), Err(why.0.clone())));
-                }
-                continue;
-            }
             Err(other) => panic!("{name}: {other:?}"),
         };
         for template in &TEMPLATES {
@@ -141,4 +135,72 @@ fn kerns_as_prawn() {
         fonts.normal.width_of("AVA Team", 10.0, false),
         48.300000000000004
     );
+}
+
+/// A résumé carrying what the break test typed: soft hyphens, `\r`, form feeds, vertical tabs, a
+/// summary that looks like JSON, a year before 1583, dates nothing reads.
+fn awkward_resume() -> (super::Resume, super::Data) {
+    use super::templates::{Certification, Education, Experience, Skill};
+    let experience = |start: &str, responsibilities: &str| Experience {
+        job_title: Some("Lead\u{ad}er\r\nof\u{c}teams".into()),
+        company: Some("Acme\u{b}Co\rLtd".into()),
+        start_date: Some(start.into()),
+        end_date: Some("2020-01".into()),
+        responsibilities: Some(responsibilities.into()),
+        ..Default::default()
+    };
+    let resume = super::Resume {
+        complete_name: Some("José Ñúñez".into()),
+        email: Some("jose@example.com".into()),
+        professional_summary: Some("[draft] {not json} a/b \\u0041".into()),
+        work_experiences: vec![
+            experience("0999-01", "[\"one\", 2, true, {\"x\": 1}]"),
+            experience("someday\nsoon", "\"just text\""),
+            experience("March 2020", "line\r\nnext\u{c}page"),
+            experience("garbage", "{\"a\": 1}"),
+        ],
+        ..Default::default()
+    };
+    let data = super::Data {
+        educations: vec![Education {
+            degree: Some("B\u{ad}Sc".into()),
+            institution: Some("Uni\r".into()),
+            start_date: Some("1200".into()),
+            end_date: Some("??".into()),
+        }],
+        skills: vec![Skill {
+            category: Some("Tools\u{b}".into()),
+            details: Some("Rust\u{c}Go\u{1}".into()),
+        }],
+        certifications: vec![Certification {
+            name: Some("Cert\u{ad}".into()),
+            organization: Some("Org\r\n".into()),
+            date: Some("0001-01-01".into()),
+        }],
+        ..Default::default()
+    };
+    (resume, data)
+}
+
+#[test]
+fn draws_what_the_break_test_typed_in_every_template() {
+    let fonts = Fonts::load(Path::new(crate::original::ROOT)).unwrap();
+    let (resume, data) = awkward_resume();
+    for template in &TEMPLATES {
+        let drawn = render(&fonts, template.key, &resume, &data);
+        assert!(drawn.is_ok(), "{}: {:?}", template.key, drawn.err());
+    }
+}
+
+#[test]
+fn refuses_text_too_long_to_draw_quickly() {
+    let fonts = Fonts::load(Path::new(crate::original::ROOT)).unwrap();
+    let (mut resume, data) = awkward_resume();
+    resume.work_experiences[0].responsibilities = Some("word ".repeat(400_000));
+    for template in &TEMPLATES {
+        let started = std::time::Instant::now();
+        let why = render(&fonts, template.key, &resume, &data).unwrap_err();
+        assert!(super::prawn::too_long(&why.0), "{}: {why:?}", template.key);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
 }

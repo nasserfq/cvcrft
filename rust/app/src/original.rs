@@ -1,7 +1,9 @@
 //! What the front door answers when no unit does (`proxy`), and its fallback log. Rails is gone:
 //! nothing is handed to another server, and such a request gets 503 (`front door: fallback ...
 //! status=503` with `SEERA_LOG_FALLBACKS=on`), or the 404 page when no unit routes it at all
-//! (`units::not_found`).
+//! (`units::not_found`). Every 503 also goes to Sentry (`report_decline`: unit, why and route,
+//! no params), so a decline left in production shows up; `report_error` does the same for a 500
+//! a unit answers (`units::not_found::server_error`).
 
 use std::io::Write;
 use std::net::IpAddr;
@@ -9,6 +11,10 @@ use std::net::IpAddr;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
+use serde_json::{Map, Value};
+
+use crate::effects::sentry::Sentry;
+use crate::effects::sentry_report::Reporter;
 
 /// The repository the front door reads its files from (`config/`, `public/`, `db/`, ...).
 pub const ROOT: &str = match option_env!("RUST_ANYTHING_REPO") {
@@ -180,19 +186,9 @@ pub fn forwarded_for(headers: &HeaderMap, peer: Option<IpAddr>) -> Option<Header
 /// check, the 406 `allow_browser` gives a browser it turns away, else 503 (no Rails behind the
 /// front door), with one fallback log line.
 pub async fn proxy(State(_): State<Original>, req: Request) -> Response {
-    // `authenticate_user!`'s answer to a signed-out visitor, whichever unit declined the route.
-    if let Some(response) = crate::sign_in::answer(&req) {
-        return response;
-    }
-    // A write that fails the forgery check gets Rails' 422, and a browser `allow_browser` turns
-    // away its 406, whichever unit declined.
-    let req = match crate::sign_in::site() {
-        Some(site) => match crate::units::writes::forgery_answer(req, site).await {
-            Ok(Ok(response)) => return response,
-            Ok(Err(req)) => req,
-            Err(response) => return response,
-        },
-        None => req,
+    let req = match before_any_unit(req).await {
+        Before::Answered(response) => return response,
+        Before::Unanswered(req) => req,
     };
     // Still one log line, so what is left shows up.
     let fallback = req.extensions().get::<Fallback>().copied();
@@ -203,6 +199,8 @@ pub async fn proxy(State(_): State<Original>, req: Request) -> Response {
             .map(|m| m.as_str()),
     );
     log_fallback(req.method().as_str(), &route, fallback, Some(503));
+    // Nothing should reach this with Rails gone: each one is a bug to fix, so Sentry hears of it.
+    report_decline(req.method().as_str(), &route, fallback);
     // Replay counts it as a fallback too: a case no unit answers fails the CI gate.
     if let Some(mut file) = log() {
         let target = req.uri().path_and_query().map_or("/", |p| p.as_str());
@@ -213,6 +211,155 @@ pub async fn proxy(State(_): State<Original>, req: Request) -> Response {
         "front door: no original to answer this (SEERA_ORIGINAL=none)",
     )
         .into_response()
+}
+
+/// What `before_any_unit` made of a request.
+pub enum Before {
+    Answered(Response),
+    Unanswered(Request),
+}
+
+/// What Rails answers before any action, whichever unit could not: the 400 page for a query Rack
+/// cannot parse, `authenticate_user!`'s login
+/// redirect for a signed-out visitor, the forgery check's 422 for a write, `allow_browser`'s 406,
+/// then (as the render raises it, after every filter) the empty 406 of `UnknownFormat` for a GET
+/// in a format no page renders.
+/// `Unanswered(req)` when none applies: `proxy` answers 503 then, a unit with a better answer (a login
+/// form it cannot read: `units::otp::unread`) gives that.
+pub async fn before_any_unit(req: Request) -> Before {
+    // A query Rack cannot parse: `process_action` raises `BadRequest` before any filter.
+    if crate::units::html::public::parse_query(req.uri().query()).is_none() {
+        return Before::Answered(crate::units::not_found::bad_request(
+            req.method() == axum::http::Method::HEAD,
+            crate::headers::request_id(req.headers()),
+            std::time::Instant::now(),
+        ));
+    }
+    if let Some(response) = crate::sign_in::answer(&req) {
+        return Before::Answered(response);
+    }
+    let req = match crate::sign_in::site() {
+        Some(site) => match crate::units::writes::forgery_answer(req, site).await {
+            Ok(Ok(response)) => return Before::Answered(response),
+            Ok(Err(req)) => req,
+            Err(response) => return Before::Answered(response),
+        },
+        None => req,
+    };
+    // A page asked for in a format it has no template for: `UnknownFormat`, the empty 406.
+    let read = req.method() == axum::http::Method::GET || req.method() == axum::http::Method::HEAD;
+    if read && crate::units::html::unknown_format(req.headers()) {
+        return Before::Answered(crate::units::not_found::exception(
+            StatusCode::NOT_ACCEPTABLE,
+            crate::units::not_found::ExceptionFormat::Html,
+            req.method() == axum::http::Method::HEAD,
+            crate::headers::request_id(req.headers()),
+            std::time::Instant::now(),
+        ));
+    }
+    Before::Unanswered(req)
+}
+
+/// Sentry as the environment sets it up (`SENTRY_DSN`, `RAILS_ENV=production`), built once:
+/// `None` when it sends nothing.
+fn reporter() -> Option<&'static Reporter> {
+    static REPORTER: std::sync::OnceLock<Option<Reporter>> = std::sync::OnceLock::new();
+    REPORTER
+        .get_or_init(|| {
+            let env = |name: &str| std::env::var(name).ok();
+            Sentry::from_env(env)
+                .and_then(|sentry| Reporter::from_sentry(&sentry))
+                .unwrap_or_else(|why| {
+                    eprintln!("front door: Sentry off for declines: {why}");
+                    None
+                })
+        })
+        .as_ref()
+}
+
+/// One Sentry message: what `report_decline` and `report_error` send. Its words are fixed (unit,
+/// reason, route pattern), never params, ids or error text, so no personal data leaves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Report {
+    level: &'static str,
+    message: String,
+    tags: Map<String, Value>,
+    fingerprint: Vec<String>,
+}
+
+/// The message for a request `proxy` answers 503: grouped by unit, why and route.
+fn decline_report(method: &str, route: &str, fallback: Option<Fallback>) -> Report {
+    let (unit, reason, why) = fallback_words(fallback);
+    let method = if method.bytes().all(|b| b.is_ascii_uppercase()) {
+        method
+    } else {
+        "OTHER"
+    };
+    let mut tags = Map::new();
+    for (name, value) in [
+        ("unit", unit),
+        ("reason", reason),
+        ("why", why),
+        ("method", method),
+        ("route", route),
+    ] {
+        tags.insert(name.into(), Value::from(value));
+    }
+    Report {
+        level: "warning",
+        message: format!("front door: {method} {route} declined by {unit} ({why}): 503"),
+        tags,
+        fingerprint: vec![
+            "front-door-decline".into(),
+            unit.into(),
+            why.into(),
+            route.into(),
+        ],
+    }
+}
+
+/// The message for an error a unit answers without a decline (Rails' 500 page for a database or
+/// Redis failure, a form it does not read): `what` is a fixed word, the details stay in the log.
+fn error_report(unit: &'static str, what: &'static str) -> Report {
+    let mut tags = Map::new();
+    tags.insert("unit".into(), Value::from(unit));
+    tags.insert("what".into(), Value::from(what));
+    Report {
+        level: "error",
+        message: format!("front door: {unit}: {what}"),
+        tags,
+        fingerprint: vec!["front-door-error".into(), unit.into(), what.into()],
+    }
+}
+
+fn send(report: Report) {
+    #[cfg(test)]
+    SENT.with(|sent| sent.borrow_mut().push(report.clone()));
+    if let Some(reporter) = reporter() {
+        reporter.message(
+            report.level,
+            &report.message,
+            &report.tags,
+            &Map::new(),
+            &report.fingerprint,
+            "",
+        );
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static SENT: std::cell::RefCell<Vec<Report>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Tells Sentry a request got `proxy`'s 503.
+fn report_decline(method: &str, route: &str, fallback: Option<Fallback>) {
+    send(decline_report(method, route, fallback));
+}
+
+/// Tells Sentry `unit` answered an error for `what` (a fixed word: `database`, `redis`, ...).
+pub fn report_error(unit: &'static str, what: &'static str) {
+    send(error_report(unit, what));
 }
 
 /// Ctrl-C or SIGTERM: stop taking requests and finish the open ones.
@@ -234,8 +381,60 @@ pub async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Fallback, fallback_words, forwarded_for, route_for_log};
+    use super::{
+        Fallback, Original, SENT, decline_report, error_report, fallback, fallback_words,
+        forwarded_for, route_for_log,
+    };
+    use axum::extract::State;
     use axum::http::{HeaderMap, HeaderValue};
+
+    #[test]
+    fn a_decline_reports_its_unit_why_and_route_and_nothing_else() {
+        let decline = Fallback {
+            unit: "resume_pdf",
+            reason: "declined",
+            why: Some("declined"),
+        };
+        let report = decline_report("GET", "/resumes/{id}/generate_pdf", Some(decline));
+        assert_eq!(report.level, "warning");
+        assert_eq!(
+            report.message,
+            "front door: GET /resumes/{id}/generate_pdf declined by resume_pdf (declined): 503"
+        );
+        assert_eq!(report.tags["unit"], "resume_pdf");
+        assert_eq!(report.tags["route"], "/resumes/{id}/generate_pdf");
+        assert_eq!(
+            report.fingerprint,
+            [
+                "front-door-decline",
+                "resume_pdf",
+                "declined",
+                "/resumes/{id}/generate_pdf"
+            ]
+        );
+        let odd = decline_report("get\n", "/", None);
+        assert_eq!(odd.tags["method"], "OTHER");
+        assert_eq!(odd.tags["unit"], "-");
+        let error = error_report("resume_pdf", "database");
+        assert_eq!(error.level, "error");
+        assert_eq!(error.message, "front door: resume_pdf: database");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn every_503_goes_to_sentry() {
+        SENT.with(|sent| sent.borrow_mut().clear());
+        let req = axum::http::Request::builder()
+            .uri("/resumes/12/generate_pdf?token=secret")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = fallback("resume_pdf", "declined", State(Original), req).await;
+        assert_eq!(response.status(), 503);
+        let sent = SENT.with(|sent| sent.borrow().clone());
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].tags["unit"], "resume_pdf");
+        assert_eq!(sent[0].tags["route"], "/resumes/:id/generate_pdf");
+        assert!(!sent[0].message.contains("secret"));
+    }
 
     #[test]
     fn every_fallback_line_has_a_why() {

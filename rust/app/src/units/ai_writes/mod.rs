@@ -411,7 +411,9 @@ impl Refusal {
         if visit.format == Format::Json {
             return Some(Self::Json);
         }
-        crate::units::buy::back_location(headers, base_url).map(Self::Back)
+        Some(Self::Back(crate::units::buy::back_location(
+            headers, base_url,
+        )))
     }
 }
 

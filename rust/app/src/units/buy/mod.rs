@@ -223,9 +223,14 @@ fn rate_limit_key(scope: &str, name: &str, user_id: i64) -> Option<String> {
 
 /// Where `render_rate_limited`'s `redirect_back fallback_location: root_path` goes, decided before
 /// any write: the `Referer` when it is on the request's host (`_url_host_allowed?`), else `/`.
-/// `None` (Rails answers) for a `Referer` Rust does not read as Ruby's `URI` does: repeated, not
-/// a plain `http(s)://host[:port]` URL of the plainest characters, a `#`, a stray `%`.
-pub(crate) fn back_location(headers: &HeaderMap, base_url: &str) -> Option<String> {
+/// A `Referer` Rust does not read as Ruby's `URI` does (repeated, not a plain
+/// `http(s)://host[:port]` URL of the plainest characters, a `#`, a stray `%`) also goes to `/`,
+/// as Rails' does whenever `URI` raises on it: never a decline.
+pub(crate) fn back_location(headers: &HeaderMap, base_url: &str) -> String {
+    read_back(headers, base_url).unwrap_or_else(|| format!("{base_url}/"))
+}
+
+fn read_back(headers: &HeaderMap, base_url: &str) -> Option<String> {
     let mut referers = headers.get_all(header::REFERER).iter();
     let referer = match (referers.next(), referers.next()) {
         (None, _) => return Some(format!("{base_url}/")),
@@ -267,6 +272,7 @@ pub(crate) fn back_location(headers: &HeaderMap, base_url: &str) -> Option<Strin
     }
     let request_host = base_url
         .strip_prefix("https://")
+        .or_else(|| base_url.strip_prefix("http://"))
         .map(|h| h.rsplit_once(':').map_or(h, |(host, _)| host))?;
     if host == request_host {
         Some(referer.to_string())
@@ -309,6 +315,16 @@ mod tests {
     use axum::http::HeaderValue;
 
     fn back(referer: Option<&str>) -> Option<String> {
+        let read = read_back(&referer_headers(referer), "https://seera.test");
+        // Whatever `read_back` cannot read goes to `/`.
+        assert_eq!(
+            back_location(&referer_headers(referer), "https://seera.test"),
+            read.clone().unwrap_or_else(|| "https://seera.test/".into())
+        );
+        read
+    }
+
+    fn referer_headers(referer: Option<&str>) -> HeaderMap {
         let mut headers = HeaderMap::new();
         if let Some(referer) = referer {
             headers.insert(
@@ -316,7 +332,7 @@ mod tests {
                 HeaderValue::from_str(referer).expect("a value"),
             );
         }
-        back_location(&headers, "https://seera.test")
+        headers
     }
 
     #[test]

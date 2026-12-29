@@ -260,8 +260,7 @@ impl Admin {
             Some(Json::String(key)) => cv_pdf::template(key).key,
             _ => cv_pdf::template("").key,
         };
-        let filename = pdf_filename(saved.resume.complete_name.as_deref())
-            .ok_or_else(|| format!("CvGeneration {id}: a name parameterize transliterates"))?;
+        let filename = pdf_filename(saved.resume.complete_name.as_deref());
         Ok(Verdict::Draw(Box::new(Drawing {
             resume: saved.resume,
             data,
