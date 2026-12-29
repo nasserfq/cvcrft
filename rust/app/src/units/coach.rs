@@ -10,8 +10,7 @@
 //! Rails keeps: what `units::app_page` and `html::Visit` leave to it (signed out, a flash, other
 //! query keys, methods, browsers, Billing on), an id that is not plain digits, a message whose
 //! content Rust cannot decrypt (plain text from before encryption), an integer past `u64` in a
-//! `jsonb` column, two résumés updated at the same instant (their order in the picker is the
-//! database's).
+//! `jsonb` column.
 //!
 //! With no Rails Rust also answers any plain query key (neither action
 //! reads one), an id as `find` casts it (`12abc` is 12), plain text from before encryption (as
@@ -49,10 +48,12 @@ pub const PATHS: [&str; 2] = ["/coach", "/coach/chats/{id}"];
 /// `Coach::Chat::TURN_TIMEOUT`.
 const TURN_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// `ResumeBuilder::PublicApi.list`: the user's résumés, newest first, with what the picker prints.
+/// `ResumeBuilder::PublicApi.list`: the user's résumés, newest first, with what the picker prints
+/// (two updated at the same instant, whose order Rails leaves to the database: the newer id first).
 const RESUMES_SQL: &str = "SELECT \"id\", \"title\", \"complete_name\", \
      to_char(\"updated_at\", 'YYYY-MM-DD'), to_char(\"updated_at\", 'YYYY-MM-DD HH24:MI:SS.US') \
-     FROM \"resumes\" WHERE \"resumes\".\"user_id\" = $1 ORDER BY \"resumes\".\"updated_at\" DESC";
+     FROM \"resumes\" WHERE \"resumes\".\"user_id\" = $1 \
+     ORDER BY \"resumes\".\"updated_at\" DESC, \"resumes\".\"id\" DESC";
 
 const CHAT_SQL: &str = "SELECT \"draft\"::text, \"proposals\"::text FROM \"coach_chats\" \
      WHERE \"coach_chats\".\"user_id\" = $1 AND \"coach_chats\".\"id\" = $2 LIMIT 1";
@@ -203,10 +204,6 @@ impl Coach {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: reading the résumés: {why}"))
             .ok()?;
-        let stamps: Vec<&str> = rows.iter().map(|row| row.4.as_str()).collect();
-        if stamps.windows(2).any(|pair| pair[0] == pair[1]) {
-            return None;
-        }
         let options: Vec<String> = rows
             .iter()
             .map(|(id, title, name, date, _)| {

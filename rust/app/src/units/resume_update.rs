@@ -38,7 +38,9 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json};
 use sqlx::PgPool;
 
+use super::html::views::ruby_strip;
 use super::html::{Format, Site};
+use super::resume_drafts;
 use super::resume_edit::{self, ResumeEdit};
 use super::resume_errors::{Errors, resume_errors};
 use super::resume_items::{self, Column};
@@ -190,14 +192,14 @@ pub(crate) struct NewRow {
 }
 
 impl NewRow {
-    fn text(&self, name: &str) -> Option<&str> {
+    pub(crate) fn text(&self, name: &str) -> Option<&str> {
         self.cells.iter().find_map(|(n, cell)| match cell {
             Cell::Text(text) if *n == name => text.as_deref(),
             _ => None,
         })
     }
 
-    fn boolean(&self, name: &str) -> Option<Option<bool>> {
+    pub(crate) fn boolean(&self, name: &str) -> Option<Option<bool>> {
         self.cells.iter().find_map(|(n, cell)| match cell {
             Cell::Boolean(value) if *n == name => Some(*value),
             _ => None,
@@ -210,6 +212,39 @@ impl NewRow {
 struct Params {
     fields: Vec<(&'static str, Option<String>)>,
     rows: Vec<NewRow>,
+    /// The responsibilities caps a work experience passes (`RESPONSIBILITY_MAX`,
+    /// `RESPONSIBILITIES_MAX`): each as its `{ errors: }` attribute and message.
+    caps: Vec<(&'static str, String)>,
+}
+
+/// The longest one responsibility may be, in characters. Rails had no cap; the builder's autosave
+/// (`units::resume_drafts`) and the final save both refuse more.
+pub(crate) const RESPONSIBILITY_MAX: usize = 1000;
+/// The most responsibilities one work experience may hold.
+pub(crate) const RESPONSIBILITIES_MAX: usize = 30;
+
+/// The caps' messages, in ActiveModel's words.
+pub(crate) fn too_long(max: usize) -> String {
+    format!("is too long (maximum is {max} characters)")
+}
+
+pub(crate) fn too_many(max: usize) -> String {
+    format!("is too long (maximum is {max} items)")
+}
+
+/// The caps one work experience's responsibilities break: none, the count, an item's length.
+pub(crate) fn responsibility_caps(items: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    if items.len() > RESPONSIBILITIES_MAX {
+        out.push(too_many(RESPONSIBILITIES_MAX));
+    }
+    if items
+        .iter()
+        .any(|item| item.chars().count() > RESPONSIBILITY_MAX)
+    {
+        out.push(too_long(RESPONSIBILITY_MAX));
+    }
+    out
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,7 +303,11 @@ impl ResumeUpdate {
             .ok()?;
         let json = write.visit.format == Format::Json;
         let form = self.edit.is_some();
-        let saved = save(&mut tx, user.id, action, json, form, finish, &params, now).await;
+        let base = resume_drafts::base_updated_at(&write.params);
+        let saved = save(
+            &mut tx, user.id, action, json, form, finish, base, &params, now,
+        )
+        .await;
         let Saved {
             id,
             row,
@@ -293,9 +332,19 @@ impl ResumeUpdate {
                 let _ = tx.rollback().await;
                 return resumes::record_not_found(&write.visit);
             }
+            Ok(Outcome::Stale {
+                updated_at,
+                saved_at,
+            }) => {
+                let _ = tx.rollback().await;
+                let body = resume_drafts::stale_body(updated_at, saved_at);
+                return write
+                    .visit
+                    .respond_json_status(&self.site, body, StatusCode::CONFLICT);
+            }
             Ok(Outcome::Invalid(errors)) => {
                 let _ = tx.rollback().await;
-                let body = rails_session::as_json_encode(&errors.as_json());
+                let body = rails_session::as_json_encode(&errors);
                 return write.visit.respond_json_status(
                     &self.site,
                     body,
@@ -468,8 +517,14 @@ enum Outcome {
     Saved(Saved),
     /// Rails should answer (the caller rolls back).
     Rails,
-    /// `save` returned false: the errors, nothing written (the caller rolls back).
-    Invalid(Errors),
+    /// `save` returned false: `{ errors: }`, nothing written (the caller rolls back).
+    Invalid(Json),
+    /// `finish_resume` based on an older résumé (another tab saved since): `save_draft`'s 409,
+    /// nothing written.
+    Stale {
+        updated_at: Stamp,
+        saved_at: Json,
+    },
     /// `set_resume` found no résumé of the user's, with no Rails behind the front door.
     NotFound,
     /// An HTML update the model refuses, with no Rails: the attributes as assigned, nothing
@@ -477,11 +532,27 @@ enum Outcome {
     Form(Map<String, Json>),
 }
 
-/// The model's errors, for a JSON answer (`{ errors: }`, 422); otherwise `Outcome::Rails`, which
-/// no unit answers.
-fn refused(errors: Errors, json: bool) -> Outcome {
+/// The model's errors and the caps' (`None`: a column Rust does not type), for a JSON answer
+/// (`{ errors: }`, 422); otherwise, or with no error at all, `Outcome::Rails`, which no unit
+/// answers.
+fn refused(errors: Option<Errors>, caps: &[(&str, String)], json: bool) -> Outcome {
+    let mut body = match errors {
+        Some(errors) if !errors.is_empty() => errors.as_json(),
+        _ if !caps.is_empty() => serde_json::json!({ "errors": {} }),
+        _ => return Outcome::Rails,
+    };
+    if let Some(Json::Object(hash)) = body.get_mut("errors") {
+        for (attribute, message) in caps {
+            if let Json::Array(list) = hash
+                .entry((*attribute).to_string())
+                .or_insert_with(|| Json::Array(Vec::new()))
+            {
+                list.push(Json::String(message.clone()));
+            }
+        }
+    }
     if json {
-        Outcome::Invalid(errors)
+        Outcome::Invalid(body)
     } else {
         Outcome::Rails
     }
@@ -496,11 +567,13 @@ async fn save(
     json: bool,
     form: bool,
     finish: bool,
+    base: Option<Stamp>,
     params: &Params,
     now: Stamp,
 ) -> Result<Outcome, String> {
     let this_month = &now.iso8601(0)[..7];
-    let rows_valid = params.rows.iter().all(|row| row_valid(row, this_month));
+    let rows_valid =
+        params.caps.is_empty() && params.rows.iter().all(|row| row_valid(row, this_month));
     let mut leading = Vec::new();
     let mut created = action == Action::Create;
     let id = match action {
@@ -515,6 +588,12 @@ async fn save(
                 return Ok(Outcome::NotFound);
             }
             let row = read_row(tx, user_id, id).await?.ok_or("the locked row")?;
+            if finish
+                && let Some(base) = base
+                && let Some(stale) = stale(&row, base)?
+            {
+                return Ok(stale);
+            }
             let Some((assigned, attributes, english_before)) = assign(&row, params, finish) else {
                 return Ok(Outcome::Rails);
             };
@@ -533,12 +612,8 @@ async fn save(
                     return Ok(Outcome::Form(attributes));
                 }
                 let english_changed = assigned.fields[6].1 != english_before;
-                return Ok(
-                    match resume_errors(&attributes, english_changed, &params.rows, this_month) {
-                        Some(errors) if !errors.is_empty() => refused(errors, json),
-                        _ => Outcome::Rails,
-                    },
-                );
+                let errors = resume_errors(&attributes, english_changed, &params.rows, this_month);
+                return Ok(refused(errors, &params.caps, json));
             }
             if assigned.changed {
                 update_row(tx, id, &assigned, now).await?;
@@ -576,12 +651,8 @@ async fn save(
                 let english_changed = params.fields.iter().any(|(name, value)| {
                     *name == "professional_summary_english" && value.is_some()
                 });
-                return Ok(
-                    match resume_errors(&row, english_changed, &params.rows, this_month) {
-                        Some(errors) if !errors.is_empty() => refused(errors, json),
-                        _ => Outcome::Rails,
-                    },
-                );
+                let errors = resume_errors(&row, english_changed, &params.rows, this_month);
+                return Ok(refused(errors, &params.caps, json));
             }
             insert_resume(tx, user_id, &params.fields, now).await?
         }
@@ -595,6 +666,27 @@ async fn save(
         row,
         leading,
         created,
+    }))
+}
+
+/// `stale_draft?` for the final save: the locked row (`row_to_json`) newer than the builder's
+/// `base_updated_at`, as `save_draft` answers it.
+fn stale(row: &str, base: Stamp) -> Result<Option<Outcome>, String> {
+    let Json::Object(row) = serde_json::from_str::<Json>(row).map_err(|e| e.to_string())? else {
+        return Err("a row that is not an object".into());
+    };
+    let updated_at = row
+        .get("updated_at")
+        .and_then(Json::as_str)
+        .and_then(Stamp::from_row)
+        .ok_or("updated_at")?;
+    if updated_at.floor_micros() <= base {
+        return Ok(None);
+    }
+    let saved_at = resume_drafts::saved_at(row.get("draft_data"));
+    Ok(Some(Outcome::Stale {
+        updated_at,
+        saved_at,
     }))
 }
 
@@ -902,6 +994,15 @@ fn resume_params(params: &Map<String, Json>) -> Option<Params> {
         } else if let Some(section) = NESTED.iter().position(|n| n.key == key) {
             for item in collection(value)? {
                 if let Some(row) = permit_row(section, item)? {
+                    if NESTED[section].table == "work_experiences"
+                        && let Some(Json::Array(_)) = item.get("responsibilities")
+                    {
+                        let items = text_list(&item["responsibilities"])?;
+                        for message in responsibility_caps(&items) {
+                            out.caps
+                                .push(("work_experiences.responsibilities", message));
+                        }
+                    }
                     out.rows.push(row);
                 }
             }
@@ -1051,38 +1152,318 @@ fn ruby_blank(value: &Json) -> bool {
     }
 }
 
-/// `Array#to_s` (`inspect`) of a list of UTF-8 text: `"` and `\` escaped, `#` before `{`, `$` or
-/// `@` escaped, printable characters as they are (outside ASCII only with no Rails), items joined
-/// with `", "`. `None` for a control or format character, which Ruby escapes in ways of its own.
+/// `Array#to_s` (`inspect`) of a list of UTF-8 text, as Ruby 3.3 prints it with UTF-8 as the
+/// default external encoding (Rails sets it): items joined with `", "`, each as `String#inspect`
+/// prints it. Always `Some` (the callers' `?` predates it).
 pub(crate) fn inspect(items: &[String]) -> Option<String> {
     let mut out = String::from("[");
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
-        out.push('"');
-        let mut chars = item.chars().peekable();
-        while let Some(c) = chars.next() {
-            match c {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '#' if matches!(chars.peek(), Some('{' | '$' | '@')) => out.push_str("\\#"),
-                ' '..='~' => out.push(c),
-                // Printable text outside ASCII (an unassigned code point Ruby would escape is the
-                // rare case this could print otherwise).
-                c if !c.is_ascii()
-                    && !c.is_control()
-                    && !super::draft_dedup::format_character(c) =>
-                {
-                    out.push(c);
-                }
-                _ => return None,
-            }
-        }
-        out.push('"');
+        push_inspected(&mut out, item);
     }
     out.push(']');
     Some(out)
+}
+
+/// `String#inspect` of UTF-8 text: `"` and `\` escaped, `#` before `{`, `$` or `@` escaped, the
+/// C escapes (`\n \r \t \f \v \b \a \e`), a character Onigmo does not call printable as
+/// `\uXXXX` (`\u{X}` past the BMP), everything else as it is.
+pub(crate) fn push_inspected(out: &mut String, text: &str) {
+    out.push('"');
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{0c}' => out.push_str("\\f"),
+            '\u{0b}' => out.push_str("\\v"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{07}' => out.push_str("\\a"),
+            '\u{1b}' => out.push_str("\\e"),
+            '#' if matches!(chars.peek(), Some('{' | '$' | '@')) => out.push_str("\\#"),
+            c if printable(c) => out.push(c),
+            c if u32::from(c) < 0x10000 => out.push_str(&format!("\\u{:04X}", u32::from(c))),
+            c => out.push_str(&format!("\\u{{{:X}}}", u32::from(c))),
+        }
+    }
+    out.push('"');
+}
+
+/// Onigmo's `[[:print:]]` for Unicode 15.0 (Ruby 3.3): every character but controls (Cc),
+/// unassigned ones and noncharacters (Cn), and the line and paragraph separators (Zl, Zp).
+/// Format characters (Cf: ZWJ, U+200F, the soft hyphen, the BOM) and private use print as they are.
+fn printable(c: char) -> bool {
+    static NOT_PRINTABLE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^[\p{Cc}\p{Cn}\p{Zl}\p{Zp}]$").expect("a valid class")
+    });
+    if c.is_ascii() {
+        return (' '..='~').contains(&c);
+    }
+    let code = u32::from(c);
+    if UNICODE_16
+        .binary_search_by(|(from, to)| {
+            if *to < code {
+                std::cmp::Ordering::Less
+            } else if *from > code {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
+    {
+        return false;
+    }
+    let mut buf = [0; 4];
+    !NOT_PRINTABLE.is_match(c.encode_utf8(&mut buf))
+}
+
+/// The characters Unicode 16.0 assigned (the `regex` crate's tables): unassigned in Ruby 3.3's
+/// Unicode 15.0, so `inspect` escapes them.
+const UNICODE_16: [(u32, u32); 50] = [
+    (0x897, 0x897),
+    (0x1B4E, 0x1B4F),
+    (0x1B7F, 0x1B7F),
+    (0x1C89, 0x1C8A),
+    (0x2427, 0x2429),
+    (0x2FFC, 0x2FFF),
+    (0x31E4, 0x31E5),
+    (0x31EF, 0x31EF),
+    (0xA7CB, 0xA7CD),
+    (0xA7DA, 0xA7DC),
+    (0x105C0, 0x105F3),
+    (0x10D40, 0x10D65),
+    (0x10D69, 0x10D85),
+    (0x10D8E, 0x10D8F),
+    (0x10EC2, 0x10EC4),
+    (0x10EFC, 0x10EFC),
+    (0x11380, 0x11389),
+    (0x1138B, 0x1138B),
+    (0x1138E, 0x1138E),
+    (0x11390, 0x113B5),
+    (0x113B7, 0x113C0),
+    (0x113C2, 0x113C2),
+    (0x113C5, 0x113C5),
+    (0x113C7, 0x113CA),
+    (0x113CC, 0x113D5),
+    (0x113D7, 0x113D8),
+    (0x113E1, 0x113E2),
+    (0x116D0, 0x116E3),
+    (0x11BC0, 0x11BE1),
+    (0x11BF0, 0x11BF9),
+    (0x11F5A, 0x11F5A),
+    (0x13460, 0x143FA),
+    (0x16100, 0x16139),
+    (0x16D40, 0x16D79),
+    (0x18CFF, 0x18CFF),
+    (0x1CC00, 0x1CCF9),
+    (0x1CD00, 0x1CEB3),
+    (0x1E5D0, 0x1E5FA),
+    (0x1E5FF, 0x1E5FF),
+    (0x1F8B2, 0x1F8BB),
+    (0x1F8C0, 0x1F8C1),
+    (0x1FA89, 0x1FA89),
+    (0x1FA8F, 0x1FA8F),
+    (0x1FABE, 0x1FABE),
+    (0x1FAC6, 0x1FAC6),
+    (0x1FADC, 0x1FADC),
+    (0x1FADF, 0x1FADF),
+    (0x1FAE9, 0x1FAE9),
+    (0x1FBCB, 0x1FBEF),
+    (0x2EBF0, 0x2EE5D),
+];
+
+/// `ResumeDraftSync.sync!`'s reading of a draft (`draft_data`), without its writes: the header
+/// `pick`ed, and the section rows it would `create!` (in `sync!`'s order, each list as given),
+/// cast as their columns cast them. A draft that is not a hash syncs nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DraftSync {
+    /// `complete_name`, `email`, `phone_number`, `city`, `country`, the two summaries.
+    pub(crate) header: [Option<String>; 7],
+    pub(crate) rows: Vec<NewRow>,
+}
+
+pub(crate) fn draft_sync(draft: &Json) -> DraftSync {
+    let Json::Object(data) = draft else {
+        return DraftSync::default();
+    };
+    // `pick`: the first `present?` value, as its string column casts it.
+    let pick = |keys: &[&str]| -> Option<String> {
+        keys.iter()
+            .filter_map(|key| data.get(*key))
+            .find(|value| !ruby_blank(value))
+            .and_then(string_cast)
+    };
+    let header = [
+        pick(&["complete_name"]),
+        pick(&["email"]),
+        pick(&["phone_number"]),
+        pick(&["city"]),
+        pick(&["country"]),
+        pick(&["professional_summary", "professional_summary_english"]),
+        pick(&["professional_summary_english", "professional_summary"]),
+    ];
+    // `sync!`'s order: work experiences, educations, skills, certifications, languages; each
+    // with `NESTED`'s index and the keys `meaningful_entry?` requires.
+    let sections: [(&str, usize, &[&str]); 5] = [
+        (
+            "work_experience",
+            0,
+            &["job_title", "company", "start_date"],
+        ),
+        ("education", 2, &["degree", "institution", "start_date"]),
+        ("skills", 1, &[]),
+        ("certifications", 3, &["name", "organization"]),
+        ("languages", 4, &["language", "proficiency"]),
+    ];
+    let mut rows = Vec::new();
+    for (key, section, required) in sections {
+        for item in draft_collection(data.get(key)) {
+            let Json::Object(item) = item else {
+                continue;
+            };
+            let read = |name: &str| item.get(name).unwrap_or(&Json::Null);
+            let text = |name: &'static str| (name, Cell::Text(string_cast(read(name))));
+            let is_current = || {
+                let value = boolean(read("is_current")).unwrap_or(Some(true));
+                ("is_current", Cell::Boolean(value))
+            };
+            // `Array(value).map(&:to_s).map(&:strip).reject(&:blank?)`.
+            let list = |name: &str| -> Vec<String> {
+                ruby_array(read(name))
+                    .iter()
+                    .map(|item| ruby_strip(&ruby_to_s(item)).to_string())
+                    .filter(|item| !writes::blank(Some(item)))
+                    .collect()
+            };
+            if key == "skills" {
+                let category = ruby_strip(&ruby_to_s(read("category"))).to_string();
+                let names = list("skill_names");
+                if writes::blank(Some(&category)) || names.is_empty() {
+                    continue;
+                }
+                let names = serde_json::to_string(&names).unwrap_or_else(|_| "[]".into());
+                rows.push(NewRow {
+                    section,
+                    cells: vec![
+                        ("category", Cell::Text(Some(category))),
+                        ("skill_names", Cell::Text(Some(names))),
+                    ],
+                });
+                continue;
+            }
+            // `meaningful_entry?`: every required key's `to_s.strip` present.
+            if !required
+                .iter()
+                .all(|name| !writes::blank(Some(ruby_strip(&ruby_to_s(read(name))))))
+            {
+                continue;
+            }
+            let cells = match section {
+                0 => vec![
+                    text("job_title"),
+                    text("company"),
+                    text("start_date"),
+                    text("end_date"),
+                    is_current(),
+                    (
+                        "responsibilities",
+                        Cell::Text(inspect(&list("responsibilities"))),
+                    ),
+                ],
+                2 => vec![
+                    text("degree"),
+                    text("institution"),
+                    text("start_date"),
+                    text("end_date"),
+                    text("gpa"),
+                    is_current(),
+                ],
+                3 => vec![text("name"), text("organization"), text("date")],
+                _ => vec![text("language"), text("proficiency")],
+            };
+            rows.push(NewRow { section, cells });
+        }
+    }
+    DraftSync { header, rows }
+}
+
+/// `parse_collection`: text through `JSON.parse` (a parse error is none), then `Array(...)`.
+pub(crate) fn draft_collection(value: Option<&Json>) -> Vec<Json> {
+    match value {
+        Some(Json::String(text)) => match serde_json::from_str::<Json>(text) {
+            Ok(parsed) => ruby_array(&parsed),
+            Err(_) => Vec::new(),
+        },
+        Some(other) => ruby_array(other),
+        None => Vec::new(),
+    }
+}
+
+/// `Kernel#Array`: nil is none, a list itself, a hash its pairs, anything else one item.
+fn ruby_array(value: &Json) -> Vec<Json> {
+    match value {
+        Json::Null => Vec::new(),
+        Json::Array(items) => items.clone(),
+        Json::Object(fields) => fields
+            .iter()
+            .map(|(k, v)| Json::Array(vec![Json::String(k.clone()), v.clone()]))
+            .collect(),
+        other => vec![other.clone()],
+    }
+}
+
+/// `ActiveModel::Type::String#cast` of a decoded JSON value: nil, `"t"`/`"f"`, else `to_s`.
+fn string_cast(value: &Json) -> Option<String> {
+    match value {
+        Json::Null => None,
+        Json::Bool(true) => Some("t".into()),
+        Json::Bool(false) => Some("f".into()),
+        other => Some(ruby_to_s(other)),
+    }
+}
+
+/// Ruby 3.3's `to_s` of a decoded JSON value (`inspect` for a list or a hash).
+pub(crate) fn ruby_to_s(value: &Json) -> String {
+    match value {
+        Json::String(text) => text.clone(),
+        Json::Null => String::new(),
+        other => ruby_inspect(other),
+    }
+}
+
+/// Ruby 3.3's `inspect` of a decoded JSON value.
+fn ruby_inspect(value: &Json) -> String {
+    match value {
+        Json::Null => "nil".into(),
+        Json::Bool(flag) => flag.to_string(),
+        Json::Number(n) => n.to_string(),
+        Json::String(text) => {
+            let mut out = String::new();
+            push_inspected(&mut out, text);
+            out
+        }
+        Json::Array(items) => {
+            let items: Vec<String> = items.iter().map(ruby_inspect).collect();
+            format!("[{}]", items.join(", "))
+        }
+        Json::Object(fields) => {
+            let pairs: Vec<String> = fields
+                .iter()
+                .map(|(k, v)| {
+                    let mut key = String::new();
+                    push_inspected(&mut key, k);
+                    format!("{key}=>{}", ruby_inspect(v))
+                })
+                .collect();
+            format!("{{{}}}", pairs.join(", "))
+        }
+    }
 }
 
 /// `@resume.as_json.merge(...)`: every column, `updated_at` as `iso8601(6)` for `finish_resume`
@@ -1235,12 +1616,222 @@ mod tests {
             Some(r#"["", " ", "~`!@$%^&*()_+-=[]{}|;:',.<>/?"]"#.into())
         );
         assert_eq!(list(&["caf\u{e9}"]), Some("[\"caf\u{e9}\"]".into()));
-        assert_eq!(list(&["a\nb"]), None);
         assert_eq!(
             list(&["caf\u{e9}", "أ"]),
             Some("[\"caf\u{e9}\", \"أ\"]".into())
         );
-        assert_eq!(list(&["a\u{200f}b"]), None);
+    }
+
+    /// Each character as Ruby 3.3 (`LANG=C.UTF-8 ruby -e 'puts [c].to_s'`) prints it.
+    #[test]
+    fn inspects_every_character_as_ruby() {
+        let cases: [(&str, &str); 26] = [
+            ("a\nb", r#""a\nb""#),
+            ("\t\r", r#""\t\r""#),
+            ("\u{0c}\u{0b}\u{08}\u{07}", r#""\f\v\b\a""#),
+            ("\u{1b}", r#""\e""#),
+            ("\0", r#""\u0000""#),
+            ("\u{01}", r#""\u0001""#),
+            ("\u{7f}", r#""\u007F""#),
+            ("\u{85}", r#""\u0085""#),
+            ("\u{2028}", r#""\u2028""#),
+            ("\u{2029}", r#""\u2029""#),
+            ("\u{378}", r#""\u0378""#),
+            ("\u{d7ff}", r#""\uD7FF""#),
+            ("\u{10ffff}", r#""\u{10FFFF}""#),
+            ("\u{897}", r#""\u0897""#),
+            // Format characters, spaces, private use and emoji print as they are.
+            ("\u{200f}", "\"\u{200f}\""),
+            ("\u{ad}", "\"\u{ad}\""),
+            ("\u{feff}", "\"\u{feff}\""),
+            ("a\u{200d}b", "\"a\u{200d}b\""),
+            ("\u{a0}\u{3000}", "\"\u{a0}\u{3000}\""),
+            ("\u{e000}", "\"\u{e000}\""),
+            ("\u{1f600}", "\"\u{1f600}\""),
+            ("\u{e0001}", "\"\u{e0001}\""),
+            ("a\u{301}", "\"a\u{301}\""),
+            ("#{x} #$ #@ #", r#""\#{x} \#$ \#@ #""#),
+            ("\"\\", r#""\"\\""#),
+            (
+                "\u{1f468}\u{200d}\u{1f469}",
+                "\"\u{1f468}\u{200d}\u{1f469}\"",
+            ),
+        ];
+        for (given, printed) in cases {
+            assert_eq!(
+                inspect(&[given.to_string()]),
+                Some(format!("[{printed}]")),
+                "{given:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_a_draft_as_resume_draft_sync() {
+        let draft = json!({
+            "complete_name": "Sara",
+            "city": "  ",
+            "phone_number": 5,
+            "professional_summary_english": "English",
+            "work_experience": "[{\"job_title\": \"Dev\", \"company\": \"Co\", \"start_date\": \"2020-01\", \"is_current\": \"1\", \"responsibilities\": [\" Led \", \"\", \"a\\nb\"]}, {\"job_title\": \"\", \"company\": \"X\", \"start_date\": \"2021\"}]",
+            "education": [
+                { "degree": "BSc", "institution": "Uni", "start_date": "2010" },
+                { "qualification": "Diploma", "school": "Old School" },
+                "not a hash"
+            ],
+            "skills": "[{\"category\": \" Tools \", \"skill_names\": [\" Go\", \" \"]}, {\"category\": \"Empty\", \"skill_names\": [\" \"]}]",
+            "certifications": "{bad",
+            "languages": { "language": "Arabic" }
+        });
+        let synced = draft_sync(&draft);
+        assert_eq!(
+            synced.header,
+            [
+                Some("Sara".into()),
+                None,
+                Some("5".into()),
+                None,
+                None,
+                Some("English".into()),
+                Some("English".into())
+            ]
+        );
+        let tables: Vec<&str> = synced
+            .rows
+            .iter()
+            .map(|r| NESTED[r.section].table)
+            .collect();
+        assert_eq!(tables, ["work_experiences", "educations", "skills"]);
+        let work = &synced.rows[0];
+        assert_eq!(work.text("job_title"), Some("Dev"));
+        assert_eq!(work.boolean("is_current"), Some(Some(true)));
+        assert_eq!(work.text("responsibilities"), Some(r#"["Led", "a\nb"]"#));
+        assert_eq!(synced.rows[1].text("degree"), Some("BSc"));
+        assert_eq!(synced.rows[2].text("category"), Some("Tools"));
+        assert_eq!(synced.rows[2].text("skill_names"), Some(r#"["Go"]"#));
+        assert_eq!(draft_sync(&json!([1])), DraftSync::default());
+        assert_eq!(ruby_to_s(&Json::Null), "");
+        assert_eq!(
+            ruby_to_s(&json!([null, "a\"", {"k": 1}, true])),
+            r#"[nil, "a\"", {"k"=>1}, true]"#
+        );
+    }
+
+    #[test]
+    fn caps_responsibilities_in_the_final_save() {
+        let long = "x".repeat(RESPONSIBILITY_MAX + 1);
+        let read = params(json!({"work_experiences_attributes": [
+            {"job_title": "Dev", "company": "Co", "start_date": "2020-01",
+             "responsibilities": [long]}
+        ]}))
+        .expect("read");
+        assert_eq!(
+            read.caps,
+            [(
+                "work_experiences.responsibilities",
+                "is too long (maximum is 1000 characters)".to_string()
+            )]
+        );
+        let many = vec!["x"; RESPONSIBILITIES_MAX + 1];
+        let read = params(json!({"work_experiences_attributes": [
+            {"job_title": "Dev", "company": "Co", "start_date": "2020-01",
+             "responsibilities": many}
+        ]}))
+        .expect("read");
+        assert_eq!(read.caps[0].1, "is too long (maximum is 30 items)");
+        let Outcome::Invalid(body) = refused(None, &read.caps, true) else {
+            panic!("a 422");
+        };
+        assert_eq!(
+            body,
+            json!({"errors": {"work_experiences.responsibilities": [
+                "is too long (maximum is 30 items)"
+            ]}})
+        );
+        assert!(matches!(refused(None, &[], true), Outcome::Rails));
+        let fine = params(json!({"work_experiences_attributes": [
+            {"job_title": "Dev", "company": "Co", "start_date": "2020-01",
+             "responsibilities": vec!["x"; RESPONSIBILITIES_MAX]}
+        ]}))
+        .expect("read");
+        assert!(fine.caps.is_empty());
+    }
+
+    /// Against the seeded database, when `RAILS_SESSION_TEST_DATABASE_URL` names one: the final
+    /// save based on an older `updated_at` answers 409 and writes nothing; a current one saves.
+    #[tokio::test]
+    async fn the_final_save_refuses_a_stale_tab() {
+        let Ok(url) = std::env::var("RAILS_SESSION_TEST_DATABASE_URL") else {
+            eprintln!("RAILS_SESSION_TEST_DATABASE_URL not set: skipped");
+            return;
+        };
+        let pool = PgPool::connect(&url).await.expect("the test database");
+        let mut tx = pool.begin().await.expect("a transaction");
+        let user: i64 = sqlx::query_scalar(
+            "INSERT INTO users (email, created_at, updated_at) \
+             VALUES ('stale-tab-' || gen_random_uuid() || '@example.com', now(), now()) RETURNING id",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .expect("a user");
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO resumes (user_id, complete_name, email, is_draft, draft_data, \
+             created_at, updated_at) VALUES ($1, 'Sara', 's@example.com', TRUE, \
+             '{\"saved_at\": \"2026-12-29T10:00:00Z\"}', now(), '2026-12-29 10:00:05.123456') \
+             RETURNING id",
+        )
+        .bind(user)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("a résumé");
+        let given =
+            params(json!({"complete_name": "Other", "email": "s@example.com"})).expect("read");
+        let now = Stamp::now();
+        let old = Stamp::parse_iso8601("2026-12-29T10:00:00.000000Z");
+        let outcome = save(
+            &mut tx,
+            user,
+            Action::Update(id),
+            true,
+            false,
+            true,
+            old,
+            &given,
+            now,
+        )
+        .await
+        .expect("saved");
+        let Outcome::Stale {
+            updated_at,
+            saved_at,
+        } = outcome
+        else {
+            panic!("a 409");
+        };
+        assert_eq!(updated_at.iso8601(6), "2026-12-29T10:00:05.123456Z");
+        assert_eq!(saved_at, json!("2026-12-29T10:00:00Z"));
+        let name: String = sqlx::query_scalar("SELECT complete_name FROM resumes WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .expect("the row");
+        assert_eq!(name, "Sara");
+        let current = Stamp::parse_iso8601("2026-12-29T10:00:05.123456Z");
+        let outcome = save(
+            &mut tx,
+            user,
+            Action::Update(id),
+            true,
+            false,
+            true,
+            current,
+            &given,
+            now,
+        )
+        .await
+        .expect("saved");
+        assert!(matches!(outcome, Outcome::Saved(_)));
+        tx.rollback().await.expect("rolled back");
     }
 
     #[test]
@@ -1292,7 +1883,8 @@ mod tests {
             params(json!({"city": ["x"]})),
             Some(Params {
                 fields: vec![],
-                rows: vec![]
+                rows: vec![],
+                caps: vec![]
             })
         );
         assert_eq!(params(json!({"languages_attributes": {"a": {}}})), None);

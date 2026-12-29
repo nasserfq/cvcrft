@@ -213,23 +213,27 @@ pub(super) fn pdf_safe(text: &str) -> bool {
         .all(|c| c <= '\u{7f}' || ('\u{a0}'..='\u{ff}').contains(&c) || EXTRA.contains(c))
 }
 
-/// `name.to_s.parameterize.presence&.then { "#{slug}_resume.pdf" } || "resume.pdf"`; `None`
-/// when `I18n.transliterate` would spell a character in Latin letters (Rails decides then).
-pub(crate) fn pdf_filename(name: Option<&str>) -> Option<String> {
-    let name = name.unwrap_or("");
-    let latin = |c: char| {
-        ('\u{c0}'..='\u{17f}').contains(&c)
-            || ('\u{300}'..='\u{36f}').contains(&c)
-            || c == '\u{1e9e}'
-    };
-    if name.chars().any(latin) {
-        return None;
+/// `name.to_s.parameterize.presence&.then { "#{slug}_resume.pdf" } || "resume.pdf"`:
+/// `parameterize` runs `I18n.transliterate` on the NFC text first, so Latin letters lose their
+/// accents (`José` is `jose`), and every other character outside ASCII is `?`.
+pub(crate) fn pdf_filename(name: Option<&str>) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let mut ascii = String::new();
+    for c in name.unwrap_or("").nfc() {
+        if c.is_ascii() {
+            ascii.push(c);
+        } else if c == '\u{1e9e}' {
+            ascii.push_str("SS");
+        } else {
+            // `?` when it has no Latin spelling, which the separator rule below drops.
+            let spelled = crate::worker::apply::text::parameterize(&c.to_string());
+            ascii.push_str(if spelled.is_empty() { "?" } else { &spelled });
+        }
     }
-    // Every other character outside ASCII is transliterated to `?`: `/[^a-z0-9\-_]+/i` makes
-    // each run of anything but letters, digits, `-` and `_` one `-`, `/-{2,}/` squeezes, `/^-|-$/`
-    // goes.
+    // `/[^a-z0-9\-_]+/i` makes each run of anything but letters, digits, `-` and `_` one `-`,
+    // `/-{2,}/` squeezes, `/^-|-$/` goes.
     let mut slug = String::new();
-    for c in name.chars() {
+    for c in ascii.chars() {
         let kept = c.is_ascii_alphanumeric() || c == '_' || c == '-';
         let c = if kept { c.to_ascii_lowercase() } else { '-' };
         if c == '-' && slug.ends_with('-') {
@@ -239,11 +243,11 @@ pub(crate) fn pdf_filename(name: Option<&str>) -> Option<String> {
     }
     let slug = slug.strip_prefix('-').unwrap_or(&slug);
     let slug = slug.strip_suffix('-').unwrap_or(slug);
-    Some(if slug.is_empty() {
+    if slug.is_empty() {
         "resume.pdf".into()
     } else {
         format!("{slug}_resume.pdf")
-    })
+    }
 }
 
 /// `Base64.encode64`: lines of 60 characters, each ending in a newline.
@@ -806,9 +810,7 @@ impl Generator<'_> {
                 "a temperature or max_tokens Ruby cannot convert".into(),
             ));
         };
-        let Some(filename) = pdf_filename(saved.resume.complete_name.as_deref()) else {
-            return Err(Stop::Rails("a name parameterize transliterates".into()));
-        };
+        let filename = pdf_filename(saved.resume.complete_name.as_deref());
         let template = match args.options.get("ats_template") {
             Some(value) if truthy(Some(value)) => value.clone(),
             _ => found
@@ -1452,14 +1454,22 @@ mod tests {
     #[test]
     fn spells_filenames_as_parameterize() {
         assert_eq!(
-            pdf_filename(Some("Sara Al-Ahmad_x  !")).unwrap(),
+            pdf_filename(Some("Sara Al-Ahmad_x  !")),
             "sara-al-ahmad_x_resume.pdf"
         );
-        assert_eq!(pdf_filename(Some("سارة")).unwrap(), "resume.pdf");
-        assert_eq!(pdf_filename(None).unwrap(), "resume.pdf");
-        assert_eq!(pdf_filename(Some("-a--b-")).unwrap(), "a-b_resume.pdf");
-        assert_eq!(pdf_filename(Some("Sara سارة")).unwrap(), "sara_resume.pdf");
-        assert!(pdf_filename(Some("José")).is_none());
+        assert_eq!(pdf_filename(Some("سارة")), "resume.pdf");
+        assert_eq!(pdf_filename(None), "resume.pdf");
+        assert_eq!(pdf_filename(Some("-a--b-")), "a-b_resume.pdf");
+        assert_eq!(pdf_filename(Some("Sara سارة")), "sara_resume.pdf");
+        // `I18n.transliterate`: Latin letters lose their accents, `ß`/`ẞ` spell out.
+        assert_eq!(pdf_filename(Some("José")), "jose_resume.pdf");
+        assert_eq!(pdf_filename(Some("José Ñúñez")), "jose-nunez_resume.pdf");
+        assert_eq!(
+            pdf_filename(Some("Jose\u{301} Straße")),
+            "jose-strasse_resume.pdf"
+        );
+        assert_eq!(pdf_filename(Some("GROẞ Łukasz")), "gross-lukasz_resume.pdf");
+        assert_eq!(pdf_filename(Some("\u{301}")), "resume.pdf");
     }
 
     #[test]

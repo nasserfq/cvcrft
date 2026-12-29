@@ -10,19 +10,15 @@
 //! `attachment`, or `inline` for `preview=true`, and the filename
 //! `"#{complete_name || title || 'resume'}_CV.pdf"`.
 //!
-//! Rails answers, before anything is counted: a preview of a résumé with draft data (Rails saves
-//! the draft into the résumé first, `ResumeDraftSync`; with no Rails, Rust does for a draft whose
-//! sections make no row: the header picked, the sections emptied, written once drawn), a HEAD of a résumé of one's own, a filename that is not ASCII
-//! while Rails is behind the front door (with no Rails, Rust answers it,
-//! the filename transliterated as Rails does), and anything `cv_pdf` does not draw as Prawn would
-//! (text `PdfText.sanitize` changes, dates only `Date.parse` reads, ...). Past the limit already
-//! (read before drawing, as Rails counts first), Rust counts and refuses whatever the résumé holds.
-//! With no Rails, `cv_pdf` draws what `PdfText.sanitize` makes of the text (`cv_pdf::text`).
-//!
-//! The non-ASCII filename stays with Rails because the replay's `pdf-resume-special-filename`
-//! (rust/inputs/resume_pdf.jsonl) compares the PDF byte for byte, and Rust's bytes are never
-//! Prawn's (see below): the same pages and text, but another object layout, font subset and
-//! compression.
+//! A preview of a résumé with draft data (`preview=true`) draws the draft as Rails'
+//! `ResumeDraftSync.sync!` would have saved it (`resume_update::draft_sync`: the header picked,
+//! the section rows it would create), built in memory and written nowhere. Rails saved it first;
+//! Rust does not, so a preview never moves `updated_at` (the next autosave's `base_updated_at`
+//! stays current: no false 409) and the final submit is what persists. Past the limit already
+//! (read before drawing, as Rails counts first), Rust counts and refuses whatever the résumé
+//! holds. `cv_pdf` draws what `PdfText.sanitize` makes of the text (`cv_pdf::text`), and the
+//! filename is transliterated as Rails does. A HEAD is drawn and counted as Rails does; hyper
+//! sends no body.
 //!
 //! What differs from Rails by design: the PDF's bytes (and so `ETag` and `Content-Length`); its
 //! pages, text, positions, font and colours are Prawn's (`cv_pdf`, `draws_what_matched_prawn`).
@@ -37,9 +33,8 @@ use axum::response::Response;
 use serde_json::Value as Json;
 use sqlx::PgPool;
 
-use super::html::views::ruby_strip;
 use super::html::{self, Site, Visit};
-use super::writes::blank;
+use super::resume_update;
 use crate::cv_pdf::{self, Fonts, load};
 use crate::effects::pg::Databases;
 use crate::effects::solid_cache::{self, namespaced};
@@ -62,8 +57,6 @@ pub struct ResumePdf {
     site: Arc<Site>,
     db: PgUsers,
     cache: PgPool,
-    /// The primary database, for `ResumeDraftSync`'s writes (no Rails).
-    primary: PgPool,
     fonts: Arc<Fonts>,
     not_found: html::NotFoundPages,
 }
@@ -93,7 +86,6 @@ impl ResumePdf {
             site,
             db,
             cache: databases.cache().clone(),
-            primary: databases.primary().clone(),
             not_found,
         })
     }
@@ -131,11 +123,6 @@ impl ResumePdf {
                 return None;
             }
         };
-        // A HEAD of one's own résumé: Rails draws and counts it, and its `Content-Length` is
-        // Prawn's.
-        if visit.head() {
-            return None;
-        }
         // `set_resume`: the English summary, when present, is the one drawn.
         if let Some(english) =
             cv_pdf::text::presence(saved.resume.professional_summary_english.as_deref())
@@ -145,9 +132,8 @@ impl ResumePdf {
             saved.data.professional_summary = Some(english);
         }
         let preview = visit.param("preview") == Some(Some("true"));
-        // A preview of a draft: `ResumeDraftSync.sync!` and `reload` (for a draft whose sections
-        // make no row), drawn from what they leave and written once it is drawn.
-        let mut synced = None;
+        // A preview of a draft: drawn as `ResumeDraftSync.sync!` and `reload` would leave it,
+        // written nowhere.
         if preview && saved.has_draft_data {
             let draft: Option<String> = sqlx::query_scalar(
                 "SELECT \"draft_data\"::text FROM \"resumes\" WHERE \"id\" = $1",
@@ -157,22 +143,12 @@ impl ResumePdf {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: reading résumé {id}: {why}"))
             .ok()?;
-            let draft = serde_json::from_str::<Json>(draft.as_deref()?).ok()?;
-            let header = sync_header(&draft)?;
-            let [name, email, phone, city, country, summary, english] = header.clone();
-            saved.resume.complete_name = name;
-            saved.resume.email = email;
-            saved.resume.phone_number = phone;
-            saved.resume.city = city;
-            saved.resume.country = country;
-            saved.resume.professional_summary = summary.clone();
-            saved.resume.professional_summary_english = english;
-            saved.resume.work_experiences = Vec::new();
-            saved.data = cv_pdf::templates::Data {
-                professional_summary: summary,
-                ..Default::default()
-            };
-            synced = Some(header);
+            let draft = draft
+                .and_then(|text| serde_json::from_str::<Json>(&text).ok())
+                .unwrap_or(Json::Null);
+            let (resume, data) = draft_preview(&draft);
+            saved.resume = resume;
+            saved.data = data;
         }
         let key = match visit.param("template") {
             Some(Some(key)) if !cv_pdf::text::blank(key) => key.to_string(),
@@ -225,12 +201,6 @@ impl ResumePdf {
             .ok()??;
         match pdf {
             Some(pdf) if count <= LIMIT => {
-                if let Some(header) = &synced
-                    && let Err(why) = self.sync(id, header).await
-                {
-                    eprintln!("front door: {SWITCH}: syncing résumé {id}'s draft: {why}");
-                    return None;
-                }
                 visit.send_data(&self.site, pdf, "application/pdf", &disposition)
             }
             _ => {
@@ -238,41 +208,6 @@ impl ResumePdf {
                 visit.render_plain_status(&self.site, text, StatusCode::TOO_MANY_REQUESTS)
             }
         }
-    }
-
-    /// `sync!`'s writes, in one transaction: `save!(validate: false)` of the picked header (the
-    /// changed columns, `updated_at` when one changed), then each section's `destroy_all` (no
-    /// callbacks or dependents).
-    async fn sync(&self, id: i64, header: &[Option<String>; 7]) -> Result<(), sqlx::Error> {
-        let mut tx = self.primary.begin().await?;
-        sqlx::query(
-            "UPDATE \"resumes\" SET \"complete_name\" = $2, \"email\" = $3, \
-             \"phone_number\" = $4, \"city\" = $5, \"country\" = $6, \
-             \"professional_summary\" = $7, \"professional_summary_english\" = $8, \
-             \"updated_at\" = CASE WHEN (\"complete_name\", \"email\", \"phone_number\", \
-             \"city\", \"country\", \"professional_summary\", \"professional_summary_english\") \
-             IS DISTINCT FROM ($2, $3, $4, $5, $6, $7, $8) THEN $9::timestamp \
-             ELSE \"updated_at\" END WHERE \"resumes\".\"id\" = $1",
-        )
-        .bind(id)
-        .bind(&header[0])
-        .bind(&header[1])
-        .bind(&header[2])
-        .bind(&header[3])
-        .bind(&header[4])
-        .bind(&header[5])
-        .bind(&header[6])
-        .bind(crate::effects::pg::timestamp(SystemTime::now()))
-        .execute(&mut *tx)
-        .await?;
-        for table in SECTIONS {
-            let sql = format!("DELETE FROM \"{table}\" WHERE \"{table}\".\"resume_id\" = $1");
-            sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await
     }
 
     /// The count `rate_limit` would raise, read without writing: `Ok(Some(0))` for no entry or an
@@ -321,121 +256,66 @@ impl ResumePdf {
     }
 }
 
-/// The tables `sync!` empties, in its order.
-const SECTIONS: [&str; 5] = [
-    "work_experiences",
-    "educations",
-    "skills",
-    "certifications",
-    "languages",
-];
-
-/// `ResumeDraftSync`'s header for a draft (`draft_data`) whose sections create no row:
-/// `complete_name`, `email`, `phone_number`, `city`, `country`, then the two summaries, each
-/// `pick`ed (the first `present?` value). `None` (Rails) for a value Rust does not read as Ruby
-/// would, or an entry `sync!` would create a row for (with its models' validations).
-fn sync_header(draft: &Json) -> Option<[Option<String>; 7]> {
-    let Json::Object(data) = draft else {
-        return None;
+/// The résumé and `data` a preview draws: `sync!`'s header and rows (`draft_sync`) as
+/// `reload` and `ResumePdfService` read them. The summary drawn is the one `sync!` picked.
+fn draft_preview(draft: &Json) -> (cv_pdf::templates::Resume, cv_pdf::templates::Data) {
+    use cv_pdf::templates::{Certification, Data, Education, Experience, Language, Resume, Skill};
+    let synced = resume_update::draft_sync(draft);
+    let [name, email, phone, city, country, summary, english] = synced.header;
+    let mut resume = Resume {
+        complete_name: name,
+        email,
+        phone_number: phone,
+        city,
+        country,
+        professional_summary: summary.clone(),
+        professional_summary_english: english,
+        work_experiences: Vec::new(),
     };
-    let pick = |keys: &[&str]| -> Option<Option<String>> {
-        for key in keys {
-            match data.get(*key) {
-                None | Some(Json::Null | Json::Bool(false)) => {}
-                Some(Json::String(text)) if text.contains('\0') => return None,
-                Some(Json::String(text)) if !blank(Some(text)) => return Some(Some(text.clone())),
-                Some(Json::String(_)) => {}
-                Some(_) => return None,
-            }
-        }
-        Some(None)
+    let mut data = Data {
+        professional_summary: summary,
+        ..Default::default()
     };
-    let header = [
-        pick(&["complete_name"])?,
-        pick(&["email"])?,
-        pick(&["phone_number"])?,
-        pick(&["city"])?,
-        pick(&["country"])?,
-        pick(&["professional_summary", "professional_summary_english"])?,
-        pick(&["professional_summary_english", "professional_summary"])?,
-    ];
-    let sections: [(&str, &[&str]); 5] = [
-        ("work_experience", &["job_title", "company", "start_date"]),
-        ("education", &["degree", "institution", "start_date"]),
-        ("skills", &[]),
-        ("certifications", &["name", "organization"]),
-        ("languages", &["language", "proficiency"]),
-    ];
-    for (key, required) in sections {
-        for item in collection(data.get(key))? {
-            let Json::Object(item) = item else {
-                // `read_value` on what is not a hash raises in `sync_skills`.
-                if key == "skills" {
-                    return None;
-                }
-                continue;
-            };
-            let present = |value: Option<&Json>| -> Option<bool> {
-                match value {
-                    None | Some(Json::Null) => Some(false),
-                    Some(Json::String(text)) => Some(!blank(Some(ruby_strip(text)))),
-                    // `to_s` of anything else is present: a row Rust does not make.
-                    Some(_) => None,
-                }
-            };
-            if key == "skills" {
-                // `sync_skills`: a blank category makes no row; else the names decide.
-                if !present(item.get("category"))? {
-                    continue;
-                }
-                let names = match item.get("skill_names") {
-                    None | Some(Json::Null) => Vec::new(),
-                    Some(Json::Array(items)) => items.iter().collect(),
-                    Some(other) => vec![other],
-                };
-                for name in names {
-                    if present(Some(name))? {
-                        return None;
-                    }
-                }
-                continue;
+    for row in &synced.rows {
+        let text = |name: &str| row.text(name).map(str::to_string);
+        match row.section {
+            0 => resume.work_experiences.push(Experience {
+                job_title: text("job_title"),
+                company: text("company"),
+                start_date: text("start_date"),
+                end_date: text("end_date"),
+                is_current: row.boolean("is_current").flatten(),
+                responsibilities: text("responsibilities"),
+            }),
+            // A skill's details: `Array(skill_names).join(", ")`, every name present.
+            1 => {
+                let names: Vec<String> = row
+                    .text("skill_names")
+                    .and_then(|names| serde_json::from_str(names).ok())
+                    .unwrap_or_default();
+                data.skills.push(Skill {
+                    category: text("category"),
+                    details: Some(names.join(", ")),
+                });
             }
-            // `meaningful_entry?`: every required key present makes a row.
-            let mut all = true;
-            for name in required {
-                all &= present(item.get(*name))?;
-            }
-            if all {
-                return None;
-            }
+            2 => data.educations.push(Education {
+                degree: text("degree"),
+                institution: text("institution"),
+                start_date: text("start_date"),
+                end_date: text("end_date"),
+            }),
+            3 => data.certifications.push(Certification {
+                name: text("name"),
+                organization: text("organization"),
+                date: text("date"),
+            }),
+            _ => data.languages.push(Language {
+                language: text("language"),
+                proficiency: text("proficiency"),
+            }),
         }
     }
-    Some(header)
-}
-
-/// `parse_collection`: text through `JSON.parse` (a parse error is none), then `Array(...)`.
-/// `None` for what Rust does not read as Ruby would (text serde refuses that is not blank).
-fn collection(value: Option<&Json>) -> Option<Vec<Json>> {
-    let parsed = match value {
-        Some(Json::String(text)) => {
-            if text.trim_matches([' ', '\t', '\n', '\r']).is_empty() {
-                return Some(Vec::new());
-            }
-            serde_json::from_str::<Json>(text).ok()?
-        }
-        Some(other) => other.clone(),
-        None => Json::Null,
-    };
-    Some(match parsed {
-        Json::Null => Vec::new(),
-        Json::Array(items) => items,
-        // `Hash#to_a`: pairs, none of them a hash.
-        Json::Object(fields) => fields
-            .into_iter()
-            .map(|(k, v)| Json::Array(vec![Json::String(k), v]))
-            .collect(),
-        other => vec![other],
-    })
+    (resume, data)
 }
 
 pub async fn serve(
@@ -715,42 +595,34 @@ const APPROXIMATIONS: [(char, &str); 191] = [
 mod tests {
     use super::*;
 
+    /// A preview of a draft with work, education and skills draws them (Rails' `sync!` would
+    /// have created the rows) from memory: there is no write left to make.
     #[test]
-    fn syncs_a_draft_whose_sections_make_no_row() {
+    fn previews_a_draft_with_rows_in_memory() {
         let draft = serde_json::json!({
-            "city": "  ",
-            "professional_summary_english": "English",
-            "education": [
-                { "qualification": "Diploma", "school": "Old School" },
-                { "degree": "", "university": "Uni", "start_date": "2004" },
-                "not a hash"
-            ],
-            "skills": "[{\"category\": \"Tools\", \"skill_names\": [\" \"]}]",
-            "languages": { "language": "Arabic" }
+            "complete_name": "Sara",
+            "email": "sara@example.com",
+            "professional_summary": "Builds things.",
+            "work_experience": "[{\"job_title\": \"Dev\", \"company\": \"Co\", \"start_date\": \"2020-01\", \"responsibilities\": [\"Led a team\", \"Shipped\"]}]",
+            "education": "[{\"degree\": \"BSc\", \"institution\": \"Uni\", \"start_date\": \"2010\"}]",
+            "skills": "[{\"category\": \"Tools\", \"skill_names\": [\"Go\", \"Rust\"]}]",
+            "certifications": "[]",
+            "languages": "[{\"language\": \"Arabic\", \"proficiency\": \"Native\"}]"
         });
+        let (resume, data) = draft_preview(&draft);
+        assert_eq!(resume.complete_name.as_deref(), Some("Sara"));
+        assert_eq!(resume.work_experiences.len(), 1);
         assert_eq!(
-            sync_header(&draft),
-            Some([
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some("English".into()),
-                Some("English".into())
-            ])
+            resume.work_experiences[0].responsibilities.as_deref(),
+            Some(r#"["Led a team", "Shipped"]"#)
         );
-        let rows = serde_json::json!({
-            "certifications": [{ "name": "AWS", "organization": "Amazon" }]
-        });
-        assert_eq!(sync_header(&rows), None);
-        assert_eq!(sync_header(&serde_json::json!({ "skills": ["x"] })), None);
-        assert_eq!(sync_header(&serde_json::json!({ "city": 3 })), None);
-        assert_eq!(collection(Some(&Json::String("{bad".into()))), None);
-        assert_eq!(
-            collection(Some(&Json::String(" ".into()))),
-            Some(Vec::new())
-        );
+        assert_eq!(data.educations[0].degree.as_deref(), Some("BSc"));
+        assert_eq!(data.skills[0].details.as_deref(), Some("Go, Rust"));
+        assert_eq!(data.languages.len(), 1);
+        assert_eq!(data.professional_summary.as_deref(), Some("Builds things."));
+        let fonts = Fonts::load(Path::new(crate::original::ROOT)).expect("the fonts");
+        let pdf = cv_pdf::render(&fonts, TEMPLATE_FALLBACK, &resume, &data).expect("drawn");
+        assert!(pdf.starts_with(b"%PDF"));
     }
 
     #[test]

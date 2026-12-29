@@ -23,6 +23,12 @@
 //! a column the index does not list, a JSON index (PublicExceptions' 500: no JSON template), and a
 //! user's page at an id `find` casts (`12abc`) or with its tables' `<field>[page]`.
 //!
+//! With no Rails at all, every `/admin` path checks Basic auth first (401 for any credentials Rust
+//! does not grant, also on a path no route takes), then an unknown route, `POST /admin`, a write
+//! to a read-only page or a format is Rails' 404 page; any query is read as Rack, Administrate
+//! and kaminari read it (`_page=-1` is the first page, an unknown key ignored), and a page Rust
+//! cannot render is the 500 page.
+//!
 //! Rows are read with the queries Administrate runs, minus its N+1: the users list counts résumés
 //! and CV generations for the whole page in one grouped query each (Rails runs two counts per
 //! user), and the résumés list reads its users in one query.
@@ -272,14 +278,16 @@ impl Admin {
     }
 
     /// `request_http_basic_authentication`: 401, `WWW-Authenticate`, the fixed body, no session.
-    fn denied(&self, req: &Request, started: Instant) -> Option<Response> {
+    fn denied(&self, req: &Request, started: Instant) -> Response {
         let mut response = Response::new(if req.method() == Method::HEAD {
             Body::empty()
         } else {
             Body::from("HTTP Basic: Access denied.\n")
         });
         *response.status_mut() = StatusCode::UNAUTHORIZED;
-        let request_id = headers::request_id(req.headers())?;
+        let request_id = headers::request_id(req.headers())
+            .or_else(|| HeaderValue::from_str(&uuid::Uuid::new_v4().to_string()).ok())
+            .unwrap_or(HeaderValue::from_static("-"));
         let out = response.headers_mut();
         out.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
         out.insert(
@@ -293,7 +301,7 @@ impl Admin {
         self.rails.controller_headers(StatusCode::UNAUTHORIZED, out);
         out.insert("x-request-id", request_id);
         out.insert("x-runtime", headers::runtime(started));
-        Some(response)
+        response
     }
 
     fn layout(
@@ -463,9 +471,50 @@ fn switch_for(route: Route, read: bool) -> &'static str {
     }
 }
 
+/// Where an admin request goes before any unit reads it.
+#[derive(Debug, PartialEq, Eq)]
+enum Door {
+    /// Rails' 401: no credentials Rust grants.
+    Denied,
+    /// Rails' routing 404.
+    NotFound,
+    Open(Route),
+}
+
+/// `http_basic_authenticate_with` runs before anything else under `/admin`, also for a path no
+/// route takes (Administrate's routes sit inside the authenticated namespace). Credentials Rust is
+/// not sure Rails would read are refused too: with no Rails, 401 is the safe answer. Then an
+/// unknown route (an unknown resource, a format such as `.json`, an id `find` would not take),
+/// `POST /admin` (the root takes GET only) or a write to a page that only reads is the 404.
+/// `/sidekiq` checks its own credentials.
+fn door(credentials: &Credentials, headers: &HeaderMap, path: &str, method: &Method) -> Door {
+    let sidekiq = path == "/sidekiq" || path.starts_with("/sidekiq/");
+    if !sidekiq && authorize(credentials, headers) != Auth::Granted {
+        return Door::Denied;
+    }
+    let Some(route) = route(path) else {
+        return Door::NotFound;
+    };
+    let read = *method == Method::GET || *method == Method::HEAD;
+    match route {
+        Route::Sidekiq | Route::RegeneratePdfs | Route::EmailLoadTest(_) => Door::Open(route),
+        _ if read => Door::Open(route),
+        Route::Index(_) if path == "/admin" => Door::NotFound,
+        Route::Index(_) | Route::Show(..) => Door::Open(route),
+        _ => Door::NotFound,
+    }
+}
+
 pub async fn serve(admin: Arc<Admin>, State(original): State<Original>, req: Request) -> Response {
-    let Some(route) = route(req.uri().path()) else {
-        return original::fallback("admin", "declined", State(original), req).await;
+    let route = match door(
+        &admin.credentials,
+        req.headers(),
+        req.uri().path(),
+        req.method(),
+    ) {
+        Door::Denied => return admin.denied(&req, Instant::now()),
+        Door::NotFound => return not_found_page(req).await,
+        Door::Open(route) => route,
     };
     let read = req.method() == Method::GET || req.method() == Method::HEAD;
     if !admin.is_on(switch_for(route, read)) {
@@ -484,10 +533,6 @@ pub async fn serve(admin: Arc<Admin>, State(original): State<Original>, req: Req
                 Route::Show(_, id) => Some(id),
                 _ => None,
             };
-            // `POST /admin` is no route (the root takes GET only).
-            if req.uri().path() == "/admin" {
-                return original::fallback("admin", "declined", State(original), req).await;
-            }
             return write::serve(admin, resource, id, State(original), req).await;
         }
         _ => {}
@@ -496,13 +541,40 @@ pub async fn serve(admin: Arc<Admin>, State(original): State<Original>, req: Req
     match admin.read(&req, route) {
         Some(Read::Denied(response)) => return response,
         Some(Read::Page(page)) => {
-            if let Some(response) = admin.answer(*page).await {
-                return response;
-            }
+            let (head, request_id, started) = (
+                page.visit.head(),
+                page.visit.request_id(),
+                page.visit.started(),
+            );
+            return match admin.answer(*page).await {
+                Some(response) => response,
+                // A query or row Rust could not render: Rails' 500 page, never a decline.
+                None => server_error(head, request_id, started),
+            };
         }
         None => {}
     }
     original::fallback("admin", "declined", State(original), req).await
+}
+
+/// Rails' routing 404 (public/404.html in the visit's language, or the JSON 404).
+async fn not_found_page(req: Request) -> Response {
+    super::not_found::serve(super::not_found::pages(), req).await
+}
+
+/// An exception the page does not rescue: public/500.html.
+fn server_error(head: bool, request_id: HeaderValue, started: Instant) -> Response {
+    static PAGE: std::sync::OnceLock<Option<axum::body::Bytes>> = std::sync::OnceLock::new();
+    let page = public_file(&PAGE, "public/500.html")
+        .cloned()
+        .unwrap_or_default();
+    html::public_exception(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        &page,
+        head,
+        Some(request_id),
+        started,
+    )
 }
 
 /// A request Rust answers: Rails' 401, or a page to render.
@@ -528,17 +600,14 @@ impl Admin {
     fn check_auth(&self, req: &Request, started: Instant) -> Option<Result<(), Response>> {
         match authorize(&self.credentials, req.headers()) {
             Auth::Unsure => None,
-            Auth::Denied => Some(Err(self.denied(req, started)?)),
+            Auth::Denied => Some(Err(self.denied(req, started))),
             Auth::Granted => Some(Ok(())),
         }
     }
 
     fn read(&self, req: &Request, route: Route) -> Option<Read> {
         let started = Instant::now();
-        if !(req.method() == Method::GET || req.method() == Method::HEAD)
-            || headers::has_body(req.headers())
-            || headers::upgrades(req.headers())
-        {
+        if !(req.method() == Method::GET || req.method() == Method::HEAD) {
             return None;
         }
         if let Err(denied) = self.check_auth(req, started)? {
@@ -562,7 +631,8 @@ impl Admin {
             flash,
             root_url: format!("{}/", html::base_url(req.headers())?),
             route,
-            query: parse_query(req.uri().query())?,
+            query: parse_query(req.uri().query())
+                .unwrap_or_else(|| parse_query_lenient(req.uri().query())),
             segment: req.uri().path().rsplit('/').next()?.to_string(),
         })))
     }
@@ -577,23 +647,21 @@ impl Admin {
             segment,
         } = request;
         let body = match route {
+            // The page reads no query: any is ignored.
             Route::Health => {
-                if !query.is_empty() {
-                    return None;
-                }
                 let main = health::page(self, visit.now()).await?;
                 self.layout(&visit, &root_url, "health", "Health", &flash, &main)?
             }
             Route::Show(resource, id) => {
                 // The users page also takes its tables' page params.
                 let users = resource.route == "users";
-                if !query.is_empty() && !users {
-                    return None;
-                }
                 let main = match resource.route {
                     "users" => {
                         let links = if users {
-                            ShowLinks::read("users", &segment, &query, &USER_HAS_MANY)?
+                            ShowLinks::read("users", &segment, &query, &USER_HAS_MANY)
+                                .unwrap_or_else(|| {
+                                    ShowLinks::lenient("users", &segment, &query, &USER_HAS_MANY)
+                                })
                         } else {
                             ShowLinks::plain(&format!("/admin/users/{id}"), id)
                         };
@@ -615,10 +683,8 @@ impl Admin {
                 let title = format!("Show {} #{id}", resource.class);
                 self.layout(&visit, &root_url, resource.route, &title, &flash, &main)?
             }
+            // The forms read no query: any is ignored.
             Route::New(resource) | Route::Edit(resource, _) => {
-                if !query.is_empty() {
-                    return None;
-                }
                 let id = match route {
                     Route::Edit(_, id) => Some(id),
                     _ => None,
@@ -645,7 +711,9 @@ impl Admin {
             }
             Route::Index(resource) => {
                 let dashboard = resource.index;
-                let index = IndexParams::read(&query, dashboard)?;
+                let index = IndexParams::read(&query, dashboard).or_else(|| {
+                    IndexParams::read(&IndexParams::clean(&query, dashboard), dashboard)
+                })?;
                 let main = self.index(&visit, dashboard, &index).await?;
                 let title = format!("  {}\n", dashboard.plural);
                 self.layout(
@@ -731,6 +799,25 @@ impl ShowLinks {
         })
     }
 
+    /// The links with no Rails behind the front door: each listed table's `<field>[page]` as
+    /// kaminari reads it (`to_i`, below 1 the first; the last one given wins), every other key
+    /// ignored.
+    fn lenient(resource: &str, segment: &str, query: &[(String, String)], fields: &[&str]) -> Self {
+        let mut pages: Vec<(String, u64)> = Vec::new();
+        for (key, value) in query {
+            let Some(field) = key.strip_suffix("[page]").filter(|f| fields.contains(f)) else {
+                continue;
+            };
+            pages.retain(|(f, _)| f != field);
+            pages.push((field.to_string(), ruby_page(value)));
+        }
+        Self {
+            path: format!("/admin/{resource}/{segment}"),
+            id: segment.to_string(),
+            pages,
+        }
+    }
+
     /// The page asked for `field`'s table (1 when none).
     fn page(&self, field: &str) -> u64 {
         self.pages
@@ -766,6 +853,54 @@ fn parse_query(query: Option<&str>) -> Option<Vec<(String, String)>> {
         pairs.push((key, value));
     }
     Some(pairs)
+}
+
+/// The query as Rack reads it with no Rails behind the front door: the pairs split on `&`, each
+/// decoded, and a pair Rust cannot decode (a bad `%`, not UTF-8) dropped. A key with no `=` has
+/// an empty value.
+fn parse_query_lenient(query: Option<&str>) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    for part in query
+        .unwrap_or_default()
+        .split('&')
+        .filter(|p| !p.is_empty())
+    {
+        let (key, value) = part.split_once('=').unwrap_or((part, ""));
+        let decode = |text: &str| String::from_utf8(headers::form_decode(text)?).ok();
+        if let (Some(key), Some(value)) = (decode(key), decode(value)) {
+            pairs.push((key, value));
+        }
+    }
+    pairs
+}
+
+/// The page kaminari shows for any `page` text: Ruby's `to_i` (leading whitespace, a sign,
+/// digits with single `_` between them), below 1 the first, past six digits the last page Rust
+/// counts to.
+fn ruby_page(value: &str) -> u64 {
+    let text = value.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let (negative, text) = match text.as_bytes().first() {
+        Some(b'-') => (true, &text[1..]),
+        Some(b'+') => (false, &text[1..]),
+        _ => (false, text),
+    };
+    let mut page: u64 = 0;
+    let mut after_digit = false;
+    for c in text.chars() {
+        match c.to_digit(10) {
+            Some(digit) => {
+                page = page.saturating_mul(10).saturating_add(u64::from(digit));
+                after_digit = true;
+            }
+            None if c == '_' && after_digit => after_digit = false,
+            None => break,
+        }
+    }
+    if negative || page == 0 {
+        1
+    } else {
+        page.min(999_999)
+    }
 }
 
 /// An index page's params: `_page`, `<resource>[order]` and `<resource>[direction]`, each at most
@@ -832,6 +967,47 @@ impl IndexParams {
             per_page_param,
             search_param,
         })
+    }
+
+    /// With no Rails behind the front door: the params `read` takes, made from any query as
+    /// Administrate and kaminari read it. The last of a repeated key wins; `_page` is `to_i`
+    /// (below 1 the first); an order by no column, a direction other than `asc`/`desc`, a
+    /// `per_page` that is not a plain number and any other key are ignored; a search keeps its
+    /// words (characters Rust does not split as Ruby does read as spaces).
+    fn clean(pairs: &[(String, String)], dashboard: &Dashboard) -> Vec<(String, String)> {
+        let order_key = format!("{}[order]", dashboard.resource);
+        let direction_key = format!("{}[direction]", dashboard.resource);
+        let mut clean: Vec<(String, String)> = Vec::new();
+        for (key, value) in pairs {
+            let kept = if key == "_page" {
+                Some(ruby_page(value).to_string())
+            } else if *key == order_key {
+                (dashboard.sortable(value) || column_name(value)).then(|| value.clone())
+            } else if *key == direction_key {
+                (value == "asc" || value == "desc").then(|| value.clone())
+            } else if key == "per_page" {
+                plain_number(value).then(|| value.clone())
+            } else if key == "search" && dashboard.search_columns().is_some() {
+                let words = value
+                    .chars()
+                    .map(|c| {
+                        if matches!(c, '\0' | '\x0b') || c.is_whitespace() {
+                            ' '
+                        } else {
+                            c
+                        }
+                    })
+                    .collect();
+                Some(words)
+            } else {
+                None
+            };
+            if let Some(value) = kept {
+                clean.retain(|(k, _)| k != key);
+                clean.push((key.clone(), value));
+            }
+        }
+        clean
     }
 
     /// The table's own order params, as given.
@@ -2111,6 +2287,115 @@ mod tests {
         assert!(json_accept(&headers));
         headers.insert(header::ACCEPT, HeaderValue::from_static("*/*"));
         assert!(!json_accept(&headers));
+    }
+
+    /// Basic auth comes first on every `/admin` path; once in, no route is the 404.
+    #[test]
+    fn checks_credentials_before_the_route() {
+        let credentials = credentials();
+        let mut signed = HeaderMap::new();
+        signed.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_str(&basic("rust-admin:rust-record-admin")).unwrap(),
+        );
+        let mut odd = HeaderMap::new();
+        odd.insert(header::AUTHORIZATION, HeaderValue::from_static("Basic  x"));
+        let get = Method::GET;
+        let post = Method::POST;
+        for path in [
+            "/admin/xyz",
+            "/admin",
+            "/admin/users.json",
+            "/admin/credit_purchases",
+        ] {
+            assert_eq!(
+                door(&credentials, &HeaderMap::new(), path, &get),
+                Door::Denied
+            );
+            assert_eq!(door(&credentials, &odd, path, &get), Door::Denied);
+        }
+        for path in [
+            "/admin/xyz",
+            "/admin/users.json",
+            "/admin/credit_purchases",
+            "/admin/coupons/new",
+            "/admin/users/1/edit/more",
+        ] {
+            assert_eq!(
+                door(&credentials, &signed, path, &get),
+                Door::NotFound,
+                "{path}"
+            );
+        }
+        assert_eq!(door(&credentials, &signed, "/admin", &post), Door::NotFound);
+        assert_eq!(
+            door(&credentials, &signed, "/admin/health", &post),
+            Door::NotFound
+        );
+        assert_eq!(
+            door(&credentials, &signed, "/admin/users/new", &post),
+            Door::NotFound
+        );
+        assert_eq!(
+            door(&credentials, &signed, "/admin/users", &post),
+            Door::Open(Route::Index(&crud::USERS))
+        );
+        assert_eq!(
+            door(&credentials, &signed, "/admin", &get),
+            Door::Open(Route::Index(&crud::USERS))
+        );
+        assert_eq!(
+            door(&credentials, &HeaderMap::new(), "/sidekiq", &get),
+            Door::Open(Route::Sidekiq)
+        );
+    }
+
+    /// Any query gets a page: kaminari's `to_i` for `_page`, unknown keys ignored.
+    #[test]
+    fn reads_any_index_query_with_no_rails() {
+        for (value, page) in [
+            ("-1", 1),
+            ("abc", 1),
+            ("0", 1),
+            ("+3", 3),
+            (" 4", 4),
+            ("1_0", 10),
+            ("1__0", 1),
+            ("99999999999", 999_999),
+        ] {
+            assert_eq!(ruby_page(value), page, "{value}");
+        }
+        let read = |query: &str| {
+            let pairs =
+                parse_query(Some(query)).unwrap_or_else(|| parse_query_lenient(Some(query)));
+            IndexParams::read(&pairs, &USERS)
+                .or_else(|| IndexParams::read(&IndexParams::clean(&pairs, &USERS), &USERS))
+                .expect("params")
+        };
+        assert_eq!(read("_page=-1").page, 1);
+        assert_eq!(read("page=abc").page, 1);
+        assert_eq!(read("_page=1&_page=2").page, 2);
+        assert_eq!(read("_page=%zz&_page=3").page, 3);
+        assert_eq!(read("user%5Bdirection%5D=up&_page=2").page, 2);
+        assert_eq!(read("per_page=0").per_page, PER_PAGE);
+        assert_eq!(read("search=a%00b").search_terms(), "a b");
+        assert!(read("user%5Border%5D=Created").order.attribute.is_none());
+        assert_eq!(
+            IndexParams::read(
+                &IndexParams::clean(&parse_query_lenient(Some("search=x")), &RESUMES),
+                &RESUMES
+            )
+            .expect("params")
+            .search_terms(),
+            ""
+        );
+        let links = ShowLinks::lenient(
+            "users",
+            "1",
+            &parse_query_lenient(Some("skills%5Bpage%5D=-2&x=1&resumes%5Bpage%5D=3")),
+            &USER_HAS_MANY,
+        );
+        assert_eq!((links.page("skills"), links.page("resumes")), (1, 3));
     }
 
     #[test]

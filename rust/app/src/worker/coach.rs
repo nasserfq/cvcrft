@@ -177,20 +177,9 @@ type Raised = Failure;
 impl Jobs {
     /// `Coach::TurnJob#perform(chat_id, message_id = nil)`.
     pub(super) async fn coach_turn(&self, arguments: &[Value]) -> Result<Outcome, Failure> {
-        let (chat_id, message_id) = match arguments {
-            [chat] => (chat, None),
-            [chat, Value::Null] => (chat, None),
-            [chat, Value::Number(m)] => match m.as_i64() {
-                Some(m) => (chat, Some(m)),
-                None => return Ok(Outcome::Rails("a message id Rust does not read".into())),
-            },
-            _ => return Ok(Outcome::Rails("arguments Rust does not read".into())),
-        };
-        let Value::Number(chat_id) = chat_id else {
-            return Ok(Outcome::Rails("a chat id that is not an integer".into()));
-        };
-        let Some(chat_id) = chat_id.as_i64() else {
-            return Ok(Outcome::Rails("a chat id that is not an integer".into()));
+        let (chat_id, message_id) = match turn_arguments(arguments) {
+            Ok(ids) => ids,
+            Err(why) => return Ok(Outcome::Rails(why.into())),
         };
         let (Ok(prompts), Ok(encryption), Ok(ai)) =
             (&self.coach_prompts, &self.encryption, &self.ai)
@@ -274,6 +263,173 @@ impl Jobs {
         run.give_up(message_id).await?;
         Ok(Outcome::Done)
     }
+}
+
+/// `perform(chat_id, message_id = nil)`'s ids, or why Rust does not read them.
+fn turn_arguments(arguments: &[Value]) -> Result<(i64, Option<i64>), &'static str> {
+    let (chat_id, message_id) = match arguments {
+        [chat] => (chat, None),
+        [chat, Value::Null] => (chat, None),
+        [chat, Value::Number(m)] => match m.as_i64() {
+            Some(m) => (chat, Some(m)),
+            None => return Err("a message id Rust does not read"),
+        },
+        _ => return Err("arguments Rust does not read"),
+    };
+    match chat_id {
+        Value::Number(n) => n
+            .as_i64()
+            .map(|chat_id| (chat_id, message_id))
+            .ok_or("a chat id that is not an integer"),
+        _ => Err("a chat id that is not an integer"),
+    }
+}
+
+impl Jobs {
+    /// The job could not run (or died): the same end as its rescue, once. The turn's user message
+    /// ended (`end_turn!`), its charge refunded (`Coach.refund!`) and `error` broadcast, unless a
+    /// reply was saved for it. Running it again (or after the job's own rescue) changes nothing.
+    pub(super) async fn coach_turn_exhausted(
+        &self,
+        arguments: &[Value],
+        failure: &Failure,
+    ) -> Result<(), Failure> {
+        let Ok((chat_id, message_id)) = turn_arguments(arguments) else {
+            return Ok(());
+        };
+        let user_id: Option<i64> =
+            sqlx::query_scalar("SELECT \"user_id\" FROM \"coach_chats\" WHERE \"id\" = $1 LIMIT 1")
+                .bind(chat_id)
+                .fetch_optional(&self.db)
+                .await
+                .map_err(Failure::pg)?;
+        let Some(user_id) = user_id else {
+            return Ok(());
+        };
+        if self
+            .end_unanswered_turn(chat_id, user_id, message_id)
+            .await?
+            .is_none()
+        {
+            return Ok(());
+        }
+        eprintln!(
+            "worker: [Coach::TurnJob] chat {chat_id}: turn ended and refunded: {}: {}",
+            failure.class, failure.message
+        );
+        let payload = active_support_json(&json!({"type": "error"}));
+        if let Err(e) =
+            solid_cable::broadcast(&self.cable, &format!("coach:{chat_id}"), &payload).await
+        {
+            eprintln!("worker: [Coach::TurnJob] chat {chat_id}: broadcast: {e}");
+        }
+        Ok(())
+    }
+
+    /// Under the chat's row lock: the turn (`message_id`, or the chat's newest user message),
+    /// unless the next message after it is the assistant's reply, ended (`touch`, when it is not
+    /// yet) and refunded (`Coach.refund!`, its own idempotency key) in one transaction. The turn,
+    /// or `None` when there is none to end.
+    pub(super) async fn end_unanswered_turn(
+        &self,
+        chat_id: i64,
+        user_id: i64,
+        message_id: Option<i64>,
+    ) -> Result<Option<i64>, Failure> {
+        let mut tx = self.db.begin().await.map_err(Failure::pg)?;
+        let locked: Option<i64> = sqlx::query_scalar(
+            "SELECT \"id\" FROM \"coach_chats\" WHERE \"id\" = $1 LIMIT 1 FOR UPDATE",
+        )
+        .bind(chat_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Failure::pg)?;
+        if locked.is_none() {
+            return Ok(None);
+        }
+        let turn: Option<i64> = match message_id {
+            Some(id) => sqlx::query_scalar(
+                "SELECT \"id\" FROM \"coach_messages\" WHERE \"coach_chat_id\" = $1 \
+                 AND \"role\" = 'user' AND \"id\" = $2 LIMIT 1",
+            )
+            .bind(chat_id)
+            .bind(id),
+            None => sqlx::query_scalar(
+                "SELECT \"id\" FROM \"coach_messages\" WHERE \"coach_chat_id\" = $1 \
+                 AND \"role\" = 'user' ORDER BY \"id\" DESC LIMIT 1",
+            )
+            .bind(chat_id),
+        }
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Failure::pg)?;
+        let Some(turn) = turn else {
+            return Ok(None);
+        };
+        let next: Option<String> = sqlx::query_scalar(
+            "SELECT \"role\" FROM \"coach_messages\" WHERE \"coach_chat_id\" = $1 AND \"id\" > $2 \
+             ORDER BY \"id\" ASC LIMIT 1",
+        )
+        .bind(chat_id)
+        .bind(turn)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Failure::pg)?;
+        if next.as_deref() == Some("assistant") {
+            return Ok(None);
+        }
+        sqlx::query(
+            "UPDATE \"coach_messages\" SET \"updated_at\" = $2::timestamp \
+             WHERE \"id\" = $1 AND \"updated_at\" <= \"created_at\"",
+        )
+        .bind(turn)
+        .bind(timestamp(SystemTime::now()))
+        .execute(&mut *tx)
+        .await
+        .map_err(Failure::pg)?;
+        refund_turn(&mut tx, user_id, turn).await?;
+        tx.commit().await.map_err(Failure::pg)?;
+        Ok(Some(turn))
+    }
+}
+
+/// `Coach.refund!(user, turn)`: the charge under `coach_message:<turn>` given back once
+/// (`refund:<key>`); nothing when the turn was free.
+async fn refund_turn(
+    conn: &mut sqlx::PgConnection,
+    user_id: i64,
+    turn: i64,
+) -> Result<(), Failure> {
+    let key = format!("coach_message:{turn}");
+    let charge: Option<(i64, i32)> = sqlx::query_as(
+        "SELECT \"id\", \"amount\" FROM \"credit_ledger_entries\" WHERE \"idempotency_key\" = $1 \
+         AND \"user_id\" = $2 LIMIT 1",
+    )
+    .bind(&key)
+    .bind(user_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(Failure::pg)?;
+    let Some((charge_id, amount)) = charge else {
+        return Ok(());
+    };
+    let refund = amount
+        .checked_neg()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| Failure::new("ArgumentError", "amount must be positive"))?;
+    let metadata = json!({"refunded_entry_id": charge_id}).to_string();
+    crate::units::billing::record(
+        conn,
+        user_id,
+        refund,
+        "refund",
+        &format!("refund:{key}"),
+        &metadata,
+        SystemTime::now(),
+    )
+    .await
+    .map_err(Failure::pg)?;
+    Ok(())
 }
 
 /// How `perform` stopped short.
@@ -408,36 +564,8 @@ impl Run<'_> {
 
     /// `Coach.refund!(chat.user, turn)`.
     async fn refund(&self, turn: i64) -> Result<(), Failure> {
-        let key = format!("coach_message:{turn}");
-        let charge: Option<(i64, i32)> = sqlx::query_as(
-            "SELECT \"id\", \"amount\" FROM \"credit_ledger_entries\" WHERE \"idempotency_key\" = $1 \
-             AND \"user_id\" = $2 LIMIT 1",
-        )
-        .bind(&key)
-        .bind(self.chat.user_id)
-        .fetch_optional(&self.jobs.db)
-        .await
-        .map_err(Failure::pg)?;
-        let Some((charge_id, amount)) = charge else {
-            return Ok(());
-        };
-        let refund = amount
-            .checked_neg()
-            .filter(|n| *n > 0)
-            .ok_or_else(|| Failure::new("ArgumentError", "amount must be positive"))?;
-        let metadata = json!({"refunded_entry_id": charge_id}).to_string();
         let mut tx = self.jobs.db.begin().await.map_err(Failure::pg)?;
-        crate::units::billing::record(
-            &mut tx,
-            self.chat.user_id,
-            refund,
-            "refund",
-            &format!("refund:{key}"),
-            &metadata,
-            SystemTime::now(),
-        )
-        .await
-        .map_err(Failure::pg)?;
+        refund_turn(&mut tx, self.chat.user_id, turn).await?;
         tx.commit().await.map_err(Failure::pg)
     }
 
@@ -1581,7 +1709,7 @@ fn present(text: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -1661,5 +1789,102 @@ mod tests {
             "- x | y | z\n- w"
         );
         assert_eq!(judge_render(&json!("  ")), "(empty)");
+    }
+
+    #[test]
+    fn reads_the_turn_arguments() {
+        assert_eq!(turn_arguments(&[json!(3)]), Ok((3, None)));
+        assert_eq!(turn_arguments(&[json!(3), Value::Null]), Ok((3, None)));
+        assert_eq!(turn_arguments(&[json!(3), json!(9)]), Ok((3, Some(9))));
+        assert!(turn_arguments(&[json!("3")]).is_err());
+        assert!(turn_arguments(&[json!(3), json!(1.5)]).is_err());
+        assert!(turn_arguments(&[]).is_err());
+    }
+
+    /// A chat with one user message at `age` seconds old and, when `answered`, the reply.
+    pub(in crate::worker) async fn chat_with_turn(
+        db: &sqlx::PgPool,
+        user_id: i64,
+        age: i64,
+        answered: bool,
+    ) -> (i64, i64) {
+        let chat: i64 = sqlx::query_scalar(
+            "INSERT INTO coach_chats (user_id, path, created_at, updated_at) \
+             VALUES ($1, 'scratch', now(), now()) RETURNING id",
+        )
+        .bind(user_id)
+        .fetch_one(db)
+        .await
+        .unwrap();
+        let turn: i64 = sqlx::query_scalar(
+            "INSERT INTO coach_messages (coach_chat_id, role, content, created_at, updated_at) \
+             VALUES ($1, 'user', 'x', now() - make_interval(secs => $2), \
+             now() - make_interval(secs => $2)) RETURNING id",
+        )
+        .bind(chat)
+        .bind(age as f64)
+        .fetch_one(db)
+        .await
+        .unwrap();
+        if answered {
+            sqlx::query(
+                "INSERT INTO coach_messages (coach_chat_id, role, content, created_at, updated_at) \
+                 VALUES ($1, 'assistant', 'y', now(), now())",
+            )
+            .bind(chat)
+            .execute(db)
+            .await
+            .unwrap();
+        }
+        (chat, turn)
+    }
+
+    pub(in crate::worker) async fn turn_ended(db: &sqlx::PgPool, turn: i64) -> bool {
+        sqlx::query_scalar("SELECT updated_at > created_at FROM coach_messages WHERE id = $1")
+            .bind(turn)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    /// A charged turn whose job cannot run: ended and refunded once, however often it runs; a
+    /// turn that got its reply is left alone.
+    #[tokio::test]
+    async fn an_unrunnable_turn_ends_and_refunds_once() {
+        use crate::worker::jobs::tests::{charge, on_test_database, refunds, user};
+        let Some(jobs) = on_test_database().await else {
+            return;
+        };
+        let db = jobs.db.clone();
+        let user_id = user(&db, 5).await;
+        let (chat, turn) = chat_with_turn(&db, user_id, 5, false).await;
+        charge(&db, user_id, &format!("coach_message:{turn}")).await;
+        let failure = Failure::new(crate::worker::NOT_RUNNABLE, "not ready");
+        let arguments = [json!(chat), json!(turn)];
+        jobs.retries_exhausted("Coach::TurnJob", &arguments, &failure)
+            .await;
+        jobs.retries_exhausted("Coach::TurnJob", &arguments, &failure)
+            .await;
+        assert!(turn_ended(&db, turn).await);
+        assert_eq!(
+            refunds(&db, user_id).await,
+            vec![format!("refund:coach_message:{turn}")]
+        );
+        let replies: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM coach_messages WHERE coach_chat_id = $1 AND role = 'assistant'",
+        )
+        .bind(chat)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(replies, 0, "no reply saved");
+
+        let other = user(&db, 5).await;
+        let (chat, turn) = chat_with_turn(&db, other, 5, true).await;
+        charge(&db, other, &format!("coach_message:{turn}")).await;
+        jobs.retries_exhausted("Coach::TurnJob", &[json!(chat)], &failure)
+            .await;
+        assert!(!turn_ended(&db, turn).await);
+        assert!(refunds(&db, other).await.is_empty());
     }
 }

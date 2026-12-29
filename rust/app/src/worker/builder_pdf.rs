@@ -11,8 +11,11 @@
 //!   Rails) and `AtsTemplatePdfService.generate_pdf` (`crate::cv_pdf`), the PDF written to
 //!   `tmp/pdfs/generated` under a new UUID as Prawn writes it.
 //!
-//! Rails runs it instead (before anything is written) for `resume_params` (an unsaved résumé),
-//! ids and options Rust does not read as Ruby does, and text the PDF port does not draw as Prawn.
+//! It fails terminally (`Outcome::Rails`, before anything is written) for `resume_params` (an
+//! unsaved résumé), ids and options Rust does not read as Ruby does, and text the PDF port does not
+//! draw as Prawn. The job has no row, no status and no charge (the export's PDF is drawn inline by
+//! `units::export_pdf`, which answers its own errors), so its `retries_exhausted` only logs, as
+//! its `rescue` does, and the sweeper has nothing of it to sweep.
 
 use serde_json::{Map, Value};
 
@@ -208,6 +211,12 @@ impl Jobs {
             Err(failure) => Ok(error(&failure.message)),
         }
     }
+}
+
+/// The job could not run (or died): there is no row to fail and nothing was charged, so it is
+/// logged as the job's `rescue` logs it.
+pub(super) fn builder_pdf_exhausted(failure: &Failure) {
+    error(&format!("{}: {}", failure.class, failure.message));
 }
 
 /// `rescue => e`: logged, `{ status: "error", message: }` returned, nothing raised.

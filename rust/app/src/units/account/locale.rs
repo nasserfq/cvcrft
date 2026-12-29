@@ -165,16 +165,9 @@ fn form_token(headers: &HeaderMap, body: &[u8]) -> Option<Option<String>> {
     if headers.contains_key("x-http-method-override") {
         return None;
     }
-    let mut types = headers.get_all(header::CONTENT_TYPE).iter();
-    let form_type = match (types.next(), types.next()) {
-        (Some(value), None) => value.to_str().is_ok_and(|v| {
-            let v = v.to_ascii_lowercase();
-            v == "application/x-www-form-urlencoded"
-                || v == "application/x-www-form-urlencoded; charset=utf-8"
-        }),
-        _ => false,
-    };
-    if !form_type {
+    if crate::units::writes::media_type(headers).as_deref()
+        != Some("application/x-www-form-urlencoded")
+    {
         return None;
     }
     let text = std::str::from_utf8(body).ok()?;
@@ -228,6 +221,12 @@ mod tests {
         assert_eq!(form_token(&form(), b"_method=patch&locale=en"), None);
         assert_eq!(form_token(&form(), b"_method=delete"), None);
         assert_eq!(form_token(&HeaderMap::new(), b"_method=patch"), None);
+        let mut charset = HeaderMap::new();
+        charset.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/x-www-form-urlencoded;charset=UTF-8"),
+        );
+        assert_eq!(form_token(&charset, b"_method=patch"), Some(None));
         assert_eq!(route_locale("/locale/en"), Some("en"));
         assert_eq!(route_locale("/locale/fr"), None);
         assert_eq!(route_locale("/locale/en.json"), None);

@@ -5,10 +5,12 @@
 //! (method, headers and the body as sent) otherwise:
 //! - the session and its user as for a signed-in page (`Visit::read_signed_in_write`);
 //! - a body of `application/x-www-form-urlencoded` (Rack's nested keys `a`, `a[b]`, `a[b][c]`,
-//!   `a[]`), `application/json` (an object, no floats, no nulls in lists; an empty body is no
-//!   parameters) or none; Rack's `_method` override to DELETE, PATCH or PUT in a form; no
-//!   `locale` or `format` parameter; for the units that take a file, `multipart/form-data` as
-//!   `units::multipart` reads it (its fields are parameters, the file `upload`);
+//!   `a[]`), `application/json` (any JSON, as `json_params` reads it; an empty body is no
+//!   parameters; one that does not parse is Rails' 400, `parse_error`), `multipart/form-data` as
+//!   `units::multipart` reads it (its fields are parameters; the file is `upload` for the units
+//!   that take one, `read_upload`, and ignored otherwise) or none; the media type as Rack reads
+//!   it (`media_type`: any parameters); Rack's `_method` override to DELETE, PATCH or PUT in a
+//!   form; no `locale` or `format` parameter;
 //! - `verified_request?` passes: the `Origin` is none or `request.base_url`, and
 //!   `authenticity_token` or `X-CSRF-Token` is valid for the session's token (global or for this
 //!   path and method). Rails answers a request that fails it (422). [`Csrf::SkippedForJson`] is
@@ -135,10 +137,14 @@ fn write(
     let mut upload = None;
     let (mut params, form) = match content_type(headers)?.as_deref() {
         None if body.is_empty() => (Map::new(), false),
-        Some("multipart/form-data") if uploads => {
+        // Every action reads a multipart form's fields (a `FormData` sent where JSON failed); only
+        // the actions that take a file keep it.
+        Some("multipart/form-data") => {
             let raw = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
             let parsed = multipart::parse(raw, body)?;
-            upload = parsed.upload;
+            if uploads {
+                upload = parsed.upload;
+            }
             (parsed.fields, true)
         }
         Some("application/x-www-form-urlencoded") => {
@@ -146,15 +152,7 @@ fn write(
         }
         // `parse_formatted_parameters` reads no body (`content_length.zero?`) as no parameters.
         Some("application/json") if body.is_empty() => (Map::new(), false),
-        Some("application/json") => {
-            let Json::Object(fields) = serde_json::from_slice::<Json>(body).ok()? else {
-                return None;
-            };
-            if !fields.values().all(json_param) {
-                return None;
-            }
-            (fields, false)
-        }
+        Some("application/json") => (json_params(body)?, false),
         _ => return None,
     };
     // Rack::MethodOverride reads `_method` from a form's body only.
@@ -226,9 +224,6 @@ fn write(
         upload,
     })
 }
-
-/// public/422.html, read once: what ShowExceptions sends for `InvalidAuthenticityToken`.
-static FORGERY_PAGE: std::sync::OnceLock<Option<Bytes>> = std::sync::OnceLock::new();
 
 /// PublicExceptions' JSON for a 422 (`{ status:, error: }.to_json`, Rack 3's wording).
 const FORGERY_JSON: &str = r#"{"status":422,"error":"Unprocessable Content"}"#;
@@ -354,30 +349,58 @@ fn forgery(sent: &Sent, keys: &Keys) -> Option<Forgery> {
     if verified {
         return Some(Forgery::Passes);
     }
+    Some(Forgery::Fails(public_exception(&FORGERY, format, headers)?))
+}
+
+/// What ShowExceptions answers for one exception: its status, public/<status>.html, and
+/// PublicExceptions' JSON (`{ status:, error: }.to_json`, Rack 3's wording).
+struct PublicError {
+    status: axum::http::StatusCode,
+    file: &'static str,
+    json: &'static str,
+    page: std::sync::OnceLock<Option<Bytes>>,
+}
+
+/// `InvalidAuthenticityToken`.
+static FORGERY: PublicError = PublicError {
+    status: axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+    file: "public/422.html",
+    json: FORGERY_JSON,
+    page: std::sync::OnceLock::new(),
+};
+
+/// `ActionDispatch::Http::Parameters::ParseError`: a JSON body that does not parse.
+static PARSE_ERROR: PublicError = PublicError {
+    status: axum::http::StatusCode::BAD_REQUEST,
+    file: "public/400.html",
+    json: r#"{"status":400,"error":"Bad Request"}"#,
+    page: std::sync::OnceLock::new(),
+};
+
+/// `error`'s answer in `format`, with no cookie (the exception skips the session's commit).
+/// `None` when the page cannot be read.
+fn public_exception(
+    error: &PublicError,
+    format: ErrorFormat,
+    headers: &HeaderMap,
+) -> Option<Response> {
     let started = std::time::Instant::now();
     let request_id = headers::request_id(headers);
-    Some(Forgery::Fails(match format {
+    Some(match format {
         ErrorFormat::Html => {
-            let page = FORGERY_PAGE
+            let page = error
+                .page
                 .get_or_init(|| {
-                    std::fs::read(
-                        std::path::Path::new(crate::original::ROOT).join("public/422.html"),
-                    )
-                    .ok()
-                    .map(Bytes::from)
+                    std::fs::read(std::path::Path::new(crate::original::ROOT).join(error.file))
+                        .ok()
+                        .map(Bytes::from)
                 })
                 .as_ref()?;
-            html::public_exception(
-                axum::http::StatusCode::UNPROCESSABLE_ENTITY,
-                page,
-                false,
-                request_id,
-                started,
-            )
+            html::public_exception(error.status, page, false, request_id, started)
         }
         ErrorFormat::Json => {
-            let mut response = Response::new(Body::from(FORGERY_JSON));
-            *response.status_mut() = axum::http::StatusCode::UNPROCESSABLE_ENTITY;
+            let mut response = Response::new(Body::from(error.json));
+            *response.status_mut() = error.status;
             let out = response.headers_mut();
             out.insert(
                 header::CONTENT_TYPE,
@@ -385,7 +408,7 @@ fn forgery(sent: &Sent, keys: &Keys) -> Option<Forgery> {
             );
             out.insert(
                 header::CONTENT_LENGTH,
-                header::HeaderValue::from(FORGERY_JSON.len()),
+                header::HeaderValue::from(error.json.len()),
             );
             out.insert(header::STRICT_TRANSPORT_SECURITY, headers::HSTS);
             if let Some(id) = request_id {
@@ -394,7 +417,25 @@ fn forgery(sent: &Sent, keys: &Keys) -> Option<Forgery> {
             out.insert("x-runtime", headers::runtime(started));
             response
         }
-    }))
+    })
+}
+
+/// Rails' 400 for a write to one of `WRITE_ROUTES` whose JSON body does not parse (invalid JSON,
+/// a lone surrogate): the first `params` read, the forgery check's, raises `ParseError`.
+/// `None` for any other request.
+fn parse_error(sent: &Sent) -> Option<Response> {
+    let parts = &sent.parts;
+    let headers = &parts.headers;
+    if sent.body.is_empty()
+        || media_type(headers).as_deref() != Some("application/json")
+        || routed(&parts.method, parts.uri.path()).is_none()
+        || serde_json::from_slice::<Json>(&sent.body).is_ok()
+    {
+        return None;
+    }
+    // `request.formats` cannot read the body's `format` either: the path's, else `Accept`.
+    let format = error_format(parts.uri.path(), headers).unwrap_or(ErrorFormat::Html);
+    public_exception(&PARSE_ERROR, format, headers)
 }
 
 /// The write routes of config/routes.rb whose controllers run the forgery check, as
@@ -547,6 +588,9 @@ pub async fn forgery_answer(
             .into_response());
     };
     let sent = Sent { parts, body };
+    if let Some(response) = parse_error(&sent) {
+        return Ok(Ok(response));
+    }
     let passes = match forgery(&sent, site.keys()) {
         Some(Forgery::Fails(response)) => return Ok(Ok(response)),
         Some(Forgery::Passes) => true,
@@ -593,15 +637,97 @@ pub(crate) fn content_type(headers: &HeaderMap) -> Option<Option<String>> {
     })
 }
 
-/// A JSON parameter Rails reads as Rust does: no floats (Ruby prints some otherwise), no nulls
-/// in lists (`deep_munge` drops them), integers within `i64`.
-fn json_param(value: &Json) -> bool {
+/// The body's media type (the `Content-Type` before `;`, trimmed, ASCII lower case), as Rack's
+/// `media_type` reads it: `application/x-www-form-urlencoded;charset=UTF-8` is a form. `None`
+/// when there is none, or it is repeated or not text.
+pub(crate) fn media_type(headers: &HeaderMap) -> Option<String> {
+    content_type(headers).flatten()
+}
+
+/// A JSON body's parameters as Rails reads them (`parse_formatted_parameters`, then
+/// `deep_munge`): an object's keys, anything else under `_json`; each number as `json_number`
+/// keeps it, `null`s in lists dropped. `None` when the body is not JSON (Rails raises
+/// `ParseError`, a 400: `parse_error`).
+pub(crate) fn json_params(body: &[u8]) -> Option<Map<String, Json>> {
+    Some(match munge(serde_json::from_slice::<Json>(body).ok()?) {
+        Json::Object(fields) => fields,
+        other => Map::from_iter([("_json".to_string(), other)]),
+    })
+}
+
+/// `deep_munge` (`NoNilParamEncoder`): lists lose their `nil`s; and the numbers Ruby holds as
+/// something Rust's JSON does not print the same are kept as Ruby prints them (`json_number`).
+fn munge(value: Json) -> Json {
     match value {
-        Json::Number(n) => n.is_i64(),
-        Json::Array(items) => items.iter().all(|item| !item.is_null() && json_param(item)),
-        Json::Object(fields) => fields.values().all(json_param),
-        _ => true,
+        Json::Number(n) => json_number(&n),
+        Json::Array(items) => Json::Array(
+            items
+                .into_iter()
+                .filter(|item| !item.is_null())
+                .map(munge)
+                .collect(),
+        ),
+        Json::Object(fields) => {
+            Json::Object(fields.into_iter().map(|(k, v)| (k, munge(v))).collect())
+        }
+        other => other,
     }
+}
+
+/// A JSON number as the action sees it: an `i64` as it is; a larger integer, or a float, as the
+/// text Ruby's `to_s` gives it (`Integer#to_s`, `Float#to_s`: `1.5`, `1.0e+20`), which is what
+/// a string column or a view keeps of it.
+fn json_number(n: &serde_json::Number) -> Json {
+    if n.is_i64() {
+        return Json::Number(n.clone());
+    }
+    if let Some(big) = n.as_u64() {
+        return Json::String(big.to_string());
+    }
+    Json::String(ruby_float(n.as_f64().unwrap_or_default()))
+}
+
+/// Ruby's `Float#to_s` for a finite float: the shortest digits that read back the same, plain
+/// when the decimal point falls within `-4 < decpt <= 15` (`100.0`, `0.0001`), else
+/// `d.ddde±XX` (`1.0e+15`, `1.0e-05`).
+pub(crate) fn ruby_float(f: f64) -> String {
+    if !f.is_finite() {
+        return if f.is_nan() {
+            "NaN".into()
+        } else if f > 0.0 {
+            "Infinity".into()
+        } else {
+            "-Infinity".into()
+        };
+    }
+    let sign = if f.is_sign_negative() { "-" } else { "" };
+    if f == 0.0 {
+        return format!("{sign}0.0");
+    }
+    let sci = format!("{:e}", f.abs());
+    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let exp: i32 = exp.parse().unwrap_or_default();
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let decpt = exp + 1;
+    let text = if (1..=15).contains(&decpt) {
+        let point = decpt as usize;
+        if digits.len() <= point {
+            format!("{digits}{}.0", "0".repeat(point - digits.len()))
+        } else {
+            format!("{}.{}", &digits[..point], &digits[point..])
+        }
+    } else if (-3..=0).contains(&decpt) {
+        format!("0.{}{digits}", "0".repeat(decpt.unsigned_abs() as usize))
+    } else {
+        let rest = if digits.len() > 1 { &digits[1..] } else { "0" };
+        let exp_sign = if exp < 0 { '-' } else { '+' };
+        format!(
+            "{}.{rest}e{exp_sign}{:02}",
+            &digits[..1],
+            exp.unsigned_abs()
+        )
+    };
+    format!("{sign}{text}")
 }
 
 /// Rack's `parse_nested_query` for the keys Rust reads the same: `a`, `a[b]...` (hashes) and a
@@ -622,32 +748,39 @@ pub fn parse_nested(text: &str) -> Option<Map<String, Json>> {
             Some(value) => Json::String(String::from_utf8(headers::form_decode(value)?).ok()?),
             None => Json::Null,
         };
-        let (name, mut rest) = match key.find('[') {
-            Some(i) if i > 0 => (&key[..i], &key[i..]),
-            None if !key.is_empty() && !key.contains(']') => (key.as_str(), ""),
-            _ => return None,
-        };
-        let mut path = vec![name.to_string()];
-        let mut list = false;
-        while !rest.is_empty() {
-            let inner = rest.strip_prefix('[')?;
-            let (segment, after) = inner.split_once(']')?;
-            if segment.contains('[') {
-                return None;
-            }
-            if segment.is_empty() {
-                if !after.is_empty() {
-                    return None;
-                }
-                list = true;
-            } else {
-                path.push(segment.to_string());
-            }
-            rest = after;
-        }
-        insert(&mut params, &path, value, list)?;
+        insert_key(&mut params, &key, value)?;
     }
     Some(params)
+}
+
+/// One `key=value` into `params` as Rack's `normalize_params` puts it, for the keys
+/// `parse_nested` reads (`a`, `a[b]...`, a final `[]`); a later plain value replaces an earlier
+/// one. `None` for any other key. `units::multipart` puts a form's fields in the same way.
+pub(crate) fn insert_key(params: &mut Map<String, Json>, key: &str, value: Json) -> Option<()> {
+    let (name, mut rest) = match key.find('[') {
+        Some(i) if i > 0 => (&key[..i], &key[i..]),
+        None if !key.is_empty() && !key.contains(']') => (key, ""),
+        _ => return None,
+    };
+    let mut path = vec![name.to_string()];
+    let mut list = false;
+    while !rest.is_empty() {
+        let inner = rest.strip_prefix('[')?;
+        let (segment, after) = inner.split_once(']')?;
+        if segment.contains('[') {
+            return None;
+        }
+        if segment.is_empty() {
+            if !after.is_empty() {
+                return None;
+            }
+            list = true;
+        } else {
+            path.push(segment.to_string());
+        }
+        rest = after;
+    }
+    insert(params, &path, value, list)
 }
 
 fn insert(map: &mut Map<String, Json>, path: &[String], value: Json, list: bool) -> Option<()> {
@@ -1330,6 +1463,212 @@ mod tests {
             .await
             .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn reads_a_multipart_form_as_the_urlencoded_one() {
+        let stored = rails_session::generate_csrf_token();
+        let real = rails_session::RealToken::decode(&stored).expect("a token");
+        let path = "/resumes/7/resume_draft";
+        let token = real.form_authenticity_token_for(path, "post", path);
+        let form = format!(
+            "authenticity_token={}&resume%5Bcomplete_name%5D=Ana&resume%5Bskills%5D%5B%5D=Rust",
+            rails_session::escape(&token)
+        );
+        let urlencoded = read_as(
+            &stored,
+            "POST",
+            path,
+            &[("accept", PAGE), ("content-type", FORM)],
+            &form,
+            Csrf::Always,
+        )
+        .await
+        .expect("the urlencoded form");
+        let boundary = "----WebKitFormBoundaryAbC123";
+        let mut body = String::new();
+        for (name, value) in [
+            ("authenticity_token", token.as_str()),
+            ("resume[complete_name]", "Ana"),
+            ("resume[skills][]", "Rust"),
+        ] {
+            body.push_str(&format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            ));
+        }
+        // A file part, which an action that takes no file ignores.
+        body.push_str(&format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"pdf\"; filename=\"a.pdf\"\r\nContent-Type: application/pdf\r\n\r\n%PDF\r\n--{boundary}--\r\n"
+        ));
+        let content_type = format!("multipart/form-data; boundary={boundary}");
+        let multipart = read_as(
+            &stored,
+            "POST",
+            path,
+            &[("accept", PAGE), ("content-type", &content_type)],
+            &body,
+            Csrf::Always,
+        )
+        .await
+        .expect("the multipart form reads as the urlencoded one");
+        assert_eq!(multipart.params, urlencoded.params);
+        assert_eq!(multipart.method, Method::POST);
+        assert!(multipart.upload.is_none());
+        assert!(!multipart.json_body);
+        // `;charset=UTF-8` with no space is still a form.
+        let charset = read_as(
+            &stored,
+            "POST",
+            path,
+            &[
+                ("accept", PAGE),
+                (
+                    "content-type",
+                    "application/x-www-form-urlencoded;charset=UTF-8",
+                ),
+            ],
+            &form,
+            Csrf::Always,
+        )
+        .await
+        .expect("a form with a charset");
+        assert_eq!(charset.params, urlencoded.params);
+    }
+
+    #[test]
+    fn reads_media_types_as_rack_does() {
+        let typed = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::CONTENT_TYPE, value.parse().expect("a value"));
+            media_type(&headers)
+        };
+        for form in [
+            "application/x-www-form-urlencoded",
+            "application/x-www-form-urlencoded;charset=UTF-8",
+            "application/x-www-form-urlencoded; charset=utf-8",
+            " Application/X-WWW-Form-URLEncoded ; charset=UTF-8",
+        ] {
+            assert_eq!(
+                typed(form).as_deref(),
+                Some("application/x-www-form-urlencoded"),
+                "{form}"
+            );
+        }
+        assert_eq!(media_type(&HeaderMap::new()), None);
+        let mut twice = HeaderMap::new();
+        twice.append(header::CONTENT_TYPE, "text/plain".parse().expect("a value"));
+        twice.append(header::CONTENT_TYPE, "text/plain".parse().expect("a value"));
+        assert_eq!(media_type(&twice), None);
+    }
+
+    #[tokio::test]
+    async fn reads_json_numbers_and_lists_as_rails_does() {
+        let stored = rails_session::generate_csrf_token();
+        let json = [
+            ("accept", "application/json"),
+            ("content-type", "application/json"),
+        ];
+        let read = |body: &'static str| {
+            let stored = stored.clone();
+            async move {
+                read_as(
+                    &stored,
+                    "POST",
+                    "/resumes/7/save_draft",
+                    &json,
+                    body,
+                    Csrf::SkippedForJson,
+                )
+                .await
+                .expect("JSON Rust reads")
+                .params
+            }
+        };
+        assert_eq!(read(r#"{"n":1.5}"#).await["n"], "1.5");
+        assert_eq!(read(r#"{"n":7}"#).await["n"], 7);
+        assert_eq!(
+            read(r#"{"n":18446744073709551615}"#).await["n"],
+            "18446744073709551615"
+        );
+        assert_eq!(
+            Json::Object(read(r#"{"a":[1,null,{"b":1e20}],"c":null}"#).await),
+            serde_json::json!({"a": [1, {"b": "1.0e+20"}], "c": null})
+        );
+        assert_eq!(
+            Json::Object(read("[1,2]").await),
+            serde_json::json!({"_json": [1, 2]})
+        );
+    }
+
+    #[test]
+    fn prints_floats_as_ruby_does() {
+        // `p [...]` in Ruby 3.3.
+        for (float, ruby) in [
+            (1.5, "1.5"),
+            (1e20, "1.0e+20"),
+            (1e15, "1.0e+15"),
+            (1e14, "100000000000000.0"),
+            (123456789012345.6, "123456789012345.6"),
+            (1234567890123456.0, "1.234567890123456e+15"),
+            (9999999999999998.0, "9.999999999999998e+15"),
+            (100.0, "100.0"),
+            (0.001, "0.001"),
+            (0.0001, "0.0001"),
+            (0.00001, "1.0e-05"),
+            (-2.5e-7, "-2.5e-07"),
+            (123456789.123, "123456789.123"),
+            (1e100, "1.0e+100"),
+            (5e-324, "5.0e-324"),
+            (0.1 + 0.2, "0.30000000000000004"),
+            (0.0, "0.0"),
+            (-0.0, "-0.0"),
+            (-1.0, "-1.0"),
+        ] {
+            assert_eq!(ruby_float(float), ruby, "{float:e}");
+        }
+    }
+
+    #[test]
+    fn answers_json_that_does_not_parse_with_rails_400() {
+        let json = [
+            ("accept", "application/json"),
+            ("content-type", "application/json"),
+        ];
+        let sent_json = |path: &str, body: &str| sent(None, "POST", path, &json, body);
+        for bad in [r#"{"name":"\ud800"}"#, "{", r#"{"a":1,}"#, "nope"] {
+            let response = parse_error(&sent_json("/resumes/7/save_draft", bad)).expect(bad);
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::BAD_REQUEST,
+                "{bad}"
+            );
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "application/json; charset=UTF-8"
+            );
+        }
+        // A page asks for HTML: public/400.html.
+        let page = sent(
+            None,
+            "POST",
+            "/resumes/7/save_draft",
+            &[("accept", PAGE), ("content-type", "application/json")],
+            "{",
+        );
+        let response = parse_error(&page).expect("the 400 page");
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+        // JSON that parses, an empty body, another type, an unrouted path: no 400 here.
+        assert!(parse_error(&sent_json("/resumes/7/save_draft", r#"{"a":1}"#)).is_none());
+        assert!(parse_error(&sent_json("/resumes/7/save_draft", "")).is_none());
+        assert!(parse_error(&sent_json("/nowhere", "{")).is_none());
+        let form = sent(
+            None,
+            "POST",
+            "/resumes/7/save_draft",
+            &[("content-type", FORM)],
+            "{",
+        );
+        assert!(parse_error(&form).is_none());
     }
 
     #[test]

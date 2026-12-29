@@ -580,11 +580,8 @@ impl Jobs {
             }
             Err(cv_pdf::load::LoadError::Database(e)) => return Err(Failure::pg(e).into()),
         };
-        let Some(filename) =
-            crate::worker::generation::pdf_filename(saved.resume.complete_name.as_deref())
-        else {
-            return Err(Stop::Rails("a name parameterize transliterates".into()));
-        };
+        let filename =
+            crate::worker::generation::pdf_filename(saved.resume.complete_name.as_deref());
         let summary = self.tailored_summary(ai, &posting, &facts, &cv).await?;
         if let Some(summary) = text::presence(&summary) {
             saved.data.professional_summary = Some(summary.to_string());

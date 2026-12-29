@@ -27,7 +27,7 @@ use axum::response::Response;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use super::{Otp, Posted, RAILS_ENV, login_path, read_body, ruby_blank, strip_downcase};
+use super::{Otp, Posted, RAILS_ENV, login_path, read_whole, ruby_blank, strip_downcase};
 use crate::effects::pg::timestamp;
 use crate::effects::solid_cache::{self, namespaced};
 use crate::original::{self, Original};
@@ -68,19 +68,14 @@ struct Plan {
 }
 
 pub async fn serve(otp: Arc<Otp>, State(original): State<Original>, req: Request) -> Response {
-    let (req, body) = match read_body(req).await {
-        Ok(read) => read,
-        Err(response) => return response,
-    };
-    if let Some(body) = body {
-        if let Some(plan) = plan(&otp, &req, &body)
-            && let Some(response) = answer(&otp, plan).await
-        {
-            return response;
-        }
-        if let Some(response) = otp.page_expired(&req, &body, PATH, &FIELDS) {
-            return response;
-        }
+    let (req, body) = read_whole(req).await;
+    if let Some(plan) = plan(&otp, &req, &body)
+        && let Some(response) = answer(&otp, plan).await
+    {
+        return response;
+    }
+    if let Some(response) = otp.page_expired(&req, &body, PATH, &FIELDS) {
+        return response;
     }
     original::fallback("otp/verify", "declined", State(original), req).await
 }

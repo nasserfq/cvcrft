@@ -19,9 +19,10 @@
 //! the alert and the redirect), after `available?`. A PDF with no text is saved as Ruby saves it
 //! (its `US-ASCII` empty text with the `e` header).
 //!
-//! Rails also keeps: a PDF `pdf_reader` leaves to it (any construct it does not read as the gem
-//! does, another error the gem raises), a blank file name (the model's validation), a `pdf_file`
-//! that is not the body's file, and whatever `AiWrites` and `units::writes` leave to it.
+//! With no Rails behind the front door Rust answers every upload: a `pdf_file` that is not the
+//! body's file is the missing file, a PDF `pdf_reader` cannot read is the parse error with the
+//! translated `malformed_file`, and a blank file name is the model's validation (422). Rails keeps
+//! only what `AiWrites` and `units::writes` leave to it.
 //!
 //! A write that fails after the row is saved is answered as the action's `rescue` does
 //! (`LinkedinImport.fail_active!` with Rust's error text and its refund),
@@ -46,6 +47,7 @@ use crate::original::{self, Original};
 use crate::pdf_reader;
 use crate::units::app_page;
 use crate::units::html::{self, Format, Visit};
+use crate::units::multipart::Upload;
 use crate::units::writes::{self, Csrf, Write};
 
 /// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
@@ -107,8 +109,9 @@ pub async fn serve(up: Arc<Uploads>, State(original): State<Original>, req: Requ
 }
 
 /// What the request sent as `params[:pdf_file]`, as the action goes on with it.
+#[derive(Debug, PartialEq, Eq)]
 enum Pdf {
-    /// No `pdf_file`.
+    /// No `pdf_file` (or one that is not a file: Rails' `pdf_file.path` would raise).
     Missing,
     /// Over 10 MB.
     TooLarge,
@@ -120,26 +123,42 @@ enum Pdf {
     },
     /// `LinkedinPdfParseError` for the gem's `MalformedPDFError`: `Invalid PDF file: <message>`.
     Malformed(&'static str),
+    /// `LinkedinPdfParseError` for anything else the reader cannot read (encryption, a filter or
+    /// damage Rust does not name as the gem does): the translated `malformed_file`.
+    Unreadable,
+    /// The model's `validates :original_filename, presence: true` (after the parse).
+    NoFilename,
 }
 
-/// `None` (Rails) for a file Rust does not read as Rails does.
-fn read_pdf(write: &Write) -> Option<Pdf> {
-    let Some(file) = pdf_file(write) else {
-        return (!write.params.contains_key("pdf_file")).then_some(Pdf::Missing);
+/// `params[:pdf_file]` as the action checks and parses it.
+fn read_pdf(file: Option<&Upload>) -> Pdf {
+    let Some(file) = file else {
+        return Pdf::Missing;
     };
     if file.data.len() > MAX_PDF {
-        return Some(Pdf::TooLarge);
+        return Pdf::TooLarge;
     }
-    if app_page::blank(&file.filename) || file.filename.contains('\0') {
-        return None;
+    let read = match pdf_reader::analysis(&file.data) {
+        Ok(analysis) => analysis,
+        Err(why) => {
+            return match pdf_reader::malformed_message(why) {
+                Some(message) => Pdf::Malformed(message),
+                None => {
+                    eprintln!("front door: {SWITCH}: a PDF Rust cannot read: {}", why.0);
+                    Pdf::Unreadable
+                }
+            };
+        }
+    };
+    // Postgres takes no NUL: the name is stored without them.
+    let filename = file.filename.replace('\0', "");
+    if app_page::blank(&filename) {
+        return Pdf::NoFilename;
     }
-    match pdf_reader::analysis(&file.data) {
-        Ok(analysis) => Some(Pdf::Read {
-            filename: file.filename.clone(),
-            text: analysis.text,
-            us_ascii: analysis.us_ascii,
-        }),
-        Err(why) => pdf_reader::malformed_message(why).map(Pdf::Malformed),
+    Pdf::Read {
+        filename,
+        text: read.text,
+        us_ascii: read.us_ascii,
     }
 }
 
@@ -153,7 +172,7 @@ async fn create(
     if write.method != Method::POST {
         return None;
     }
-    let pdf = read_pdf(&write)?;
+    let pdf = read_pdf(pdf_file(&write));
     let user = ai.user(&mut write, SWITCH).await?;
     let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;
     let pool = ai.db.primary();
@@ -172,7 +191,7 @@ async fn create(
     match pdf {
         Pdf::Missing => return reject(ai, visit, &page, NO_FILE, unprocessable),
         Pdf::TooLarge => return reject(ai, visit, &page, TOO_LARGE, unprocessable),
-        Pdf::Read { .. } | Pdf::Malformed(_) => {}
+        Pdf::Read { .. } | Pdf::Malformed(_) | Pdf::Unreadable | Pdf::NoFilename => {}
     }
     match charge::available(pool, &user.payer, Usage::DocumentAi, ai.signup_bonus).await {
         Ok(true) => {}
@@ -189,6 +208,23 @@ async fn create(
         // `rescue LinkedinPdfParserService::LinkedinPdfParseError`.
         Pdf::Malformed(message) => {
             let error = format!("Failed to parse PDF: Invalid PDF file: {message}");
+            return reject(ai, visit, &page, &error, unprocessable);
+        }
+        Pdf::Unreadable => {
+            let error = ai
+                .site
+                .views
+                .text(visit.locale, "ux_i18n.cv_analyses.malformed_file")
+                .ok()?;
+            return reject(ai, visit, &page, &error, unprocessable);
+        }
+        // `@linkedin_import.save` refused: the errors, 422 (the alert prefixed for HTML).
+        Pdf::NoFilename => {
+            let error = "Original filename can't be blank";
+            let error = match visit.format {
+                Format::Json => error.to_string(),
+                Format::Html | Format::Any => format!("Failed to create import: {error}"),
+            };
             return reject(ai, visit, &page, &error, unprocessable);
         }
         Pdf::Missing | Pdf::TooLarge => return None,
@@ -393,4 +429,49 @@ fn server_error(ai: &AiWrites, visit: &Visit, why: &str) -> Response {
 }
 
 #[cfg(test)]
-mod tests {}
+mod tests {
+    use super::*;
+
+    fn upload(filename: &str, data: Vec<u8>) -> Upload {
+        Upload {
+            name: "pdf_file".into(),
+            filename: filename.into(),
+            content_type: Some("application/pdf".into()),
+            data,
+        }
+    }
+
+    fn fixture(name: &str) -> Vec<u8> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        std::fs::read(root.join("rust/fixtures/pdf_text/files").join(name)).unwrap()
+    }
+
+    /// Every upload gets the action's own answer, none is left for Rails.
+    #[test]
+    fn answers_every_upload() {
+        assert_eq!(read_pdf(None), Pdf::Missing);
+        assert_eq!(
+            read_pdf(Some(&upload("cv.pdf", vec![b'%'; MAX_PDF + 1]))),
+            Pdf::TooLarge
+        );
+        for bad in [
+            Vec::new(),
+            b"hello, not a PDF".to_vec(),
+            b"%PDF-1.4\nnot a pdf\nstartxref\n0\n%%EOF\n".to_vec(),
+        ] {
+            assert!(
+                matches!(
+                    read_pdf(Some(&upload("cv.pdf", bad.clone()))),
+                    Pdf::Unreadable | Pdf::Malformed(_)
+                ),
+                "{bad:?}"
+            );
+        }
+        let pdf = fixture("chrome-cv_en.pdf");
+        assert_eq!(read_pdf(Some(&upload(" ", pdf.clone()))), Pdf::NoFilename);
+        assert!(matches!(
+            read_pdf(Some(&upload("c\0v.pdf", pdf))),
+            Pdf::Read { filename, .. } if filename == "cv.pdf"
+        ));
+    }
+}

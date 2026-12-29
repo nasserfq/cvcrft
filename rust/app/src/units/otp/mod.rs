@@ -33,8 +33,9 @@ use crate::effects::sentry::{Sentry, cgi_escape};
 use crate::effects::sidekiq::Redis;
 use crate::rails_session::{Keys, verified_request};
 
-/// The largest form body Rust reads; the login forms post well under 1 KB.
-const MAX_BODY: usize = 4096;
+/// The largest body Rust reads, as `writes::read` does: the login forms post well under 1 KB,
+/// but a pasted novel in a field is still read and answered as the action answers it.
+const MAX_BODY: usize = crate::units::writes::MAX_BODY;
 
 /// `Rails.env`, the cache's namespace (config/cache.yml) and Sentry's environment.
 const RAILS_ENV: &str = "production";
@@ -328,7 +329,7 @@ fn field<'a>(form: &'a [(&'static str, String)], name: &str) -> Option<&'a str> 
 }
 
 /// The body as Rack's form parser reads it, for a form of `fields` only: a POST of
-/// `application/x-www-form-urlencoded` (charset UTF-8 at most), `key=value` pairs joined with `&`,
+/// `application/x-www-form-urlencoded` (any parameters, `writes::media_type`), `key=value` pairs joined with `&`,
 /// each key one of `fields` written plainly and at most once, each value valid UTF-8 once
 /// decoded. `None` for anything else (Rails reads more shapes, or answers 400).
 pub(crate) fn read_form(
@@ -348,16 +349,9 @@ fn read_form_with(
     fields: &[&'static str],
     others: bool,
 ) -> Option<Vec<(&'static str, String)>> {
-    let mut types = headers.get_all(header::CONTENT_TYPE).iter();
-    let form_type = match (types.next(), types.next()) {
-        (Some(value), None) => value.to_str().is_ok_and(|v| {
-            let v = v.to_ascii_lowercase();
-            v == "application/x-www-form-urlencoded"
-                || v == "application/x-www-form-urlencoded; charset=utf-8"
-        }),
-        _ => false,
-    };
-    if !form_type {
+    if crate::units::writes::media_type(headers).as_deref()
+        != Some("application/x-www-form-urlencoded")
+    {
         return None;
     }
     let text = std::str::from_utf8(body).ok()?;
@@ -448,33 +442,29 @@ pub(crate) fn ruby_blank(text: &str) -> bool {
     text.chars().all(char::is_whitespace)
 }
 
-/// The request's body, read whole when it is small and of known length; the request is rebuilt
-/// around it so Rails can still be sent it. `Err` holds the answer when the client went away.
-pub(crate) async fn read_body(req: Request) -> Result<(Request, Option<Bytes>), Response> {
-    let length = req
-        .headers()
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<usize>().ok());
-    let readable = !req.headers().contains_key(header::TRANSFER_ENCODING)
-        && req.headers().get_all(header::CONTENT_LENGTH).iter().count() == 1
-        && length.is_some_and(|n| n <= MAX_BODY);
-    if !readable {
-        return Ok((req, None));
+/// The request's body, read whole up to `MAX_BODY` (`writes::read`'s limit), with or without a
+/// `Content-Length`; the request is rebuilt around it. Past the limit, or when the client went
+/// away mid-body, the body is read as empty: the action then answers as it answers a form with
+/// nothing in it (the forgery check's "page expired", or its invalid-input flash), never a
+/// decline.
+pub(crate) async fn read_whole(req: Request) -> (Request, Bytes) {
+    let (mut parts, body) = req.into_parts();
+    let body = axum::body::to_bytes(body, MAX_BODY)
+        .await
+        .unwrap_or_default();
+    if body.is_empty() {
+        parts.headers.remove(header::TRANSFER_ENCODING);
+        parts
+            .headers
+            .insert(header::CONTENT_LENGTH, header::HeaderValue::from(0));
     }
-    let (parts, body) = req.into_parts();
-    let body = match axum::body::to_bytes(body, MAX_BODY).await {
-        Ok(body) => body,
-        Err(_) => {
-            let mut response = Response::new(Body::empty());
-            *response.status_mut() = StatusCode::BAD_REQUEST;
-            return Err(response);
-        }
-    };
-    Ok((
-        Request::from_parts(parts, Body::from(body.clone())),
-        Some(body),
-    ))
+    (Request::from_parts(parts, Body::from(body.clone())), body)
+}
+
+/// `read_whole` for the units that still take its older shape: the body is always read.
+pub(crate) async fn read_body(req: Request) -> Result<(Request, Option<Bytes>), Response> {
+    let (req, body) = read_whole(req).await;
+    Ok((req, Some(body)))
 }
 
 #[cfg(test)]
@@ -516,6 +506,20 @@ mod tests {
         assert_eq!(form("email=a;b=c"), None);
         assert_eq!(form("%65mail=a"), None);
         assert_eq!(read_form(&HeaderMap::new(), b"email=a", &["email"]), None);
+        // `;charset=UTF-8` with no space, or in another case, is still the form.
+        for charset in [
+            "application/x-www-form-urlencoded;charset=UTF-8",
+            "application/x-www-form-urlencoded; charset=utf-8",
+            "Application/X-WWW-Form-URLEncoded;charset=utf-8",
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::CONTENT_TYPE, charset.parse().expect("a value"));
+            assert_eq!(
+                read_form(&headers, b"email=a", &["email"]),
+                Some(vec![("email", "a".into())]),
+                "{charset}"
+            );
+        }
         let mut headers = HeaderMap::new();
         headers.insert(
             header::CONTENT_TYPE,
@@ -538,6 +542,40 @@ mod tests {
         ] {
             assert_eq!(others(refused), None, "{refused}");
         }
+    }
+
+    #[tokio::test]
+    async fn reads_a_long_or_unsized_body_whole() {
+        // A 5 KB form (a pasted novel in the email field): read, so the action answers it with
+        // its invalid-email flash instead of a decline.
+        let email = "a".repeat(5 * 1024);
+        let body = format!("authenticity_token=t&email={email}");
+        let req = Request::builder()
+            .method("POST")
+            .uri("/auth/send_otp")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::CONTENT_LENGTH, body.len())
+            .body(Body::from(body.clone()))
+            .expect("a request");
+        let (req, read) = read_whole(req).await;
+        assert_eq!(read, body.as_bytes());
+        let form =
+            read_form(req.headers(), &read, &["authenticity_token", "email"]).expect("the form");
+        let email = strip_downcase(field(&form, "email")).expect("an email");
+        assert!(!valid_email(&email));
+        // No `Content-Length` (chunked): read as well.
+        let req = Request::builder()
+            .method("POST")
+            .uri("/auth/verify_otp")
+            .header(header::TRANSFER_ENCODING, "chunked")
+            .body(Body::from("email=a%40b.c&otp_code=1"))
+            .expect("a request");
+        let (req, read) = read_whole(req).await;
+        assert_eq!(&read[..], b"email=a%40b.c&otp_code=1");
+        let rebuilt = axum::body::to_bytes(req.into_body(), MAX_BODY)
+            .await
+            .expect("the body again");
+        assert_eq!(rebuilt, read);
     }
 
     #[test]

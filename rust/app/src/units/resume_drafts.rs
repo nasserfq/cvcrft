@@ -329,18 +329,16 @@ impl ResumeDrafts {
     ) -> Option<Response> {
         let now = Stamp::now();
         let draft = draft_data(&write.params, now)?;
-        let base = match write.params.get("base_updated_at") {
-            None | Some(Json::Null) => None,
-            Some(Json::String(text)) if writes::blank(Some(text)) => None,
-            Some(Json::String(text)) => match Stamp::parse_iso8601(text) {
-                Some(stamp) => Some(stamp),
-                // `Time.iso8601` raises `ArgumentError` on text with no digit at all, which
-                // `stale_draft?` rescues: not stale.
-                None if !text.bytes().any(|b| b.is_ascii_digit()) => None,
-                None => return None,
-            },
-            Some(_) => return None,
-        };
+        let caps = draft_caps(&draft);
+        if !caps.is_empty() {
+            if write.visit.format != Format::Json {
+                return self.failed(write, "");
+            }
+            let body = rails_session::as_json_encode(&caps_json(&caps));
+            let Write { visit, .. } = write;
+            return visit.respond_json_status(&self.site, body, StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        let base = base_updated_at(&write.params);
         let id = match id {
             Some(id) => id,
             None => {
@@ -386,11 +384,7 @@ impl ResumeDrafts {
                 updated_at,
                 saved_at,
             } => {
-                let body = rails_session::as_json_encode(&serde_json::json!({
-                    "error": "stale",
-                    "updated_at": updated_at.iso8601(6),
-                    "saved_at": saved_at,
-                }));
+                let body = stale_body(updated_at, saved_at);
                 visit.respond_json_status(&self.site, body, StatusCode::CONFLICT)
             }
             SaveDraft::Failed(_) => None,
@@ -454,6 +448,134 @@ impl ResumeDrafts {
     }
 }
 
+impl ResumeDrafts {
+    /// A draft body past `MAX_DRAFT_BODY`: 413 with `{ error: }` (JSON), or the redirect to the
+    /// list with the alert.
+    fn too_large(&self, write: Write) -> Option<Response> {
+        let Write {
+            mut visit,
+            base_url,
+            ..
+        } = write;
+        let text = self.site.views.text(visit.locale, TOO_LARGE).ok()?;
+        match visit.format {
+            Format::Html | Format::Any => {
+                visit.set_flash("alert", text);
+                visit.redirect(&self.site, &format!("{base_url}/resumes"))
+            }
+            Format::Json => {
+                let body = rails_session::as_json_encode(&serde_json::json!({ "error": text }));
+                visit.respond_json_status(&self.site, body, StatusCode::PAYLOAD_TOO_LARGE)
+            }
+        }
+    }
+}
+
+/// The largest autosave body: a draft within the caps (`draft_caps`) is far below it.
+pub(crate) const MAX_DRAFT_BODY: usize = 256 * 1024;
+const TOO_LARGE: &str = "break_test_u3.resumes.draft_too_large";
+
+/// `stale_draft?`'s `base_updated_at`: `None` (no check) when absent, blank, not text, or text
+/// `Time.iso8601` raises on (`stale_draft?` rescues the `ArgumentError`).
+pub(crate) fn base_updated_at(params: &Map<String, Json>) -> Option<Stamp> {
+    match params.get("base_updated_at") {
+        Some(Json::String(text)) if !writes::blank(Some(text)) => Stamp::parse_iso8601(text),
+        _ => None,
+    }
+}
+
+/// The stored draft's `saved_at` (`draft_data.to_h.with_indifferent_access[:saved_at]`), from
+/// `row_to_json`'s `draft_data`; nil for no draft or one that is not a hash.
+pub(crate) fn saved_at(draft_data: Option<&Json>) -> Json {
+    let stored = match draft_data {
+        None | Some(Json::Null) => return Json::Null,
+        Some(value) => super::resumes::attribute(Kind::Json, value.clone()),
+    };
+    match stored {
+        Ok(Json::Object(fields)) => fields.get("saved_at").cloned().unwrap_or(Json::Null),
+        _ => Json::Null,
+    }
+}
+
+/// The 409 a save based on an older résumé gets: `{ error: "stale", updated_at:, saved_at: }`.
+pub(crate) fn stale_body(updated_at: Stamp, saved_at: Json) -> String {
+    rails_session::as_json_encode(&serde_json::json!({
+        "error": "stale",
+        "updated_at": updated_at.iso8601(6),
+        "saved_at": saved_at,
+    }))
+}
+
+/// The final save's length validations (`Resume`'s, `WorkExperience`'s) and the responsibilities
+/// caps, on the draft as `draft_data` builds it: each break as its draft key (a section's as
+/// `<key>.<attribute>`) and ActiveModel's message, in order. Autosave refuses a draft that could
+/// never be submitted.
+fn draft_caps(draft: &Map<String, Json>) -> Vec<(String, String)> {
+    use super::resume_update::{draft_collection, responsibility_caps, ruby_to_s, too_long};
+    let mut out = Vec::new();
+    let length = |out: &mut Vec<(String, String)>, key: &str, value: Option<&Json>, max: usize| {
+        if let Some(Json::String(text)) = value
+            && text.chars().count() > max
+        {
+            out.push((key.to_string(), too_long(max)));
+        }
+    };
+    for (key, max) in [
+        ("complete_name", 100),
+        ("phone_number", 50),
+        ("city", 100),
+        ("country", 100),
+        ("professional_summary", 1000),
+        ("professional_summary_english", 1000),
+    ] {
+        length(&mut out, key, draft.get(key), max);
+    }
+    for item in draft_collection(draft.get("work_experience")) {
+        let Json::Object(item) = item else {
+            continue;
+        };
+        for (name, max) in [
+            ("company", 100),
+            ("job_title", 100),
+            ("english_description", 2000),
+            ("arabic_description", 2000),
+        ] {
+            length(
+                &mut out,
+                &format!("work_experience.{name}"),
+                item.get(name),
+                max,
+            );
+        }
+        let items: Vec<String> = match item.get("responsibilities") {
+            Some(Json::Array(items)) => items.iter().map(ruby_to_s).collect(),
+            Some(Json::String(text)) => vec![text.clone()],
+            _ => Vec::new(),
+        };
+        for message in responsibility_caps(&items) {
+            out.push(("work_experience.responsibilities".into(), message));
+        }
+    }
+    // Each attribute's messages once.
+    out.dedup();
+    out
+}
+
+/// `{ errors: { attribute: [messages] } }`, each attribute once, in order.
+fn caps_json(caps: &[(String, String)]) -> Json {
+    let mut hash = Map::new();
+    for (attribute, message) in caps {
+        if let Json::Array(list) = hash
+            .entry(attribute.clone())
+            .or_insert_with(|| Json::Array(Vec::new()))
+            && !list.contains(&Json::String(message.clone()))
+        {
+            list.push(Json::String(message.clone()));
+        }
+    }
+    serde_json::json!({ "errors": hash })
+}
+
 enum SaveDraft {
     /// 409: the row's `updated_at` and the stored draft's `saved_at`.
     Stale {
@@ -506,11 +628,7 @@ async fn save_locked(
         && updated_at.floor_micros() > base
     {
         // `draft_data.to_h.with_indifferent_access[:saved_at]`.
-        let saved_at = match &stored {
-            None => Json::Null,
-            Some(Json::Object(fields)) => fields.get("saved_at").cloned().unwrap_or(Json::Null),
-            Some(_) => return Ok(None),
-        };
+        let saved_at = saved_at(row.get("draft_data"));
         return Ok(Some(SaveDraft::Stale {
             updated_at,
             saved_at,
@@ -653,10 +771,15 @@ pub async fn serve(
         Ok(read) => read,
         Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
     };
-    if let Some(write) = write
-        && let Some(response) = drafts.answer(write, &path).await
-    {
-        return response;
+    if let Some(write) = write {
+        let answer = if sent.body.len() > MAX_DRAFT_BODY && path.ends_with("/save_draft") {
+            drafts.too_large(write)
+        } else {
+            drafts.answer(write, &path).await
+        };
+        if let Some(response) = answer {
+            return response;
+        }
     }
     original::fallback(
         "resume_drafts",
@@ -723,6 +846,73 @@ mod tests {
                 "{refused}"
             );
         }
+    }
+
+    /// Autosave refuses what the final save never could: the résumé's lengths, a work
+    /// experience's, the responsibilities caps.
+    #[test]
+    fn refuses_a_draft_past_the_final_validations() {
+        let now = Stamp::from_row("2026-12-12T10:00:00.5").expect("a stamp");
+        let draft =
+            |params: Json| draft_data(params.as_object().expect("a map"), now).expect("a draft");
+        let summary = draft(serde_json::json!({ "professional_summary": "x".repeat(1001) }));
+        assert_eq!(
+            caps_json(&draft_caps(&summary)),
+            serde_json::json!({"errors": {
+                "professional_summary": ["is too long (maximum is 1000 characters)"],
+                "professional_summary_english": ["is too long (maximum is 1000 characters)"]
+            }})
+        );
+        let work = serde_json::json!([{
+            "job_title": "Dev", "company": "c".repeat(101), "start_date": "2020-01",
+            "responsibilities": ["r".repeat(2 * 1024 * 1024)]
+        }]);
+        let long = draft(serde_json::json!({ "work_experience": work.to_string() }));
+        assert_eq!(
+            caps_json(&draft_caps(&long)),
+            serde_json::json!({"errors": {
+                "work_experience.company": ["is too long (maximum is 100 characters)"],
+                "work_experience.responsibilities": ["is too long (maximum is 1000 characters)"]
+            }})
+        );
+        let many = serde_json::json!([{ "responsibilities": vec!["x"; 31] }]);
+        let many = draft(serde_json::json!({ "work_experience": many.to_string() }));
+        assert_eq!(
+            draft_caps(&many),
+            [(
+                "work_experience.responsibilities".to_string(),
+                "is too long (maximum is 30 items)".to_string()
+            )]
+        );
+        let fine = draft(serde_json::json!({
+            "complete_name": "Sara", "phone_number": "5".repeat(50),
+            "work_experience": "[{\"company\": \"Co\", \"responsibilities\": [\"Led\"]}]",
+            "education": "{bad"
+        }));
+        assert!(draft_caps(&fine).is_empty());
+    }
+
+    #[test]
+    fn reads_base_updated_at_as_stale_draft() {
+        let base = |value: Json| {
+            let params = serde_json::json!({ "base_updated_at": value });
+            base_updated_at(params.as_object().expect("a map")).map(|stamp| stamp.iso8601(6))
+        };
+        assert_eq!(
+            base(Json::from("2026-12-29T10:00:05.123456Z")),
+            Some("2026-12-29T10:00:05.123456Z".into())
+        );
+        // What `Time.iso8601` raises on, which `stale_draft?` rescues: no check.
+        assert_eq!(base(Json::from("yesterday")), None);
+        assert_eq!(base(Json::from("2026-13-99 nope")), None);
+        assert_eq!(base(Json::from(" ")), None);
+        assert_eq!(base(Json::from(12)), None);
+        assert_eq!(
+            saved_at(Some(&serde_json::json!({"saved_at": "x"}))),
+            Json::from("x")
+        );
+        assert_eq!(saved_at(Some(&serde_json::json!([1]))), Json::Null);
+        assert_eq!(saved_at(None), Json::Null);
     }
 
     #[test]

@@ -34,8 +34,16 @@
 //! an integer `content` (`to_s`, stored with the `US-ASCII` header) or a boolean (`"t"`, `"f"`),
 //! and the JSON 404s.
 //!
-//! A push that fails after the message is saved is Rails' 500 page (`perform_later` raises; the
-//! message stays, and `turn_running?` keeps the chat busy until `TURN_TIMEOUT`, as in Rails).
+//! Also with no Rails: a `content` list or hash is refused as a blank one (422), a PDF Rust cannot
+//! read is the import's `unreadable` alert, and a `resume_id` that is not text names no résumé.
+//! `create` runs under a per-user advisory lock (`pg_advisory_xact_lock`): a repeated create within
+//! `REPEAT_WINDOW` (a double click, a form sent again) lands on the chat the first one made, an
+//! untouched scratch chat or an import chat with the same first message, so it makes one chat and
+//! one charge.
+//!
+//! A push that fails after the message is saved is Rails' 500 page (`perform_later` raises), after
+//! the turn is ended (`end_turn!`) and its charge refunded (`Coach.refund!`), so the chat is free
+//! at once and nothing is paid for a turn that never ran.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -336,7 +344,8 @@ async fn message(
             Some((n.to_string(), Some("US-ASCII")))
         }
         Some(Json::Bool(on)) => Some((if *on { "t" } else { "f" }.into(), None)),
-        Some(_) => return None,
+        // A list or hash: refused as the validations refuse a blank one (422).
+        Some(_) => None,
     };
     let trace = ai.trace(headers)?;
     let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;
@@ -438,6 +447,7 @@ async fn message(
         .push(QUEUE, &job.payload(trace, SystemTime::now()))
         .await
     {
+        abandon_turn(pool, user_id, message_id).await;
         return Some(server_error(ai, &visit, &why));
     }
     visit.head_status(&ai.site, StatusCode::ACCEPTED)
@@ -607,7 +617,8 @@ async fn import(
         None | Some(Json::Null) => None,
         Some(Json::String(text)) if writes::blank(Some(text)) => None,
         Some(Json::String(text)) => Some(text.clone()),
-        Some(_) => return None,
+        // A list or hash prints as no résumé's id: `RecordNotFound`.
+        Some(_) => Some(String::new()),
     };
     let source = match resume_id {
         // `r["id"].to_s == params[:resume_id].to_s`: the id as Ruby prints it.
@@ -640,11 +651,13 @@ async fn import(
                 if file.data.len() > super::uploads::MAX_PDF {
                     Source::Refused("coach.import.too_big")
                 } else {
-                    match crate::pdf_reader::import_text(&file.data).ok()? {
-                        None => Source::Refused("coach.import.unreadable"),
-                        Some(parsed) => {
+                    match crate::pdf_reader::import_text(&file.data) {
+                        Ok(Some(parsed)) => {
                             Source::Pdf(parsed.text.chars().take(MAX_CONTENT).collect())
                         }
+                        // No pages or no text, or a PDF Rust's reader cannot read (encrypted,
+                        // damaged, a filter it does not port): the parse's rescue.
+                        Ok(None) | Err(_) => Source::Refused("coach.import.unreadable"),
                     }
                 }
             }
@@ -720,40 +733,23 @@ async fn import(
         free_messages: coach.free_messages,
         signup_bonus: ai.signup_bonus,
     };
-    let started = async {
-        let created = timestamp(SystemTime::now());
-        let mut tx = pool.begin().await?;
-        let chat_id: i64 = sqlx::query_scalar(
-            "INSERT INTO \"coach_chats\" (\"user_id\", \"path\", \"draft\", \"created_at\", \
-             \"updated_at\", \"proposals\", \"resume_id\") VALUES ($1, 'import', $3::jsonb, \
-             $2::timestamp, $2::timestamp, '[]', NULL) RETURNING \"id\"",
-        )
-        .bind(user.id)
-        .bind(&created)
-        .bind(rails_session::as_json_encode(&draft))
-        .fetch_one(&mut *tx)
-        .await?;
-        let message_id: i64 = sqlx::query_scalar(
-            "INSERT INTO \"coach_messages\" (\"coach_chat_id\", \"role\", \"content\", \
-             \"created_at\", \"updated_at\", \"fields\") VALUES ($1, 'user', $2, $3::timestamp, \
-             $3::timestamp, '[]') RETURNING \"id\"",
-        )
-        .bind(chat_id)
-        .bind(&stored)
-        .bind(timestamp(SystemTime::now()))
-        .fetch_one(&mut *tx)
-        .await?;
-        if !charge_message(&mut tx, message_id, &pay).await? {
-            tx.rollback().await?;
-            return Ok(None);
-        }
-        tx.commit().await?;
-        Ok::<_, sqlx::Error>(Some((chat_id, message_id)))
-    }
+    let started = start_import(
+        pool,
+        user.id,
+        &draft,
+        (&text, &stored),
+        &coach.encryption,
+        &pay,
+    )
     .await;
     let (chat_id, message_id) = match started {
-        Ok(Some(ids)) => ids,
-        Ok(None) => {
+        Ok(Started::Chat(chat_id, message_id)) => (chat_id, message_id),
+        // A double submit: the chat the first one made, nothing charged twice.
+        Ok(Started::Repeated(chat_id)) => {
+            let location = format!("{chat_base}/coach/chats/{chat_id}");
+            return visit.redirect(&ai.site, &location);
+        }
+        Ok(Started::Blocked) => {
             let alert = views
                 .text_with(
                     locale,
@@ -779,6 +775,7 @@ async fn import(
         .push(QUEUE, &job.payload(trace, SystemTime::now()))
         .await
     {
+        abandon_turn(pool, user.id, message_id).await;
         return Some(server_error(ai, &visit, &why));
     }
     let location = format!("{chat_base}/coach/chats/{chat_id}");
@@ -829,40 +826,187 @@ async fn create(
         ));
     }
     let stored = coach.encryption.encrypt(&question);
-    let created = async {
-        let now = timestamp(SystemTime::now());
-        let mut tx = ai.db.primary().begin().await?;
-        let id: i64 = sqlx::query_scalar(
-            "INSERT INTO \"coach_chats\" (\"user_id\", \"path\", \"draft\", \"created_at\", \
-             \"updated_at\", \"proposals\", \"resume_id\") VALUES ($1, 'scratch', '{}', \
-             $2::timestamp, $2::timestamp, '[]', NULL) RETURNING \"id\"",
-        )
-        .bind(user_id)
-        .bind(&now)
-        .fetch_one(&mut *tx)
-        .await?;
-        let now = timestamp(SystemTime::now());
-        sqlx::query(
-            "INSERT INTO \"coach_messages\" (\"coach_chat_id\", \"role\", \"content\", \
-             \"created_at\", \"updated_at\", \"fields\") VALUES ($1, 'assistant', $2, $3::timestamp, \
-             $3::timestamp, $4::jsonb)",
-        )
-        .bind(id)
-        .bind(&stored)
-        .bind(&now)
-        .bind(fields.to_string())
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok::<_, sqlx::Error>(id)
-    }
-    .await;
-    match created {
+    match start_scratch(ai.db.primary(), user_id, &stored, &fields).await {
         Ok(id) => {
             let location = format!("{}/coach/chats/{id}", write.base_url);
             visit.redirect(&ai.site, &location)
         }
         Err(why) => Some(server_error(ai, &visit, &why.to_string())),
+    }
+}
+
+/// How long a chat just made answers a repeated `POST /coach/chats` (a double click, a form sent
+/// again after a dropped connection) instead of a second chat.
+const REPEAT_WINDOW: Duration = Duration::from_secs(30);
+
+/// `pg_advisory_xact_lock` on the user's chat creation, held to the transaction's end: a second
+/// create waits for the first to commit, then finds its chat.
+async fn lock_creation(tx: &mut sqlx::PgConnection, user_id: i64) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('coach_chats:create:' || $1::text, 0))",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .map(|_| ())
+}
+
+/// The user's newest chat of `path` made within `REPEAT_WINDOW`, with its first message's role
+/// and stored content and how many messages it has.
+async fn recent_chat(
+    tx: &mut sqlx::PgConnection,
+    user_id: i64,
+    path: &str,
+) -> Result<Option<(i64, String, String, i64)>, sqlx::Error> {
+    let now = SystemTime::now();
+    let cutoff = timestamp(now.checked_sub(REPEAT_WINDOW).unwrap_or(now));
+    sqlx::query_as(
+        "SELECT \"coach_chats\".\"id\", \"first\".\"role\", \"first\".\"content\", \
+         (SELECT COUNT(*) FROM \"coach_messages\" WHERE \"coach_messages\".\"coach_chat_id\" = \
+         \"coach_chats\".\"id\") FROM \"coach_chats\" CROSS JOIN LATERAL (SELECT \"role\", \
+         \"content\" FROM \"coach_messages\" WHERE \"coach_messages\".\"coach_chat_id\" = \
+         \"coach_chats\".\"id\" ORDER BY \"coach_messages\".\"id\" LIMIT 1) \"first\" \
+         WHERE \"coach_chats\".\"user_id\" = $1 AND \"coach_chats\".\"path\" = $2 \
+         AND \"coach_chats\".\"created_at\" > $3::timestamp \
+         ORDER BY \"coach_chats\".\"id\" DESC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(path)
+    .bind(cutoff)
+    .fetch_optional(&mut *tx)
+    .await
+}
+
+/// `create`'s chat and opening question in one transaction, under the user's creation lock: a
+/// scratch chat made moments ago that nobody has answered yet is the chat a repeated create
+/// lands on.
+async fn start_scratch(
+    pool: &sqlx::PgPool,
+    user_id: i64,
+    stored: &str,
+    fields: &Json,
+) -> Result<i64, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    lock_creation(&mut tx, user_id).await?;
+    if let Some((id, role, _, count)) = recent_chat(&mut tx, user_id, "scratch").await?
+        && role == "assistant"
+        && count == 1
+    {
+        tx.commit().await?;
+        return Ok(id);
+    }
+    let now = timestamp(SystemTime::now());
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO \"coach_chats\" (\"user_id\", \"path\", \"draft\", \"created_at\", \
+         \"updated_at\", \"proposals\", \"resume_id\") VALUES ($1, 'scratch', '{}', \
+         $2::timestamp, $2::timestamp, '[]', NULL) RETURNING \"id\"",
+    )
+    .bind(user_id)
+    .bind(&now)
+    .fetch_one(&mut *tx)
+    .await?;
+    let now = timestamp(SystemTime::now());
+    sqlx::query(
+        "INSERT INTO \"coach_messages\" (\"coach_chat_id\", \"role\", \"content\", \
+         \"created_at\", \"updated_at\", \"fields\") VALUES ($1, 'assistant', $2, $3::timestamp, \
+         $3::timestamp, $4::jsonb)",
+    )
+    .bind(id)
+    .bind(stored)
+    .bind(&now)
+    .bind(fields.to_string())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// What `start_import` did.
+#[derive(Debug, PartialEq, Eq)]
+enum Started {
+    /// The new chat and its first message (charged).
+    Chat(i64, i64),
+    /// A repeated create: the chat the first one made with the same first message.
+    Repeated(i64),
+    /// `Coach.charge!` :blocked: both rolled back.
+    Blocked,
+}
+
+/// `start_import`'s transaction under the user's creation lock: the chat, the user's first
+/// message (`text`, stored encrypted as `stored`) and `Coach.charge!`. An import chat made moments
+/// ago whose first message is the same text is the chat a repeated create lands on.
+async fn start_import(
+    pool: &sqlx::PgPool,
+    user_id: i64,
+    draft: &Json,
+    (text, stored): (&str, &str),
+    encryption: &ArEncryption,
+    pay: &Pay<'_>,
+) -> Result<Started, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    lock_creation(&mut tx, user_id).await?;
+    if let Some((id, role, content, _)) = recent_chat(&mut tx, user_id, "import").await?
+        && role == "user"
+        && encryption.decrypt(&content).as_deref() == Some(text)
+    {
+        tx.commit().await?;
+        return Ok(Started::Repeated(id));
+    }
+    let created = timestamp(SystemTime::now());
+    let chat_id: i64 = sqlx::query_scalar(
+        "INSERT INTO \"coach_chats\" (\"user_id\", \"path\", \"draft\", \"created_at\", \
+         \"updated_at\", \"proposals\", \"resume_id\") VALUES ($1, 'import', $3::jsonb, \
+         $2::timestamp, $2::timestamp, '[]', NULL) RETURNING \"id\"",
+    )
+    .bind(user_id)
+    .bind(&created)
+    .bind(rails_session::as_json_encode(draft))
+    .fetch_one(&mut *tx)
+    .await?;
+    let message_id: i64 = sqlx::query_scalar(
+        "INSERT INTO \"coach_messages\" (\"coach_chat_id\", \"role\", \"content\", \
+         \"created_at\", \"updated_at\", \"fields\") VALUES ($1, 'user', $2, $3::timestamp, \
+         $3::timestamp, '[]') RETURNING \"id\"",
+    )
+    .bind(chat_id)
+    .bind(stored)
+    .bind(timestamp(SystemTime::now()))
+    .fetch_one(&mut *tx)
+    .await?;
+    if !charge_message(&mut tx, message_id, pay).await? {
+        tx.rollback().await?;
+        return Ok(Started::Blocked);
+    }
+    tx.commit().await?;
+    Ok(Started::Chat(chat_id, message_id))
+}
+
+/// A turn whose job could not be queued: `end_turn!` (the message touched, so `turn_running?`
+/// frees the chat at once) and `Coach.refund!` (the charge under `coach_message:<id>`, if any,
+/// given back under `refund:coach_message:<id>`), as `TurnJob` ends a turn that failed. Both are
+/// idempotent with the job's own end.
+async fn abandon_turn(pool: &sqlx::PgPool, user_id: i64, message_id: i64) {
+    let ended = sqlx::query(
+        "UPDATE \"coach_messages\" SET \"updated_at\" = $2::timestamp \
+         WHERE \"coach_messages\".\"id\" = $1 AND \"updated_at\" <= \"created_at\"",
+    )
+    .bind(message_id)
+    .bind(timestamp(SystemTime::now()))
+    .execute(pool)
+    .await;
+    if let Err(why) = ended {
+        eprintln!("front door: {SWITCH}: ending turn {message_id}: {why}");
+    }
+    let key = format!("coach_message:{message_id}");
+    let refunded = charge::give_back(
+        pool,
+        user_id,
+        &key,
+        |charge_id| json!({ "refunded_entry_id": charge_id }),
+    )
+    .await;
+    if let Err(why) = refunded {
+        eprintln!("front door: {SWITCH}: refunding turn {message_id}: {why}");
     }
 }
 
@@ -1156,5 +1300,119 @@ mod tests {
         );
         assert_eq!(without(r#"["p1"]"#, "p1"), None);
         assert_eq!(without(r#"{}"#, "p1"), None);
+    }
+
+    /// Against a database with the app's schema, when `RAILS_SESSION_TEST_DATABASE_URL` names one:
+    /// two creates at once (a double click) make one chat each way and one charge, and a turn
+    /// whose job could not be queued is ended and refunded once.
+    #[tokio::test]
+    async fn a_double_create_makes_one_chat_and_one_charge() {
+        let Ok(url) = std::env::var("RAILS_SESSION_TEST_DATABASE_URL") else {
+            eprintln!("RAILS_SESSION_TEST_DATABASE_URL not set: skipped");
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&url)
+            .await
+            .expect("the test database");
+        let email = format!("coach-double-{}@example.com", uuid::Uuid::new_v4());
+        let user_id: i64 = sqlx::query_scalar(
+            "INSERT INTO users (email, created_at, updated_at, credit_balance) \
+             VALUES ($1, now(), now(), 5) RETURNING id",
+        )
+        .bind(&email)
+        .fetch_one(&pool)
+        .await
+        .expect("a user");
+        let encryption = ArEncryption::derive_with(
+            crate::rails_session::KeyDigest::APP,
+            "rust-record-not-a-secret",
+        );
+        let question = encryption.encrypt("What is your name?");
+        let fields = json!([]);
+        let (a, b) = tokio::join!(
+            start_scratch(&pool, user_id, &question, &fields),
+            start_scratch(&pool, user_id, &question, &fields)
+        );
+        assert_eq!(a.expect("a chat"), b.expect("the same chat"));
+
+        let payer = Payer {
+            id: user_id,
+            billing: true,
+            unlimited: false,
+            unlimited_coach: false,
+            bonus_summary: 0,
+            bonus_jobs: 0,
+            bonus_job_based: 0,
+        };
+        let pay = Pay {
+            payer: &payer,
+            free_messages: 0,
+            signup_bonus: 0,
+        };
+        let text = "Sara Ali, engineer";
+        let (first, second) = (encryption.encrypt(text), encryption.encrypt(text));
+        let draft = json!({});
+        let (a, b) = tokio::join!(
+            start_import(&pool, user_id, &draft, (text, &first), &encryption, &pay),
+            start_import(&pool, user_id, &draft, (text, &second), &encryption, &pay)
+        );
+        let (chat, message) = match (a.expect("one"), b.expect("two")) {
+            (Started::Chat(chat, message), Started::Repeated(again))
+            | (Started::Repeated(again), Started::Chat(chat, message)) => {
+                assert_eq!(chat, again);
+                (chat, message)
+            }
+            other => panic!("one chat and one repeat, not {other:?}"),
+        };
+        let count = |sql: &'static str, key: String| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, i64>(sql)
+                    .bind(user_id)
+                    .bind(key)
+                    .fetch_one(&pool)
+                    .await
+                    .expect("a count")
+            }
+        };
+        let chats = "SELECT COUNT(*) FROM coach_chats WHERE user_id = $1 AND path = $2";
+        assert_eq!(count(chats, "scratch".into()).await, 1);
+        assert_eq!(count(chats, "import".into()).await, 1);
+        let ledger = "SELECT COUNT(*) FROM credit_ledger_entries WHERE user_id = $1 AND idempotency_key = $2";
+        let key = format!("coach_message:{message}");
+        assert_eq!(count(ledger, key.clone()).await, 1);
+
+        // The job could not be pushed: the turn ends and the charge comes back, once.
+        abandon_turn(&pool, user_id, message).await;
+        abandon_turn(&pool, user_id, message).await;
+        assert_eq!(count(ledger, format!("refund:{key}")).await, 1);
+        let ended: bool =
+            sqlx::query_scalar("SELECT updated_at > created_at FROM coach_messages WHERE id = $1")
+                .bind(message)
+                .fetch_one(&pool)
+                .await
+                .expect("the message");
+        assert!(ended);
+        let balance: i32 = sqlx::query_scalar("SELECT credit_balance FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .expect("the balance");
+        assert_eq!(balance, 5);
+        let _ = chat;
+
+        for sql in [
+            "DELETE FROM coach_messages WHERE coach_chat_id IN \
+             (SELECT id FROM coach_chats WHERE user_id = $1)",
+            "DELETE FROM coach_chats WHERE user_id = $1",
+            "DELETE FROM credit_ledger_entries WHERE user_id = $1",
+            "DELETE FROM users WHERE id = $1",
+        ] {
+            sqlx::query(sql)
+                .bind(user_id)
+                .execute(&pool)
+                .await
+                .expect("cleanup");
+        }
     }
 }

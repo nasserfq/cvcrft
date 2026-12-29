@@ -1,14 +1,14 @@
 //! The Ruby string handling the PDF services apply before drawing: `PdfText.sanitize`,
 //! `blank?`/`presence`, `ProfessionalSummaryText.normalize` and the responsibility lists.
 //!
-//! Rust draws only text `PdfText.sanitize` leaves as it is apart from tabs: Windows-1252
-//! characters (what the embedded font is asked to draw). Anything else (Arabic, emoji, `Ł`, a
-//! soft hyphen, control characters) `sanitize` folds or drops through Unicode tables and
-//! `I18n.transliterate`, and the PDF is left to Rails.
+//! Rust draws Windows-1252 characters (what the embedded font is asked to draw). Anything else
+//! (Arabic, emoji, `Ł`) `sanitize` folds or drops through Unicode tables and
+//! `I18n.transliterate`; what is left that Prawn would not draw as itself (a soft hyphen, `\r`,
+//! form feeds, other control characters) `drawable` folds as Prawn shows it.
 
 use serde_json::Value as Json;
 
-use super::prawn::{Result, Unsupported, ruby_strip};
+use super::prawn::{Result, ruby_strip};
 
 /// The Windows-1252 characters above Latin-1's ASCII range that are not in Latin-1.
 const CP1252_EXTRA: &str = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
@@ -20,13 +20,28 @@ fn drawable_char(ch: char) -> bool {
         || CP1252_EXTRA.contains(ch)
 }
 
-/// `PdfText.sanitize(value)`, if Rust draws the text it makes; `Err` for anything else.
+/// `PdfText.sanitize(value)`, then what Prawn shows of the rest: `\r\n` and `\r` break the line,
+/// a form feed or vertical tab is a space, a soft hyphen (an invisible break point) and any
+/// other control character draw nothing. Never `Err`.
 pub fn drawable(text: &str) -> Result<String> {
     let text = sanitize(text);
-    match text.chars().find(|ch| !drawable_char(*ch)) {
-        None => Ok(text),
-        Some(ch) => Err(Unsupported(format!("U+{:04X} in the text", u32::from(ch)))),
+    if text.chars().all(drawable_char) {
+        return Ok(text);
     }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\r' => {
+                chars.next_if_eq(&'\n');
+                out.push('\n');
+            }
+            '\u{b}' | '\u{c}' => out.push(' '),
+            ch if drawable_char(ch) => out.push(ch),
+            _ => {}
+        }
+    }
+    Ok(out)
 }
 
 /// `PdfText::REPLACEMENTS`, for characters Windows-1252 lacks.
@@ -157,9 +172,22 @@ pub fn normalize_summary(text: Option<&str>) -> Result<Option<String>> {
     if let Some(inner) = markdown_fence(&value) {
         value = inner;
     }
-    if value.starts_with('{') || value.starts_with('[') {
-        // `extract_from_json_object`: what JSON.parse makes of it decides; left to Rails.
-        return Err(Unsupported("a summary that may be JSON".into()));
+    if (value.starts_with('{') || value.starts_with('['))
+        && let Some(Json::Object(fields)) = ruby_json(&value)
+    {
+        // `extract_from_json_object`: the first present of these keys, else the text as it is.
+        let picked = ["english_text", "professional_summary", "summary"]
+            .iter()
+            .find_map(|key| match fields.get(*key) {
+                Some(Json::String(text)) if !blank(text) => Some(text.clone()),
+                Some(Json::Null | Json::Bool(false) | Json::String(_)) | None => None,
+                Some(Json::Array(items)) if items.is_empty() => None,
+                Some(Json::Object(map)) if map.is_empty() => None,
+                Some(other) => Some(ruby_to_s(other)),
+            });
+        if let Some(picked) = picked {
+            return Ok(Some(picked));
+        }
     }
     Ok(Some(value))
 }
@@ -175,30 +203,26 @@ fn markdown_fence(text: &str) -> Option<String> {
     Some(ruby_strip(inner.trim_matches(ascii_space)).to_string())
 }
 
-/// What `JSON.parse(text)` gives, when serde is sure to agree with the json gem: `Ok(None)` when
-/// both refuse it.
-fn ruby_json(text: &str) -> Result<Option<Json>> {
-    match serde_json::from_str::<Json>(text) {
-        Ok(value) => Ok(Some(value)),
-        // The json gem reads comments and escapes in its own ways; anything else serde refuses,
-        // so does it.
-        Err(_) if text.contains('/') || text.contains("\\u") => {
-            Err(Unsupported("text the json gem may read otherwise".into()))
-        }
-        Err(_) => Ok(None),
+/// What `JSON.parse(text)` gives, as serde reads it; `None` when it is not JSON.
+fn ruby_json(text: &str) -> Option<Json> {
+    serde_json::from_str::<Json>(text).ok()
+}
+
+/// `value.to_s` of a parsed JSON value, close to Ruby's: strings as they are, `nil` empty,
+/// numbers and booleans printed, arrays and hashes as JSON text.
+fn ruby_to_s(value: &Json) -> String {
+    match value {
+        Json::String(text) => text.clone(),
+        Json::Null => String::new(),
+        Json::Bool(flag) => flag.to_string(),
+        Json::Number(n) => n.to_string(),
+        other => other.to_string(),
     }
 }
 
-/// The strings of a JSON array, nulls as `""` (`to_s`). `Err` for any other element.
-fn strings(items: &[Json]) -> Result<Vec<String>> {
-    items
-        .iter()
-        .map(|item| match item {
-            Json::String(text) => Ok(text.clone()),
-            Json::Null => Ok(String::new()),
-            _ => Err(Unsupported("a responsibility that is not a string".into())),
-        })
-        .collect()
+/// `Array(parsed).map(&:to_s)` of a JSON array.
+fn strings(items: &[Json]) -> Vec<String> {
+    items.iter().map(ruby_to_s).collect()
 }
 
 /// `raw.split("\n").map(&:strip).reject(&:blank?)`.
@@ -214,8 +238,8 @@ pub fn responsibilities(raw: Option<&str>) -> Result<Vec<String>> {
     let Some(raw) = raw.filter(|raw| !blank(raw)) else {
         return Ok(Vec::new());
     };
-    if let Some(Json::Array(items)) = ruby_json(raw)? {
-        return Ok(strings(&items)?
+    if let Some(Json::Array(items)) = ruby_json(raw) {
+        return Ok(strings(&items)
             .iter()
             .map(|item| ruby_strip(item).to_string())
             .filter(|item| !blank(item))
@@ -225,17 +249,14 @@ pub fn responsibilities(raw: Option<&str>) -> Result<Vec<String>> {
 }
 
 /// The legacy generator's list (`AtsPdfGenerator`): the parsed array as it is, or the lines when
-/// it is not JSON. JSON that is not an array makes Ruby raise; that is left to Rails.
+/// it is not JSON. JSON that is not an array made Ruby raise; it is read as lines.
 pub fn legacy_responsibilities(raw: Option<&str>) -> Result<Vec<String>> {
     let Some(raw) = raw.filter(|raw| !blank(raw)) else {
         return Ok(Vec::new());
     };
-    match ruby_json(raw)? {
-        Some(Json::Array(items)) => strings(&items),
-        Some(_) => Err(Unsupported(
-            "responsibilities JSON that is not a list".into(),
-        )),
-        None => Ok(lines(raw)),
+    match ruby_json(raw) {
+        Some(Json::Array(items)) => Ok(strings(&items)),
+        _ => Ok(lines(raw)),
     }
 }
 
@@ -247,9 +268,13 @@ mod tests {
     fn draws_windows_1252_only() {
         assert_eq!(drawable("a\tb • é €").unwrap(), "a b • é €");
         assert_eq!(drawable("مرحبا Sara").unwrap(), " Sara");
-        assert!(drawable("soft\u{ad}hyphen").is_err());
+        assert_eq!(drawable("soft\u{ad}hyphen").unwrap(), "softhyphen");
         assert_eq!(drawable("مرحبا").unwrap(), "");
-        assert!(drawable("cr\r\n").is_err());
+        assert_eq!(drawable("cr\r\nlf\rcr").unwrap(), "cr\nlf\ncr");
+        assert_eq!(
+            drawable("form\u{c}feed\u{b}tab\u{1}").unwrap(),
+            "form feed tab"
+        );
         assert_eq!(drawable("Ł").unwrap(), "L");
     }
 
@@ -277,7 +302,24 @@ mod tests {
                 .as_deref(),
             Some("text here")
         );
-        assert!(normalize_summary(Some("{\"summary\": \"x\"}")).is_err());
+        assert_eq!(
+            normalize_summary(Some("{\"summary\": \"x\"}"))
+                .unwrap()
+                .as_deref(),
+            Some("x")
+        );
+        assert_eq!(
+            normalize_summary(Some("{\"english_text\": \"\", \"summary\": \"a/b\"}"))
+                .unwrap()
+                .as_deref(),
+            Some("a/b")
+        );
+        for plain in ["[draft] text", "[1, 2]", "{\"other\": 1}", "{broken"] {
+            assert_eq!(
+                normalize_summary(Some(plain)).unwrap().as_deref(),
+                Some(plain)
+            );
+        }
     }
 
     #[test]
@@ -294,11 +336,18 @@ mod tests {
             responsibilities(Some("\"just text\"")).unwrap(),
             ["\"just text\""]
         );
-        assert!(legacy_responsibilities(Some("\"just text\"")).is_err());
+        assert_eq!(
+            legacy_responsibilities(Some("\"just text\"")).unwrap(),
+            ["\"just text\""]
+        );
         assert_eq!(
             legacy_responsibilities(Some("[\" a \", null]")).unwrap(),
             [" a ", ""]
         );
-        assert!(responsibilities(Some("[1, 2]")).is_err());
+        assert_eq!(
+            responsibilities(Some("[1, 2.5, true, \"a/b\"]")).unwrap(),
+            ["1", "2.5", "true", "a/b"]
+        );
+        assert_eq!(responsibilities(Some("[\"\\u0041\"]")).unwrap(), ["A"]);
     }
 }
