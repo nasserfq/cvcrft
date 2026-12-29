@@ -44,7 +44,6 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value as Json, json};
 
 use super::html::{self, Format, Site, Visit};
-use super::json_api;
 use super::not_found;
 use super::resume_errors::resume_errors;
 use super::resume_update::{Cell, NewRow};
@@ -75,13 +74,37 @@ enum Action {
     SaveToCv(i64),
 }
 
+/// The route Rails matches after Journey squeezes repeated slashes (`//save-to-cv` is
+/// `/save-to-cv`, an id), with the id `find` casts it to (`abc` is 0, no row). `None` for a format
+/// (`5.json`) or another action.
 fn route(path: &str) -> Option<Action> {
-    let rest = path.strip_prefix("/linkedin-import/")?;
+    let mut squeezed = String::with_capacity(path.len());
+    for c in path.chars() {
+        if !(c == '/' && squeezed.ends_with('/')) {
+            squeezed.push(c);
+        }
+    }
+    let rest = squeezed.strip_prefix("/linkedin-import/")?;
+    let id = |id: &str| {
+        (!id.contains('.'))
+            .then(|| super::resume_show::record_id(id))
+            .flatten()
+    };
     match rest.split_once('/') {
-        None => Some(Action::Member(json_api::plain_id(rest)?)),
-        Some((id, "save-to-cv")) => Some(Action::SaveToCv(json_api::plain_id(id)?)),
+        None => Some(Action::Member(id(rest)?)),
+        Some((rest, "save-to-cv")) => Some(Action::SaveToCv(id(rest)?)),
         Some(_) => None,
     }
+}
+
+/// Whether Rails has the route for the method (after Rack::MethodOverride): a `POST` to the
+/// member, say, is its routing 404.
+fn routed(action: Action, method: &Method) -> bool {
+    matches!(
+        (action, method),
+        (Action::Member(_), &Method::PATCH | &Method::DELETE)
+            | (Action::SaveToCv(_), &Method::POST)
+    )
 }
 
 /// The columns the actions read.
@@ -325,10 +348,13 @@ pub async fn serve(
         Ok(read) => read,
         Err(why) => return (StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
     };
-    if let Some(write) = write
-        && let Some(response) = writes_unit.answer(write, action).await
-    {
-        return response;
+    if let Some(write) = write {
+        if !routed(action, &write.method) {
+            return not_found::serve(not_found::pages(), sent.into_request()).await;
+        }
+        if let Some(response) = writes_unit.answer(write, action).await {
+            return response;
+        }
     }
     original::fallback(
         "linkedin_writes",
@@ -933,7 +959,14 @@ mod tests {
         );
         assert_eq!(route("/linkedin-import/5/status"), None);
         assert_eq!(route("/linkedin-import/5.json"), None);
-        assert_eq!(route("/linkedin-import/05"), None);
+        assert_eq!(route("/linkedin-import/05"), Some(Action::Member(5)));
+        // Journey squeezes `//`: the empty id is the member `save-to-cv`, whose POST is a 404.
+        let empty = route("/linkedin-import//save-to-cv").expect("a route");
+        assert_eq!(empty, Action::Member(0));
+        assert!(!routed(empty, &Method::POST));
+        assert!(routed(empty, &Method::PATCH));
+        assert!(routed(Action::SaveToCv(5), &Method::POST));
+        assert!(!routed(Action::SaveToCv(5), &Method::PATCH));
     }
 
     #[test]

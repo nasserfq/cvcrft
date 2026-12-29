@@ -2185,6 +2185,21 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
   return answered(firstResponse);
  };
 
+ // The name the server gave the file: `filename*=UTF-8''…` first, else `filename="…"`.
+ const attachmentFilename = (disposition) => {
+  if (!disposition) return null;
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (encoded) {
+   try {
+    return decodeURIComponent(encoded[1].trim());
+   } catch {
+    // Fall through to the plain name.
+   }
+  }
+  const plain = disposition.match(/filename="([^"]*)"/i);
+  return plain && plain[1] ? plain[1] : null;
+ };
+
  const exportToPDF = async () => {
   // A draft can open straight on the review step, so check the AI translation
   // rule here too and send the user back to the step that still needs it.
@@ -2225,7 +2240,7 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
    const blobUrl = URL.createObjectURL(await response.blob());
    const link = document.createElement("a");
    link.href = blobUrl;
-   link.download = `resume_${resumeId}.pdf`;
+   link.download = attachmentFilename(response.headers.get("Content-Disposition")) || `resume_${resumeId}.pdf`;
    document.body.appendChild(link);
    link.click();
    link.remove();

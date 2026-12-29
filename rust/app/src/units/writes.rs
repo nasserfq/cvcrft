@@ -216,13 +216,30 @@ fn write(
     Some(Write {
         visit,
         user,
-        params,
         method,
         base_url,
         analytics,
         json_body: !form && !body.is_empty(),
         upload,
+        params: without_nul(params),
     })
+}
+
+/// The params with every NUL taken out of keys and text. Postgres' `text` and `jsonb` refuse
+/// `\u0000`, so Rails answered a 500 for any write that saved one; Rust saves the rest instead.
+fn without_nul(params: Map<String, Json>) -> Map<String, Json> {
+    fn clean(value: Json) -> Json {
+        match value {
+            Json::String(text) if text.contains('\0') => Json::String(text.replace('\0', "")),
+            Json::Array(items) => Json::Array(items.into_iter().map(clean).collect()),
+            Json::Object(fields) => Json::Object(without_nul(fields)),
+            other => other,
+        }
+    }
+    params
+        .into_iter()
+        .map(|(key, value)| (key.replace('\0', ""), clean(value)))
+        .collect()
 }
 
 /// PublicExceptions' JSON for a 422 (`{ status:, error: }.to_json`, Rack 3's wording).
@@ -1598,6 +1615,44 @@ mod tests {
             Json::Object(read("[1,2]").await),
             serde_json::json!({"_json": [1, 2]})
         );
+    }
+
+    #[tokio::test]
+    async fn takes_nul_out_of_every_param() {
+        let stored = rails_session::generate_csrf_token();
+        let json = [
+            ("accept", "application/json"),
+            ("content-type", "application/json"),
+        ];
+        let body = r#"{"resume":{"professional_summary":"a\u0000b","work_experiences_attributes":[{"responsibilities":["x\u0000","\u0000"]}],"k\u0000":"v"}}"#;
+        let params = read_as(
+            &stored,
+            "PATCH",
+            "/resumes/7",
+            &json,
+            body,
+            Csrf::SkippedForJson,
+        )
+        .await
+        .expect("JSON Rust reads")
+        .params;
+        assert_eq!(
+            Json::Object(params),
+            serde_json::json!({"resume": {
+                "professional_summary": "ab",
+                "work_experiences_attributes": [{"responsibilities": ["x", ""]}],
+                "k": "v",
+            }})
+        );
+        let form = [("accept", PAGE), ("content-type", FORM)];
+        let body = format!(
+            "authenticity_token={}&resume%5Bsummary%5D=a%00b",
+            rails_session::escape(&stored)
+        );
+        let read = read_as(&stored, "PATCH", "/resumes/7", &form, &body, Csrf::Always)
+            .await
+            .expect("a form Rust reads");
+        assert_eq!(read.params["resume"]["summary"], "ab");
     }
 
     #[test]

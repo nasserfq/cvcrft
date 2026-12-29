@@ -247,14 +247,17 @@ fn length_error(text: &str) -> Option<Text> {
     }
 }
 
-/// `owned_resume_id`'s input: `Some(None)` for a blank one, `Some(Some(id))` for plain digits,
-/// `None` for what `find` reads otherwise.
-fn resume_param(params: &Map<String, Json>) -> Option<Option<i64>> {
+/// `owned_resume_id`'s input: `Some(None)` for a blank one, else the id `find` casts it to
+/// (`to_i`: `"123.0"`, the float `123.0` as the reader spells it, is 123; `"abc"` is 0, no row)
+/// with the text its `RecordNotFound` prints. `None` for a list, a hash or an id past `bigint`.
+fn resume_param(params: &Map<String, Json>) -> Option<Option<(i64, String)>> {
     match params.get("resume_id") {
         None | Some(Json::Null) | Some(Json::Bool(false)) => Some(None),
         Some(Json::String(text)) if writes::blank(Some(text)) => Some(None),
-        Some(Json::String(text)) => crate::units::json_api::plain_id(text).map(Some),
-        Some(Json::Number(n)) => n.as_i64().filter(|id| *id > 0).map(Some),
+        Some(Json::String(text)) => Some(Some((super::ruby_to_i(text)?, text.clone()))),
+        Some(Json::Number(n)) => Some(Some((n.as_i64()?, n.to_string()))),
+        // `Integer#cast(true)` is 1.
+        Some(Json::Bool(true)) => Some(Some((1, "true".into()))),
         Some(_) => None,
     }
 }
@@ -305,12 +308,13 @@ async fn translate(
         Kind::Summary => summary_text(&write.params)?,
         Kind::Jobs => jobs_text(&write.params)?,
     };
-    let resume_id = resume_param(&write.params)?;
+    let resume = resume_param(&write.params)?;
+    let resume_id = resume.as_ref().map(|(id, _)| *id);
     let pool = ai.db.primary();
     // `owned_resume_id`'s `find`, which raises after the limits (the `rescue`'s 500): Rust
     // answers that with no Rails behind the front door.
     let mut not_found = None;
-    if let Some(id) = resume_id {
+    if let Some((id, printed)) = &resume {
         let owned: Option<i64> = sqlx::query_scalar(
             "SELECT \"resumes\".\"id\" FROM \"resumes\" WHERE \"resumes\".\"user_id\" = $1 \
              AND \"resumes\".\"id\" = $2 LIMIT 1",
@@ -323,7 +327,7 @@ async fn translate(
         .ok()?;
         if owned.is_none() {
             not_found = Some(format!(
-                "Couldn't find Resume with 'id'={id} [WHERE \"resumes\".\"user_id\" = $1]"
+                "Couldn't find Resume with 'id'={printed} [WHERE \"resumes\".\"user_id\" = $1]"
             ));
         }
     }
@@ -732,17 +736,18 @@ mod tests {
 
     #[test]
     fn reads_resume_ids_as_find_does() {
+        let read = |id: Json| resume_param(&params(json!({ "resume_id": id })));
         assert_eq!(resume_param(&params(json!({}))), Some(None));
-        assert_eq!(resume_param(&params(json!({"resume_id": ""}))), Some(None));
-        assert_eq!(
-            resume_param(&params(json!({"resume_id": 12}))),
-            Some(Some(12))
-        );
-        assert_eq!(
-            resume_param(&params(json!({"resume_id": "12"}))),
-            Some(Some(12))
-        );
-        assert_eq!(resume_param(&params(json!({"resume_id": "12abc"}))), None);
-        assert_eq!(resume_param(&params(json!({"resume_id": true}))), None);
+        assert_eq!(read(json!("")), Some(None));
+        assert_eq!(read(json!(12)), Some(Some((12, "12".into()))));
+        assert_eq!(read(json!("12")), Some(Some((12, "12".into()))));
+        // A float as the reader spells it (`Float#to_s`), then `to_i`.
+        assert_eq!(read(json!("123.0")), Some(Some((123, "123.0".into()))));
+        assert_eq!(read(json!("1.5")), Some(Some((1, "1.5".into()))));
+        assert_eq!(read(json!("12abc")), Some(Some((12, "12abc".into()))));
+        assert_eq!(read(json!("abc")), Some(Some((0, "abc".into()))));
+        assert_eq!(read(json!("-3")), Some(Some((-3, "-3".into()))));
+        assert_eq!(read(json!(true)), Some(Some((1, "true".into()))));
+        assert_eq!(read(json!([1])), None);
     }
 }
