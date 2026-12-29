@@ -158,7 +158,7 @@ pub fn dump() -> Result<Vec<String>> {
     })
     .collect();
     let mut redis = Redis::open()?;
-    for raw in redis.lrange("queue:default")? {
+    for raw in redis.jobs("default")? {
         let job = parse_job_strict(&raw)?;
         if dig(&job, &[Key::Name("wrapped")]).as_str() != Some("SendOtpEmailJob") {
             continue;
@@ -176,7 +176,7 @@ pub fn dump() -> Result<Vec<String>> {
             out.push(format!("  {}", describe(&job, &emails)));
         }
     }
-    let queues = redis.smembers("queues")?;
+    let queues = redis.queue_names()?;
     out.push(format!(
         "  queues: {}",
         queues.iter().any(|q| q == "default")

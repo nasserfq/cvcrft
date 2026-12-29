@@ -358,8 +358,7 @@ async fn action(admin: &Admin, path: &str, req: Request) -> Option<Response> {
                     .and_then(Json::as_str)
                     .unwrap_or("default")
                     .to_string();
-                let env = |name: &str| std::env::var(name).ok();
-                let queue = routing::queue_for(&class, &queue, &env);
+                let queue = routing::queue_for(&class, &queue);
                 job.insert("queue".into(), Json::from(queue.as_str()));
                 let millis = u64::try_from(
                     SystemTime::now()

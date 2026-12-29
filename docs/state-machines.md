@@ -76,8 +76,7 @@ CvGeneration and AiTranslation have partial `updated_at` indexes whose `WHERE` m
 query (`status = 'processing'`, `status IN UNFINISHED_STATUSES`); change both together.
 `CvGeneration::MAX_PROCESSING_TIME` = `STALE_AFTER + 10.minutes` (40 min) is the longest a row can stay
 unfinished; pollers use it.
-- The Rust worker can run it (`rust/app/src/worker/sweeper.rs`, switch
-  `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker):
+- The Rust worker runs it (`rust/app/src/worker/sweeper.rs`; rust/README.md Worker):
   the same queries, row locks, conditional updates and `fail_*!` writes in the same order, and
   `UsageGate.refund!` as Rails makes it (the charge found by its ledger key, `Credits.grant!` of its
   amount under `refund:<ledger key>`, user row lock). A `sent` application waiting for its charge is
@@ -91,8 +90,7 @@ unfinished; pollers use it.
 `config/schedule.yml` (all UTC): `DataRetentionJob` 03:15 daily, `StaleWorkSweeperJob` every 10
 minutes, `SloCheckJob` at :05 hourly, `JobApplications::FetchPostingsJob` 04:30 daily,
 `JobApplications::DispatchJob` every 15 minutes. The Rust worker schedules them
-(`rust/app/src/worker/cron.rs`, its own copy of the table; a test compares it with the YAML;
-`SEERA_RUST_CRON=on`, which the image always sets).
+(`rust/app/src/worker/cron.rs`, its own copy of the table; a test compares it with the YAML).
 
 A run is claimed once in Redis before it is enqueued (`ZADD cron_job:default:<name>:enqueued`, the
 key sidekiq-cron used), at most 60 s late, so two worker containers or a deploy's overlap never
@@ -131,14 +129,14 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   rewrites the PDF keys of every completed AI generation with generated data and its own user's
   résumé: under the row lock, only while still `completed`, `metadata.except("pdf_error")` merged with
   the new PDF's keys, `updated_at`. No status changes, nothing is charged. The Rust front door does the
-  same (`rust/app/src/units/admin/regenerate_pdfs.rs`, switch `RUST_ANYTHING_UNIT_ADMIN_REGENERATE_PDFS`)
+  same (`rust/app/src/units/admin/regenerate_pdfs.rs`, unit `RUST_ANYTHING_UNIT_ADMIN_REGENERATE_PDFS`)
   only when it can redraw every row, decided before the first write; otherwise Rails runs it. Change
   both together.
 - The Rust front door (`rust/app/src/units/cv_generation_pdf.rs`, `RUST_ANYTHING_UNIT_CV_GENERATION_PDF`
   in its log) sends the stored PDF as it is, whatever layout drew it: Rails' `refresh_if_stale` redrew
   a stale one (the only write on these routes); Rust does not. It writes nothing, charges nothing and
   changes no status. A change to the metadata keys must change it too (rust/README.md, CV PDFs).
-- The Rust front door (`rust/app/src/units/ai_writes/generations.rs`, switch
+- The Rust front door (`rust/app/src/units/ai_writes/generations.rs`, unit
   `RUST_ANYTHING_UNIT_AI_GENERATE`) makes these transitions for every signed-in user, charging
   through `rust/app/src/units/ai_writes/charge.rs` (`UsageGate.allow!`/`refund!` with the same
   keys, rows and row locks; coupons' bonuses and `unlimited` counted): new → processing (JSON
@@ -158,16 +156,15 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   after the model answered: the use is given back (the free count `update_counters` -1, or the
   credit refunded), the claim dropped, and Rails runs the request again. Change both together.
 - The Rust front door (`rust/app/src/units/ai_writes/generation_writes.rs`) also makes, for the same
-  users: failed/cancelled/draft/pending → draft (`save_draft`, switch
+  users: failed/cancelled/draft/pending → draft (`save_draft`, unit
   `RUST_ANYTHING_UNIT_CV_GENERATION_DRAFTS`: under the row lock, refusing processing and completed with
-  `Status is invalid`, the model's validations), draft → processing (`resume_draft`, same switch: the
+  `Status is invalid`, the model's validations), draft → processing (`resume_draft`, same unit: the
   conditional claim, `draft_options` as `metadata`, `allow!` under `draft:<id>:<uuid>` with a
   credit's key merged into `metadata`, or `reset_to_draft` and the 429; a failed push resets to the
   draft, refunds the credit and is Rails' 500), and processing → cancelled then deleted (`destroy`,
-  switch `RUST_ANYTHING_UNIT_CV_GENERATION_DESTROY`: `cancel!` and its `refund_overage`, then the
+  unit `RUST_ANYTHING_UNIT_CV_GENERATION_DESTROY`: `cancel!` and its `refund_overage`, then the
   delete). Change both together.
-- The Rust worker can run `CvGeneratorJob` (`rust/app/src/worker/generation.rs`, switch
-  `RUST_ANYTHING_JOB_CV_GENERATOR_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker): the
+- The Rust worker runs `CvGeneratorJob` (`rust/app/src/worker/generation.rs`; rust/README.md Worker): the
   same transitions in the same order. Only a `processing` row named by `cv_generation_id` (the
   user's) runs; any other is left alone. Blank `resume_id` or a résumé not the user's: processing →
   failed at once (`fail_processing!` under the row lock, refund by `metadata["overage_key"]`), then
@@ -196,15 +193,14 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Job: `CvAnalysisJob.perform(cv_analysis_id)`, `retry: 3`, returns early on completed/failed.
 - No refund (nothing charged in credits). `progress` is written with `update_column` from the job's threads.
 - Pollers: `SeeraProgress.poll` (`app/views/shared/_ai_progress.html.erb`), default 180 s then "taking longer" + "Check again".
-- The Rust front door also makes the pending row (`rust/app/src/units/ai_writes/cv_analysis.rs`, switch
+- The Rust front door also makes the pending row (`rust/app/src/units/ai_writes/cv_analysis.rs`, unit
   `RUST_ANYTHING_UNIT_CV_ANALYSIS`; rust/README.md, AI requests: CV uploads) for every signed-in
   user: the same rate limit, `AiCircuit.busy?` read, the PDF read by `rust/app/src/pdf_reader/` (the
   gem's text, or the request goes to Rails), `consume!(:document_ai)` under the user row lock, the row
   (`extracted_text` encrypted as `encrypts` does), then `CvAnalysisJob` pushed. A failed push fails the
   row as the action's `rescue` does (`fail_unfinished!`). A change to `create`, the model's defaults or
   validations, the job's arguments or `sidekiq_options` must change it too.
-- The Rust worker can run the job (`rust/app/src/worker/analysis.rs`, switch
-  `RUST_ANYTHING_JOB_CV_ANALYSIS_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker): the same
+- The Rust worker runs the job (`rust/app/src/worker/analysis.rs`; rust/README.md Worker): the same
   early return, `mark_processing!`, both parts streamed side by side (ConverseStream, `bedrock.rs`),
   `progress` written as `ProgressTracker` does (5-95, only up, every 0.75 s at most), the first failure in
   `PARTS` order raised, `merge_parts`, `mark_completed!`, `sidekiq_retry_in` (the breaker's delay, else
@@ -231,7 +227,7 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `sidekiq_retries_exhausted` / the sweeper (refunds via `AiTranslationJob.refund_overage`).
 - Terminal: completed, failed (job returns early on both).
 - Job: `retry: 3`, backoff `5 * (count + 1)` s.
-- The Rust front door also makes the pending row (`rust/app/src/units/ai_writes/translations.rs`, switch
+- The Rust front door also makes the pending row (`rust/app/src/units/ai_writes/translations.rs`, unit
   `RUST_ANYTHING_UNIT_AI_TRANSLATE`; rust/README.md, AI requests) for every signed-in user: the
   same rate limit, `AiCircuit.busy?` read, `available?`, `allow!` with the `job_id` as key (a free
   use under the user row lock, or a credit; `charge.rs`), the row with `overage_kind` when a credit
@@ -241,8 +237,7 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Status: `GET /api/translation_status/:job_id`, answered from the row; 404 `not_found` if none.
 - Pollers: `pollTranslation` in `frontend/vite/components/MultiStepResumeForm.jsx` — 1 s × 30, then 5 s,
   up to 45 min; the result is applied to form state even after the "taking longer" notice.
-- The Rust worker can run the job (`rust/app/src/worker/translation.rs`, switch
-  `RUST_ANYTHING_JOB_AI_TRANSLATION_JOB`, only with `SEERA_RUST_WORKER=on`; rust/README.md Worker):
+- The Rust worker runs the job (`rust/app/src/worker/translation.rs`; rust/README.md Worker):
   the same `pending → processing` conditional update, early return on a finished row, prompts (read
   from the Ruby file), `AiModel.complete` through the same breaker rows, retryable failures kept
   `processing` with `retryable_error`/`last_error`/`error_code`, other failures `failed` with the same
@@ -267,11 +262,11 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - Jobs: `retry: 3`, backoff `10 * (count + 1)` s.
 - LinkedIn: `update` and `save_to_cv` only on completed; `save_to_cv` is idempotent (row lock, returns
   the resume already linked).
-- The Rust front door (`rust/app/src/units/linkedin_writes.rs`, switch `RUST_ANYTHING_UNIT_LINKEDIN_WRITES`)
+- The Rust front door (`rust/app/src/units/linkedin_writes.rs`, unit `RUST_ANYTHING_UNIT_LINKEDIN_WRITES`)
   answers LinkedIn `update` (writes `parsed_data` and `updated_at` only when the permitted hash differs,
   never the status), `save_to_cv` when the résumé already exists (the same row lock, no write), and
   `destroy` (the row deleted, whatever its status). Making the résumé stays in Rails. Change both together.
-- The Rust front door also makes the pending CV import (`rust/app/src/units/ai_writes/cv_import.rs`, switch
+- The Rust front door also makes the pending CV import (`rust/app/src/units/ai_writes/cv_import.rs`, unit
   `RUST_ANYTHING_UNIT_CV_IMPORT`) for every signed-in user: the row saved (`extracted_text`
   encrypted), `allow!` under `cv_import:<id>` (a free use, a credit, or blocked: the row destroyed,
   429 with `credits_upsell`), `CvImportJob` pushed with the id (and the charge key when a credit
@@ -279,7 +274,7 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `rust/app/src/pdf_reader/` or the request goes to Rails. The action's refusals (no file, not a PDF,
   over 10 MB, `CorruptedFileError`) come after the rate limit and save no row, charge nothing. A change to `create`, `charge_key`,
   `fail_active!`, the job's arguments or `sidekiq_options` must change it too.
-- The same for the pending LinkedIn import (`rust/app/src/units/ai_writes/linkedin_import.rs`, switch
+- The same for the pending LinkedIn import (`rust/app/src/units/ai_writes/linkedin_import.rs`, unit
   `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT`): `UsageGate.available?` (a free use, or billing on and
   the balance covers 2 credits) before the row, then the row, `allow!` under
   `linkedin_import:<id>` (blocked: the row destroyed, the limit with `credits_upsell`),
@@ -288,9 +283,8 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   completed) are `rust/app/src/units/linkedin_pages.rs` (`RUST_ANYTHING_UNIT_LINKEDIN_PAGES`).
 - Pollers: `CvImportModal.jsx` 2 s, after 3 min "taking longer" + "Check again" and 10 s polls (never a
   false failure); LinkedIn `status.html.erb` via `SeeraProgress.poll` (180 s, then "Check again").
-- The Rust worker can run both jobs (`rust/app/src/worker/imports.rs`, switches
-  `RUST_ANYTHING_JOB_CV_IMPORT_JOB` / `RUST_ANYTHING_JOB_LINKEDIN_IMPORT_JOB`, only with
-  `SEERA_RUST_WORKER=on`; rust/README.md Worker): the same early return on a terminal row,
+- The Rust worker runs both jobs (`rust/app/src/worker/imports.rs`; rust/README.md Worker): the same
+  early return on a terminal row,
   `mark_processing!`, `mark_completed!` under the row lock unless terminal, `sidekiq_retry_in` and
   `sidekiq_retries_exhausted` (`fail_active!` with the error's message, then `refund_overage`), and
   `AiModel.complete` through the same breaker rows. A change to the jobs, the models' validations,
@@ -318,23 +312,23 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
 - `GET /resumes/:id/generate_pdf` draws the saved résumé's PDF (`ResumePdfService`): no row is written,
   nothing is charged; it counts in the `pdf` rate limit (10 a minute per user, Solid Cache, plain-text
   429). A preview of a résumé with draft data first saves the draft into it (`ResumeDraftSync`). The
-  Rust front door (`rust/app/src/units/resume_pdf.rs`, switch `RUST_ANYTHING_UNIT_RESUME_PDF`) draws it
+  Rust front door (`rust/app/src/units/resume_pdf.rs`, unit `RUST_ANYTHING_UNIT_RESUME_PDF`) draws it
   too, counting the same rate limit, and leaves that preview to Rails; with no Rails it runs the sync
   itself for a draft whose sections make no row (the header picked, every section's rows deleted,
   written after the count and the drawing), and leaves any other to Rails.
 - Background writers (translation job) must not fail on a draft's missing fields; see AI translation.
-- The Rust front door (`rust/app/src/units/resume_drafts.rs`, switch `RUST_ANYTHING_UNIT_RESUME_DRAFTS`)
+- The Rust front door (`rust/app/src/units/resume_drafts.rs`, unit `RUST_ANYTHING_UNIT_RESUME_DRAFTS`)
   also serves autosave and open a draft, with the same lock, 409 rule and model validations, and sends
   anything else to Rails. With no Rails it also serves `POST /resumes/new/save_draft`:
   `find_or_create_draft_resume` (the newest empty starter draft with the form's header assigned, or a
   new draft, `save(validate: false)`, written before the lock as Rails does), then the same autosave. A change to `Resume#save_draft`, its validations or `resume_draft` must change
   it too (rust/README.md, Résumé writes).
-- `ResumesController#new` is served by the front door too (`rust/app/src/units/resume_index.rs`, switch
+- `ResumesController#new` is served by the front door too (`rust/app/src/units/resume_index.rs`, unit
   `RUST_ANYTHING_UNIT_RESUME_INDEX`) for a user with at most one draft: the empty starter redirect or a
   new draft with the same columns. A change to `new`, `empty_starter_draft?`, `current_draft_step` or
   `ResumeDraftDeduplicator` must change it too.
 - draft → finished (`finish_resume`) and the HTML `update`/`create` are served by the front door too
-  (`rust/app/src/units/resume_update.rs`, switch `RUST_ANYTHING_UNIT_RESUME_UPDATE`), with the same
+  (`rust/app/src/units/resume_update.rs`, unit `RUST_ANYTHING_UNIT_RESUME_UPDATE`), with the same
   validations, sections replaced in one transaction, and Rails for anything the models refuse. A change
   to `finish_resume`, `resume_params` or the section models' validations must change it too.
 
@@ -352,7 +346,7 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
 - `send_to_seera`: under the chat lock, returns `coach_chats.resume_id` if that resume still belongs to
   the user, otherwise creates one with `create_from_draft` and stores its id.
 - Client: `CoachChat.jsx` watchdog, 60 s without a chunk → timeout notice with reload.
-- The Rust front door (`rust/app/src/units/ai_writes/coach.rs`, switch `RUST_ANYTHING_UNIT_COACH_WRITES`)
+- The Rust front door (`rust/app/src/units/ai_writes/coach.rs`, unit `RUST_ANYTHING_UNIT_COACH_WRITES`)
   also starts a turn, for every signed-in user `Coach.enabled_for?` lets in: the same rate limit,
   `AiCircuit.busy?` read (queue `coach`), daily cap (none with `unlimited_coach`), chat row lock,
   `turn_running?`, the message saved with `content` encrypted as `encrypts` does, `Coach.charge!`
@@ -372,19 +366,17 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   refuse (`RecordInvalid`) rolls it all back and answers public/422.html, as Rails' `rescue_responses` do. A change to `create`,
   `message`, `turn_running?`, `charge!`, `settle_proposal`, `Coach::Draft`, `PublicApi`,
   the job's arguments or queue must change it too.
-- `TurnJob` can run in the Rust worker (`rust/app/src/worker/coach.rs`, switch
-  `RUST_ANYTHING_JOB_COACH_TURN_JOB`, only with `SEERA_RUST_WORKER=on`): the same end of a turn
+- `TurnJob` runs in the Rust worker (`rust/app/src/worker/coach.rs`): the same end of a turn
   (the reply saved, or `end_turn!` and `Coach.refund!` with the same ledger keys), the same
   `AiCircuit.call` around the extraction and the reply, the same row locks for `save_section` and
   `propose_rewrite`, the same broadcasts as Solid Cable rows. Every Ruby file it follows is pinned
   by SHA-256: a change to the job, `Coach`, the agent, tools, draft, judge, extract, `Chat`,
   `Message`, `Credits` or `AiCircuit` keeps the job in Rails until the port is checked.
-- The stream can be served by the Rust front door (`rust/app/src/units/cable.rs`, switch
-  `RUST_ANYTHING_UNIT_CABLE`, off unless `rust`): the same Warden user from the session, the same
+- The stream is served by the Rust front door (`rust/app/src/units/cable.rs`, unit
+  `RUST_ANYTHING_UNIT_CABLE`): the same Warden user from the session, the same
   `Coach::ChatChannel` check (the user's own chat or `reject_subscription`), and the same Solid Cable
   rows polled every 0.1 s from the newest one at subscription. It changes no state. A change to the
-  channel, the connection, config/cable.yml or the broadcast shapes must change it too, or keep the
-  switch unset.
+  channel, the connection, config/cable.yml or the broadcast shapes must change it too.
 
 ## Seera Apply fetch and match
 
@@ -397,14 +389,13 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   `apply_ai_usages` > 30 days deleted. Then enqueues `MatchJob`.
 - Match: `MatchJob(user_id = nil)`; also enqueued by `PreferencesController#update` (skipped while
   `AiCircuit.busy?`). The Rust front door makes that enqueue too (`rust/app/src/units/ai_writes/apply.rs`,
-  switch `RUST_ANYTHING_UNIT_MY_JOBS_WRITES`): the preference saved, then `MatchJob` pushed when titles or
+  unit `RUST_ANYTHING_UNIT_MY_JOBS_WRITES`): the preference saved, then `MatchJob` pushed when titles or
   cities changed and the breaker and the `default` queue allow it. Change both together. A posting is scored once per user (unique `[user_id, posting_id]`, `insert_all`).
   Budget: `DAILY_SCORE_LIMIT` (40) postings per user per day in `apply_ai_usages.scores`, reserved per batch
   before each AI call under a row lock (`AiUsage.reserve!`), so concurrent runs can't exceed it; a failed call
   keeps its reservation. `AiCircuit::OpenError` gives the reservation back and ends the run. No charge.
-- The Rust worker can run `FetchPostingsJob` and `MatchJob` (`rust/app/src/worker/apply/fetch.rs`,
-  `matching.rs`; switches `RUST_ANYTHING_JOB_JOB_APPLICATIONS_FETCH_POSTINGS_JOB` and `..._MATCH_JOB`,
-  only with `SEERA_RUST_WORKER=on`; rust/README.md Worker): the same seeding, feeds (one request per
+- The Rust worker runs `FetchPostingsJob` and `MatchJob` (`rust/app/src/worker/apply/fetch.rs`,
+  `matching.rs`; rust/README.md Worker): the same seeding, feeds (one request per
   page, as each fetcher asks), Gulf filter, upsert, closing, `last_error`, retention, batches,
   reservations and `insert_all`, checked against Rails on fake boards before Rails was removed.
 
@@ -440,7 +431,7 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   decision 7); 5 sent or sending today (Asia/Riyadh, by `claimed_at`) → `daily_cap`;
   `UsageGate.available?` false → `no_credits`. Another of the user's rows `sending` leaves it queued
   with no hold. Only one row per user is `sending` at a time.
-- The Rust front door also makes `approve!` and `skip!` (`rust/app/src/units/ai_writes/apply.rs`, switch
+- The Rust front door also makes `approve!` and `skip!` (`rust/app/src/units/ai_writes/apply.rs`, unit
   `RUST_ANYTHING_UNIT_MY_JOBS_WRITES`): the same rate limit, the same conditional `update_all`, and
   `SendJob` pushed (`retry: false`, queue `apply_browser`) only when `approve!` moved the row. It also
   writes the profile's consent and switch (`give_consent!`, `pause!`, `turn_off!`) as
@@ -464,10 +455,9 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   90 days and clears `answers`/`cover_letter` after 180. Postings deleted by the fetch cleanup cascade.
 - PDPL: one `apply_disclosures` row per send attempt that reaches a submitter, written before the submit, `outcome`
   `sent | fallback | retry | error` afterwards. Kept for the life of the account.
-- The Rust worker can run `QueueJob`, `PrepareJob`, `SendJob` and `DispatchJob`
+- The Rust worker runs `QueueJob`, `PrepareJob`, `SendJob` and `DispatchJob`
   (`rust/app/src/worker/apply/`: `queueing.rs`, `prepare.rs`, `send.rs` with `browser.rs`, `mod.rs`;
-  switches `RUST_ANYTHING_JOB_JOB_APPLICATIONS_<CLASS>`, only with `SEERA_RUST_WORKER=on`; rust/README.md
-  Worker) with every transition above made by the same conditional `UPDATE` (`status` in the from-set),
+  rust/README.md Worker) with every transition above made by the same conditional `UPDATE` (`status` in the from-set),
   the same holds, caps (Asia/Riyadh day), consent and approval checks, `SEERA_APPLY_DRY_RUN`, disclosure
   before the submit, `mark_submit_clicked!` before the click, proofs stored as `apply_documents`
   (`proof`, JPEG; `.eml` for email) and `charge!` as `UsageGate.allow!` makes it. `PrepareJob`'s
@@ -492,14 +482,14 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
 - failed: `fail!` when Moyasar says expired/failed/canceled; only from pending.
 - Terminal: paid, failed. No sweeper: a pending row changes only when settle! sees a final invoice.
 - The Rust front door settles Moyasar's callback itself (`POST /credits/moyasar/callback`,
-  `rust/app/src/units/buy/callback.rs`, switch `RUST_ANYTHING_UNIT_MOYASAR_CALLBACK`) with the same
+  `rust/app/src/units/buy/callback.rs`, unit `RUST_ANYTHING_UNIT_MOYASAR_CALLBACK`) with the same
   `settle!` as the redirect: paid stays paid (no fetch), else the invoice fetched with the secret key,
   `failed` from pending, or the `purchase:<id>` grant and `paid` under `FOR UPDATE`; `head :ok`, 503
   on Moyasar's error. `MOYASAR_API_URL` (unset in production) points the client at the recording's sink.
   The Rust client goes through `http_proxy` (then `HTTP_PROXY`, `no_proxy`, loopback skipped) as
   Net::HTTP does, so the recorded `callback-*` and `credits-*` cases settle in Rust under the
   recorder. A `GET` callback is Rails' routing 404; no state changes.
-- The Rust front door can do `start!` (`POST /credits/purchase`, switch `RUST_ANYTHING_UNIT_CREDITS_PURCHASE`)
+- The Rust front door can do `start!` (`POST /credits/purchase`, unit `RUST_ANYTHING_UNIT_CREDITS_PURCHASE`)
   and the redirect's `settle!` (`GET /credits/complete`, `RUST_ANYTHING_UNIT_CREDITS_COMPLETE`) in
   `rust/app/src/units/buy/purchase.rs`: the same pending insert, `failed` on any invoice error, and
   under `FOR UPDATE` the `purchase:<id>` grant, then `paid`. Both speak HTTPS to Moyasar and run with
@@ -558,7 +548,7 @@ Derived states: pending (`scope :valid`), verified, expired, burned.
 are not used. Known gaps (no global cap, `active: false` does not revoke perks, Redis is the only record)
 are left as they are on purpose; don't "fix" them without the owner.
 
-The Rust front door redeems too (`POST /profile/redeem_coupon`, switch `RUST_ANYTHING_UNIT_REDEEM_COUPON`,
+The Rust front door redeems too (`POST /profile/redeem_coupon`, unit `RUST_ANYTHING_UNIT_REDEEM_COUPON`,
 `rust/app/src/units/buy/coupon.rs`): the same `config/coupons.yml` (or `COUPONS_FILE`), the same Redis
 set (`SISMEMBER`, then `SADD`) and the same `coupon:<code>:<user id>` grant. It answers only when the
 file reads the same in Rust as in Psych; anything else, and `POST /api/redeem_coupon`, stays in Rails.

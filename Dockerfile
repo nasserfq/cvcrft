@@ -85,8 +85,8 @@ RUN touch src/main.rs && \
     strip target/release/seera
 
 
-# The image: the front door serves every route with no Rails behind it (SEERA_ORIGINAL=none),
-# `seera migrate` prepares the databases and `seera worker` runs the jobs and cron.
+# The image: the front door serves every route with no Rails behind it, `seera migrate` prepares
+# the databases and `seera worker` runs the jobs and cron.
 FROM docker.io/library/debian:trixie-slim AS final
 
 WORKDIR /rails
@@ -97,10 +97,7 @@ RUN apt-get update -qq && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
 ENV RAILS_ENV="production" \
-    SEERA_ORIGINAL="none" \
-    SEERA_MIGRATE="rust" \
-    SEERA_RUST_WORKER="on" \
-    SEERA_RUST_CRON="on"
+    SEERA_MIGRATE="rust"
 
 COPY --from=assets /out /rails
 COPY --from=thruster /out/thrust /rails/bin/thrust

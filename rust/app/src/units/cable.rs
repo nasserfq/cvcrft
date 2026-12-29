@@ -1,5 +1,4 @@
-//! Action Cable's `/cable` (actioncable 8.1.4 on Solid Cable 3.0.12, `actioncable-v1-json`), off
-//! unless `RUST_ANYTHING_UNIT_CABLE=rust`:
+//! Action Cable's `/cable` (actioncable 8.1.4 on Solid Cable 3.0.12, `actioncable-v1-json`):
 //!
 //! - The request: a `GET` WebSocket upgrade (`Connection: upgrade`, `Upgrade: websocket`,
 //!   `Sec-WebSocket-Version: 13`, a key) whose `Origin` is `https://` and its `Host`
@@ -47,17 +46,11 @@ use crate::rails_session::{self, Keys, PgUsers, WardenUser};
 use listener::{Delivery, Listener, Subscription};
 use websocket::{Incoming, Stop};
 
-/// Off by default: `RUST_ANYTHING_UNIT_CABLE=rust` answers `/cable`; unset or anything else
-/// leaves it unanswered (the router's 404).
+/// The unit's name in the front door's log.
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CABLE";
 
 /// config.action_cable.mount_path's default.
 pub const PATH: &str = "/cable";
-
-/// Whether the switch's value turns the unit on.
-pub fn opted_in(value: Option<&str>) -> bool {
-    value == Some("rust")
-}
 
 /// `ActionCable::INTERNAL[:protocols]`.
 const PROTOCOLS: [&str; 2] = ["actioncable-v1-json", "actioncable-unsupported"];
@@ -574,14 +567,6 @@ mod tests {
         );
         assert_eq!(Channel::named("ActionCable::Channel::Base"), None);
         assert_eq!(Channel::named("coach::chatchannel"), None);
-    }
-
-    #[test]
-    fn only_rust_turns_it_on() {
-        assert!(opted_in(Some("rust")));
-        assert!(!opted_in(None));
-        assert!(!opted_in(Some("original")));
-        assert!(!opted_in(Some("on")));
     }
 
     #[test]

@@ -1,4 +1,5 @@
-//! The AI tools' signed-in pages and the actions around them, each unit with its own kill switch:
+//! The AI tools' signed-in pages and the actions around them, each unit named in the log by its
+//! `SWITCH`:
 //!
 //! - `RUST_ANYTHING_UNIT_CV_ANALYSIS_PAGES`: `GET /cv-analysis` (`CvAnalysesController#new`) and
 //!   `GET /cv-analysis/:id` (`#show`, or its processing page) (`analysis`).
@@ -128,40 +129,31 @@ fn integer(value: &Value) -> Result<i64, Error> {
     })
 }
 
-/// The units that answer from the layer, as their kill switches set them.
+/// The units that answer from the layer.
 pub struct AiPages {
     page: AppPage,
-    analysis: Option<analysis::Analysis>,
-    generations: Option<generations::Generations>,
-    resume_list: bool,
+    analysis: analysis::Analysis,
+    generations: generations::Generations,
 }
 
-/// Adds the layer to `router` (after its fallback, before `trailing_slash`) with each unit on as
-/// `on(<its switch>)` says. Units whose files or settings cannot be read stay off, and say why.
+/// Adds the layer to `router` (after its fallback, before `trailing_slash`). When its files or
+/// settings cannot be read it stays off, and says why.
 pub fn wire(
     router: Router<Original>,
     root: &Path,
     site: Result<Arc<Site>, String>,
     db: PgUsers,
-    on: &dyn Fn(&str) -> bool,
 ) -> Router<Original> {
-    let switches = [analysis::SWITCH, generations::SWITCH, resume_list::SWITCH];
-    let wanted: Vec<bool> = switches.iter().map(|switch| on(switch)).collect();
-    if !wanted.iter().any(|on| *on) {
-        return router;
-    }
     let vars: Vec<(String, String)> = std::env::vars().collect();
-    let loaded = site.and_then(|site| AiPages::load(root, site, db, &vars, &wanted));
+    let loaded = site.and_then(|site| AiPages::load(root, site, db, &vars));
     match loaded {
         Ok(pages) => router.layer(axum::middleware::from_fn_with_state(
             Arc::new(pages),
             answer,
         )),
         Err(why) => {
-            for (switch, on) in switches.iter().zip(wanted) {
-                if on {
-                    eprintln!("front door: {switch} off: {why}");
-                }
+            for switch in [analysis::SWITCH, generations::SWITCH, resume_list::SWITCH] {
+                eprintln!("front door: {switch} off: {why}");
             }
             router
         }
@@ -174,43 +166,29 @@ impl AiPages {
         site: Arc<Site>,
         db: PgUsers,
         vars: &[(String, String)],
-        on: &[bool],
     ) -> Result<Self, String> {
         let page = AppPage::load(root, site, db, vars)?;
         let var = |name: &str| vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
-        let analysis = if on[0] {
-            Some(analysis::Analysis::load(&page)?)
-        } else {
-            None
-        };
-        let generations = if on[1] {
-            Some(generations::Generations::load(root, &page, &var)?)
-        } else {
-            None
-        };
+        let analysis = analysis::Analysis::load(&page)?;
+        let generations = generations::Generations::load(root, &page, &var)?;
         Ok(Self {
             page,
             analysis,
             generations,
-            resume_list: on[2],
         })
     }
 
-    /// The response of the unit the request is for, or Rails' when there is none or it leaves
-    /// the request to Rails.
+    /// The response of the unit the request is for, or the routes' when there is none or it
+    /// leaves the request to them.
     async fn route(&self, req: Request, next: Next) -> Response {
         let path = req.uri().path().to_string();
         let segments: Vec<&str> = path.split('/').skip(1).collect();
         match segments.as_slice() {
-            ["cv-analysis"] | ["cv-analysis", _] => match &self.analysis {
-                Some(analysis) => analysis.serve(&self.page, req, next).await,
-                None => next.run(req).await,
-            },
-            ["cv_generations", ..] => match &self.generations {
-                Some(generations) => generations.serve(&self.page, req, next).await,
-                None => next.run(req).await,
-            },
-            ["resumes"] if self.resume_list => resume_list::serve(&self.page, req, next).await,
+            ["cv-analysis"] | ["cv-analysis", _] => {
+                self.analysis.serve(&self.page, req, next).await
+            }
+            ["cv_generations", ..] => self.generations.serve(&self.page, req, next).await,
+            ["resumes"] => resume_list::serve(&self.page, req, next).await,
             _ => next.run(req).await,
         }
     }

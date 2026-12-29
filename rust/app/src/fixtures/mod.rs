@@ -32,6 +32,7 @@ use serde_json::Value;
 
 use crate::effects::as_json::{json_gem_generate, ruby_float};
 use crate::effects::solid_cache;
+use crate::worker::routing::PREFIX;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -425,12 +426,55 @@ impl Redis {
         self.call("SMEMBERS", &[key.as_bytes()])
     }
 
-    /// Takes every job of `queue` that `ours` picks out of it (`LREM` of each, as listed).
+    /// The jobs of `queue` (`LRANGE`, newest first), then those of its Rust worker twin
+    /// (`rust_<queue>`, where every push of a class Rust runs goes: `worker::routing`), each twin
+    /// job's `queue` read as `queue`. The recording was made with Rails' queues, so this lists
+    /// them as it does.
+    fn jobs(&mut self, queue: &str) -> Result<Vec<Vec<u8>>> {
+        let mut jobs = self.lrange(&format!("queue:{queue}"))?;
+        let routed = format!("\"queue\":\"{PREFIX}{queue}\"");
+        let plain = format!("\"queue\":\"{queue}\"");
+        for raw in self.lrange(&format!("queue:{PREFIX}{queue}"))? {
+            jobs.push(match String::from_utf8(raw) {
+                Ok(text) => text.replacen(&routed, &plain, 1).into_bytes(),
+                Err(raw) => raw.into_bytes(),
+            });
+        }
+        Ok(jobs)
+    }
+
+    /// `queues` (Sidekiq's set of queue names) with each Rust worker twin read as its queue,
+    /// sorted, each once.
+    fn queue_names(&mut self) -> Result<Vec<String>> {
+        let mut names: Vec<String> = self
+            .smembers("queues")?
+            .into_iter()
+            .map(|name| {
+                name.strip_prefix(PREFIX)
+                    .map(str::to_string)
+                    .unwrap_or(name)
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+        Ok(names)
+    }
+
+    /// `LLEN` of `queue` and its Rust worker twin together.
+    fn queue_length(&mut self, queue: &str) -> Result<i64> {
+        let plain: i64 = self.call("LLEN", &[format!("queue:{queue}").as_bytes()])?;
+        let twin: i64 = self.call("LLEN", &[format!("queue:{PREFIX}{queue}").as_bytes()])?;
+        Ok(plain + twin)
+    }
+
+    /// Takes every job of `queue` and of its Rust worker twin that `ours` picks out of them
+    /// (`LREM` of each, as listed).
     fn remove_jobs(&mut self, queue: &str, ours: impl Fn(&[u8]) -> bool) -> Result<()> {
-        let key = format!("queue:{queue}");
-        for raw in self.lrange(&key)? {
-            if ours(&raw) {
-                self.lrem(&key, &raw)?;
+        for key in [format!("queue:{queue}"), format!("queue:{PREFIX}{queue}")] {
+            for raw in self.lrange(&key)? {
+                if ours(&raw) {
+                    self.lrem(&key, &raw)?;
+                }
             }
         }
         Ok(())

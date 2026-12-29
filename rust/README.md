@@ -138,7 +138,7 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Résumé list page | `RUST_ANYTHING_UNIT_RESUME_LIST` | `ResumesController#index` in HTML (`GET /resumes`) for a signed-in user whose drafts the deduplicator leaves alone. See AI pages |
 | Seera Apply | `RUST_ANYTHING_UNIT_MY_JOBS` | `JobApplications::DashboardController#show` before the preferences are ready, and `ProfilesController#edit` (`GET /my-jobs`, `GET /my-jobs/setup`) for a signed-in user. See Coach and Seera Apply |
 | Credits | `RUST_ANYTHING_UNIT_CREDITS` | `CreditsController#index` (`GET /credits`) for a signed-in user: Rails' 404 when billing is off for them, else the credits page with its signup-bonus write (see Billing) |
-| Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`): Rails answers while Moyasar callback is `original`; Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
+| Moyasar shadow | `RUST_ANYTHING_UNIT_MOYASAR_SHADOW` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`), beside Moyasar callback for the calls it leaves: Rust checks the settle against its rules and logs `moyasar shadow: ok` or `DIFF` (see Billing) |
 | Send code | `RUST_ANYTHING_UNIT_SEND_OTP` | `AuthController#send_otp` (`POST /auth/send_otp`) for a visitor who is not signed in: both rate limits in Solid Cache, the code's row, `SendOtpEmailJob` in Sidekiq, the flash and the redirect. See Email code |
 | Verify code | `RUST_ANYTHING_UNIT_VERIFY_OTP` | `AuthController#verify_otp` (`POST /auth/verify_otp`) for a visitor who is not signed in: the rate limit, `verify!`, the user and their consent, Devise's sign-in on the session, the flash and the redirect. See Email code |
 | Google sign-in | `RUST_ANYTHING_UNIT_GOOGLE_SIGN_IN` | OmniAuth's `google_oauth2` request phase (`POST /users/auth/google_oauth2`) and callback with `Users::OmniauthCallbacksController#google_oauth2` (`GET /users/auth/google_oauth2/callback`) for a visitor who is not signed in: the state, Google's three calls, SocialSignIn, Devise's sign-in. On only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. See Google sign-in |
@@ -159,7 +159,7 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 | Moyasar callback | `RUST_ANYTHING_UNIT_MOYASAR_CALLBACK` | `CreditsController#moyasar_callback` (`POST /credits/moyasar/callback`, Moyasar's redirect and webhook): the invoice ids, the purchase, `Checkout#settle!` (the invoice fetched with the secret key, the grant under the row lock, paid or failed), `head :ok`, 503 on Moyasar's error, Sentry and Rails' 500 otherwise. Off as Buy credits. See Billing |
 | LinkedIn pages | `RUST_ANYTHING_UNIT_LINKEDIN_PAGES` | `LinkedinImportsController#new` and `#show` (`GET /linkedin-import`, `/linkedin-import/:id`, `/linkedin-import/:id/edit`) for every signed-in user, in the app layout. See LinkedIn import |
 | LinkedIn import | `RUST_ANYTHING_UNIT_LINKEDIN_IMPORT` | `LinkedinImportsController#create` (`POST /linkedin-import`, JSON or the form's redirects) for a signed-in user: the rate limit, the AI breaker and queue, `available?`, the PDF's text (`pdf_reader`), the encrypted `linkedin_imports` row, the free use or a credit (or the row destroyed at the limit) and `LinkedinImportJob` in Sidekiq. See LinkedIn import |
-| Action Cable | `RUST_ANYTHING_UNIT_CABLE` (off unless `rust`) | `/cable`: the WebSocket, `ApplicationCable::Connection` (the session's Warden user), `Coach::ChatChannel` and `ApplicationCable::Channel`, Solid Cable's rows streamed. Off by default: on only with `RUST_ANYTHING_UNIT_CABLE=rust`. See Action Cable |
+| Action Cable | `RUST_ANYTHING_UNIT_CABLE` | `/cable`: the WebSocket, `ApplicationCable::Connection` (the session's Warden user), `Coach::ChatChannel` and `ApplicationCable::Channel`, Solid Cable's rows streamed. Off by default: on only with `RUST_ANYTHING_UNIT_CABLE=rust`. See Action Cable |
 | Health check | `RUST_ANYTHING_UNIT_UP` | `ApplicationController#health_check` (`GET`/`HEAD /up`): `HealthProbe`'s Postgres `SELECT 1` and Redis `PING`, 200 or 503 with `status`, `checks`, `failing`, `timestamp`, `no-store`. Rails keeps a session or remember-me cookie, a body, `If-None-Match`, XHR. See Account |
 | PostHog proxy | `RUST_ANYTHING_UNIT_POSTHOG_PROXY` | `PosthogProxyController` (`/ingest`, `/ingest/*`, `/decide`, `/decide/*`, `/ph-static/*`): GET, POST and OPTIONS streamed to `VITE_PUBLIC_POSTHOG_HOST` (or its `-assets` host) with Rails' path, headers, timeouts and proxy, gzip and deflate decoded, Rails' CORS and response headers, 502 on failure. See Account |
 | Auth status | `RUST_ANYTHING_UNIT_AUTH_STATUS` | `AuthController#status` (`GET /auth/status`) for anyone: `{"authenticated":false}`, or the user's id, email and `created_at`. See Account |
@@ -172,8 +172,8 @@ binds both at once, so on a host with IPv6 (CI) a bind between the two probes se
 
 Each unit loads at start; one that cannot (a file it reads is missing or malformed, a secret it
 needs is blank) logs `front door: <name> off: <why>` and leaves its routes unanswered, which CI's
-`docker_boot_no_ruby` fails on. `/cable` is answered only with `RUST_ANYTHING_UNIT_CABLE=rust`
-(see Action Cable). A unit wired with `rust-anything app wire` gets a name too; `wire` rewrites
+`docker_boot_no_ruby` fails on. Every unit is on: the names are only the log's, nothing reads them
+from the environment. A unit wired with `rust-anything app wire` gets a name too; `wire` rewrites
 `units/mod.rs`, so re-add the hand-wired units after it.
 
 Thruster sits in front of the front door, so it gzips, caches and adds
@@ -619,7 +619,6 @@ dead and scheduled sets (newest dead first). Retry and dead jobs have Retry and 
 `ZREM`; Retry is Sidekiq's `SortedEntry#retry` (`ZREM`, `retry_count` less one, the queue the
 Rust worker's routing picks, `enqueued_at` now, `SADD queues`, `LPUSH`), then a notice. Not there:
 Sidekiq::Web's busy, processes, metrics, morgue paging, bulk actions and scheduled-job actions.
-`RUST_ANYTHING_UNIT_ADMIN_SIDEKIQ=original` mounts Sidekiq::Web again.
 
 Cases (`admin-*` in `inputs/admin.jsonl`): the 401s (none, wrong password, wrong name, `Bearer`),
 the dashboard and users list with each page, an order on a column, a method (`resume_count`) and
@@ -679,9 +678,9 @@ time billing looks at a user.
 | the résumé edit page with billing on: the chip (`header_credit_balance`: the balance when positive, else `Billing::Credits.balance`, which may grant the bonus; only after the résumé is found) and `data-billing-enabled="true"` | as the edit page above |
 
 Moyasar's callback, `POST /credits/moyasar/callback`, is Rust's (`app/src/units/buy/callback.rs`,
-`RUST_ANYTHING_UNIT_MOYASAR_CALLBACK`; see Moyasar callback below). With that switch `original`, the
-shadow (`app/src/units/moyasar_callback.rs`, `RUST_ANYTHING_UNIT_MOYASAR_SHADOW`) runs instead: Rails
-answers every call and does every write; Rust reads the invoice ids as `callback_invoice_ids` does (`id`, `data[invoice_id]`,
+`RUST_ANYTHING_UNIT_MOYASAR_CALLBACK`; see Moyasar callback below). The shadow
+(`app/src/units/moyasar_callback.rs`, `RUST_ANYTHING_UNIT_MOYASAR_SHADOW`) runs beside it for the
+calls the callback leaves, as it did while Rails answered every call and did every write: Rust reads the invoice ids as `callback_invoice_ids` does (`id`, `data[invoice_id]`,
 `data[id]`; JSON, form or query; anything else is skipped), reads the purchases they name and their
 `purchase:<id>` ledger entries, lets Rails answer, then reads them again and checks the change
 against `Checkout#settle!`'s rules (paid stays paid; `503` changes nothing; pending or failed to
@@ -856,8 +855,7 @@ config/deploy.yml passes, are accepted; other values fail the build. It holds, u
   constants, Faraday's version) is in `app/src/ported.json`, compiled into the binary, the
   source of truth now.
 
-`bin/docker-entrypoint` takes config/deploy.yml's role commands unchanged and always runs
-with `SEERA_RUST_WORKER=on` and `SEERA_RUST_CRON=on` (another value is logged and ignored):
+`bin/docker-entrypoint` takes config/deploy.yml's role commands unchanged:
 
 | Command | Runs |
 | --- | --- |
@@ -1095,8 +1093,7 @@ Stays in Rails, and why:
 - The ready dashboard (tracker and matches): not ported yet.
 - The documents (`GET /my-jobs/applications/:id/cv`, `proof`).
 - `/cable` (Action Cable, `Coach::ChatChannel`) and `Coach::TurnJob`'s Bedrock stream: the front door
-  tunnels the WebSocket to Rails unless `RUST_ANYTHING_UNIT_CABLE=rust` (see Action Cable), and
-  Rails broadcasts each chunk unless the job runs in Rust (see Worker).
+  answers it (see Action Cable), and the Rust worker broadcasts each chunk (see Worker).
 
 ## Email code
 
@@ -1211,7 +1208,7 @@ runs with a dummy `SENTRY_DSN` pointed at `fixtures/sentry_sink.rb` (as `otp-cro
 the trace headers Rust and Rails give the same translation request equal sentry-ruby's own
 `Transaction` (sampled, and sampled out for `oha/`), so do a generation's; Rails' worker, through
 sentry-sidekiq's server middleware, continues Rust's trace; and the sink gets no request transaction
-for Rust's traces. With `RUST_ANYTHING_UNIT_AI_TRANSLATE=original` that last check fails.
+for Rust's traces.
 
 Replay of the 64 cases: with every switch on, the signed-out, bad token, other résumé or
 generation, off-host `Referer`, HTML create, odd temperature, the `responsibilities` string element
@@ -1353,8 +1350,7 @@ request both equal what sentry-ruby's own `Transaction` gives for their trace id
 sampled out (`oha/`); Rails' worker, run through sentry-sidekiq's server middleware, continues
 Rust's trace (same trace id, Rust's span as parent, sampled, the same baggage), mails the code and
 sends its transaction to the sink; Rails' own job names the controller span of the request
-transaction Rails sent, and no request transaction carries Rust's trace (Rust answered). With
-`RUST_ANYTHING_UNIT_SEND_OTP=original` that last check fails.
+transaction Rails sent, and no request transaction carries Rust's trace (Rust answered).
 
 ## Buying
 
@@ -1482,33 +1478,27 @@ drew for the same user); the drawn ones are the HTTP cross-check's. The file sor
 ## Worker
 
 `seera worker` (`app/src/worker/`) is a Sidekiq-compatible worker for the job classes ported to
-Rust. It runs beside Rails' Sidekiq, never instead of it: each class goes to Rust or stays in Rails
-on its own switch, and one job runs in one of the two.
+Rust. There is no Rails Sidekiq: it runs every class in `CLASSES`, always.
 
-| Class | Switch | Ported |
-| --- | --- | --- |
-| `SendOtpEmailJob` | `RUST_ANYTHING_JOB_SEND_OTP_EMAIL_JOB` | The code read only while `valid`, `SeeraEmail.otp(code)` (Arabic then English, `app/src/worker/email.rs`, byte for byte Rails' HTML, text and subject, checked against `fixtures/emails/`, written by `fixtures/emails.rb`), sent through SES's `SendEmail` as aws-sdk-ses sends it (`app/src/worker/ses.rs`: the same form body, SigV4, aws-sdk's timeouts and 3 retries, `Aws::SES::Errors::<Code>` on an error answer). Rust takes it only when the credentials hold `aws.access_key_id`, `secret_access_key` and `from_email` (`rails_session::credentials_string`); otherwise its jobs go back to Rails |
-| `DataRetentionJob` | `RUST_ANYTHING_JOB_DATA_RETENTION_JOB` | OTP codes older than a day deleted; failed CV analyses, CV imports and LinkedIn imports older than 30 days deleted and the extracted text of the rest cleared, in batches of 1000; counts logged |
-| `StaleWorkSweeperJob` | `RUST_ANYTHING_JOB_STALE_WORK_SWEEPER_JOB` | `app/src/worker/sweeper.rs`: every `MODEL_NAMES` model's `fail_stale!(older_than: 30.minutes.ago)` in order, the same row locks and conditional updates (`fail_processing!`, `fail_unfinished!` with `CvAnalysis`'s validations, `fail_active!`, Seera Apply's `fallback!` and `fail_stale_send`), the same refunds (`UsageGate.refund!`: the charge by its ledger key, given back under `refund:<key>` with `units::billing::record`); counts logged. A `sent` application waiting for its charge is charged as `Sender#charge!` does (`UsageGate.allow!`, `app/src/worker/apply/send.rs`); only a worker that could not load Seera Apply sends the job back to Rails untouched. `cv_generations.metadata` (a `json` column) is written as serde_json writes it: the same hash, but not ActiveSupport's `\u003c` escaping |
-| `SloCheckJob` | `RUST_ANYTHING_JOB_SLO_CHECK_JOB` | `app/src/worker/slo_check.rs`: the 24 h AI stats with the Health page's SQL (`units::admin::health::ai_window`), a kind with at least 20 finished under 98 % warns Sentry; the dead set's size (`ZCARD dead`) against the count kept in Solid Cache (`production:slo_check_job/dead_count`, read and written as `Rails.cache` does), a warning when it grew. The same message, level `warning`, tags, extra and dated fingerprint, so Sentry groups Rails' and Rust's warnings as one issue; sent through `effects::sentry_report::Reporter` (Rust's SDK name, no Ruby context). Sentry off where Rails' is; a Sentry setup Rust cannot read keeps the job in Rails |
-| `CvImportJob`, `LinkedinImportJob` | `RUST_ANYTHING_JOB_CV_IMPORT_JOB`, `RUST_ANYTHING_JOB_LINKEDIN_IMPORT_JOB` | `app/src/worker/imports.rs`: plain `Sidekiq::Job` payloads (`args`); the row by id, terminal ones left alone, `mark_processing!` (validations, a write only on a change), `extracted_text` decrypted (`encrypts`; one Rust cannot read sends the job back), the prompts the Ruby job file's, as ported in `app/src/ported.json` (its `<<~PROMPT` heredocs; a mirrored line that changed fails `cargo test`), `AiModel.complete` on Bedrock (`app/src/worker/bedrock.rs`, below), the reply shaped as `parse_openai_response` does, `mark_completed!` under the row lock. `sidekiq_retry_in` (`AiCircuit.retry_delay` or `10 * (count + 1)`) and `sidekiq_retries_exhausted` (`fail_active!` with the error's message, its refund, `refund_overage`). Rust takes them only with `AI_PROVIDER=bedrock`, `RAILS_ENV=production` (the breaker in Solid Cache), AWS keys, and the column key Rails derives from `SECRET_KEY_BASE` |
-| `AiTranslationJob` | `RUST_ANYTHING_JOB_AI_TRANSLATION_JOB` | `app/src/worker/translation.rs`: plain `Sidekiq::Job` payload; the row by `options["translation_id"]`, `pending` to `processing` conditionally, a finished row left alone; the four prompts the Ruby job file's, as ported in `app/src/ported.json` (`#{' '}` as a space, `@arabic_text` the one interpolation; a mirrored line that changed fails `cargo test`); `AiModel.complete` with the options' `temperature`/`max_tokens` and the job's Jev question; `parse_openai_response` (the fence, `JSON.parse`, `ProfessionalSummaryText.normalize`, `normalize_skills`, `to_json` with ActiveSupport's `\u003c` escaping); `EmptyTranslationError`; the résumé's `professional_summary_english`/`summary` (its Arabic check, a draft's partial validation) and the row's `update!` (its validations) in one transaction; `error_code_for`; `mark_translation_retryable`; `handle_translation_error` with the dirty attributes Rails keeps after a failed save; `sidekiq_retry_in` (`5 * (count + 1)`) and `sidekiq_retries_exhausted`. Back to Rails before any write: no `translation_id`, a work experience, a `temperature`/`max_tokens` without `to_f`/`to_i`, a résumé gone or (not a draft) invalid |
-| `CvAnalysisJob` | `RUST_ANYTHING_JOB_CV_ANALYSIS_JOB` | `app/src/worker/analysis.rs`: plain `Sidekiq::Job` payload; the row (`find`), a finished one left alone, `extracted_text` decrypted (one Rust cannot read sends the job back), `mark_processing!`; both `PARTS` at once, each `AiModel.complete` with a block, which is ConverseStream (`bedrock.rs`: `/converse-stream`, the same body and signature, AWS event stream frames with their CRCs, text deltas, usage from the `metadata` event, exception and error frames classified as RubyLLM does, no Faraday retry once a chunk arrived, `AI_TIMEOUT` per read); every chunk's characters into `ProgressTracker` (5-95 %, only up, 0.75 s throttle, `update_column`); Jev on each reply, a rejected one asked again on the strong model without streaming; the first failure in `PARTS` order; `parse_part`, `merge_parts`, `mark_completed!` (`AiModel.default`, both replies' tokens); `sidekiq_retry_in` (the breaker's 60-90 s, else Sidekiq's `count**4 + 15`) and `sidekiq_retries_exhausted` (`fail_unfinished!`). The prompts are the Ruby file's, as ported in `app/src/ported.json` (`#{language}`, the part's instructions, `#{context_text}`, `#{extracted_text}`) |
-| `CvGeneratorJob` | `RUST_ANYTHING_JOB_CV_GENERATOR_JOB` | `app/src/worker/generation.rs`: plain `Sidekiq::Job` payload; the user's row by `options["cv_generation_id"]` (none, or not `processing`: left alone); blank `resume_id` (`ArgumentError`) or a résumé not the user's (`RecordNotFound`, Rails' message) fail the row at once with its refund and are killed (`sidekiq_retry_in`'s `:kill`: `sidekiq_retries_exhausted`, then the dead set at `retry_count` 0); `ResumeSnapshot` (the associations in Active Record's order, `skill_names` decoded as `serialize coder: JSON`, grouped by category); `PromptBuilder` (the system prompt the Ruby file's, as ported in `app/src/ported.json`, the user prompt as Ruby builds it for a snapshot, `JSON.pretty_generate` as serde's pretty printer, checked against `rust/fixtures/cv_generator/`); `AiModel.complete` with the options' `temperature`/`max_tokens` (0.7 and 10000: Nova Lite's ceiling) and the job's Jev question; `ResponseParser` (the fence without a strip, `JSON.parse` with the json gem's `//` and `/* */` comments and its nesting limit of 100, the fallback that keeps a reply that is not JSON as the summary); `EnglishSummary` (Windows-1252 or one translation at 0.2/1000, `NotEnglish`); the cancelled check; `PdfRenderer` through `crate::cv_pdf` (the template from the options or the row, `parameterize`d filename, `Base64.encode64`, `PDF_VERSION` 2.2, the PDF also written to `tmp/pdfs/generated` as Prawn writes it, older ones swept); `ResultPersister#record!` under the row lock (`STALE_KEYS` dropped, `update!`'s validations, `metadata` as the `json` column stores it: `encode_without_escape`, no HTML escapes); the conditional `mark_completed`; `handle_cv_generation_error`; `sidekiq_retries_exhausted` (`fail_processing!`, `refund_overage`). Every Ruby file it follows is pinned by SHA-256 (`generation::SOURCES`; a changed file fails `cargo test`). Back to Rails before any write: no `cv_generation_id`, a `regenerate` run, arguments Ruby reads otherwise, an invalid row, `skill_names` that are not strings, a name `parameterize` transliterates, a résumé the PDF port does not draw; after the model answered (nothing written, Rails asks again): a summary that is not a string or that the PDF port does not draw, a number past f64 in the reply |
-| `CvBuilderPdfJob` | `RUST_ANYTHING_JOB_CV_BUILDER_PDF_JOB` | `app/src/worker/builder_pdf.rs`: Rails runs it inline and nothing enqueues it today; a pushed one does what Sidekiq's run leaves: the résumé by `resume_id` and its owner check (`Resume not found`, logged; the job rescues everything), `ProfessionalSummaryText.normalize` written back with `update_column` (no `updated_at`), the data (`skill_names.join`, which fails after that write as in Rails), the PDF through `crate::cv_pdf` into `tmp/pdfs/generated`. `resume_params`, a float or string `user_id`, and text the PDF port does not draw go back to Rails. Pinned by SHA-256 like the generator |
-| `Coach::TurnJob` | `RUST_ANYTHING_JOB_COACH_TURN_JOB` | `app/src/worker/coach.rs`: the ActiveJob payload (`[chat_id, message_id]`, queue `coach`); the chat by id (gone: logged, nothing else); every message decrypted first (one Rust cannot read sends the job back untouched); an `import` chat with a blank draft gets `Coach::Extract` (Converse on `COACH_FAST_MODEL` with the draft's JSON schema, through the breaker) and `Draft.clean`, the draft saved and broadcast; `Coach::Agent#reply` through `AiCircuit.call`: the history (leading assistant messages dropped, `<current_draft>` on the last), the path's instructions, the five tool specs and RubyLLM's automatic cache point, streamed from `COACH_MODEL` (ConverseStream, tool calls read from `contentBlockStart`/`toolUse` deltas as `StreamAccumulator` reads them), the tools run in order and the model asked again until it answers without one; the tools as their `execute` (RubyLLM's `missing keyword`/`unknown keyword`/unavailable-tool errors, `save_section` and `propose_rewrite` under the chat's `FOR UPDATE` with `Draft.merge`/`rewrite`/`rewritable`, `next_step`/`review_cv` through Jev (`JEV_API_KEY`) or, when Jev fails or is not set, `COACH_FAST_MODEL` with the judgment schema, `ask_fields`); results as RubyLLM sends them (a hash as ActiveSupport JSON, Ruby's float spelling); non-blank deltas streamed into `chunk`s every 0.15 s with the whole text so far; the reply saved encrypted with its `fields` and `done`; on any error the turn's message touched (`end_turn!`), `Coach.refund!`, `error`. Broadcasts are Solid Cable rows (`effects::solid_cable`: `channel`, ActiveSupport-JSON `payload`, `channel_hash`, the 2 % trim). What Rust copies from Ruby is in `app/src/worker/coach/prompts.json` (`rails-server --runner fixtures/coach_prompts.rb` writes it); every Ruby file it follows is pinned by SHA-256 |
-| Seera Apply: `JobApplications::FetchPostingsJob`, `MatchJob`, `QueueJob`, `PrepareJob`, `DispatchJob`, `SendJob` | `RUST_ANYTHING_JOB_JOB_APPLICATIONS_FETCH_POSTINGS_JOB`, `..._MATCH_JOB`, `..._QUEUE_JOB`, `..._PREPARE_JOB`, `..._DISPATCH_JOB`, `..._SEND_JOB` | `app/src/worker/apply/` (docs/state-machines.md, Seera Apply): ActiveJob payloads, gated by `SEERA_APPLY_ENABLED`/`SEERA_APPLY_TESTERS`/`TestLogin` as `JobApplications.enabled_for?`. Fetch (`fetch.rs`): `EmployerSeeder` on `config/employers.yml`, each fetcher's requests (`Net::HTTP`'s headers and timeouts), Gulf filter, `upsert_all`, closing, `last_error`, retention, `MatchJob`. Match (`matching.rs`): candidates, `AiUsage.reserve!`, one Converse per batch, `insert_all`, `QueueJob`. Queue (`queueing.rs`): `Channel.for`, the pack budget, `insert_all`, one `PrepareJob` each. Prepare (`prepare.rs`, `questions.rs`, `answers.rs`): the ATS questions, `CvFacts`, the CV PDF through `crate::cv_pdf`, `TailoredSummary`, `CoverLetter`, `Answerer`, `ProfileAnswers`, `finish_pack!`, ActiveJob's `retry_on` (3 attempts, 3 s and 15 % jitter; 5 at 60-90 s for an open breaker), `prepare_failed`. Send (`send.rs`, `browser.rs`): `BrowserSlot` (busy: the `schedule` set, 60 s), `Sender#claim!` under the profile lock with every hold, the disclosure, the email channel through SES `SendRawEmail` (a MIME message built as the mail gem builds it), the browser channel through headless Chromium with chromiumoxide (`CHROMIUM_PATH`, Ferrum's flags, requests limited to the ATS's hosts, the submitters' selectors and scripts, `mark_submit_clicked!` before the click, the JPEG proof), `SEERA_APPLY_DRY_RUN`, `charge!`. Dispatch (`mod.rs`): one `SendJob` per user. Every Ruby file it follows is pinned by SHA-256 (`apply::SOURCES`; a changed file fails `cargo test`) |
+| Class | Ported |
+| --- | --- |
+| `SendOtpEmailJob` | The code read only while `valid`, `SeeraEmail.otp(code)` (Arabic then English, `app/src/worker/email.rs`, byte for byte Rails' HTML, text and subject, checked against `fixtures/emails/`, written by `fixtures/emails.rb`), sent through SES's `SendEmail` as aws-sdk-ses sends it (`app/src/worker/ses.rs`: the same form body, SigV4, aws-sdk's timeouts and 3 retries, `Aws::SES::Errors::<Code>` on an error answer). Rust takes it only when the credentials hold `aws.access_key_id`, `secret_access_key` and `from_email` (`rails_session::credentials_string`); otherwise its jobs go back to Rails |
+| `DataRetentionJob` | OTP codes older than a day deleted; failed CV analyses, CV imports and LinkedIn imports older than 30 days deleted and the extracted text of the rest cleared, in batches of 1000; counts logged |
+| `StaleWorkSweeperJob` | `app/src/worker/sweeper.rs`: every `MODEL_NAMES` model's `fail_stale!(older_than: 30.minutes.ago)` in order, the same row locks and conditional updates (`fail_processing!`, `fail_unfinished!` with `CvAnalysis`'s validations, `fail_active!`, Seera Apply's `fallback!` and `fail_stale_send`), the same refunds (`UsageGate.refund!`: the charge by its ledger key, given back under `refund:<key>` with `units::billing::record`); counts logged. A `sent` application waiting for its charge is charged as `Sender#charge!` does (`UsageGate.allow!`, `app/src/worker/apply/send.rs`); only a worker that could not load Seera Apply sends the job back to Rails untouched. `cv_generations.metadata` (a `json` column) is written as serde_json writes it: the same hash, but not ActiveSupport's `\u003c` escaping |
+| `SloCheckJob` | `app/src/worker/slo_check.rs`: the 24 h AI stats with the Health page's SQL (`units::admin::health::ai_window`), a kind with at least 20 finished under 98 % warns Sentry; the dead set's size (`ZCARD dead`) against the count kept in Solid Cache (`production:slo_check_job/dead_count`, read and written as `Rails.cache` does), a warning when it grew. The same message, level `warning`, tags, extra and dated fingerprint, so Sentry groups Rails' and Rust's warnings as one issue; sent through `effects::sentry_report::Reporter` (Rust's SDK name, no Ruby context). Sentry off where Rails' is; a Sentry setup Rust cannot read keeps the job in Rails |
+| `CvImportJob`, `LinkedinImportJob` | `app/src/worker/imports.rs`: plain `Sidekiq::Job` payloads (`args`); the row by id, terminal ones left alone, `mark_processing!` (validations, a write only on a change), `extracted_text` decrypted (`encrypts`; one Rust cannot read sends the job back), the prompts the Ruby job file's, as ported in `app/src/ported.json` (its `<<~PROMPT` heredocs; a mirrored line that changed fails `cargo test`), `AiModel.complete` on Bedrock (`app/src/worker/bedrock.rs`, below), the reply shaped as `parse_openai_response` does, `mark_completed!` under the row lock. `sidekiq_retry_in` (`AiCircuit.retry_delay` or `10 * (count + 1)`) and `sidekiq_retries_exhausted` (`fail_active!` with the error's message, its refund, `refund_overage`). Rust takes them only with `AI_PROVIDER=bedrock`, `RAILS_ENV=production` (the breaker in Solid Cache), AWS keys, and the column key Rails derives from `SECRET_KEY_BASE` |
+| `AiTranslationJob` | `app/src/worker/translation.rs`: plain `Sidekiq::Job` payload; the row by `options["translation_id"]`, `pending` to `processing` conditionally, a finished row left alone; the four prompts the Ruby job file's, as ported in `app/src/ported.json` (`#{' '}` as a space, `@arabic_text` the one interpolation; a mirrored line that changed fails `cargo test`); `AiModel.complete` with the options' `temperature`/`max_tokens` and the job's Jev question; `parse_openai_response` (the fence, `JSON.parse`, `ProfessionalSummaryText.normalize`, `normalize_skills`, `to_json` with ActiveSupport's `\u003c` escaping); `EmptyTranslationError`; the résumé's `professional_summary_english`/`summary` (its Arabic check, a draft's partial validation) and the row's `update!` (its validations) in one transaction; `error_code_for`; `mark_translation_retryable`; `handle_translation_error` with the dirty attributes Rails keeps after a failed save; `sidekiq_retry_in` (`5 * (count + 1)`) and `sidekiq_retries_exhausted`. Back to Rails before any write: no `translation_id`, a work experience, a `temperature`/`max_tokens` without `to_f`/`to_i`, a résumé gone or (not a draft) invalid |
+| `CvAnalysisJob` | `app/src/worker/analysis.rs`: plain `Sidekiq::Job` payload; the row (`find`), a finished one left alone, `extracted_text` decrypted (one Rust cannot read sends the job back), `mark_processing!`; both `PARTS` at once, each `AiModel.complete` with a block, which is ConverseStream (`bedrock.rs`: `/converse-stream`, the same body and signature, AWS event stream frames with their CRCs, text deltas, usage from the `metadata` event, exception and error frames classified as RubyLLM does, no Faraday retry once a chunk arrived, `AI_TIMEOUT` per read); every chunk's characters into `ProgressTracker` (5-95 %, only up, 0.75 s throttle, `update_column`); Jev on each reply, a rejected one asked again on the strong model without streaming; the first failure in `PARTS` order; `parse_part`, `merge_parts`, `mark_completed!` (`AiModel.default`, both replies' tokens); `sidekiq_retry_in` (the breaker's 60-90 s, else Sidekiq's `count**4 + 15`) and `sidekiq_retries_exhausted` (`fail_unfinished!`). The prompts are the Ruby file's, as ported in `app/src/ported.json` (`#{language}`, the part's instructions, `#{context_text}`, `#{extracted_text}`) |
+| `CvGeneratorJob` | `app/src/worker/generation.rs`: plain `Sidekiq::Job` payload; the user's row by `options["cv_generation_id"]` (none, or not `processing`: left alone); blank `resume_id` (`ArgumentError`) or a résumé not the user's (`RecordNotFound`, Rails' message) fail the row at once with its refund and are killed (`sidekiq_retry_in`'s `:kill`: `sidekiq_retries_exhausted`, then the dead set at `retry_count` 0); `ResumeSnapshot` (the associations in Active Record's order, `skill_names` decoded as `serialize coder: JSON`, grouped by category); `PromptBuilder` (the system prompt the Ruby file's, as ported in `app/src/ported.json`, the user prompt as Ruby builds it for a snapshot, `JSON.pretty_generate` as serde's pretty printer, checked against `rust/fixtures/cv_generator/`); `AiModel.complete` with the options' `temperature`/`max_tokens` (0.7 and 10000: Nova Lite's ceiling) and the job's Jev question; `ResponseParser` (the fence without a strip, `JSON.parse` with the json gem's `//` and `/* */` comments and its nesting limit of 100, the fallback that keeps a reply that is not JSON as the summary); `EnglishSummary` (Windows-1252 or one translation at 0.2/1000, `NotEnglish`); the cancelled check; `PdfRenderer` through `crate::cv_pdf` (the template from the options or the row, `parameterize`d filename, `Base64.encode64`, `PDF_VERSION` 2.2, the PDF also written to `tmp/pdfs/generated` as Prawn writes it, older ones swept); `ResultPersister#record!` under the row lock (`STALE_KEYS` dropped, `update!`'s validations, `metadata` as the `json` column stores it: `encode_without_escape`, no HTML escapes); the conditional `mark_completed`; `handle_cv_generation_error`; `sidekiq_retries_exhausted` (`fail_processing!`, `refund_overage`). Every Ruby file it follows is pinned by SHA-256 (`generation::SOURCES`; a changed file fails `cargo test`). Back to Rails before any write: no `cv_generation_id`, a `regenerate` run, arguments Ruby reads otherwise, an invalid row, `skill_names` that are not strings, a name `parameterize` transliterates, a résumé the PDF port does not draw; after the model answered (nothing written, Rails asks again): a summary that is not a string or that the PDF port does not draw, a number past f64 in the reply |
+| `CvBuilderPdfJob` | `app/src/worker/builder_pdf.rs`: Rails runs it inline and nothing enqueues it today; a pushed one does what Sidekiq's run leaves: the résumé by `resume_id` and its owner check (`Resume not found`, logged; the job rescues everything), `ProfessionalSummaryText.normalize` written back with `update_column` (no `updated_at`), the data (`skill_names.join`, which fails after that write as in Rails), the PDF through `crate::cv_pdf` into `tmp/pdfs/generated`. `resume_params`, a float or string `user_id`, and text the PDF port does not draw go back to Rails. Pinned by SHA-256 like the generator |
+| `Coach::TurnJob` | `app/src/worker/coach.rs`: the ActiveJob payload (`[chat_id, message_id]`, queue `coach`); the chat by id (gone: logged, nothing else); every message decrypted first (one Rust cannot read sends the job back untouched); an `import` chat with a blank draft gets `Coach::Extract` (Converse on `COACH_FAST_MODEL` with the draft's JSON schema, through the breaker) and `Draft.clean`, the draft saved and broadcast; `Coach::Agent#reply` through `AiCircuit.call`: the history (leading assistant messages dropped, `<current_draft>` on the last), the path's instructions, the five tool specs and RubyLLM's automatic cache point, streamed from `COACH_MODEL` (ConverseStream, tool calls read from `contentBlockStart`/`toolUse` deltas as `StreamAccumulator` reads them), the tools run in order and the model asked again until it answers without one; the tools as their `execute` (RubyLLM's `missing keyword`/`unknown keyword`/unavailable-tool errors, `save_section` and `propose_rewrite` under the chat's `FOR UPDATE` with `Draft.merge`/`rewrite`/`rewritable`, `next_step`/`review_cv` through Jev (`JEV_API_KEY`) or, when Jev fails or is not set, `COACH_FAST_MODEL` with the judgment schema, `ask_fields`); results as RubyLLM sends them (a hash as ActiveSupport JSON, Ruby's float spelling); non-blank deltas streamed into `chunk`s every 0.15 s with the whole text so far; the reply saved encrypted with its `fields` and `done`; on any error the turn's message touched (`end_turn!`), `Coach.refund!`, `error`. Broadcasts are Solid Cable rows (`effects::solid_cable`: `channel`, ActiveSupport-JSON `payload`, `channel_hash`, the 2 % trim). What Rust copies from Ruby is in `app/src/worker/coach/prompts.json` (`rails-server --runner fixtures/coach_prompts.rb` writes it); every Ruby file it follows is pinned by SHA-256 |
+| Seera Apply: `JobApplications::FetchPostingsJob`, `MatchJob`, `QueueJob`, `PrepareJob`, `DispatchJob`, `SendJob` | `app/src/worker/apply/` (docs/state-machines.md, Seera Apply): ActiveJob payloads, gated by `SEERA_APPLY_ENABLED`/`SEERA_APPLY_TESTERS`/`TestLogin` as `JobApplications.enabled_for?`. Fetch (`fetch.rs`): `EmployerSeeder` on `config/employers.yml`, each fetcher's requests (`Net::HTTP`'s headers and timeouts), Gulf filter, `upsert_all`, closing, `last_error`, retention, `MatchJob`. Match (`matching.rs`): candidates, `AiUsage.reserve!`, one Converse per batch, `insert_all`, `QueueJob`. Queue (`queueing.rs`): `Channel.for`, the pack budget, `insert_all`, one `PrepareJob` each. Prepare (`prepare.rs`, `questions.rs`, `answers.rs`): the ATS questions, `CvFacts`, the CV PDF through `crate::cv_pdf`, `TailoredSummary`, `CoverLetter`, `Answerer`, `ProfileAnswers`, `finish_pack!`, ActiveJob's `retry_on` (3 attempts, 3 s and 15 % jitter; 5 at 60-90 s for an open breaker), `prepare_failed`. Send (`send.rs`, `browser.rs`): `BrowserSlot` (busy: the `schedule` set, 60 s), `Sender#claim!` under the profile lock with every hold, the disclosure, the email channel through SES `SendRawEmail` (a MIME message built as the mail gem builds it), the browser channel through headless Chromium with chromiumoxide (`CHROMIUM_PATH`, Ferrum's flags, requests limited to the ATS's hosts, the submitters' selectors and scripts, `mark_submit_clicked!` before the click, the JPEG proof), `SEERA_APPLY_DRY_RUN`, `charge!`. Dispatch (`mod.rs`): one `SendJob` per user. Every Ruby file it follows is pinned by SHA-256 (`apply::SOURCES`; a changed file fails `cargo test`) |
 
-The handoff (`app/src/worker/routing.rs`, `lib/rust_job_routing.rb`): a class is Rust's when
-`SEERA_RUST_WORKER=on` (default off), it is in `CLASSES` (the same list in both files; a Rust test
-reads the Ruby one) and its switch is not `original`. Then every push of it goes to
-`rust_<queue>` instead of `<queue>`: Rails' `RustJobRouting::ClientMiddleware` (perform_later,
-sidekiq-cron, Sidekiq's retry poller) and the front door's `effects::sidekiq::Redis::push`. Rails'
-Sidekiq reads only config/sidekiq.yml's queues, so it never sees them; the Rust worker reads only
-`rust_` ones. A job the worker pops and cannot run (its switch now `original`, its class not ported,
-arguments it does not read, no SES settings) goes back to its own queue before anything is done,
-for Rails. A Rails Sidekiq that starts while `SEERA_RUST_WORKER` is off moves whatever is left in
-`rust_` queues back to their queues.
+The routing (`app/src/worker/routing.rs`, once `lib/rust_job_routing.rb`): a class is Rust's when it
+is in `CLASSES`. Every push of it goes to `rust_<queue>` instead of `<queue>`: the front door's
+`effects::sidekiq::Redis::push`, the cron, the retry poller and the worker's own pushes. The Rust
+worker reads only `rust_` queues. A job the worker pops and cannot run (its class not ported,
+arguments it does not read, no SES settings) goes back to its own queue before anything is done.
 
 As Sidekiq: `BRPOP` 2 s at a time with `SIDEKIQ_CONCURRENCY` fetchers (default 5); `stat:processed`
 and `stat:failed`; on an error `JobRetry`'s fields (`error_class`, `error_message`, `failed_at` or
@@ -1524,16 +1514,10 @@ that dies is reported as `DeadJobReporter` reports it (`Jobs::dead_job`: message
 fingerprint `["sidekiq-dead-job", class, error_class]`), and `error_class` names the Ruby exception a failure stands for
 (`Aws::SES::Errors::MessageRejected`, `PG::Error`), with no backtrace.
 
-Production: the worker role (`bundle exec sidekiq`) starts it too when `SEERA_RUST_WORKER=on`
-(`bin/docker-entrypoint`: both processes children of the entrypoint, SIGTERM to both, either one
-exiting stops the other). It reads the same environment as Rails: `REDIS_URL`, `DATABASE_*`,
-`RAILS_ENV`, `RAILS_MASTER_KEY` (the credentials' `aws` keys), `SIDEKIQ_CONCURRENCY`. To turn it
-on, set `SEERA_RUST_WORKER: "on"` in config/deploy.yml `env.clear` (all roles: the web role's Rails
-and front door route, the worker role runs it) and Deploy. One class back to Rails:
-`RUST_ANYTHING_JOB_<CLASS>: original`. All of it back: `SEERA_RUST_WORKER: "off"` (jobs already in
-`rust_` queues are moved back when Sidekiq restarts). Locally:
-`SEERA_RUST_WORKER=on rust/app/target/release/seera worker`; `SEERA_ROOT` points it at another
-checkout's credentials (the cross-check's throwaway file).
+Production: the worker role (`bundle exec sidekiq`) runs it (`bin/docker-entrypoint`). It reads the
+same environment Rails did: `REDIS_URL`, `DATABASE_*`, `RAILS_ENV`, `RAILS_MASTER_KEY` (the
+credentials' `aws` keys), `SIDEKIQ_CONCURRENCY`. Locally: `rust/app/target/release/seera worker`;
+`SEERA_ROOT` points it at another checkout's credentials.
 
 `fixtures/worker-cross-check` (run last by `fixtures/cross-check`; `REDIS_URL` must be a Redis
 database only this checkout uses) runs Rails' job and Rust's on the same input: the handoff both
@@ -1598,19 +1582,14 @@ own tests fill each ATS form copy (`rust/fixtures/ats_forms`) as Rails' browser_
 
 Not ported yet, and why: the admin's load tests (`EmailLoadTestJob`) stay in Rails.
 
-Scheduling (`app/src/worker/cron.rs`): with `SEERA_RUST_CRON=on` (default off) the worker, not
-sidekiq-cron, enqueues config/schedule.yml's five jobs at the same times (UTC): `data_retention`
+Scheduling (`app/src/worker/cron.rs`): every worker, in sidekiq-cron's place, enqueues config/schedule.yml's five jobs at the same times (UTC): `data_retention`
 `15 3 * * *`, `stale_work_sweeper` `*/10 * * * *`, `slo_check` `5 * * * *`, `seera_apply_fetch`
 `30 4 * * *`, `seera_apply_dispatch` `*/15 * * * *`. The table is Rust's own (a test compares it
 with the YAML). Every 10 s each worker process looks for a run due (at most 60 s late, sidekiq-cron's
 grace), claims it with sidekiq-cron's own `ZADD cron_job:default:<name>:enqueued` (1 for the first
 caller only; trimmed to 24 h, 48 h expiry), then pushes the ActiveJob payload `perform_later` makes,
-to `rust_<queue>` or `<queue>` by the class's switch. One run is enqueued once across containers,
-and also while a Rails Sidekiq with the old schedule overlaps a deploy. An entry disabled on the
-Sidekiq page stays disabled. The same variable makes config/initializers/sidekiq.rb skip the file
-and sidekiq-cron's poller. Move scheduling to Rust: `SEERA_RUST_CRON: "on"` beside
-`SEERA_RUST_WORKER: "on"` in config/deploy.yml and Deploy; `"off"` (or unset) gives it back to
-sidekiq-cron. The worker must run (`SEERA_RUST_WORKER=on`) for Rust to schedule.
+to `rust_<queue>` (`routing::queue_for`). One run is enqueued once across containers. An entry
+disabled on the Sidekiq page stays disabled.
 
 Solid Cache expiry: every Rust write to the cache (the rate limits, the breaker, `SloCheckJob`'s
 count) calls `effects::solid_cache::track_writes` after its commit, which runs Solid Cache 1.0.10's
@@ -1743,8 +1722,8 @@ Rails keeps: a request with a cookie, `X-Requested-With`, `sentry-trace` or `bag
 `allow_browser` refuses, a chunked or oversized body, an `Accept` Rails would answer otherwise, a
 `locale` or `format` parameter, two purchases for the ids, a row Rust cannot read. Under
 `http_proxy` the fetch goes through the proxy as Net::HTTP's does (Buying over HTTPS). Without
-Rails a `GET` is Rails' routing 404. With the switch `original` the shadow above runs
-instead (see Billing), so the comparison path stays available.
+Rails a `GET` is Rails' routing 404. The shadow above runs beside it for what it leaves (see
+Billing).
 
 Cross-check: `fixtures/moyasar-callback-cross-check` (run by `fixtures/cross-check`) runs the TLS
 Moyasar sink (modes `down` for a 503, `invoice {json}` to change the paid invoice) and the Sentry
@@ -1874,9 +1853,7 @@ refusal past the last free use and its delete.
 
 ## Action Cable
 
-`app/src/units/cable.rs` (`RUST_ANYTHING_UNIT_CABLE`) answers `/cable` when the switch is `rust`;
-unset, `original` or anything else leaves it to Rails (the front door tunnels the WebSocket), so it
-is off until someone turns it on. It follows actioncable 8.1.4, solid_cable 3.0.12 and
+`app/src/units/cable.rs` (`RUST_ANYTHING_UNIT_CABLE`) answers `/cable`. It follows actioncable 8.1.4, solid_cable 3.0.12 and
 websocket-driver 0.8.0 (Gemfile.lock) and the three channel files, pinned by SHA-256 with
 `config/cable.yml`; a change to any, or `config.action_cable` set in `config/application.rb` or
 `config/environments/production.rb`, fails `cargo test` (`cable::tests::the_sources_are_as_ported`).
@@ -1919,12 +1896,12 @@ as a set, pings apart): the handshake with three protocol offers, another origin
 socket through 33 subscribe and other commands (the user's chats, another user's, ids of every JSON
 type, other channels, broken identifiers and commands), broadcasts written by Rails to three chats,
 unsubscribing and subscribing again, and the client's close. `fixtures/coach-writes-cross-check`
-passes with the unit on too (`RUST_ANYTHING_UNIT_CABLE=rust`, also in `fixtures/cross-check`).
+passed with the unit on too.
 
 ## Account
 
 The account's small routes (`units/account/`, `units/up.rs`, `units/posthog_proxy.rs`,
-`units/buy/coupon_api.rs`), each with its kill switch in Units. Who Rust serves, and what Rails
+`units/buy/coupon_api.rs`), each with its name in Units. Who Rust serves, and what Rails
 keeps, is in each file's head; in short: a session Rust reads, the user found and the saved locale
 settled, no flash, no analytics consent where Rails would send PostHog an event, the forgery check
 passed for the writes.

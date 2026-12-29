@@ -207,8 +207,7 @@ impl Jobs {
                 options: &options,
                 args: vec![Value::Array(email_data), Value::from(email_type)],
             };
-            let env = |name: &str| std::env::var(name).ok();
-            let queue = routing::queue_for(BATCH_CLASS, job.queue(), &env);
+            let queue = routing::queue_for(BATCH_CLASS, job.queue());
             let payload = job.payload(Map::new(), std::time::SystemTime::now());
             match self.push(&queue, payload, None).await {
                 Ok(()) => {

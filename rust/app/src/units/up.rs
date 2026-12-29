@@ -174,15 +174,8 @@ pub fn milliseconds_utc(now: SystemTime) -> String {
     )
 }
 
-/// Adds `/up` to `router` when its switch is on and `REDIS_URL` can be read.
-pub fn wire(
-    router: axum::Router<Original>,
-    on: &impl Fn(&str) -> bool,
-    db: &PgUsers,
-) -> axum::Router<Original> {
-    if !on(SWITCH) {
-        return router;
-    }
+/// Adds `/up` to `router` when `REDIS_URL` can be read.
+pub fn wire(router: axum::Router<Original>, db: &PgUsers) -> axum::Router<Original> {
     match Up::load(db.clone(), |name| std::env::var(name).ok()) {
         Ok(up) => {
             let up = Arc::new(up);

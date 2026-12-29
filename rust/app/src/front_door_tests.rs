@@ -12,7 +12,7 @@ use crate::units;
 async fn front_door() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
     let address = listener.local_addr().expect("an address");
-    let app = units::router_with(|_| true).with_state(Original);
+    let app = units::router().with_state(Original);
     tokio::spawn(async move {
         axum::serve(
             listener,

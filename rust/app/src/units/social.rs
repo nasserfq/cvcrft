@@ -124,7 +124,7 @@ pub struct Names {
     pub provider: &'static str,
     /// `SocialAuth.short_name`: `login_method` in the analytics event.
     pub short: &'static str,
-    /// The unit's kill switch, for the log.
+    /// The unit's name, for the log.
     pub switch: &'static str,
     /// `Users::OmniauthCallbacksController#<provider>`, for Sentry.
     pub transaction: &'static str,

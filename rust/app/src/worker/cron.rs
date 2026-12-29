@@ -1,6 +1,5 @@
-//! The recurring jobs, scheduled by `seera worker` when `SEERA_RUST_CRON=on` (default off) instead
-//! of sidekiq-cron in Rails' Sidekiq. config/initializers/sidekiq.rb turns sidekiq-cron's poller
-//! off under the same switch, so one of the two schedules, never both.
+//! The recurring jobs, scheduled by every `seera worker` (sidekiq-cron's place: there is no Rails
+//! Sidekiq).
 //!
 //! - The table (`SCHEDULE`) is Rust's own copy of config/schedule.yml (a test compares them while
 //!   the file exists); nothing reads the YAML at run time.
@@ -79,11 +78,6 @@ const GRACE: i64 = 60;
 const REMEMBER: i64 = 24 * 60 * 60;
 /// The claim set's expiry, past `REMEMBER`, so an entry that is dropped leaves nothing behind.
 const CLAIM_TTL: i64 = 2 * REMEMBER;
-
-/// Whether Rust schedules: `SEERA_RUST_CRON=on` (default off).
-pub fn enabled(env: &impl Fn(&str) -> Option<String>) -> bool {
-    env("SEERA_RUST_CRON").as_deref() == Some("on")
-}
 
 /// A five-field cron line (minute, hour, day of month, month, day of week), each field `*`,
 /// `*/n`, a number, a range `a-b`, `a-b/n`, or a list of those. Day of month and day of week
@@ -269,8 +263,7 @@ async fn enqueue(
     entry: &Entry,
     now: SystemTime,
 ) -> Result<String, redis::RedisError> {
-    let env = |name: &str| std::env::var(name).ok();
-    let queue = routing::queue_for(entry.class, entry.queue, &env);
+    let queue = routing::queue_for(entry.class, entry.queue);
     let payload = Job {
         class: entry.class,
         queue: &queue,

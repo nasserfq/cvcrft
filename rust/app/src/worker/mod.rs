@@ -115,10 +115,6 @@ struct Worker {
 /// `seera worker`: runs until SIGTERM or SIGINT. Exit status 1 when it cannot start.
 pub async fn run() -> std::process::ExitCode {
     let env = |name: &str| std::env::var(name).ok();
-    if !routing::enabled(&env) {
-        eprintln!("worker: SEERA_RUST_WORKER is not on; nothing is routed here, exiting");
-        return std::process::ExitCode::from(1);
-    }
     let root = env("SEERA_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(crate::original::ROOT));
@@ -140,13 +136,9 @@ pub async fn run() -> std::process::ExitCode {
         &env,
     );
     for class in routing::CLASSES {
-        let state = if !routing::rust_owns(class, &env) {
-            "not run: SEERA_RUST_WORKER is not on".to_string()
-        } else {
-            match jobs.ready(class) {
-                Ok(()) => "on".to_string(),
-                Err(why) => format!("off: {why}; its jobs go back to their own queue"),
-            }
+        let state = match jobs.ready(class) {
+            Ok(()) => "on".to_string(),
+            Err(why) => format!("off: {why}; its jobs go back to their own queue"),
         };
         eprintln!("worker: {class} {state}");
     }
@@ -161,15 +153,11 @@ pub async fn run() -> std::process::ExitCode {
         tasks.push(tokio::spawn(fetcher(worker.clone(), stop_rx.clone())));
     }
     tasks.push(tokio::spawn(poller(worker.clone(), stop_rx.clone())));
-    if cron::enabled(&env) {
-        tasks.push(tokio::spawn(cron::scheduler(
-            worker.redis.clone(),
-            stop_rx.clone(),
-        )));
-        eprintln!("worker: SEERA_RUST_CRON on: this worker schedules config/schedule.yml's jobs");
-    } else {
-        eprintln!("worker: SEERA_RUST_CRON off: sidekiq-cron in Rails schedules");
-    }
+    tasks.push(tokio::spawn(cron::scheduler(
+        worker.redis.clone(),
+        stop_rx.clone(),
+    )));
+    eprintln!("worker: scheduling config/schedule.yml's jobs");
     eprintln!(
         "worker: reading {} with {concurrency} fetchers",
         QUEUES
@@ -271,9 +259,8 @@ impl Worker {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let env = |name: &str| std::env::var(name).ok();
         let arguments = job_arguments(&job, &class);
-        let handback = if !routing::rust_owns(&class, &env) {
+        let handback = if !routing::rust_owns(&class) {
             Some("its class is not Rust's".to_string())
         } else if let Err(why) = self.jobs.ready(&class) {
             Some(why)
@@ -550,7 +537,6 @@ async fn move_due(con: &mut MultiplexedConnection, set: &str) -> Result<(), redi
         .arg(100)
         .query_async(con)
         .await?;
-    let env = |name: &str| std::env::var(name).ok();
     for payload in due {
         let Ok(Value::Object(mut job)) = serde_json::from_str::<Value>(&payload) else {
             continue;
@@ -568,7 +554,7 @@ async fn move_due(con: &mut MultiplexedConnection, set: &str) -> Result<(), redi
         let class = routing::job_class(&Value::Object(job.clone()))
             .unwrap_or("")
             .to_string();
-        let queue = routing::queue_for(&class, &queue, &env);
+        let queue = routing::queue_for(&class, &queue);
         job.insert("queue".into(), Value::from(queue.as_str()));
         let millis = u64::try_from(
             SystemTime::now()

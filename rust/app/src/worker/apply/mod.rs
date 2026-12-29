@@ -554,8 +554,7 @@ impl Jobs {
         retry: bool,
         at: Option<SystemTime>,
     ) -> Result<(), Failure> {
-        let env = |name: &str| std::env::var(name).ok();
-        let routed = routing::queue_for(class, queue, &env);
+        let routed = routing::queue_for(class, queue);
         let now = SystemTime::now();
         let payload = active_job_payload(
             class,

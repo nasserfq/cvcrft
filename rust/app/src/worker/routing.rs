@@ -3,9 +3,9 @@
 //! instead of `<queue>`, the queues the Rust worker listens to (as Rails' Sidekiq client
 //! middleware, `RustJobRouting`, did).
 //!
-//! A class is Rust's when `SEERA_RUST_WORKER` is `on` and the class is in `CLASSES`. Anything else
-//! keeps its own queue, and a job found in a `rust_` queue whose class is not Rust's goes back to
-//! its own queue (the Rust worker hands it back when it pops it).
+//! A class is Rust's when it is in `CLASSES`. Anything else keeps its own queue, and a job found
+//! in a `rust_` queue whose class is not Rust's goes back to its own queue (the Rust worker hands
+//! it back when it pops it).
 
 /// The prefix of the queues only the Rust worker reads.
 pub const PREFIX: &str = "rust_";
@@ -46,20 +46,15 @@ pub const NATIVE: &[&str] = &[
     "BatchEmailService",
 ];
 
-/// Whether the Rust worker is on: `SEERA_RUST_WORKER=on` (default off).
-pub fn enabled(env: &impl Fn(&str) -> Option<String>) -> bool {
-    env("SEERA_RUST_WORKER").as_deref() == Some("on")
-}
-
-/// Whether Rust runs `class`: the worker on and the class ported.
-pub fn rust_owns(class: &str, env: &impl Fn(&str) -> Option<String>) -> bool {
-    enabled(env) && CLASSES.contains(&class)
+/// Whether Rust runs `class`: the class is ported.
+pub fn rust_owns(class: &str) -> bool {
+    CLASSES.contains(&class)
 }
 
 /// The queue a job of `class` meant for `queue` (with or without the prefix) goes to.
-pub fn queue_for(class: &str, queue: &str, env: &impl Fn(&str) -> Option<String>) -> String {
+pub fn queue_for(class: &str, queue: &str) -> String {
     let base = queue.strip_prefix(PREFIX).unwrap_or(queue);
-    if rust_owns(class, env) {
+    if rust_owns(class) {
         format!("{PREFIX}{base}")
     } else {
         base.to_string()
@@ -78,36 +73,17 @@ pub fn job_class(payload: &serde_json::Value) -> Option<&str> {
 mod tests {
     use super::*;
 
-    fn env(vars: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
-        move |name| {
-            vars.iter()
-                .find(|(key, _)| *key == name)
-                .map(|(_, v)| v.to_string())
-        }
-    }
-
     #[test]
-    fn routes_only_owned_classes_while_the_worker_is_on() {
-        let off = env(&[]);
-        assert_eq!(queue_for("SendOtpEmailJob", "default", &off), "default");
+    fn routes_only_owned_classes() {
+        assert_eq!(queue_for("SendOtpEmailJob", "default"), "rust_default");
+        assert_eq!(queue_for("SendOtpEmailJob", "rust_default"), "rust_default");
+        assert_eq!(queue_for("Coach::TurnJob", "coach"), "rust_coach");
         assert_eq!(
-            queue_for("SendOtpEmailJob", "rust_default", &off),
-            "default"
-        );
-        let on = env(&[("SEERA_RUST_WORKER", "on")]);
-        assert_eq!(queue_for("SendOtpEmailJob", "default", &on), "rust_default");
-        assert_eq!(
-            queue_for("SendOtpEmailJob", "rust_default", &on),
+            queue_for("JobApplications::MatchJob", "default"),
             "rust_default"
         );
-        assert_eq!(queue_for("Coach::TurnJob", "coach", &on), "rust_coach");
-        assert_eq!(
-            queue_for("JobApplications::MatchJob", "default", &on),
-            "rust_default"
-        );
-        assert_eq!(queue_for("UnportedJob", "default", &on), "default");
-        let other = env(&[("SEERA_RUST_WORKER", "true")]);
-        assert_eq!(queue_for("SendOtpEmailJob", "default", &other), "default");
+        assert_eq!(queue_for("UnportedJob", "default"), "default");
+        assert_eq!(queue_for("UnportedJob", "rust_default"), "default");
     }
 
     #[test]

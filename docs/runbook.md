@@ -23,8 +23,9 @@ ssh -i ~/.ssh/cvcraft_netcup root@159.195.9.248 'rm -rf .kamal/lock-cvcraft'
 one). Rollback does not undo migrations; if data must go back too, follow `docs/restore.md`.
 
 **A route answers wrongly or 503s** (`front door:` lines in `bin/kamal app logs`; a request no unit answers
-logs `front door: fallback ... status=503`). There is no Rails to hand it back to: roll back (above) and fix
-the unit in `rust/app/src/units/` (names in `rust/README.md`).
+logs `front door: fallback ... status=503`). There is no Rails to hand it back to, and no switch turns one
+route or job off: roll back (above) and fix the unit in `rust/app/src/units/` (names in `rust/README.md`) or
+the job in `rust/app/src/worker/`.
 
 **Boot fails with `seera migrate:` lines.** The web role runs `seera migrate` before it starts
 (bin/docker-entrypoint). A file in db/rust_migrate/ that fails: fix it and Deploy, or roll back. To see what
