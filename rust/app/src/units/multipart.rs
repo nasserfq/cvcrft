@@ -10,15 +10,19 @@
 //!   anchored at each buffer's start, so a part holding it could end where a single scan would not;
 //! - each part's head is a `Content-Disposition: form-data; name="<n>"` line, plus
 //!   `; filename="<f>"` for a file, then for a file at most one `Content-Type: <v>` line: no other
-//!   headers, no folding, one space after each colon. `<n>` is letters, digits and `_` (a plain
-//!   key, given once); `<f>` is UTF-8 that is not blank, with no `"`, `\`, `/`, `%` or control
-//!   characters, so Rack's unescaping, basename and `scrub` leave it as sent;
-//! - a field's value is UTF-8 (Rails refuses others with 400); at most 16 parts, one file.
+//!   headers, no folding, one space after each colon. A field's `<n>` is a key as
+//!   `writes::parse_nested` reads it (`a`, `a[b][c]`, `a[]`: the builder's `FormData` sends
+//!   `resume[educations_attributes][0][degree]`), a later plain value replacing an earlier one as
+//!   Rack's does; a file's is letters, digits and `_`, given once; `<f>` is UTF-8 that is not
+//!   blank, with no `"`, `\`, `/`, `%` or control characters, so Rack's unescaping, basename and
+//!   `scrub` leave it as sent;
+//! - a field's value is UTF-8 (Rails refuses others with 400); at most 4096 parts (Rack's
+//!   `multipart_total_part_limit`), one file.
 
 use serde_json::{Map, Value as Json};
 
-/// The parts Rust reads in one body.
-const MAX_PARTS: usize = 16;
+/// The parts Rust reads in one body: Rack's `multipart_total_part_limit`.
+const MAX_PARTS: usize = 4096;
 /// `CONTENT_DISPOSITION_MAX_BYTES`: past it Rack ignores the header.
 const MAX_DISPOSITION: usize = 1536;
 
@@ -44,7 +48,7 @@ pub struct Form {
 /// The form in `body`, sent with this `Content-Type` value; `None` when Rack might read it
 /// otherwise.
 pub fn parse(content_type: &str, body: &[u8]) -> Option<Form> {
-    let boundary = content_type.strip_prefix("multipart/form-data; boundary=")?;
+    let boundary = boundary(content_type)?;
     if boundary.is_empty()
         || boundary.len() > 70
         || !boundary
@@ -87,6 +91,22 @@ pub fn parse(content_type: &str, body: &[u8]) -> Option<Form> {
     None
 }
 
+/// The boundary as Rack's `MULTIPART_BOUNDARY` finds it
+/// (`/\Amultipart\/.*boundary=\"?([^\";,]+)\"?/ni`), for a `multipart/form-data` type in any
+/// case and spacing.
+fn boundary(content_type: &str) -> Option<&str> {
+    let lower = content_type.to_ascii_lowercase();
+    let media = lower.split(';').next().unwrap_or_default().trim();
+    if media != "multipart/form-data" {
+        return None;
+    }
+    let at = lower.rfind("boundary=")? + "boundary=".len();
+    let value = &content_type[at..];
+    let value = value.strip_prefix('"').unwrap_or(value);
+    let end = value.find(['"', ';', ',']).unwrap_or(value.len());
+    Some(&value[..end])
+}
+
 /// One part's head and data into the form.
 fn part(head: &[u8], data: &[u8], form: &mut Form) -> Option<()> {
     let head = std::str::from_utf8(head).ok()?;
@@ -97,11 +117,7 @@ fn part(head: &[u8], data: &[u8], form: &mut Form) -> Option<()> {
     }
     let rest = disposition.strip_prefix("form-data; name=\"")?;
     let (name, rest) = rest.split_once('"')?;
-    if name.is_empty()
-        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        || form.fields.contains_key(name)
-        || form.upload.as_ref().is_some_and(|u| u.name == name)
-    {
+    if name.is_empty() || form.upload.as_ref().is_some_and(|u| u.name == name) {
         return None;
     }
     let filename = match rest {
@@ -139,10 +155,13 @@ fn part(head: &[u8], data: &[u8], form: &mut Form) -> Option<()> {
                 return None;
             }
             let value = std::str::from_utf8(data).ok()?;
-            form.fields.insert(name.into(), Json::String(value.into()));
+            super::writes::insert_key(&mut form.fields, name, Json::String(value.into()))?;
         }
         Some(filename) => {
-            if form.upload.is_some() {
+            if form.upload.is_some()
+                || form.fields.contains_key(name)
+                || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
                 return None;
             }
             form.upload = Some(Upload {
@@ -274,8 +293,8 @@ mod tests {
             body(&["Content-Disposition: form-data; name=\"a\"\r\n\r\nx------WebKitFormBoundaryAbC123y"]),
             body(&["Content-Disposition: form-data; name=\"a\"\r\n\r\n------WebKitFormBoundaryAbC123"]),
             // Names and filenames Rack reads otherwise.
-            body(&["Content-Disposition: form-data; name=\"a[b]\"\r\n\r\nx"]),
-            body(&[TOKEN, TOKEN]),
+            body(&["Content-Disposition: form-data; name=\"a[][b]\"\r\n\r\nx"]),
+            body(&[TOKEN, FILE.replace("pdf_file", "authenticity_token").as_str()]),
             body(&[&file("")]),
             body(&[&file("  ")]),
             body(&[&file("a%20b.pdf")]),
@@ -293,7 +312,7 @@ mod tests {
             body(&["Content-Disposition: form-data; name=a\r\n\r\nx"]),
             b"------WebKitFormBoundaryAbC123\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n\xff\r\n------WebKitFormBoundaryAbC123--".to_vec(),
             // Too many parts.
-            body(&(0..17).map(|i| format!("Content-Disposition: form-data; name=\"a{i}\"\r\n\r\nx")).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>()),
+            body(&(0..=MAX_PARTS).map(|i| format!("Content-Disposition: form-data; name=\"a{i}\"\r\n\r\nx")).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>()),
         ];
         for (index, case) in cases.iter().enumerate() {
             assert_eq!(
@@ -304,12 +323,60 @@ mod tests {
             );
         }
         for content_type in [
+            "multipart/mixed; boundary=----WebKitFormBoundaryAbC123",
+            "multipart/form-data",
+            "multipart/form-data; boundary=",
+            "multipart/form-data; boundary=----Other",
+        ] {
+            assert_eq!(parse(content_type, &body(&[TOKEN])), None, "{content_type}");
+        }
+    }
+
+    #[test]
+    fn reads_the_boundary_and_nested_fields_as_rack() {
+        for content_type in [
             "multipart/form-data; boundary=\"----WebKitFormBoundaryAbC123\"",
             "multipart/form-data;boundary=----WebKitFormBoundaryAbC123",
             "Multipart/Form-Data; boundary=----WebKitFormBoundaryAbC123",
             "multipart/form-data; boundary=----WebKitFormBoundaryAbC123; charset=utf-8",
         ] {
-            assert_eq!(parse(content_type, &body(&[TOKEN])), None, "{content_type}");
+            let form = parse(content_type, &body(&[TOKEN])).expect(content_type);
+            assert_eq!(form.fields["authenticity_token"], "abc", "{content_type}");
         }
+        // The builder's `FormData`: nested keys, a list, a repeated plain key (the last wins).
+        let field = |name: &str, value: &str| {
+            format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}")
+        };
+        let parts = [
+            TOKEN.to_string(),
+            field("resume[complete_name]", "Ana"),
+            field("resume[educations_attributes][0][degree]", "BSc"),
+            field("resume[educations_attributes][1][degree]", "MSc"),
+            field("resume[skills][]", "Rust"),
+            field("resume[skills][]", "SQL"),
+            field("x", "1"),
+            field("x", "2"),
+        ];
+        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+        let form = parse(TYPE, &body(&parts)).expect("a form");
+        assert_eq!(
+            Json::Object(form.fields),
+            serde_json::json!({
+                "authenticity_token": "abc",
+                "resume": {
+                    "complete_name": "Ana",
+                    "educations_attributes": {"0": {"degree": "BSc"}, "1": {"degree": "MSc"}},
+                    "skills": ["Rust", "SQL"],
+                },
+                "x": "2",
+            })
+        );
+        // Hundreds of parts, as a long résumé sends.
+        let many: Vec<String> = (0..600).map(|i| field(&format!("f{i}"), "v")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert_eq!(
+            parse(TYPE, &body(&many)).expect("a long form").fields.len(),
+            600
+        );
     }
 }

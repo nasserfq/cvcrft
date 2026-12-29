@@ -11,10 +11,12 @@
 //! (`pending`, the text encrypted, the targets, the language); `CvAnalysisJob` pushed with its id;
 //! the JSON, or a redirect to the analysis.
 //!
-//! Rails keeps: a PDF `pdf_reader` leaves to it, a file over 10 MB or not sent as
-//! `multipart::parse` reads it, targets or a language the row would store otherwise or refuse
-//! (not text, a NUL), and whatever `AiWrites` and `units::writes` leave to it. A language other
-//! than `ar` or `en` is `create!`'s `RecordInvalid` after the counter: `processing_error`.
+//! With no Rails behind the front door Rust answers every upload: no file is `pdf_required` and
+//! over 10 MB `file_too_large` (422, the alert); a PDF `pdf_reader` cannot read is the parser's
+//! `LinkedinPdfParseError`, which only the last `rescue` takes: `processing_error`, before any
+//! use is spent. A target or language the row would refuse (not text, a NUL) is `create!`'s raise
+//! after the counter: `processing_error`, as a language other than `ar` or `en` is. Rails keeps
+//! only what `AiWrites` and `units::writes` leave to it.
 //!
 //! A write that fails after the counter is answered as the action's `rescue` does
 //! (`processing_error`; a saved row failed with `fail_unfinished!` and Rust's error text).
@@ -35,6 +37,7 @@ use crate::effects::sidekiq::NativeJob;
 use crate::original::{self, Original};
 use crate::pdf_reader;
 use crate::units::html::{Format, Visit};
+use crate::units::multipart::Upload;
 use crate::units::writes::{self, Csrf, Write};
 
 /// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
@@ -43,7 +46,9 @@ pub const SWITCH: &str = "RUST_ANYTHING_UNIT_CV_ANALYSIS";
 pub const PATHS: [&str; 2] = ["/cv-analysis", "/cv-analysis.json"];
 
 /// The texts the action prints, checked at start.
-pub(super) const TEXTS: [&str; 3] = [
+pub(super) const TEXTS: [&str; 5] = [
+    "ux_i18n.cv_analyses.pdf_required",
+    "ux_i18n.cv_analyses.file_too_large",
     "ux_i18n.cv_analyses.text_extraction_failed",
     "ux_i18n.cv_analyses.limit_reached",
     "ux_i18n.cv_analyses.processing_error",
@@ -134,6 +139,43 @@ fn fields(params: &Map<String, Json>) -> Option<Fields> {
     })
 }
 
+/// What the action's checks of `params[:pdf_file]` end with, read before the gate writes
+/// anything and answered after it, in Rails' order.
+#[derive(Debug, PartialEq, Eq)]
+enum Pdf {
+    /// `params[:pdf_file].present?` is false: `pdf_required` (422).
+    Missing,
+    /// Over 10 MB: `file_too_large` (422).
+    TooLarge,
+    /// `LinkedinPdfParserService` raised (`LinkedinPdfParseError`, or a plain field's `path`):
+    /// the last `rescue`, `processing_error` (422), before any use is spent.
+    Unreadable(String),
+    /// The text and the file's name.
+    Read { text: String, filename: String },
+}
+
+/// `params[:pdf_file]` as the action checks and parses it.
+fn read_pdf(file: Option<&Upload>, field: Option<&Json>) -> Pdf {
+    let Some(file) = file else {
+        // A plain field: blank is not `present?`; text is, and `pdf_file.path` then raises.
+        return match field {
+            None | Some(Json::Null) => Pdf::Missing,
+            Some(Json::String(text)) if writes::blank(Some(text)) => Pdf::Missing,
+            Some(_) => Pdf::Unreadable("undefined method `path' for an instance of String".into()),
+        };
+    };
+    if file.data.len() > MAX_PDF {
+        return Pdf::TooLarge;
+    }
+    match pdf_reader::analysis_text(&file.data) {
+        Ok(text) => Pdf::Read {
+            text,
+            filename: file.filename.clone(),
+        },
+        Err(why) => Pdf::Unreadable(format!("Failed to read PDF: {}", why.0)),
+    }
+}
+
 async fn create(
     up: &Uploads,
     mut write: Write,
@@ -144,20 +186,13 @@ async fn create(
     if write.method != Method::POST {
         return None;
     }
-    let file = pdf_file(&write)?;
-    if file.data.len() > MAX_PDF {
-        return None;
-    }
-    let text = pdf_reader::analysis_text(&file.data).ok()?;
-    let filename = file.filename.clone();
-    let fields = fields(&write.params)?;
+    let pdf = read_pdf(pdf_file(&write), write.params.get("pdf_file"));
+    let fields = fields(&write.params);
     let user = ai.user(&mut write, SWITCH).await?;
     let refusal = Refusal::read(&write.visit, headers, &write.base_url)?;
     let busy = ai.busy("default", SystemTime::now(), SWITCH).await?;
     let base_url = write.base_url.clone();
     let analytics = write.analytics.clone();
-    let has_target_job = fields.target_job.is_some();
-    let has_target_industry = fields.target_industry.is_some();
     let visit = match ai
         .gate(write.visit, &refusal, &THROTTLE, user.id, &busy, SWITCH)
         .await?
@@ -168,6 +203,19 @@ async fn create(
     // From here Rust answers whatever happens: the counter is written.
     analytics.track(user.id, "cv_analysis_upload_started", json!({}));
     let page = format!("{base_url}/cv-analysis");
+    let unprocessable = StatusCode::UNPROCESSABLE_ENTITY;
+    let (text, filename) = match pdf {
+        Pdf::Missing => {
+            let key = "ux_i18n.cv_analyses.pdf_required";
+            return reject(ai, visit, &page, key, unprocessable);
+        }
+        Pdf::TooLarge => {
+            let key = "ux_i18n.cv_analyses.file_too_large";
+            return reject(ai, visit, &page, key, unprocessable);
+        }
+        Pdf::Unreadable(why) => return processing_error(ai, visit, &page, &why),
+        Pdf::Read { text, filename } => (text, filename),
+    };
     if writes::blank(Some(&text)) {
         return reject(
             ai,
@@ -191,6 +239,13 @@ async fn create(
         }
         Err(why) => return processing_error(ai, visit, &page, &why),
     }
+    // A target or language the row cannot store (a list, a NUL): `create!` raises after the
+    // counter, the last `rescue`.
+    let Some(fields) = fields else {
+        return processing_error(ai, visit, &page, "a target or the language is not text");
+    };
+    let has_target_job = fields.target_job.is_some();
+    let has_target_industry = fields.target_industry.is_some();
     let Some(language) = fields.language else {
         // `create!`'s `ActiveRecord::RecordInvalid`, rescued: the use stays spent.
         return processing_error(
@@ -348,6 +403,56 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).to_string(), v.clone()))
             .collect()
+    }
+
+    fn upload(data: Vec<u8>) -> Upload {
+        Upload {
+            name: "pdf_file".into(),
+            filename: "cv.pdf".into(),
+            content_type: Some("application/pdf".into()),
+            data,
+        }
+    }
+
+    fn fixture(name: &str) -> Vec<u8> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        std::fs::read(root.join("rust/fixtures/pdf_text/files").join(name)).unwrap()
+    }
+
+    /// Every upload gets the action's own answer, none is left for Rails: no file, a blank or
+    /// text field, over 10 MB, empty, not a PDF, damaged, and a PDF that reads.
+    #[test]
+    fn answers_every_upload() {
+        assert_eq!(read_pdf(None, None), Pdf::Missing);
+        assert_eq!(read_pdf(None, Some(&json!(" "))), Pdf::Missing);
+        assert!(matches!(
+            read_pdf(None, Some(&json!("x"))),
+            Pdf::Unreadable(_)
+        ));
+        assert_eq!(
+            read_pdf(Some(&upload(vec![b'%'; MAX_PDF + 1])), None),
+            Pdf::TooLarge
+        );
+        for bad in [
+            Vec::new(),
+            b"hello, not a PDF".to_vec(),
+            b"%PDF-1.4\nnot a pdf\nstartxref\n0\n%%EOF\n".to_vec(),
+        ] {
+            assert!(
+                matches!(
+                    read_pdf(Some(&upload(bad.clone())), None),
+                    Pdf::Unreadable(_)
+                ),
+                "{bad:?}"
+            );
+        }
+        let Pdf::Read { text, filename } =
+            read_pdf(Some(&upload(fixture("chrome-cv_en.pdf"))), None)
+        else {
+            panic!("the fixture reads");
+        };
+        assert!(!text.is_empty());
+        assert_eq!(filename, "cv.pdf");
     }
 
     #[test]

@@ -38,8 +38,8 @@ pub const SWITCH: &str = "RUST_ANYTHING_UNIT_LOGOUT";
 
 pub const PATH: &str = "/auth/logout";
 
-/// The largest form body Rust reads; the logout form's is under 120 bytes.
-const MAX_BODY: usize = 4096;
+/// The largest body Rust reads, as `writes::read` does (the logout form's is under 120 bytes).
+const MAX_BODY: usize = super::writes::MAX_BODY;
 
 pub struct Logout {
     site: Arc<Site>,
@@ -148,17 +148,6 @@ pub async fn serve(
     State(original): State<Original>,
     req: Request,
 ) -> Response {
-    let length = req
-        .headers()
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<usize>().ok());
-    let readable = !req.headers().contains_key(header::TRANSFER_ENCODING)
-        && req.headers().get_all(header::CONTENT_LENGTH).iter().count() <= 1
-        && length.is_none_or(|n| n <= MAX_BODY);
-    if !readable {
-        return original::fallback("logout", "body", State(original), req).await;
-    }
     let (parts, body) = req.into_parts();
     let body = match axum::body::to_bytes(body, MAX_BODY).await {
         Ok(body) => body,
@@ -210,16 +199,7 @@ fn form_locale(method: &Method, headers: &HeaderMap, body: &[u8]) -> Option<Opti
     if method != Method::POST {
         return None;
     }
-    let mut types = headers.get_all(header::CONTENT_TYPE).iter();
-    let form_type = match (types.next(), types.next()) {
-        (Some(value), None) => value.to_str().is_ok_and(|v| {
-            let v = v.to_ascii_lowercase();
-            v == "application/x-www-form-urlencoded"
-                || v == "application/x-www-form-urlencoded; charset=utf-8"
-        }),
-        _ => false,
-    };
-    if !form_type {
+    if super::writes::media_type(headers).as_deref() != Some("application/x-www-form-urlencoded") {
         return None;
     }
     let text = std::str::from_utf8(body).ok()?;
@@ -319,11 +299,16 @@ mod tests {
         assert!(!ok("_method=delete&user[email]=a"));
         assert!(!ok("_method"));
         assert!(!ok("_method=delete&authenticity_token=%zz"));
-        assert!(form_ok(
-            &Method::POST,
-            &form_headers("application/x-www-form-urlencoded; charset=UTF-8"),
-            b"_method=delete"
-        ));
+        for charset in [
+            "application/x-www-form-urlencoded; charset=UTF-8",
+            "application/x-www-form-urlencoded;charset=UTF-8",
+            "Application/X-WWW-Form-URLEncoded ; charset=utf-8",
+        ] {
+            assert!(
+                form_ok(&Method::POST, &form_headers(charset), b"_method=delete"),
+                "{charset}"
+            );
+        }
         assert!(!form_ok(
             &Method::POST,
             &form_headers("multipart/form-data; boundary=x"),

@@ -9,8 +9,13 @@ Rails is gone (plans/2026-12-26-remove-ruby.md, step D). The Ruby names below (m
 paths under `packs/`, `app/` and `lib/`) say which Rails code each rule was ported from; the rules now
 live only in `rust/app/src/` (rust/README.md), so "a change to X must change it too" means: change the
 Rust code that ports X. Where a request "goes to Rails" or "stays in Rails", the front door now
-answers it with the logged 503 (`front door: fallback ... status=503`); a job that "goes back to Rails"
-stays in its own Sidekiq queue, which no worker runs.
+answers it with the logged 503 (`front door: fallback ... status=503`). A job that "goes back to Rails"
+(or "stays in Rails", "is handed back") now fails and refunds: the worker fails it terminally as
+`Seera::NotRunnable` (`rust/app/src/worker/mod.rs`), runs the class's `sidekiq_retries_exhausted`
+port (the row failed and its charge refunded, as below), reports it to Sentry as `DeadJobReporter`
+does and puts it in the `dead` set. No job is ever pushed to a queue nobody reads: while the worker
+is on, every class is routed to its `rust_` queue (`worker/routing.rs`), and one it does not run dies
+the same way.
 
 ## Rules for every machine
 
@@ -82,9 +87,17 @@ unfinished; pollers use it.
   `UsageGate.refund!` as Rails makes it (the charge found by its ledger key, `Credits.grant!` of its
   amount under `refund:<ledger key>`, user row lock). A `sent` application waiting for its charge is
   charged as `Sender#charge!` does (`rust/app/src/worker/apply/send.rs`, below); only when the worker
-  could not load Seera Apply does the job go back to its queue before anything is written. A change to
+  could not load Seera Apply are those applications left for a later run (logged); the rest is swept.
+  It also sweeps two things Rails' `MODEL_NAMES` did not have (below). A change to
   any model's `fail_stale!`/`fail_*!`, `refund_overage`, `refund!` or
   `MODEL_NAMES` must change it too.
+
+Rows the Rust sweeper adds (no Rails model had them):
+
+| Row | Stale when | Moved by |
+|---|---|---|
+| Coach turn (a `coach_messages` user row) | created 30 min to 7 days ago, not ended (`updated_at <= created_at`), next message in the chat not the assistant's | `sweep_coach_turns` → `end_unanswered_turn`: chat row lock, `touch`, `Coach.refund!` (`refund:coach_message:<id>`) |
+| Builder PDF (`CvBuilderPdfJob`) | never: the job has no row, no status and no charge (`export_pdf` draws inline) | nothing; a job that cannot run only logs, as its `rescue` does |
 
 ## Recurring jobs (who schedules)
 
@@ -176,9 +189,10 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   retries as Rails (`AiCircuit.retry_delay` or Sidekiq's backoff), exhausted → failed + refund.
   Success: a row cancelled after the AI call is not written; otherwise `record!` (row lock, skips
   `cancelled`, `update!` validations) then the conditional processing → completed. A job without
-  `cv_generation_id`, a `regenerate` run, and a résumé Rust cannot draw go back to Rails before any
-  write. Each Ruby file it follows is pinned by SHA-256 (`generation::SOURCES`): any change to the
-  job, `CvGenerator::*` or this model keeps the job in Rails until the port is checked and the
+  `cv_generation_id`, a `regenerate` run, and a résumé Rust cannot draw fail and refund
+  (`sidekiq_retries_exhausted`) before any other write. Each Ruby file it follows is pinned by
+  SHA-256 (`generation::SOURCES`): any change to the job, `CvGenerator::*` or this model makes its
+  jobs fail and refund until the port is checked and the
   digest updated. Change both together.
 - Pollers: `cv_generations/new.html.erb` (2 s → 5 s after 1 min → 10 s after 5 min, up to
   `MAX_PROCESSING_TIME`, then "taking longer" linking to the generation); `show.html.erb` every 4 s up
@@ -249,8 +263,8 @@ States: `processing | completed | failed | cancelled | draft`. `draft?` is `is_d
   `error_code` and refund (a failed success save keeps its assigned quality, tokens and metadata, as
   Rails' dirty record does), the résumé summary and the completed row in one transaction,
   `sidekiq_retry_in` and `sidekiq_retries_exhausted`. `metadata.backtrace` is `[]`. Jobs without
-  `translation_id`, work-experience translations and a résumé that is gone or invalid go back to Rails
-  before anything is written. A change to the job, `AiTranslation`'s validations, `fail_unfinished!`,
+  `translation_id`, work-experience translations and a résumé that is gone or invalid fail and refund
+  (`sidekiq_retries_exhausted`) before anything else is written. A change to the job, `AiTranslation`'s validations, `fail_unfinished!`,
   `ProfessionalSummaryText` or `Resume`'s summary validations must change it too.
 
 ## CV import and LinkedIn import
@@ -364,7 +378,7 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   same rate limit, `AiCircuit.busy?` and daily cap before anything is written, then in one
   transaction the chat with its draft, the user's message and `Coach.charge!` under
   `coach_message:<message id>` (blocked rolls both back, 402), then `TurnJob`; a PDF Rust cannot
-  read goes to Rails before any of it. `accept` of a found proposal runs `Coach::Draft.rewrite`
+  read is refused (422, `coach.import.unreadable`) before any of it. `accept` of a found proposal runs `Coach::Draft.rewrite`
   under the chat lock and writes `draft` and `proposals` (`proposals` only when the rewrite is
   refused, 422), and broadcasts the new draft when it changed. `send_to_seera` that must make the
   résumé runs `create_from_draft` (with `ResumeDraftSync`) under the chat lock in the same
@@ -372,13 +386,22 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   refuse (`RecordInvalid`) rolls it all back and answers public/422.html, as Rails' `rescue_responses` do. A change to `create`,
   `message`, `turn_running?`, `charge!`, `settle_proposal`, `Coach::Draft`, `PublicApi`,
   the job's arguments or queue must change it too.
+- Rust's POST /coach/chats holds pg_advisory_xact_lock per user, and a repeat within 30 s returns
+  the first chat (no second charge). A TurnJob push failure ends the turn and refunds before the
+  500. A draft value `send_to_seera` cannot write (a NUL, a section that is not a list) answers
+  the same 422 page as `RecordInvalid`, nothing written.
 - `TurnJob` can run in the Rust worker (`rust/app/src/worker/coach.rs`, switch
   `RUST_ANYTHING_JOB_COACH_TURN_JOB`, only with `SEERA_RUST_WORKER=on`): the same end of a turn
   (the reply saved, or `end_turn!` and `Coach.refund!` with the same ledger keys), the same
   `AiCircuit.call` around the extraction and the reply, the same row locks for `save_section` and
   `propose_rewrite`, the same broadcasts as Solid Cable rows. Every Ruby file it follows is pinned
   by SHA-256: a change to the job, `Coach`, the agent, tools, draft, judge, extract, `Chat`,
-  `Message`, `Credits` or `AiCircuit` keeps the job in Rails until the port is checked.
+  `Message`, `Credits` or `AiCircuit` makes its jobs fail and refund until the port is checked.
+- A `TurnJob` the worker cannot run (not ready, arguments it does not read, a message it cannot
+  decrypt), or one that dies, ends as its rescue does (`coach_turn_exhausted`): under the chat row
+  lock, unless the next message after the turn is the assistant's reply, the turn's user message
+  ended (`touch`, once) and `Coach.refund!` under `refund:coach_message:<id>` in one transaction, then
+  `error` broadcast. Running it again, or after the job's own rescue, refunds nothing more.
 - The stream can be served by the Rust front door (`rust/app/src/units/cable.rs`, switch
   `RUST_ANYTHING_UNIT_CABLE`, off unless `rust`): the same Warden user from the session, the same
   `Coach::ChatChannel` check (the user's own chat or `reject_subscription`), and the same Solid Cable
@@ -418,7 +441,7 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
 |---|---|
 | new → preparing | `QueueJob` (score ≥ 8, `profile.sending?`, `DAILY_PACK_LIMIT`), `insert_all` unique `[user_id, posting_id]` |
 | preparing → needs_answer / needs_approval / queued | `finish_pack!` (missing required answers / fewer than 3 sent / otherwise) |
-| preparing → failed_fallback | `unsupported` (manual channel, pack kept) or `prepare_failed` (retries exhausted) |
+| preparing → failed_fallback | `unsupported` (manual channel, pack kept) or `prepare_failed` (retries exhausted; in the Rust worker also at once for a pack it cannot build: settings missing, a résumé it does not draw) |
 | needs_answer → needs_answer | `answer!` with some required answers still missing (answers merged, `missing` shrinks) |
 | needs_answer → needs_approval / queued | `answer!` |
 | needs_approval → queued | `approve!` (sets `approved_at`, enqueues `SendJob`) |
@@ -476,7 +499,7 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
   (`CHROMIUM_PATH`, Ferrum's flags, requests limited to the ATS's hosts) and never retries; a busy
   `BrowserSlot` puts it in the `schedule` set 60 s out, which the worker's poller moves back. A change to
   any of these methods, the submitters' selectors or scripts, or `emails/application.text.erb` must
-  change the Rust side too (its pinned digests make the worker hand the jobs back until it does).
+  change the Rust side too (its pinned digests make the jobs fail terminally until it does).
 - A Rust worker job that dies (retries used up, or `retry: false`) is reported to Sentry as
   `DeadJobReporter` does: message `Sidekiq job died: <class>`, tags `job_class`, `queue` (without
   `rust_`) and `error_class`, fingerprint `["sidekiq-dead-job", class, error_class]`.

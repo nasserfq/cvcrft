@@ -228,6 +228,15 @@ const saveResponseError = async (response, prefix) => {
   const body = JSON.parse(text);
   if (typeof body.error === "string" && body.error.trim()) message = body.error;
   else if (Array.isArray(body.errors) && body.errors.length > 0) message = body.errors.join(", ");
+  else if (body.errors && typeof body.errors === "object") {
+   // { errors: { field: [messages] } }: each as "Field message", the field's last part.
+   const messages = Object.entries(body.errors).flatMap(([field, list]) => {
+    const name = field.split(".").pop().replace(/_/g, " ");
+    const label = name.charAt(0).toUpperCase() + name.slice(1);
+    return (Array.isArray(list) ? list : [list]).map((text) => `${label} ${text}`);
+   });
+   if (messages.length > 0) message = messages.join(", ");
+  }
  } catch {
   // Not JSON: nothing to show.
  }
@@ -730,6 +739,8 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
  const [translationLimitLoaded, setTranslationLimitLoaded] = useState(false);
  // CV Builder generation limit
  const [autoSaveStatus, setAutoSaveStatus] = useState("idle"); // idle, saving, saved, error
+ // Why the server refused the last autosave (too long), shown instead of "Retrying".
+ const [autoSaveError, setAutoSaveError] = useState("");
  const [lastSavedAt, setLastSavedAt] = useState(null);
  const [validationErrors, setValidationErrors] = useState({});
  const [touchedFields, setTouchedFields] = useState({}); // Track which fields user has interacted with
@@ -1875,10 +1886,33 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
   const target = existingId
    ? { url: `/resumes/${existingId}`, method: "PATCH" }
    : { url: "/resumes", method: "POST" };
-  // The update moves the resume's updated_at; later autosaves base on it.
+  // The update moves the resume's updated_at (to the microsecond); later
+  // autosaves base on it. A create's id is kept, so a second submit finishes
+  // that resume instead of making another.
   const rememberSaved = (saved) => {
    if (existingId && saved.updated_at) baseUpdatedAtRef.current = saved.updated_at;
+   if (!existingId && saved.id) {
+    resumeIdRef.current = saved.id;
+    setResumeId(saved.id);
+   }
    return saved.id;
+  };
+  // 409 "stale": another tab saved since this one loaded. This tab's own
+  // unanswered autosave only moves the base, and the submit is tried again.
+  const staleConflict = async (response) => {
+   const conflict = await response.clone().json().catch(() => ({}));
+   if (conflict.error !== "stale") return null;
+   if (unansweredSavesRef.current.has(conflict.saved_at)) {
+    baseUpdatedAtRef.current = conflict.updated_at;
+    unansweredSavesRef.current.clear();
+    return "own";
+   }
+   staleRef.current = true;
+   setIsStale(true);
+   clearTimeout(autoSaveTimerRef.current);
+   clearTimeout(retryTimerRef.current);
+   setAutoSaveStatus(null);
+   return "other";
   };
 
   // Validate required fields
@@ -1958,28 +1992,45 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
   };
 
 
-  // First try: JSON POST request
-  try {
-   const response = await fetch(target.url, {
-    method: target.method,
-    headers: {
-     "Content-Type": "application/json",
-     "X-CSRF-Token": csrfToken,
-     Accept: "application/json",
-     "Cache-Control": "no-cache",
-    },
-    credentials: "same-origin",
-    body: JSON.stringify(resumeData),
-   });
+  // The update is refused (409) when another tab saved the resume since.
+  const sendJson = () => fetch(target.url, {
+   method: target.method,
+   headers: {
+    "Content-Type": "application/json",
+    "X-CSRF-Token": csrfToken,
+    Accept: "application/json",
+    "Cache-Control": "no-cache",
+   },
+   credentials: "same-origin",
+   body: JSON.stringify(
+    existingId && baseUpdatedAtRef.current
+     ? { ...resumeData, base_updated_at: baseUpdatedAtRef.current }
+     : resumeData
+   ),
+  });
 
-
-   if (response.ok) {
-    const savedResume = await response.json();
-    return rememberSaved(savedResume);
-   } else {
-    throw await saveResponseError(response, "HTTP");
+  // An answer from the server is final; only a request that got none (the
+  // connection dropped) is sent again, as a form.
+  const answered = async (response, retried = false) => {
+   if (response.status === 409) {
+    const conflict = await staleConflict(response);
+    if (conflict === "own" && !retried) return answered(await sendJson(), true);
+    if (conflict) throw userFacingError(translate("form.stale_tab"));
    }
+   if (response.ok) return rememberSaved(await response.json());
+   throw await saveResponseError(response, "HTTP");
+  };
+
+  let firstResponse;
+  try {
+   firstResponse = await sendJson();
   } catch (jsonError) {
+   console.error("Resume save got no answer:", jsonError);
+   // No answer, so the outcome is unknown: a create may have been made. Only
+   // an update (the same resume, finished again) is safe to send twice.
+   if (!existingId) {
+    throw userFacingError(translate("form.save_error"));
+   }
 
    // Second try: Form submission with FormData
    try {
@@ -1987,6 +2038,9 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
 
     // Add CSRF token
     formDataToSubmit.append("authenticity_token", csrfToken);
+    if (baseUpdatedAtRef.current) {
+     formDataToSubmit.append("base_updated_at", baseUpdatedAtRef.current);
+    }
 
     // Add main resume fields
     formDataToSubmit.append(
@@ -2119,20 +2173,31 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
     });
 
 
-    if (response.ok) {
-     const result = await response.json();
-     return rememberSaved(result);
-    } else {
-     throw await saveResponseError(response, "FormData HTTP");
-    }
+    return await answered(response);
    } catch (formError) {
     const failure = new Error(
      `Both JSON and FormData submissions failed. Last error: ${formError.message}`
     );
-    failure.userMessage = formError.userMessage || jsonError.userMessage;
+    failure.userMessage = formError.userMessage || translate("form.save_error");
     throw failure;
    }
   }
+  return answered(firstResponse);
+ };
+
+ // The name the server gave the file: `filename*=UTF-8''…` first, else `filename="…"`.
+ const attachmentFilename = (disposition) => {
+  if (!disposition) return null;
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (encoded) {
+   try {
+    return decodeURIComponent(encoded[1].trim());
+   } catch {
+    // Fall through to the plain name.
+   }
+  }
+  const plain = disposition.match(/filename="([^"]*)"/i);
+  return plain && plain[1] ? plain[1] : null;
  };
 
  const exportToPDF = async () => {
@@ -2175,7 +2240,7 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
    const blobUrl = URL.createObjectURL(await response.blob());
    const link = document.createElement("a");
    link.href = blobUrl;
-   link.download = `resume_${resumeId}.pdf`;
+   link.download = attachmentFilename(response.headers.get("Content-Disposition")) || `resume_${resumeId}.pdf`;
    document.body.appendChild(link);
    link.click();
    link.remove();
@@ -2280,8 +2345,20 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
      return false;
     }
    }
+   // Refused as it is (too long): retrying sends the same, so the user is told
+   // why and the next edit saves again.
+   if (response.status === 422 || response.status === 413) {
+    const refused = await saveResponseError(response, "save_draft");
+    console.error("Draft refused:", refused);
+    lastSaveFailedRef.current = true;
+    clearTimeout(retryTimerRef.current);
+    setAutoSaveError(refused.userMessage || translate("form.save_error"));
+    setAutoSaveStatus("error");
+    return false;
+   }
    if (!response.ok) throw new Error(`save_draft ${response.status}`);
    const result = await response.json();
+   setAutoSaveError("");
    if (result.updated_at) baseUpdatedAtRef.current = result.updated_at;
    unansweredSavesRef.current.clear();
    if (result.resume_id) {
@@ -2297,6 +2374,7 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
    return true;
   } catch (error) {
    console.error("Error saving draft:", error);
+   setAutoSaveError("");
    // No response at all (timeout, network): the outcome is unknown.
    if (error.name === "AbortError" || error.name === "TypeError") unansweredSavesRef.current.add(savedAt);
    lastSaveFailedRef.current = true;
@@ -3045,7 +3123,7 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
             <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
-            {t('form.save_retrying')}
+            {autoSaveError ? t('form.save_error') : t('form.save_retrying')}
            </>
           )}
          </span>
@@ -3090,6 +3168,10 @@ const MultiStepResumeForm = ({ resume, onSubmit, billingEnabled = false }) => {
        </button>
       </div>,
       document.body
+     )}
+
+     {autoSaveError && (
+      <p role="alert" data-save-status="refused" className="px-4 sm:px-8 pt-4 text-sm text-err break-words">{autoSaveError}</p>
      )}
 
      {/* Step Content */}

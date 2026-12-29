@@ -42,10 +42,10 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
     <meta name="csp-nonce" />
     <meta name="locale" content="ar">
       <meta name="turbo-visit-control" content="reload">
-  <script src="/vite-rust-record/assets/pdf_preview-CR5JZ4iV.js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/pdf_pages-DJ7Qtx3D.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/preload-helper-DehtUuqR.js" as="script" crossorigin="anonymous">
-  <script src="/vite-rust-record/assets/cv_generation-CEub0dua.js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/client-B8Bomqhq.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/index-DD_ENuGX.js" as="script" crossorigin="anonymous">
+  <script src="/vite-rust-record/assets/pdf_preview-[..].js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/pdf_pages-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/preload-helper-[..].js" as="script" crossorigin="anonymous">
+  <script src="/vite-rust-record/assets/cv_generation-[..].js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/client-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/index-[..].js" as="script" crossorigin="anonymous">
   <style>
     .line-clamp-3 {
       display: -webkit-box;

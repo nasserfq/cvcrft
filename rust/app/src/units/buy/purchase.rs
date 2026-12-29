@@ -8,7 +8,8 @@
 //! and the complete, back and callback URLs on the request's host), the invoice's id and URL saved
 //! on the row (`update!`, only what changed), then the redirect to the checkout URL. A failure
 //! after the row exists marks it `failed` (`update_columns`) and is raised again: Moyasar's error
-//! gets "couldn't open the payment page" and `/credits`, anything else Rails' 500.
+//! gets "couldn't open the payment page" and `/credits`, anything else Rails' 500. With no Rails, a
+//! Moyasar Rust cannot reach (refused, timed out, reset, TLS) gets the same alert, not the 500.
 //!
 //! The one answer Rust does not reproduce: an invoice whose `id` or `url` Moyasar sends as a JSON
 //! float, list or object (Rails stores Ruby's printout of it and redirects there): Rust marks the
@@ -174,7 +175,6 @@ async fn purchase(
     let buy = &payments.buy;
     if write.visit.path != PURCHASE_PATH
         || write.method != Method::POST
-        || write.json_body
         || !matches!(write.visit.format, Format::Html | Format::Json)
         || write.analytics.unknown()
     {
@@ -208,12 +208,9 @@ async fn purchase(
         }
         None => None,
     };
-    // JSON gets the same redirects; only a checkout (whose failures Rails answers in JSON) stays
-    // with Rails, decided before the rate limit counts the request.
-    if write.visit.format == Format::Json && pack.is_some() {
-        return None;
-    }
-    let back = back_location(headers, &write.base_url)?;
+    // JSON gets the same redirects as HTML, the checkout's too (`redirect_to` and its alerts do
+    // not look at the format); a JSON body's `pack` is read as a form's.
+    let back = back_location(headers, &write.base_url);
     let key = rate_limit_key("credits", "purchase", user.id)?;
     // The request's trace, as Rails' Sentry middleware starts it.
     let trace = payments.moyasar.trace(headers)?;
@@ -228,11 +225,16 @@ async fn purchase(
     };
     let now = SystemTime::now();
 
-    let count = buy
-        .count(&key, WITHIN, now)
-        .await
-        .map_err(|why| eprintln!("front door: {PURCHASE_SWITCH}: rate limit: {why}"))
-        .ok()??;
+    let count = match buy.count(&key, WITHIN, now).await {
+        Ok(Some(count)) => count,
+        Ok(None) => {
+            let error = RubyError::new("TypeError", "a rate-limit entry Rust does not read");
+            return Some(payments.raised(&scope, PURCHASE_SWITCH, &write.visit, &error));
+        }
+        Err(why) => {
+            return Some(payments.raised(&scope, PURCHASE_SWITCH, &write.visit, &db_error(&why)));
+        }
+    };
     let Write {
         visit,
         base_url,
@@ -298,6 +300,14 @@ async fn purchase(
         Answer::Raised(error) => {
             // `update_columns` in the rescue: its own failure would replace the exception.
             let error = match mark_failed(payments, id).await {
+                Ok(()) if unreachable(&error) => {
+                    // Moyasar could not be reached (refused, timed out, reset, TLS): the same
+                    // "couldn't open the payment page" alert as its own errors, not the 500.
+                    let line = format!("[billing] checkout failed: {error}");
+                    payments.log_error(&scope, PURCHASE_SWITCH, &line);
+                    let text = buy.text(locale, "billing.checkout_failed");
+                    return Some(buy.redirect(visit, &base_url, "alert", text, "/credits"));
+                }
                 Ok(()) => error,
                 Err(failed) => failed.caused_by(error),
             };
@@ -378,6 +388,22 @@ async fn purchase(
             Some(payments.raised(&scope, PURCHASE_SWITCH, &visit, &error))
         }
     }
+}
+
+/// Net::HTTP's errors for a Moyasar it could not reach or that hung up (`moyasar::net_error`),
+/// which the user can only retry: answered as `MoyasarClient::Error` is.
+fn unreachable(error: &RubyError) -> bool {
+    matches!(
+        error.class(),
+        "Net::OpenTimeout"
+            | "Net::ReadTimeout"
+            | "Errno::ECONNREFUSED"
+            | "Errno::ECONNRESET"
+            | "EOFError"
+            | "SocketError"
+            | "Socket::ResolutionError"
+            | "OpenSSL::SSL::SSLError"
+    )
 }
 
 /// `purchase.update!(moyasar_invoice_id:, checkout_url:)` on the new row (both nil before): only
@@ -494,5 +520,40 @@ mod tests {
         assert_eq!(r("https://x/\r\na").as_deref(), Some("https://x/a"));
         assert_eq!(r("https://x/\x01"), None);
         assert_eq!(r("https://x/\ta").as_deref(), Some("https://x/\ta"));
+    }
+
+    /// A Moyasar nobody answers (the port closed) raises what Net::HTTP raises, and the checkout
+    /// answers it with the alert, not the 500; an exception of Rust's own stays the 500.
+    #[tokio::test]
+    async fn an_unreachable_moyasar_is_the_checkout_alert() {
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bound");
+        let port = closed.local_addr().expect("addr").port();
+        drop(closed);
+        let env = move |name: &str| match name {
+            "MOYASAR_SECRET_KEY" => Some("sk_test".to_string()),
+            "MOYASAR_API_URL" => Some(format!("http://127.0.0.1:{port}/v1")),
+            "RAILS_ENV" => Some("production".to_string()),
+            _ => None,
+        };
+        let moyasar = Moyasar::from_env(&env).expect("loads");
+        let trace = moyasar
+            .trace(&axum::http::HeaderMap::new())
+            .expect("a trace");
+        let Answer::Raised(refused) = moyasar.create_invoice("{}".into(), &trace).await else {
+            panic!("not raised");
+        };
+        assert!(unreachable(&refused), "{refused}");
+        for class in [
+            "Net::OpenTimeout",
+            "Net::ReadTimeout",
+            "EOFError",
+            "Errno::ECONNRESET",
+        ] {
+            assert!(unreachable(&RubyError::new(class, "x")), "{class}");
+        }
+        assert!(!unreachable(&RubyError::new("NoMethodError", "x")));
+        assert!(!unreachable(&RubyError::new("KeyError", "x")));
     }
 }

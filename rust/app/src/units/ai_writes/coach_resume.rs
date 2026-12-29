@@ -231,7 +231,8 @@ pub async fn read(
 fn parse_responsibilities(raw: &str) -> Option<Json> {
     match serde_json::from_str::<Json>(raw) {
         Ok(parsed) => Some(parsed),
-        Err(_) if raw.contains('/') => None,
+        // Not JSON (`CI/CD pipelines`): the lines, as the rescue splits them. The json gem also
+        // skips `/* */` comments; text that only parses that way is read as lines too.
         Err(_) => Some(Json::Array(
             raw.split('\n')
                 .map(ruby_strip)
@@ -529,6 +530,9 @@ mod tests {
             parse_responsibilities(" one\n\n two \n"),
             Some(json!(["one", "two"]))
         );
-        assert_eq!(parse_responsibilities("a/b"), None);
+        assert_eq!(
+            parse_responsibilities("Built CI/CD\nShipped"),
+            Some(serde_json::json!(["Built CI/CD", "Shipped"]))
+        );
     }
 }

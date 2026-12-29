@@ -15,8 +15,8 @@
 //! asked (a résumé the PDF port does not draw, options Ruby reads otherwise, an invalid row): all
 //! decided before the rate limit's write. After the model answered, a reply the port would not
 //! store as Ruby does (the worker's other Rails cases) gives the free use back, drops the claim
-//! and hands the request to Rails, which runs it again: the model is asked twice and the rate
-//! limit counts the request twice, as nothing else Rails sees changes.
+//! and shows `Failed to regenerate PDF: <why>`. A run the port would not start gets that alert
+//! before anything is counted or charged. With no Rails, neither is handed back.
 
 use std::time::SystemTime;
 
@@ -36,8 +36,7 @@ pub(in crate::units::ai_writes) const TEXTS: [&str; 2] =
 const OPEN_ERROR: &str = "AiCircuit::OpenError";
 
 /// `regenerate` for a completed generation of the user's with a résumé, not claimed, and a free
-/// use left. `None` (Rails answers) only while nothing is written, or after the free use was given
-/// back and the claim dropped.
+/// use left. `None` (the front door's 503) only where the shared gate or busy check gives none.
 pub(super) async fn regenerate(
     ai: &AiWrites,
     write: Write,
@@ -60,15 +59,24 @@ pub(super) async fn regenerate(
     };
     let resume_id = generation.resume_id?;
     let metadata = generation.metadata.unwrap_or_default();
-    let start = inline
-        .start(pool, id, user_id, resume_id, &metadata)
-        .await
-        .map_err(|failure| log(format!("regenerating {id}: {}", failure.message)))
-        .ok()?;
+    let start = match inline.start(pool, id, user_id, resume_id, &metadata).await {
+        Ok(start) => start,
+        Err(failure) => {
+            log(format!("regenerating {id}: {}", failure.message));
+            return Some(html_error(ai, &write.visit));
+        }
+    };
     let run = match start {
+        // No Rails to run it: the action's `rescue` alert, before anything is counted or charged.
         InlineStart::Rails(why) => {
-            log(format!("regenerating {id} in Rails: {why}"));
-            return None;
+            log(format!("regenerating {id}: not runnable: {why}"));
+            let Write {
+                mut visit,
+                base_url,
+                ..
+            } = write;
+            visit.set_flash("alert", format!("Failed to regenerate PDF: {why}"));
+            return visit.redirect(&ai.site, &format!("{base_url}/cv_generations/{id}"));
         }
         InlineStart::Ready(run) => Ok(run),
         InlineStart::Raise(failure) => Err(failure),
@@ -139,23 +147,21 @@ pub(super) async fn regenerate(
                 }
                 InlineEnd::Rails(why) => {
                     log(format!(
-                        "regenerating {id}: back to Rails after the model: {why}"
+                        "regenerating {id}: a reply Rust does not store: {why}"
                     ));
-                    // The use given back (the free count, or the credit refunded), so Rails
-                    // takes its own.
+                    // The use given back (the free count, or the credit refunded), and the
+                    // action's `rescue` alert: no Rails runs it again.
                     let back = match charged {
                         Charge::Credit { .. } => {
                             charge::refund(pool, user_id, usage, &key).await.map(|_| ())
                         }
                         _ => give_back(pool, user_id).await,
                     };
-                    return match (back, release(pool, id).await) {
-                        (Ok(()), Ok(())) => None,
-                        (Err(why), _) | (_, Err(why)) => {
-                            log(format!("regenerating {id}: {why}"));
-                            Some(html_error(ai, &visit))
-                        }
-                    };
+                    if let Err(why) = back {
+                        log(format!("regenerating {id}: {why}"));
+                        return Some(html_error(ai, &visit));
+                    }
+                    Some(failed(&why))
                 }
             }
         }

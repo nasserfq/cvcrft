@@ -94,6 +94,11 @@ A case Rust answers differently from the recording is either a bug in Rust, or a
 review the case's diff in `app-cases/replay-report.md` and write `fixtures/fallbacks.txt` again in
 the same pull request.
 
+Asset names carry digests that change with the frontend: the recording writes them as
+`/assets/application[..]` and `/vite-rust-record/assets/coach_chat-[..].js`, so a frontend edit
+changes no case. A page whose markup changes on purpose gets the new markup in its cases' `.body`
+files in the same pull request (the coach index's `submit-once` forms did).
+
 Every run sends its cases to `127.0.0.1`. rust-anything sends them to the first loopback
 address that took its connect probe (`127.0.0.1`, then `[::1]`) and names it in `Host`, which
 ends up in every absolute URL (redirects, `og:url`, the admin's "Back to app"). Thruster
@@ -928,6 +933,18 @@ had one. Then the routing 404 for a method no route has on a path config/routes.
 (`GET /auth/logout`, `POST /resumes/:id/experiences`). `/robots.txt`, `/sitemap.xml` and the
 Moyasar callback's other methods get Rails' routing 404 too (HTML, JSON or XML as
 PublicExceptions picks).
+Before all of that, a query Rack cannot parse (`%ff`, `a=1&a[]=2`) gets `public/400.html`, and
+after it a GET whose `Accept` no page renders (`image/webp`) gets the empty 406 of
+`UnknownFormat` (`original::before_any_unit`, which `units/otp` also asks before its own answer).
+Every 503 that is left goes to Sentry as a warning (`original::report_decline`: unit, why, method
+and route, never the query or params), grouped per unit, why and route: with no Rails, each one is
+a bug. A unit that answers Rails' 500 for a database or Redis error reports it the same way
+(`units::not_found::server_error`, `original::report_error`). The open ones are listed in
+`plans/2026-12-29-decline-inventory.md`; `front_door_tests::no_break_test_input_reaches_the_503`
+fires the break-test battery (signed out and signed in) and fails on any 503. It runs with the
+replay's environment (`. rust/fixtures/env.sh`, `RAILS_ENV=production`,
+`VITE_RUBY_PUBLIC_OUTPUT_DIR=vite-rust-record`, `RAILS_SESSION_TEST_DATABASE_URL`) and is
+skipped without `SECRET_KEY_BASE`.
 `RUST_ANYTHING_FALLBACK_LOG` is a file of request lines (query included) that grows for ever.
 It is for record and replay only: never set it in production.
 

@@ -42,6 +42,61 @@ pub fn pages() -> Option<Arc<NotFoundPages>> {
         .clone()
 }
 
+/// public/500.html (Rails' answer to an exception the action does not rescue) for an error a unit
+/// cannot recover from, a database or Redis failure: never a decline, which would be a 503. The
+/// details go to the log; Sentry gets `unit` and `what` (fixed words,
+/// `original::report_error`). Without the page (public/ unreadable) it still answers 500.
+pub fn server_error(
+    unit: &'static str,
+    what: &'static str,
+    head: bool,
+    request_id: Option<HeaderValue>,
+    started: Instant,
+) -> Response {
+    static PAGE: std::sync::OnceLock<Option<axum::body::Bytes>> = std::sync::OnceLock::new();
+    crate::original::report_error(unit, what);
+    let page = PAGE.get_or_init(|| {
+        std::fs::read(std::path::Path::new(crate::original::ROOT).join("public/500.html"))
+            .ok()
+            .map(axum::body::Bytes::from)
+    });
+    match page {
+        Some(page) => html::public_exception(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            page,
+            head,
+            request_id,
+            started,
+        ),
+        None => {
+            let mut response = Response::new(Body::empty());
+            *response.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
+            response
+        }
+    }
+}
+
+/// public/400.html: Rails' `ActionController::BadRequest` for a query Rack cannot parse (a bad
+/// `%`, text that is not UTF-8, `a=1&a[]=2`), raised by `process_action` before any filter.
+pub fn bad_request(head: bool, request_id: Option<HeaderValue>, started: Instant) -> Response {
+    static PAGE: std::sync::OnceLock<Option<axum::body::Bytes>> = std::sync::OnceLock::new();
+    let page = PAGE.get_or_init(|| {
+        std::fs::read(std::path::Path::new(crate::original::ROOT).join("public/400.html"))
+            .ok()
+            .map(axum::body::Bytes::from)
+    });
+    match page {
+        Some(page) => {
+            html::public_exception(StatusCode::BAD_REQUEST, page, head, request_id, started)
+        }
+        None => {
+            let mut response = Response::new(Body::empty());
+            *response.status_mut() = StatusCode::BAD_REQUEST;
+            response
+        }
+    }
+}
+
 /// The router's fallback: a file in public/ as ActionDispatch::Static sends
 /// it (`public_files`), else the 404. Without the pages (public/ unreadable) it still answers 404,
 /// with an empty body.

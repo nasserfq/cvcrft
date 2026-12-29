@@ -491,10 +491,15 @@ mod tests {
             routed,
             payload.replace(r#""queue":"default""#, r#""queue":"rust_default""#)
         );
+        // No Rails reads `default`: an unported class goes to the Rust worker too, which fails
+        // it terminally (dead set and a Sentry report) instead of leaving it unread.
         let other = payload.replace("SendOtpEmailJob", "RailsOnlyJob");
         assert_eq!(
             route("default", &other, &on),
-            ("default".into(), other.clone())
+            (
+                "rust_default".into(),
+                other.replace(r#""queue":"default""#, r#""queue":"rust_default""#)
+            )
         );
     }
 

@@ -6,7 +6,7 @@
 //! Every position is computed in Ruby's order of operations on the same `f64`s, so lines break
 //! where Prawn breaks them and land where Prawn draws them. What Prawn would do that this port
 //! does not (a character that cannot fit a line at all: Prawn raises `CannotFit`) is an
-//! `Err(Unsupported)`, and the request goes to Rails.
+//! `Err(Unsupported)`, and so is a document past `MAX_DRAWN_CHARS`.
 
 use super::font::{Fonts, Style};
 
@@ -17,6 +17,19 @@ pub const PAGE_HEIGHT: f64 = 792.0;
 /// Something Prawn would draw differently, or raise on: the caller leaves the PDF to Rails.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Unsupported(pub String);
+
+/// The most characters one document draws (every `text` and `formatted_text` together): a bound
+/// on the work a résumé can ask for, far above any real one.
+pub const MAX_DRAWN_CHARS: usize = 200_000;
+
+/// The reason a document past `MAX_DRAWN_CHARS` gives, at the end of any message wrapping it.
+const TOO_LONG: &str = "text too long to draw";
+
+/// Whether a reason (an `Unsupported`'s, or a message ending in one) is a document that asked
+/// to draw more than `MAX_DRAWN_CHARS`.
+pub fn too_long(why: &str) -> bool {
+    why.ends_with(TOO_LONG)
+}
 
 pub type Result<T> = std::result::Result<T, Unsupported>;
 
@@ -135,6 +148,8 @@ pub struct Document<'f> {
     fill: [u8; 3],
     stroke: [u8; 3],
     style: Style,
+    /// Characters drawn so far, bounded by `MAX_DRAWN_CHARS`.
+    drawn: usize,
 }
 
 /// One consumed or unconsumed hash of the arranger.
@@ -579,6 +594,7 @@ impl<'f> Document<'f> {
             fill: [0, 0, 0],
             stroke: [0, 0, 0],
             style: Style::Normal,
+            drawn: 0,
         }
     }
 
@@ -768,6 +784,13 @@ impl<'f> Document<'f> {
                 })
             })
             .collect::<Result<Vec<Hash>>>()?;
+        self.drawn = array
+            .iter()
+            .map(|hash| hash.text.chars().count())
+            .fold(self.drawn, usize::saturating_add);
+        if self.drawn > MAX_DRAWN_CHARS {
+            return Err(Unsupported(TOO_LONG.into()));
+        }
         let mut remaining = self.fill_formatted_text_box(array, options)?;
         // `draw_remaining_formatted_text_on_new_pages`
         while !remaining.is_empty() {

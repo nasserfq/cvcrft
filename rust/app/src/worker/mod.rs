@@ -1,12 +1,14 @@
-//! `seera worker`: a Sidekiq-compatible worker for the job classes ported to Rust (`jobs.rs`),
-//! beside Rails' Sidekiq, never instead of it. See rust/README.md, Worker.
+//! `seera worker`: a Sidekiq-compatible worker for the app's job classes (`jobs.rs`), the only
+//! one since Rails was removed. See rust/README.md, Worker.
 //!
-//! - Handoff (`routing`): a job of a class Rust owns is pushed to `rust_<queue>` by Rails' client
-//!   middleware and by the front door. This worker reads only those queues (`BRPOP`, as Sidekiq's
-//!   basic fetch, 2 s at a time, `SIDEKIQ_CONCURRENCY` fetchers, default 5); Rails' Sidekiq never
-//!   reads them. A job it pops but cannot run (a class not ported, arguments it does not read, SES
-//!   settings it cannot read) goes back to its own queue, untouched but for `queue`, before
-//!   anything is done.
+//! - Routing (`routing`): while the worker is on, every job the front door, the cron and the
+//!   poller push goes to `rust_<queue>`. This worker reads only those queues (`BRPOP`, as Sidekiq's
+//!   basic fetch, 2 s at a time, `SIDEKIQ_CONCURRENCY` fetchers, default 5). Nothing else reads
+//!   any queue: Rails is gone. A job it pops but cannot run (a class it does not know, arguments
+//!   it does not read, settings it could not load, or a job that answers `Outcome::Rails`) fails
+//!   terminally as `Seera::NotRunnable`: the class's `retries_exhausted` (which fails the row and
+//!   refunds its charge), `DeadJobReporter`'s Sentry event, the `dead` set. It is never pushed to
+//!   another queue.
 //! - Running: an ActiveJob payload (`Sidekiq::ActiveJob::Wrapper`) runs `wrapped` with
 //!   `args[0]["arguments"]`. `stat:processed` (and `stat:failed` on an error) are counted as
 //!   Sidekiq counts them, with the day's keys.
@@ -15,11 +17,11 @@
 //!   `max_retries`, 3; a number is that number) the job goes to the `retry` set at
 //!   `now + count**4 + 15 + rand(10 * (count + 1))` with its `rust_` queue; past it, to the `dead`
 //!   set (trimmed to 6 months and 10 000 jobs) and `DeadJobReporter` tells Sentry, as Rails' death
-//!   handler does. `retry: false` drops it. Rails' poller moves a due retry or scheduled job back
-//!   through its middleware (so the switch decides again); this worker moves due `rust_` jobs of
-//!   the `retry` and `schedule` sets itself too, every 5 s, with the same pop-by-score.
+//!   handler does. `retry: false` drops it. Every 5 s this worker moves each due job of the `retry`
+//!   and `schedule` sets back to its `rust_` queue (`routing::queue_for`), with Sidekiq's
+//!   pop-by-score, including jobs left there with a plain queue from before Rails was removed.
 //! - Stop (SIGTERM, SIGINT): no new jobs; a job still running 8 s later is pushed back to its queue
-//!   (`RPUSH`, Sidekiq's `bulk_requeue`) and Rails' or this worker picks it up again.
+//!   (`RPUSH`, Sidekiq's `bulk_requeue`) and this worker picks it up again.
 //!
 //! What differs from Sidekiq: no process heartbeat (the Sidekiq page lists no Rust process), no
 //! Sentry transaction or error event for a failure that is retried (failures are logged; a job
@@ -78,12 +80,15 @@ const STATS_TTL: i64 = 5 * 365 * 24 * 60 * 60;
 const STOP_BUDGET: Duration = Duration::from_secs(8);
 const FETCH_TIMEOUT_SECS: u64 = 2;
 const POLL_EVERY: Duration = Duration::from_secs(5);
+/// The `error_class` of a job the worker cannot run (`Outcome::Rails` and the checks before it).
+pub const NOT_RUNNABLE: &str = "Seera::NotRunnable";
 
 /// A job's outcome when it did not raise.
 #[derive(Debug)]
 pub enum Outcome {
     Done,
-    /// Nothing done: the job goes back to its own queue for Rails, with why.
+    /// The job cannot run (with why): it fails terminally, as `Seera::NotRunnable` (its
+    /// `retries_exhausted`, then the dead set). The name is from when Rails ran such jobs.
     Rails(String),
 }
 
@@ -145,7 +150,7 @@ pub async fn run() -> std::process::ExitCode {
         } else {
             match jobs.ready(class) {
                 Ok(()) => "on".to_string(),
-                Err(why) => format!("off: {why}; its jobs go back to their own queue"),
+                Err(why) => format!("off: {why}; its jobs fail and go to the dead set"),
             }
         };
         eprintln!("worker: {class} {state}");
@@ -260,6 +265,18 @@ impl Worker {
     /// One popped job, start to end. Errors talking to Redis after the job ran are logged (the
     /// job ran; Sidekiq loses its retry the same way).
     async fn process(&self, con: &mut MultiplexedConnection, queue: &str, payload: &str) {
+        let env = |name: &str| std::env::var(name).ok();
+        self.process_in(con, queue, payload, &env).await;
+    }
+
+    /// `process` with the environment `env` reads.
+    async fn process_in(
+        &self,
+        con: &mut MultiplexedConnection,
+        queue: &str,
+        payload: &str,
+        env: &impl Fn(&str) -> Option<String>,
+    ) {
         let Ok(Value::Object(mut job)) = serde_json::from_str::<Value>(payload) else {
             eprintln!("worker: {queue}: a job that is not JSON; dropped as Sidekiq drops it");
             return;
@@ -271,10 +288,9 @@ impl Worker {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let env = |name: &str| std::env::var(name).ok();
         let arguments = job_arguments(&job, &class);
-        let handback = if !routing::rust_owns(&class, &env) {
-            Some("its class is not Rust's".to_string())
+        let unrunnable = if !routing::rust_owns(&class, env) {
+            Some("not a class this worker runs".to_string())
         } else if let Err(why) = self.jobs.ready(&class) {
             Some(why)
         } else if arguments.is_none() {
@@ -282,8 +298,9 @@ impl Worker {
         } else {
             None
         };
-        if let Some(why) = handback {
-            self.hand_back(con, &mut job, queue, &class, &jid, &why)
+        let arguments = arguments.unwrap_or_default();
+        if let Some(why) = unrunnable {
+            self.not_runnable(con, job, queue, &class, &jid, &arguments, &why)
                 .await;
             return;
         }
@@ -291,11 +308,7 @@ impl Worker {
         eprintln!("worker: {class} JID-{jid} start");
         let result = self
             .jobs
-            .perform(
-                &class,
-                arguments.as_deref().unwrap_or_default(),
-                &apply::Running::from_payload(&job),
-            )
+            .perform(&class, &arguments, &apply::Running::from_payload(&job))
             .await;
         match result {
             Ok(Outcome::Done) => {
@@ -306,7 +319,7 @@ impl Worker {
                 count_stats(con, false).await;
             }
             Ok(Outcome::Rails(why)) => {
-                self.hand_back(con, &mut job, queue, &class, &jid, &why)
+                self.not_runnable(con, job, queue, &class, &jid, &arguments, &why)
                     .await;
             }
             Err(failure) => {
@@ -331,65 +344,82 @@ impl Worker {
                     u32::from_le_bytes(jitter),
                     |count| self.jobs.retry_in(&class, count, &failure, rand),
                 );
-                if decision == Decision::Dead {
-                    let arguments = arguments.as_deref().unwrap_or_default();
-                    self.jobs
-                        .retries_exhausted(&class, arguments, &failure)
-                        .await;
-                    self.jobs.dead_job(&job, &failure);
-                }
-                let payload = Value::Object(job).to_string();
-                let written: Result<(), redis::RedisError> = match decision {
-                    Decision::Retry(at) => con.zadd("retry", payload, at.to_string()).await,
-                    Decision::Dead => {
-                        eprintln!("worker: Adding dead {class} job {jid}");
-                        let now = unix_seconds(now);
-                        redis::pipe()
-                            .atomic()
-                            .zadd("dead", payload, now.to_string())
-                            .ignore()
-                            .zrembyscore("dead", "-inf", now - DEAD_TIMEOUT)
-                            .ignore()
-                            .zremrangebyrank("dead", 0, (-DEAD_MAX_JOBS) as isize)
-                            .ignore()
-                            .query_async(con)
-                            .await
-                    }
-                    Decision::Drop => Ok(()),
-                };
-                if let Err(e) = written {
-                    eprintln!("worker: {class} JID-{jid}: Redis lost the failed job: {e}");
-                }
+                self.settle(con, job, &class, &jid, &arguments, &failure, decision, now)
+                    .await;
             }
         }
     }
 
-    /// The job back to its own queue for Rails' Sidekiq, as it came but for `queue`.
-    async fn hand_back(
+    /// A job that cannot run fails terminally: `retries_exhausted` (the row failed, the charge
+    /// refunded), `DeadJobReporter`, the dead set; whatever its `retry` says. Never another queue.
+    #[allow(clippy::too_many_arguments)]
+    async fn not_runnable(
         &self,
         con: &mut MultiplexedConnection,
-        job: &mut serde_json::Map<String, Value>,
+        mut job: serde_json::Map<String, Value>,
         queue: &str,
         class: &str,
         jid: &str,
+        arguments: &[Value],
         why: &str,
     ) {
-        let base = queue
-            .strip_prefix(routing::PREFIX)
-            .unwrap_or(queue)
-            .to_string();
-        job.insert("queue".into(), Value::from(base.as_str()));
-        let payload = Value::Object(job.clone()).to_string();
-        let pushed: Result<(), redis::RedisError> = redis::pipe()
-            .sadd("queues", &base)
-            .ignore()
-            .lpush(format!("queue:{base}"), payload)
-            .ignore()
-            .query_async(con)
-            .await;
-        match pushed {
-            Ok(()) => eprintln!("worker: {class} JID-{jid} back to {base} for Rails: {why}"),
-            Err(e) => eprintln!("worker: {class} JID-{jid}: could not hand it back: {e}"),
+        eprintln!("worker: {class} JID-{jid} not runnable: {why}");
+        count_stats(con, true).await;
+        let failure = Failure::new(NOT_RUNNABLE, why);
+        let now = SystemTime::now();
+        mark_failed(&mut job, queue, &failure, now);
+        self.settle(
+            con,
+            job,
+            class,
+            jid,
+            arguments,
+            &failure,
+            Decision::Dead,
+            now,
+        )
+        .await;
+    }
+
+    /// Where a failed job goes: the `retry` set, or (after `retries_exhausted` and
+    /// `DeadJobReporter`) the `dead` set, trimmed as Sidekiq trims it; or nowhere.
+    #[allow(clippy::too_many_arguments)]
+    async fn settle(
+        &self,
+        con: &mut MultiplexedConnection,
+        job: serde_json::Map<String, Value>,
+        class: &str,
+        jid: &str,
+        arguments: &[Value],
+        failure: &Failure,
+        decision: Decision,
+        now: SystemTime,
+    ) {
+        if decision == Decision::Dead {
+            self.jobs.retries_exhausted(class, arguments, failure).await;
+            self.jobs.dead_job(&job, failure);
+        }
+        let payload = Value::Object(job).to_string();
+        let written: Result<(), redis::RedisError> = match decision {
+            Decision::Retry(at) => con.zadd("retry", payload, at.to_string()).await,
+            Decision::Dead => {
+                eprintln!("worker: Adding dead {class} job {jid}");
+                let now = unix_seconds(now);
+                redis::pipe()
+                    .atomic()
+                    .zadd("dead", payload, now.to_string())
+                    .ignore()
+                    .zrembyscore("dead", "-inf", now - DEAD_TIMEOUT)
+                    .ignore()
+                    .zremrangebyrank("dead", 0, (-DEAD_MAX_JOBS) as isize)
+                    .ignore()
+                    .query_async(con)
+                    .await
+            }
+            Decision::Drop => Ok(()),
+        };
+        if let Err(e) = written {
+            eprintln!("worker: {class} JID-{jid}: Redis lost the failed job: {e}");
         }
     }
 }
@@ -440,6 +470,28 @@ fn retry_decision(
         Some(Value::Number(n)) => n.as_i64().unwrap_or(MAX_RETRIES),
         _ => MAX_RETRIES,
     };
+    let count = mark_failed(job, queue, failure, now);
+    if count >= max {
+        return Decision::Dead;
+    }
+    let delay = match retry_in(count) {
+        RetryIn::Kill => return Decision::Dead,
+        RetryIn::Seconds(delay) if delay > 0 => delay,
+        _ => count.pow(4) + 15,
+    };
+    let spread = u32::try_from(10 * (count + 1)).unwrap_or(u32::MAX);
+    let jitter = i64::from(jitter % spread);
+    Decision::Retry(unix_seconds(now) + (delay + jitter) as f64)
+}
+
+/// The fields `process_retry` writes on a failed job (`queue`, `error_message`, `error_class`,
+/// `failed_at` or `retried_at`, `retry_count`); the new retry count.
+fn mark_failed(
+    job: &mut serde_json::Map<String, Value>,
+    queue: &str,
+    failure: &Failure,
+    now: SystemTime,
+) -> i64 {
     let queue = job
         .get("retry_queue")
         .and_then(Value::as_str)
@@ -468,17 +520,7 @@ fn retry_decision(
         }
     };
     job.insert("retry_count".into(), Value::from(count));
-    if count >= max {
-        return Decision::Dead;
-    }
-    let delay = match retry_in(count) {
-        RetryIn::Kill => return Decision::Dead,
-        RetryIn::Seconds(delay) if delay > 0 => delay,
-        _ => count.pow(4) + 15,
-    };
-    let spread = u32::try_from(10 * (count + 1)).unwrap_or(u32::MAX);
-    let jitter = i64::from(jitter % spread);
-    Decision::Retry(unix_seconds(now) + (delay + jitter) as f64)
+    count
 }
 
 fn unix_seconds(time: SystemTime) -> f64 {
@@ -512,9 +554,9 @@ async fn count_stats(con: &mut MultiplexedConnection, failed: bool) {
     }
 }
 
-/// Moves due `rust_` jobs from the `retry` and `schedule` sets back to their queue, as Sidekiq's
-/// poller does (`zpopbyscore` one at a time, then the push), every `POLL_EVERY`. Rails' poller
-/// does the same for every job; `ZREM` decides which of the two moves one.
+/// Moves due jobs from the `retry` and `schedule` sets back to their queue, as Sidekiq's poller
+/// does (`zpopbyscore` one at a time, then the push), every `POLL_EVERY`; `ZREM` decides which of
+/// two workers moves one.
 async fn poller(worker: Arc<Worker>, mut stop: watch::Receiver<bool>) {
     let mut con = None;
     loop {
@@ -558,9 +600,6 @@ async fn move_due(con: &mut MultiplexedConnection, set: &str) -> Result<(), redi
         let Some(queue) = job.get("queue").and_then(Value::as_str).map(str::to_string) else {
             continue;
         };
-        if !queue.starts_with(routing::PREFIX) {
-            continue;
-        }
         let removed: i64 = con.zrem(set, &payload).await?;
         if removed != 1 {
             continue;
@@ -715,5 +754,66 @@ mod tests {
         theirs.sort();
         assert_eq!(ours, theirs);
         assert!(yml.contains(&format!(":max_retries: {MAX_RETRIES}\n")));
+    }
+
+    /// A job that cannot run is marked failed and dies, even with `retry: false`.
+    #[test]
+    fn marks_an_unrunnable_job_failed() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let mut never = job();
+        never.insert("retry".into(), Value::from(false));
+        let failure = Failure::new(NOT_RUNNABLE, "no SES settings");
+        assert_eq!(mark_failed(&mut never, "rust_default", &failure, now), 0);
+        assert_eq!(never["error_class"], NOT_RUNNABLE);
+        assert_eq!(never["error_message"], "no SES settings");
+        assert_eq!(never["queue"], "rust_default");
+        assert_eq!(never["failed_at"], 1_000_000_000u64);
+    }
+
+    /// Popped from `rust_default`, a job of a class the worker does not run (and one whose class
+    /// it runs but cannot, here with no SES settings) goes to the dead set, never to a plain queue.
+    #[tokio::test]
+    async fn an_unrunnable_job_dies_and_is_never_handed_back() {
+        let redis = redis::Client::open("redis://localhost:6379/15").expect("a Redis URL");
+        let Ok(mut con) = redis.get_multiplexed_async_connection().await else {
+            eprintln!("no Redis on localhost: skipped");
+            return;
+        };
+        let db = sqlx::PgPool::connect_lazy("postgres://localhost/unused").expect("a lazy pool");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let jobs = Jobs::load(
+            &root,
+            db.clone(),
+            db.clone(),
+            db,
+            redis.clone(),
+            &|_: &str| None,
+        );
+        let worker = Worker { jobs, redis };
+        for class in ["UnportedJob", "SendOtpEmailJob"] {
+            let mut bytes = [0u8; 8];
+            getrandom::fill(&mut bytes).expect("random");
+            let jid: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            let mut payload = job();
+            payload.insert("wrapped".into(), Value::from(class));
+            payload.insert("jid".into(), Value::from(jid.as_str()));
+            payload.insert("retry".into(), Value::from(false));
+            let payload = Value::Object(payload).to_string();
+            let on = |name: &str| (name == "SEERA_RUST_WORKER").then(|| "on".to_string());
+            worker
+                .process_in(&mut con, "rust_default", &payload, &on)
+                .await;
+            let dead: Vec<String> = con.zrange("dead", 0, -1).await.unwrap();
+            let buried: Vec<&String> = dead.iter().filter(|j| j.contains(&jid)).collect();
+            assert_eq!(buried.len(), 1, "{class} in the dead set");
+            assert!(buried[0].contains(NOT_RUNNABLE));
+            for queue in ["queue:default", "queue:rust_default"] {
+                let queued: Vec<String> = con.lrange(queue, 0, -1).await.unwrap();
+                assert!(
+                    !queued.iter().any(|j| j.contains(&jid)),
+                    "{class} in {queue}"
+                );
+            }
+        }
     }
 }

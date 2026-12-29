@@ -120,7 +120,7 @@ impl ResumeShow {
         id: i64,
         base_url: String,
         fullpath: String,
-        xml: bool,
+        format: ShowFormat,
     ) -> Option<Response> {
         let user = self
             .db
@@ -145,7 +145,7 @@ impl ResumeShow {
             .await
             .map_err(|why| eprintln!("front door: {SWITCH}: finding the résumé: {why}"))
             .ok()?;
-        if xml {
+        if format == ShowFormat::Xml {
             // PublicExceptions in XML: `RecordNotFound` from `set_resume`, else `respond_to`'s
             // `UnknownFormat`.
             let status = if row.is_some() {
@@ -156,6 +156,25 @@ impl ResumeShow {
             return Some(super::not_found::exception(
                 status,
                 super::not_found::ExceptionFormat::Xml,
+                visit.head(),
+                Some(visit.request_id()),
+                visit.started(),
+            ));
+        }
+        // Another format (`.pdf`, `.txt`): `UnknownFormat`, which PublicExceptions answers with
+        // an empty 406 (no public/406.html); `RecordNotFound` the 404 page.
+        if format == ShowFormat::Other {
+            if row.is_some() {
+                return Some(super::not_found::exception(
+                    axum::http::StatusCode::NOT_ACCEPTABLE,
+                    super::not_found::ExceptionFormat::Html,
+                    visit.head(),
+                    Some(visit.request_id()),
+                    visit.started(),
+                ));
+            }
+            return Some(html::not_found(
+                self.not_found.page(&visit),
                 visit.head(),
                 Some(visit.request_id()),
                 visit.started(),
@@ -468,8 +487,10 @@ pub async fn serve(
             // `respond_to` lists `format.html` first: `*/*` is answered as HTML.
             visit.html_first();
             let fullpath = resume_edit::original_fullpath(req.uri());
-            let xml = format == ShowFormat::Xml;
-            if let Some(response) = show.answer(visit, user, id, base_url, fullpath, xml).await {
+            if let Some(response) = show
+                .answer(visit, user, id, base_url, fullpath, format)
+                .await
+            {
                 return response;
             }
         }
@@ -484,6 +505,8 @@ enum ShowFormat {
     Json,
     /// `respond_to` has no XML: `ActionController::UnknownFormat`, after `set_resume`.
     Xml,
+    /// Any other extension (`.pdf`): `UnknownFormat` too, answered as HTML.
+    Other,
 }
 
 /// The show route: any segment Rails casts to an id (`record_id`), as HTML, `.json` or `.xml`.
@@ -496,6 +519,9 @@ fn route_with(path: &str) -> Option<(i64, ShowFormat)> {
         None => (rest, ShowFormat::Html),
         Some((id, "json")) => (id, ShowFormat::Json),
         Some((id, "xml")) => (id, ShowFormat::Xml),
+        Some((id, extension)) if !extension.is_empty() && !extension.contains('.') => {
+            (id, ShowFormat::Other)
+        }
         Some(_) => return None,
     };
     // `new` is its own route.
@@ -828,6 +854,16 @@ pub(crate) fn template_catalog() -> Result<Vec<(String, String)>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn routes_any_extension_as_respond_to_reads_it() {
+        assert_eq!(route_with("/resumes/12.json"), Some((12, ShowFormat::Json)));
+        assert_eq!(route_with("/resumes/12.xml"), Some((12, ShowFormat::Xml)));
+        // A hand-edited `.pdf`: `UnknownFormat` (406), never a decline.
+        assert_eq!(route_with("/resumes/12.pdf"), Some((12, ShowFormat::Other)));
+        assert_eq!(route_with("/resumes/12."), None);
+        assert_eq!(route_with("/resumes/12.a.b"), None);
+    }
 
     #[test]
     fn routes_plain_ids_and_the_json_extension() {

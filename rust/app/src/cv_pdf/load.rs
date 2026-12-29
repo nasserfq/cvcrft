@@ -6,7 +6,6 @@ use serde_json::Value as Json;
 use sqlx::PgPool;
 use sqlx::Row;
 
-use super::prawn::Unsupported;
 use super::templates::{Certification, Data, Education, Experience, Language, Resume, Skill};
 
 /// The résumé row besides what the renderers read: what `generate_pdf` decides with.
@@ -23,8 +22,6 @@ pub struct Saved {
 pub enum LoadError {
     /// No such résumé of this user: `RecordNotFound`.
     NotFound,
-    /// Something Rust does not read as Rails does: Rails answers.
-    Unsupported(Unsupported),
     Database(sqlx::Error),
 }
 
@@ -32,16 +29,6 @@ impl From<sqlx::Error> for LoadError {
     fn from(why: sqlx::Error) -> Self {
         Self::Database(why)
     }
-}
-
-impl From<Unsupported> for LoadError {
-    fn from(why: Unsupported) -> Self {
-        Self::Unsupported(why)
-    }
-}
-
-fn unsupported(why: impl Into<String>) -> LoadError {
-    LoadError::Unsupported(Unsupported(why.into()))
 }
 
 /// `current_user.resumes.find(id)` and everything the PDF reads from it.
@@ -58,12 +45,11 @@ pub async fn saved_resume(pool: &PgPool, user_id: i64, id: i64) -> Result<Saved,
     .ok_or(LoadError::NotFound)?;
     let text = |name: &str| row.try_get::<Option<String>, _>(name);
     let draft: Option<String> = text("draft_data")?;
-    let draft = match draft.as_deref() {
-        None => Json::Null,
-        Some(raw) => {
-            serde_json::from_str(raw).map_err(|e| unsupported(format!("draft_data: {e}")))?
-        }
-    };
+    // A `jsonb` column: its text always parses.
+    let draft = draft
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or(Json::Null);
 
     let experiences = sqlx::query(
         "SELECT job_title, company, start_date, end_date, is_current, responsibilities \
@@ -102,10 +88,10 @@ pub async fn saved_resume(pool: &PgPool, user_id: i64, id: i64) -> Result<Saved,
                 name.as_deref(),
                 level.as_deref(),
                 skill_names.as_deref(),
-            )?),
+            )),
         })
     })
-    .collect::<Result<Vec<_>, LoadError>>()?;
+    .collect::<Result<Vec<_>, sqlx::Error>>()?;
 
     let mut educations = sqlx::query(
         "SELECT degree, institution, start_date, end_date FROM educations \
@@ -125,7 +111,7 @@ pub async fn saved_resume(pool: &PgPool, user_id: i64, id: i64) -> Result<Saved,
     })
     .collect::<Result<Vec<_>, sqlx::Error>>()?;
     if educations.is_empty() {
-        educations = draft_educations(&draft)?;
+        educations = draft_educations(&draft);
     }
 
     let certifications = sqlx::query(
@@ -196,82 +182,77 @@ fn present_json(value: &Json) -> bool {
 
 /// A skill's details: `Array(skill_names).join(", ")` when present, else `display_name`
 /// (`"#{name} (#{level})"`). `skill_names` is JSON text (`serialize coder: JSON`, blank is nil).
-fn skill_details(
-    name: Option<&str>,
-    level: Option<&str>,
-    skill_names: Option<&str>,
-) -> Result<String, LoadError> {
+/// Text the json gem refuses raised in Rails (a 500); Rust prints it as it is stored instead, so
+/// the PDF is drawn. A float prints as `Float#to_s`, a hash as JSON text.
+fn skill_details(name: Option<&str>, level: Option<&str>, skill_names: Option<&str>) -> String {
     let names = match skill_names.filter(|raw| !super::text::blank(raw)) {
         None => Json::Null,
-        // Text the json gem refuses raises in Rails; either way Rails answers.
-        Some(raw) => {
-            serde_json::from_str(raw).map_err(|e| unsupported(format!("skill_names: {e}")))?
-        }
+        Some(raw) => match serde_json::from_str(raw) {
+            Ok(names) => names,
+            Err(_) => return raw.to_string(),
+        },
     };
     if !present_json(&names) {
-        return Ok(format!("{} ({})", name.unwrap_or(""), level.unwrap_or("")));
+        return format!("{} ({})", name.unwrap_or(""), level.unwrap_or(""));
     }
-    fn join(value: &Json, out: &mut Vec<String>) -> Result<(), LoadError> {
+    fn join(value: &Json, out: &mut Vec<String>) {
         match value {
             Json::String(text) => out.push(text.clone()),
             Json::Null => out.push(String::new()),
             Json::Bool(flag) => out.push(flag.to_string()),
-            Json::Number(n) if n.is_i64() || n.is_u64() => out.push(n.to_string()),
+            Json::Number(n) => out.push(match n.as_f64() {
+                Some(f) if !(n.is_i64() || n.is_u64()) => crate::effects::as_json::ruby_float(f),
+                _ => n.to_string(),
+            }),
             Json::Array(items) => {
                 for item in items {
-                    join(item, out)?;
+                    join(item, out);
                 }
             }
-            _ => return Err(unsupported("skill_names Rust does not print as Ruby")),
+            Json::Object(_) => out.push(value.to_string()),
         }
-        Ok(())
     }
     let mut parts = Vec::new();
-    join(&names, &mut parts)?;
-    Ok(parts.join(", "))
+    join(&names, &mut parts);
+    parts.join(", ")
 }
 
 /// The educations ResumePdfService falls back on when the résumé has none: the draft's
 /// `education` list, each entry's keys as the builder may name them. `Array(raw_edu)` of anything
 /// but a list: one entry for a string (the builder saves its lists as JSON text), number or
 /// `true`, one per pair for an object (`Hash#to_a`); none of them a Hash, so each is empty.
-fn draft_educations(draft: &Json) -> Result<Vec<Education>, LoadError> {
+/// A value that is not text prints as `to_s` would; a draft that is not an object (Ruby raised)
+/// gives none. The preview (`units::resume_pdf`) uses it too, for a draft with no education rows.
+pub(crate) fn draft_educations(draft: &Json) -> Vec<Education> {
     let list = match draft {
-        Json::Null => return Ok(Vec::new()),
         Json::Object(fields) => match fields.get("education") {
-            None | Some(Json::Null) | Some(Json::Bool(false)) => return Ok(Vec::new()),
+            None | Some(Json::Null) | Some(Json::Bool(false)) => return Vec::new(),
             Some(Json::Array(items)) => items,
-            Some(Json::Object(pairs)) => return Ok(vec![Education::default(); pairs.len()]),
+            Some(Json::Object(pairs)) => return vec![Education::default(); pairs.len()],
             Some(Json::String(_) | Json::Number(_) | Json::Bool(true)) => {
-                return Ok(vec![Education::default()]);
+                return vec![Education::default()];
             }
         },
-        _ => return Err(unsupported("draft_data that is not an object")),
+        _ => return Vec::new(),
     };
     list.iter()
         .map(|entry| {
             let Json::Object(h) = entry else {
-                return Ok(Education::default());
+                return Education::default();
             };
             // `h[a] || h[b] || ...`: nil and false fall through, anything else is taken.
-            let pick = |keys: &[&str]| -> Result<Option<String>, LoadError> {
-                for key in keys {
-                    match h.get(*key) {
-                        None | Some(Json::Null) | Some(Json::Bool(false)) => continue,
-                        Some(Json::String(text)) => return Ok(Some(text.clone())),
-                        Some(_) => {
-                            return Err(unsupported("a draft education value that is not text"));
-                        }
-                    }
-                }
-                Ok(None)
+            let pick = |keys: &[&str]| -> Option<String> {
+                keys.iter().find_map(|key| match h.get(*key) {
+                    None | Some(Json::Null) | Some(Json::Bool(false)) => None,
+                    Some(value) => Some(super::text::ruby_to_s(value)),
+                })
             };
-            Ok(Education {
-                degree: pick(&["degree", "qualification"])?,
-                institution: pick(&["institution", "school", "university"])?,
-                start_date: pick(&["start_date", "from"])?,
-                end_date: pick(&["end_date", "to"])?,
-            })
+            Education {
+                degree: pick(&["degree", "qualification"]),
+                institution: pick(&["institution", "school", "university"]),
+                start_date: pick(&["start_date", "from"]),
+                end_date: pick(&["end_date", "to"]),
+            }
         })
         .collect()
 }
@@ -283,9 +264,7 @@ mod tests {
     #[test]
     fn reads_the_draft_education_as_array_does() {
         let count = |education: Json| {
-            draft_educations(&serde_json::json!({ "education": education }))
-                .map(|list| list.len())
-                .ok()
+            Some(draft_educations(&serde_json::json!({ "education": education })).len())
         };
         // The builder's autosave stores the list as JSON text: `Array(text)` is one entry.
         assert_eq!(count(Json::String("[{\"degree\":\"\"}]".into())), Some(1));
@@ -295,25 +274,35 @@ mod tests {
         assert_eq!(count(Json::Bool(false)), Some(0));
         assert_eq!(count(serde_json::json!({"a": 1, "b": 2})), Some(2));
         assert_eq!(count(serde_json::json!([{"degree": "BSc"}, "x"])), Some(2));
-        let entry = draft_educations(&serde_json::json!({"education": "[]"})).ok();
-        assert!(entry.is_some_and(|list| list[0].degree.is_none()));
+        let entry = draft_educations(&serde_json::json!({"education": "[]"}));
+        assert!(entry[0].degree.is_none());
+        // A value that is not text prints as `to_s`; a draft that is not a hash gives none.
+        let odd = draft_educations(&serde_json::json!({"education": [{"degree": 3}]}));
+        assert_eq!(odd[0].degree.as_deref(), Some("3"));
+        assert!(draft_educations(&serde_json::json!([1, 2])).is_empty());
     }
 
     #[test]
     fn prints_skill_names_as_ruby() {
         assert_eq!(
-            skill_details(None, None, Some("[\"Ruby\", \"Rails\"]")).unwrap(),
+            skill_details(None, None, Some("[\"Ruby\", \"Rails\"]")),
             "Ruby, Rails"
         );
         assert_eq!(
-            skill_details(Some("Go"), Some("expert"), Some("[]")).unwrap(),
+            skill_details(Some("Go"), Some("expert"), Some("[]")),
             "Go (expert)"
         );
-        assert_eq!(skill_details(Some("Go"), None, None).unwrap(), "Go ()");
+        assert_eq!(skill_details(Some("Go"), None, None), "Go ()");
         assert_eq!(
-            skill_details(None, None, Some("[[\"a\", null], 3]")).unwrap(),
+            skill_details(None, None, Some("[[\"a\", null], 3]")),
             "a, , 3"
         );
-        assert!(skill_details(None, None, Some("[1.5]")).is_err());
+        // What Rust declined before: a float, a hash, text that is not JSON.
+        assert_eq!(
+            skill_details(None, None, Some("[1.5, 1e20]")),
+            "1.5, 1.0e+20"
+        );
+        assert_eq!(skill_details(None, None, Some("[{\"a\":1}]")), "{\"a\":1}");
+        assert_eq!(skill_details(None, None, Some("Ruby, Go")), "Ruby, Go");
     }
 }

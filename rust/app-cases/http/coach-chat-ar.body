@@ -310,13 +310,13 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
     <div id="coach-chat-root" data-chat-id="3000000401" data-message-url="/coach/chats/3000000401/message" data-messages="[{&quot;id&quot;:3000000501,&quot;role&quot;:&quot;assistant&quot;,&quot;content&quot;:&quot;ما اسمك الكامل؟&quot;,&quot;fields&quot;:[{&quot;type&quot;:&quot;text&quot;,&quot;label&quot;:&quot;الاسم الأول&quot;},{&quot;type&quot;:&quot;text&quot;,&quot;label&quot;:&quot;Last \u003cname\u003e&quot;}]},{&quot;id&quot;:3000000502,&quot;role&quot;:&quot;user&quot;,&quot;content&quot;:&quot;Sara \u003cDev\u003e \u0026 \&quot;Co\&quot;&quot;,&quot;fields&quot;:[]},{&quot;id&quot;:3000000503,&quot;role&quot;:&quot;assistant&quot;,&quot;content&quot;:&quot;Great start, Sara! Here is what I&#39;d change:\n\n1. Lead with impact: \&quot;Cut deploy time by 40%\&quot;.\n2. Keep \u003cb\u003etags\u003c/b\u003e \u0026 symbols as written.\n3. Arabic too: خبرة عشر سنوات في تطوير الأنظمة.\nLine separator: \u2028 done.&quot;,&quot;fields&quot;:[]},{&quot;id&quot;:3000000504,&quot;role&quot;:&quot;user&quot;,&quot;content&quot;:&quot;Thanks!&quot;,&quot;fields&quot;:[]},{&quot;id&quot;:3000000505,&quot;role&quot;:&quot;assistant&quot;,&quot;content&quot;:&quot;Short reply.&quot;,&quot;fields&quot;:[{&quot;n&quot;:1,&quot;type&quot;:&quot;text&quot;,&quot;label&quot;:&quot;City&quot;}]}]" data-draft="{&quot;skills&quot;:[{&quot;category&quot;:&quot;Tech&quot;,&quot;skill_names&quot;:[&quot;Ruby&quot;,&quot;Rust&quot;]}],&quot;complete_name&quot;:&quot;Sara \u003cDev\u003e&quot;,&quot;work_experience&quot;:[{&quot;company&quot;:&quot;Acme \u0026 Sons&quot;,&quot;job_title&quot;:&quot;Engineer&quot;,&quot;start_date&quot;:&quot;2022-03&quot;}]}" data-proposals="[{&quot;id&quot;:&quot;p1&quot;,&quot;after&quot;:&quot;Lead \&quot;Engineer\&quot; &#39;Rust&#39;&quot;,&quot;index&quot;:0,&quot;before&quot;:&quot;Engineer&quot;,&quot;section&quot;:&quot;work_experience&quot;}]" data-turn-running="false" data-accept-url="/coach/chats/3000000401/accept" data-reject-url="/coach/chats/3000000401/reject"></div>
   </div>
 </div>
-<script src="/vite-rust-record/assets/coach_chat-3aIjPxzf.js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/client-B8Bomqhq.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/sentry-BnpDpU9t.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/index-DD_ENuGX.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/useTranslation-GJcqqlpD.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/LocationCombobox-Drt8FLVi.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/MobileDatePicker-CLa-3TDM.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/i18n-BHSDlDLf.js" as="script" crossorigin="anonymous">
+<script src="/vite-rust-record/assets/coach_chat-[..].js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/client-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/sentry-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/index-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/useTranslation-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/LocationCombobox-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/MobileDatePicker-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/i18n-[..].js" as="script" crossorigin="anonymous">
 
     </main>
     <div class="relative mx-auto max-w-[1240px] px-4 sm:px-6">
