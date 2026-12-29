@@ -496,17 +496,34 @@ fn door(credentials: &Credentials, headers: &HeaderMap, path: &str, method: &Met
     if !sidekiq && authorize(credentials, headers) != Auth::Granted {
         return Door::Denied;
     }
-    let Some(route) = route(path) else {
-        return Door::NotFound;
-    };
+    match routed(path, method) {
+        Some(route) => Door::Open(route),
+        None => Door::NotFound,
+    }
+}
+
+/// The route Rails has for `method` on `path`: `None` for its routing 404.
+fn routed(path: &str, method: &Method) -> Option<Route> {
+    let route = route(path)?;
     let read = *method == Method::GET || *method == Method::HEAD;
     match route {
-        Route::Sidekiq | Route::RegeneratePdfs | Route::EmailLoadTest(_) => Door::Open(route),
-        _ if read => Door::Open(route),
-        Route::Index(_) if path == "/admin" => Door::NotFound,
-        Route::Index(_) | Route::Show(..) => Door::Open(route),
-        _ => Door::NotFound,
+        Route::Sidekiq | Route::RegeneratePdfs | Route::EmailLoadTest(_) => Some(route),
+        _ if read => Some(route),
+        Route::Index(_) if path == "/admin" => None,
+        Route::Index(_) | Route::Show(..) => Some(route),
+        _ => None,
     }
+}
+
+/// A write to a route Rails has, refused for its credentials: the CSRF check ran first and
+/// loaded the session, so the 401 writes it back (and a token that fails is the 422).
+fn denied_write(req: &Request) -> bool {
+    let read = *req.method() == Method::GET || *req.method() == Method::HEAD;
+    let path = req.uri().path();
+    !read
+        && path != "/sidekiq"
+        && !path.starts_with("/sidekiq/")
+        && routed(path, req.method()).is_some()
 }
 
 pub async fn serve(admin: Arc<Admin>, State(original): State<Original>, req: Request) -> Response {
@@ -516,6 +533,7 @@ pub async fn serve(admin: Arc<Admin>, State(original): State<Original>, req: Req
         req.uri().path(),
         req.method(),
     ) {
+        Door::Denied if denied_write(&req) => return write::denied(&admin, req).await,
         Door::Denied => return admin.denied(&req, Instant::now()),
         Door::NotFound => return not_found_page(req).await,
         Door::Open(route) => route,
@@ -2362,6 +2380,31 @@ mod tests {
             door(&credentials, &HeaderMap::new(), "/sidekiq", &get),
             Door::Open(Route::Sidekiq)
         );
+    }
+
+    /// A refused write to a route Rails has went through the CSRF check first, which loaded
+    /// the session: its 401 writes the session back (`write::denied`). A read, or a write Rails
+    /// routes to its 404, is the plain 401.
+    #[test]
+    fn a_refused_routed_write_writes_the_session_back() {
+        let request = |method: Method, path: &str| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .body(Body::empty())
+                .unwrap()
+        };
+        for path in [
+            "/admin/languages",
+            "/admin/email_load_test/stop_test",
+            "/admin/cv_generations/regenerate_all_pdfs",
+        ] {
+            assert!(denied_write(&request(Method::POST, path)), "{path}");
+            assert!(!denied_write(&request(Method::GET, path)), "{path}");
+        }
+        for path in ["/admin", "/admin/health", "/admin/xyz", "/sidekiq"] {
+            assert!(!denied_write(&request(Method::POST, path)), "{path}");
+        }
     }
 
     /// Any query gets a page: kaminari's `to_i` for `_page`, unknown keys ignored.

@@ -124,6 +124,38 @@ pub(super) fn refusal(
     }
 }
 
+/// A write with no credentials Rust grants, to a route Rails has: the token first, then the 401
+/// with the session written back (`denied_with_session`); a token that fails is the 422. A
+/// request whose session or form Rust does not read gets `Admin::denied`'s 401, no session.
+pub(super) async fn denied(admin: &Admin, req: Request) -> Response {
+    let started = Instant::now();
+    let visit = Visit::read_admin_write(&req, admin.site.keys()).map(|(visit, _)| visit);
+    let base_url = html::base_url(req.headers());
+    let (parts, body) = req.into_parts();
+    let plain = |parts| admin.denied(&Request::from_parts(parts, Body::empty()), started);
+    let Ok(body) = axum::body::to_bytes(body, writes::MAX_BODY).await else {
+        return plain(parts);
+    };
+    let read = match (visit, base_url) {
+        (Some(visit), Some(base_url)) => read_checked(&parts, &body, visit, base_url),
+        _ => Err(Refused::Rails),
+    };
+    let answer = match read {
+        Ok(write) => denied_with_session(admin, write.visit),
+        Err(Refused::Forgery(visit, _)) => forgery_page().map(|page| {
+            html::public_exception(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                page,
+                false,
+                Some(visit.request_id()),
+                visit.started(),
+            )
+        }),
+        Err(Refused::Rails) => None,
+    };
+    answer.unwrap_or_else(|| plain(parts))
+}
+
 /// public/422.html, what PublicExceptions sends for `InvalidAuthenticityToken` (no
 /// `422.<locale>.html` exists).
 fn forgery_page() -> Option<&'static axum::body::Bytes> {

@@ -94,6 +94,11 @@ A case Rust answers differently from the recording is either a bug in Rust, or a
 review the case's diff in `app-cases/replay-report.md` and write `fixtures/fallbacks.txt` again in
 the same pull request.
 
+Asset names carry digests that change with the frontend: the recording writes them as
+`/assets/application[..]` and `/vite-rust-record/assets/coach_chat-[..].js`, so a frontend edit
+changes no case. A page whose markup changes on purpose gets the new markup in its cases' `.body`
+files in the same pull request (the coach index's `submit-once` forms did).
+
 Every run sends its cases to `127.0.0.1`. rust-anything sends them to the first loopback
 address that took its connect probe (`127.0.0.1`, then `[::1]`) and names it in `Host`, which
 ends up in every absolute URL (redirects, `og:url`, the admin's "Back to app"). Thruster

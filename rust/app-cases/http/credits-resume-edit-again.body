@@ -310,13 +310,13 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
     </div>
   </div>
 </div>
-<script src="/vite-rust-record/assets/resume_form-yyvVvo7P.js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/client-B8Bomqhq.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/sentry-BnpDpU9t.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/index-DD_ENuGX.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/preload-helper-DehtUuqR.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/i18n-BHSDlDLf.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/posthog-CmEuYhPp.js" as="script" crossorigin="anonymous">
-<link rel="modulepreload" href="/vite-rust-record/assets/useTranslation-GJcqqlpD.js" as="script" crossorigin="anonymous">
+<script src="/vite-rust-record/assets/resume_form-[..].js" crossorigin="anonymous" type="module"></script><link rel="modulepreload" href="/vite-rust-record/assets/client-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/sentry-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/index-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/preload-helper-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/i18n-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/posthog-[..].js" as="script" crossorigin="anonymous">
+<link rel="modulepreload" href="/vite-rust-record/assets/useTranslation-[..].js" as="script" crossorigin="anonymous">
 <script>
   // Pass resume data to JavaScript
     // For existing resumes (including drafts), pass the resume data
