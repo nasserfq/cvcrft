@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use super::load::{LoadError, saved_resume};
+use super::load::saved_resume;
 use super::templates::TEMPLATES;
 use super::{Fonts, render};
 
@@ -34,12 +34,6 @@ async fn draw_all(pool: &sqlx::PgPool) -> Vec<(String, Result<Vec<u8>, String>)>
     for (name, id, user) in RESUMES {
         let saved = match saved_resume(pool, user, id).await {
             Ok(saved) => saved,
-            Err(LoadError::Unsupported(why)) => {
-                for template in &TEMPLATES {
-                    out.push((format!("{name}-{}", template.key), Err(why.0.clone())));
-                }
-                continue;
-            }
             Err(other) => panic!("{name}: {other:?}"),
         };
         for template in &TEMPLATES {

@@ -464,7 +464,7 @@ async fn answer(
         Some(Json::Array(items)) => ruby_inspect_list(items)?,
         Some(_) => return None,
     };
-    let back = back_location(headers, &write.base_url)?;
+    let back = back_location(headers, &write.base_url);
     let user = buy
         .db
         .session_user(&write.user)

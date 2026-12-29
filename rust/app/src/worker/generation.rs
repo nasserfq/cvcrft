@@ -24,13 +24,14 @@
 //!   breaker) or Sidekiq's own backoff; `sidekiq_retries_exhausted` fails the row
 //!   (`fail_processing!`) and refunds the run (`refund_overage`).
 //!
-//! Rails runs the job instead (it goes back before anything is written) when the options have no
+//! The job fails terminally instead (`Outcome::Rails`: the dead set, `retries_exhausted` fails the
+//! row and refunds; no Rails is left to run it) when the options have no
 //! `cv_generation_id` (the legacy finder, which may create the row), for a `regenerate` run (the
 //! controller runs those inline anyway), for arguments Rust does not read as Ruby does, for a
 //! résumé whose text the PDF port does not draw as Prawn would, a name `parameterize` would
 //! transliterate, `skill_names` that are not a list of strings, and a row whose validations
 //! already fail. After the model answered, a summary that is not a string (or one the PDF port
-//! does not draw) also goes back to Rails, which asks the model again: nothing was written.
+//! does not draw) fails the same way: nothing was written.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -752,7 +753,8 @@ fn generation(row: &sqlx::postgres::PgRow) -> Result<Generation, Failure> {
 
 /// How a run ends before anything is stored.
 enum Stop {
-    /// Back to Rails, with why.
+    /// What Rust cannot run, with why: the job fails terminally (`Outcome::Rails`, refunded by
+    /// `generation_exhausted`), the inline regenerate shows the `rescue` alert.
     Rails(String),
     /// Raised: handled as `handle_cv_generation_error` does.
     Raise(Failure),

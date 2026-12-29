@@ -8,9 +8,9 @@
 //! `rails_session::ArEncryption`), its draft and proposals, and `turn_running?`.
 //!
 //! Rails keeps: what `units::app_page` and `html::Visit` leave to it (signed out, a flash, other
-//! query keys, methods, browsers, Billing on), an id that is not plain digits, a message whose
-//! content Rust cannot decrypt (plain text from before encryption), an integer past `u64` in a
-//! `jsonb` column.
+//! query keys, methods, browsers, Billing on), an id that is not plain digits, an integer past
+//! `u64` in a `jsonb` column. A message Rust cannot decrypt shows empty (Rails raised); a
+//! database error is Rails' 500 page.
 //!
 //! With no Rails Rust also answers any plain query key (neither action
 //! reads one), an id as `find` casts it (`12abc` is 12), plain text from before encryption (as
@@ -198,12 +198,17 @@ impl Coach {
         (base_url, fullpath, flash_alert): (String, String, Option<String>),
         (route, status): (&'static str, StatusCode),
     ) -> Option<Response> {
-        let rows: Vec<ResumeRow> = sqlx::query_as(RESUMES_SQL)
+        let rows: Vec<ResumeRow> = match sqlx::query_as(RESUMES_SQL)
             .bind(viewer.user.id)
             .fetch_all(self.page.db.pool())
             .await
-            .map_err(|why| eprintln!("front door: {SWITCH}: reading the résumés: {why}"))
-            .ok()?;
+        {
+            Ok(rows) => rows,
+            Err(why) => {
+                eprintln!("front door: {SWITCH}: reading the résumés: {why}");
+                return Some(server_error(&visit));
+            }
+        };
         let options: Vec<String> = rows
             .iter()
             .map(|(id, title, name, date, _)| {
@@ -248,24 +253,34 @@ impl Coach {
         (base_url, fullpath, flash_alert): (String, String, Option<String>),
     ) -> Option<Response> {
         let db = self.page.db.pool();
-        let chat: Option<(String, String)> = sqlx::query_as(CHAT_SQL)
+        let chat: Option<(String, String)> = match sqlx::query_as(CHAT_SQL)
             .bind(viewer.user.id)
             .bind(id)
             .fetch_optional(db)
             .await
-            .map_err(|why| eprintln!("front door: {SWITCH}: finding chat {id}: {why}"))
-            .ok()?;
+        {
+            Ok(chat) => chat,
+            Err(why) => {
+                eprintln!("front door: {SWITCH}: finding chat {id}: {why}");
+                return Some(server_error(&visit));
+            }
+        };
         let Some((draft, proposals)) = chat else {
             return Some(self.page.not_found(&visit));
         };
         let cutoff = utc_text(SystemTime::now().checked_sub(TURN_TIMEOUT)?);
-        let rows: Vec<MessageRow> = sqlx::query_as(MESSAGES_SQL)
+        let rows: Vec<MessageRow> = match sqlx::query_as(MESSAGES_SQL)
             .bind(id)
             .bind(cutoff)
             .fetch_all(db)
             .await
-            .map_err(|why| eprintln!("front door: {SWITCH}: messages of chat {id}: {why}"))
-            .ok()?;
+        {
+            Ok(rows) => rows,
+            Err(why) => {
+                eprintln!("front door: {SWITCH}: messages of chat {id}: {why}");
+                return Some(server_error(&visit));
+            }
+        };
         let turn_running = rows
             .last()
             .is_some_and(|(_, role, _, _, ended, recent)| role == "user" && !ended && *recent);
@@ -276,11 +291,14 @@ impl Coach {
             let content = match self.encryption.decrypt(&content) {
                 Some(text) => text,
                 None if !ArEncryption::is_message(&content) => content,
+                // Rails raised `Decryption` (a 500 on every visit); the chat opens with this
+                // message empty instead, and Sentry hears of it.
                 None => {
                     eprintln!(
                         "front door: {SWITCH}: message {message_id}: content Rust cannot read"
                     );
-                    return None;
+                    crate::original::report_error("coach", "decrypt");
+                    String::new()
                 }
             };
             let mut message = Map::new();
@@ -364,6 +382,17 @@ pub async fn serve(coach: Arc<Coach>, State(original): State<Original>, req: Req
         }
     }
     original::fallback("coach", "declined", State(original), req).await
+}
+
+/// Rails' 500 page for a database error (and a Sentry report).
+fn server_error(visit: &Visit) -> Response {
+    super::not_found::server_error(
+        "coach",
+        "database",
+        visit.head(),
+        Some(visit.request_id()),
+        visit.started(),
+    )
 }
 
 /// The chat a path names (`None` for the index), as `find(params[:id])` reads the id; `None`

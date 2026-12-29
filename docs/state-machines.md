@@ -378,7 +378,7 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   same rate limit, `AiCircuit.busy?` and daily cap before anything is written, then in one
   transaction the chat with its draft, the user's message and `Coach.charge!` under
   `coach_message:<message id>` (blocked rolls both back, 402), then `TurnJob`; a PDF Rust cannot
-  read goes to Rails before any of it. `accept` of a found proposal runs `Coach::Draft.rewrite`
+  read is refused (422, `coach.import.unreadable`) before any of it. `accept` of a found proposal runs `Coach::Draft.rewrite`
   under the chat lock and writes `draft` and `proposals` (`proposals` only when the rewrite is
   refused, 422), and broadcasts the new draft when it changed. `send_to_seera` that must make the
   résumé runs `create_from_draft` (with `ResumeDraftSync`) under the chat lock in the same
@@ -386,6 +386,10 @@ the user's, not ended (`Message#turn_ended?` = `updated_at > created_at`), and y
   refuse (`RecordInvalid`) rolls it all back and answers public/422.html, as Rails' `rescue_responses` do. A change to `create`,
   `message`, `turn_running?`, `charge!`, `settle_proposal`, `Coach::Draft`, `PublicApi`,
   the job's arguments or queue must change it too.
+- Rust's POST /coach/chats holds pg_advisory_xact_lock per user, and a repeat within 30 s returns
+  the first chat (no second charge). A TurnJob push failure ends the turn and refunds before the
+  500. A draft value `send_to_seera` cannot write (a NUL, a section that is not a list) answers
+  the same 422 page as `RecordInvalid`, nothing written.
 - `TurnJob` can run in the Rust worker (`rust/app/src/worker/coach.rs`, switch
   `RUST_ANYTHING_JOB_COACH_TURN_JOB`, only with `SEERA_RUST_WORKER=on`): the same end of a turn
   (the reply saved, or `end_turn!` and `Coach.refund!` with the same ledger keys), the same
@@ -437,7 +441,7 @@ No status column. `job_applications/app/jobs/job_applications/fetch_postings_job
 |---|---|
 | new → preparing | `QueueJob` (score ≥ 8, `profile.sending?`, `DAILY_PACK_LIMIT`), `insert_all` unique `[user_id, posting_id]` |
 | preparing → needs_answer / needs_approval / queued | `finish_pack!` (missing required answers / fewer than 3 sent / otherwise) |
-| preparing → failed_fallback | `unsupported` (manual channel, pack kept) or `prepare_failed` (retries exhausted) |
+| preparing → failed_fallback | `unsupported` (manual channel, pack kept) or `prepare_failed` (retries exhausted; in the Rust worker also at once for a pack it cannot build: settings missing, a résumé it does not draw) |
 | needs_answer → needs_answer | `answer!` with some required answers still missing (answers merged, `missing` shrinks) |
 | needs_answer → needs_approval / queued | `answer!` |
 | needs_approval → queued | `approve!` (sets `approved_at`, enqueues `SendJob`) |

@@ -223,11 +223,11 @@ impl ExportPdf {
             None => Plan::Failed(format!(
                 "drawing résumé {resume_id} did not finish within {RENDER_LIMIT:?}"
             )),
-            Some(Built::Rails(why)) if crate::cv_pdf::prawn::too_long(&why) => {
+            Some(Built::Undrawn(why)) if crate::cv_pdf::prawn::too_long(&why) => {
                 eprintln!("front door: {SWITCH}: résumé {resume_id}: {why}");
                 Plan::TooLong
             }
-            Some(Built::Rails(why)) => Plan::Failed(format!("résumé {resume_id}: {why}")),
+            Some(Built::Undrawn(why)) => Plan::Failed(format!("résumé {resume_id}: {why}")),
             Some(Built::Drawn { summary, pdf }) => Plan::Draw {
                 resume_id,
                 summary,

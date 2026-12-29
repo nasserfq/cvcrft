@@ -120,7 +120,7 @@ fn prepare(
         return None;
     }
     // Decided before the write: where `redirect_back` goes.
-    let location = back_location(req.headers(), &base_url)?;
+    let location = back_location(req.headers(), &base_url);
     Some((locale, visit, warden, location))
 }
 

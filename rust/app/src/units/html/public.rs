@@ -696,7 +696,7 @@ fn request_id(headers: &HeaderMap) -> HeaderValue {
 /// `request.query_parameters` as Rack parses them: each `key=value` decoded (`+` a space), or
 /// `None` where Rails raises `ActionController::BadRequest`: a bad `%`, text that is not UTF-8,
 /// or a name used both plain and with brackets (`a=1&a[]=2`).
-fn parse_query(query: Option<&str>) -> Option<Vec<(String, Option<String>)>> {
+pub(crate) fn parse_query(query: Option<&str>) -> Option<Vec<(String, Option<String>)>> {
     let mut out: Vec<(String, Option<String>)> = Vec::new();
     // The kind each top-level name was first used as: plain, `[]` or `[key]`.
     let mut kinds: Vec<(String, u8)> = Vec::new();

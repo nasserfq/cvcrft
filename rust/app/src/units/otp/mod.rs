@@ -169,6 +169,25 @@ impl Otp {
     }
 }
 
+/// A login form post Rust does not read as Rails does (a body that is not the plain form, a
+/// session or visitor address it cannot read) that `original::before_any_unit` does not answer
+/// either (an old browser's 406, a forgery's 422): back to the login page,
+/// never a decline, and Sentry hears of it (`unit`, no params).
+pub(crate) async fn unread(unit: &'static str, req: Request) -> Response {
+    let req = match crate::original::before_any_unit(req).await {
+        crate::original::Before::Answered(response) => return response,
+        crate::original::Before::Unanswered(req) => req,
+    };
+    crate::original::report_error(unit, "unread-form");
+    let base = html::base_url(req.headers()).unwrap_or_default();
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::FOUND;
+    if let Ok(location) = header::HeaderValue::from_str(&format!("{base}/login")) {
+        response.headers_mut().insert(header::LOCATION, location);
+    }
+    response
+}
+
 /// `PrivacyPolicy::VERSION`, which `record_privacy_consent!` stores, as ported (`crate::ported`).
 pub(crate) fn privacy_policy_version() -> Result<String, String> {
     crate::ported::text("privacy_policy_version")

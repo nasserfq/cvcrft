@@ -430,6 +430,10 @@ pub fn route(path: &str) -> Option<Route> {
             _ => None,
         };
     }
+    // A format (`/admin/users/12.json`): Administrate renders HTML only.
+    if rest.contains('.') {
+        return None;
+    }
     let mut parts = rest.split('/');
     let resource = crud::by_route(parts.next()?)?;
     let route = match (parts.next(), parts.next()) {
@@ -554,7 +558,14 @@ pub async fn serve(admin: Arc<Admin>, State(original): State<Original>, req: Req
         }
         None => {}
     }
-    original::fallback("admin", "declined", State(original), req).await
+    // Granted, but a session or `Accept` Rust does not read as Rails: Rails' 500, never a decline.
+    super::not_found::server_error(
+        "admin",
+        "session",
+        req.method() == Method::HEAD,
+        headers::request_id(req.headers()),
+        Instant::now(),
+    )
 }
 
 /// Rails' routing 404 (public/404.html in the visit's language, or the JSON 404).
@@ -2169,6 +2180,9 @@ mod tests {
         assert_eq!(route("/admin/users/12abc"), Some(Route::Show(users, 12)));
         assert_eq!(route("/admin/resumes/12abc"), None);
         assert_eq!(route("/admin/resumes/012"), None);
+        // A format is Rails' 404 (Administrate renders HTML only), not the user's page.
+        assert_eq!(route("/admin/users/12.json"), None);
+        assert_eq!(route("/admin/users.json"), None);
         assert_eq!(route("/admin/health"), Some(Route::Health));
         assert_eq!(
             route("/admin/cv_generations/regenerate_all_pdfs"),

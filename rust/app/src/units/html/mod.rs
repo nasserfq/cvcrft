@@ -719,13 +719,22 @@ impl Visit {
         if !matches!(sessions, Sessions::AdminFlashed) && !headers::browser_allowed(headers) {
             return Err("browser");
         }
-        if headers.contains_key("x-requested-with") {
+        // `X-Requested-With` (an extension, jQuery): a page for anyone leaves it to
+        // `public::Door`, which answers it as Rails does; any other page renders as without it
+        // (with no Rails, refusing it would be a 503; `request.xhr?` changes nothing it renders).
+        if headers.contains_key("x-requested-with") && matches!(sessions, Sessions::Anonymous) {
             return Err("xhr");
         }
+        // A signed-in page answers what a page for anyone leaves to `public::Door` (any query key
+        // it does not read, `text/html` listed first): with no Rails, refusing would be a 503.
+        let lenient = matches!(sessions, Sessions::SignedIn | Sessions::SignedInFlashed);
         let (format, vary_accept) = match accepts {
-            Accepts::Html | Accepts::AdminWrite => {
-                (Format::Html, html_accept(headers).ok_or("accept")?)
-            }
+            Accepts::Html | Accepts::AdminWrite => (
+                Format::Html,
+                html_accept(headers)
+                    .or_else(|| (lenient && html_first(headers)).then_some(true))
+                    .ok_or("accept")?,
+            ),
             Accepts::Json(true) | Accepts::Write(true) => (Format::Json, false),
             Accepts::Json(false) | Accepts::Write(false) => json_accept(headers).ok_or("accept")?,
             // A form's answer is a redirect, which reads no format and sends no `Vary`.
@@ -739,7 +748,7 @@ impl Visit {
                 params: Vec::new(),
             }
         } else {
-            Query::read(req.uri().query(), harmless).ok_or("query")?
+            Query::read(req.uri().query(), harmless, lenient).ok_or("query")?
         };
         let cookies = Cookies::read(headers).ok_or("cookies")?;
         if cookies.get(REMEMBER_COOKIE).is_some() {
@@ -1758,6 +1767,25 @@ fn html_accept(headers: &HeaderMap) -> Option<bool> {
     }
 }
 
+/// One `Accept` whose first type is `text/html` (`text/html,application/xhtml+xml`):
+/// `request.format` is HTML, with `Vary: Accept`.
+fn html_first(headers: &HeaderMap) -> bool {
+    let mut accepts = headers.get_all(header::ACCEPT).iter();
+    let (Some(accept), None) = (accepts.next(), accepts.next()) else {
+        return false;
+    };
+    let first = accept.to_str().unwrap_or_default().split(',').next();
+    first
+        .and_then(|first| first.split(';').next())
+        .is_some_and(|first| first.trim() == "text/html")
+}
+
+/// A GET whose `Accept` names a format no page renders (`image/webp`, a repeated header): Rails'
+/// `UnknownFormat`, which `original::before_any_unit` answers with PublicExceptions' empty 406.
+pub fn unknown_format(headers: &HeaderMap) -> bool {
+    json_accept(headers).is_none() && !html_first(headers)
+}
+
 /// `request.format` from `Accept` for a path without a format, and whether Rails answers
 /// `Vary: Accept` (`should_apply_vary_header?`): none or a browser's is HTML with no `Vary`;
 /// exactly `application/json`, `*/*` or `text/html` is that format with a `Vary`. `None` for any
@@ -1868,8 +1896,11 @@ struct Query {
 impl Query {
     /// `None` when Rails might read it differently or read a key the page cares about: a key
     /// other than `locale`, `utm_*` and [`HARMLESS_QUERY`], a bracketed or empty key, a bad `%`,
-    /// text that is not UTF-8, a `;`, a non-ASCII `locale`.
-    fn read(query: Option<&str>, harmless: &[&str]) -> Option<Self> {
+    /// text that is not UTF-8, a `;`, a non-ASCII `locale`. `lenient` (a signed-in page, which
+    /// no `public::Door` answers after it): only what Rack cannot parse (Rails' `BadRequest`, the
+    /// 400 `original::before_any_unit` gives) and a `format` key are refused; any other key the
+    /// page does not read is ignored as the action ignores it, and a non-ASCII `locale` is none.
+    fn read(query: Option<&str>, harmless: &[&str], lenient: bool) -> Option<Self> {
         let Some(query) = query else {
             return Some(Self {
                 locale: None,
@@ -1877,7 +1908,10 @@ impl Query {
                 params: Vec::new(),
             });
         };
-        if query.contains([' ', ';', '#']) {
+        if lenient {
+            // What Rack cannot parse (`a=1&a[]=2` too) is Rails' 400, never ignored.
+            public::parse_query(Some(query))?;
+        } else if query.contains([' ', ';', '#']) {
             return None;
         }
         let mut locale = None;
@@ -1909,11 +1943,11 @@ impl Query {
                     !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase())
                 });
             if key == "locale" {
-                if value.as_ref().is_some_and(|v| !v.is_ascii()) {
+                if !lenient && value.as_ref().is_some_and(|v| !v.is_ascii()) {
                     return None;
                 }
-                locale = Some(value);
-            } else if !harmless {
+                locale = Some(value.filter(|v| v.is_ascii()));
+            } else if !harmless && (!lenient || key == "format") {
                 return None;
             }
             empty = false;
@@ -2160,7 +2194,7 @@ mod tests {
 
     #[test]
     fn reads_the_query_as_rails_would_or_not_at_all() {
-        let locale = |q: &str| Query::read(Some(q), &[]).map(|q| q.locale);
+        let locale = |q: &str| Query::read(Some(q), &[], false).map(|q| q.locale);
         assert_eq!(locale("locale=en"), Some(Some("en".into())));
         assert_eq!(locale("locale=en&locale=ar"), Some(Some("ar".into())));
         assert_eq!(locale("utm_source=x&locale=en"), Some(Some("en".into())));
@@ -2170,9 +2204,37 @@ mod tests {
         assert_eq!(locale("signed_out=true"), None);
         assert_eq!(locale("locale[]=en"), None);
         assert_eq!(locale("locale=%zz"), None);
-        assert!(Query::read(None, &[]).expect("no query").empty);
-        assert!(Query::read(Some(""), &[]).expect("empty").empty);
-        assert!(!Query::read(Some("utm_source=x"), &[]).expect("a key").empty);
+        assert!(Query::read(None, &[], false).expect("no query").empty);
+        assert!(Query::read(Some(""), &[], false).expect("empty").empty);
+        assert!(
+            !Query::read(Some("utm_source=x"), &[], false)
+                .expect("a key")
+                .empty
+        );
+    }
+
+    #[test]
+    fn a_signed_in_page_ignores_the_keys_it_does_not_read() {
+        let lenient = |q: &str| Query::read(Some(q), &["page"], true).map(|q| q.params);
+        assert_eq!(
+            lenient("a[]=1&a[]=2&x[y]=1&page=2&b;c=1"),
+            Some(vec![("page".into(), Some("2".into()))])
+        );
+        assert_eq!(
+            Query::read(Some("locale=%D8%B9"), &[], true).map(|q| q.locale),
+            Some(None),
+            "a locale switch_locale does not know"
+        );
+        // Still refused: what Rack cannot parse (the 400), and `format`.
+        for refused in ["a=%zz", "a=%ff", "a=1&a[]=2", "format=json"] {
+            assert!(Query::read(Some(refused), &[], true).is_none(), "{refused}");
+        }
+        let accept = |value: &str| headers(&[("accept", value)]);
+        assert!(html_first(&accept("text/html,application/xhtml+xml")));
+        assert!(!html_first(&accept("application/xhtml+xml,text/html")));
+        assert!(unknown_format(&accept("image/webp")));
+        assert!(!unknown_format(&accept("text/html;q=0.9,application/xml")));
+        assert!(!unknown_format(&accept("application/json")));
     }
 
     #[test]

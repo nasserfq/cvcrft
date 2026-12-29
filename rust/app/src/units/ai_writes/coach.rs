@@ -627,10 +627,18 @@ async fn import(
             Some(id) => match coach_resume::read(ai.db.primary(), user.id, id).await {
                 Err(why) => {
                     eprintln!("front door: {SWITCH}: reading résumé {id}: {why}");
-                    return None;
+                    return Some(server_error(ai, &write.visit, &why.to_string()));
                 }
                 Ok(None) => Source::NotFound,
-                Ok(Some(Err(()))) => return None,
+                // A row Rust does not read as Ruby (Rails raised): its 500 page, never a decline.
+                Ok(Some(Err(()))) => {
+                    eprintln!("front door: {SWITCH}: résumé {id}: a value Rust does not read");
+                    return Some(server_error(
+                        ai,
+                        &write.visit,
+                        "a résumé value Rust does not read",
+                    ));
+                }
                 Ok(Some(Ok((title, raw)))) => {
                     let draft = coach.prompts.as_ref()?.clean(&raw);
                     let text = ai
@@ -1234,7 +1242,12 @@ async fn send_to_seera(
             &write.visit,
             &format!("chat {chat_id}: the draft's résumé is invalid (RecordInvalid)"),
         )),
-        Ok(coach_resume::Made::Rails) => None,
+        // A draft value Rust does not write as Ruby would (a NUL, a section that is not a list):
+        // the same 422 page as an invalid one, nothing written.
+        Ok(coach_resume::Made::Rails) => Some(coach.invalid_page(
+            &write.visit,
+            &format!("chat {chat_id}: a draft value Rust does not write"),
+        )),
         Err(why) => Some(server_error(ai, &write.visit, &why.to_string())),
     }
 }

@@ -440,7 +440,8 @@ pub async fn store_document(
 
 /// Why a pack stopped.
 enum Stop {
-    /// Before any write: Rails runs the job.
+    /// Before any write, a pack Rust cannot build (settings missing, a résumé it does not draw):
+    /// the application fails at once (`prepare_job`).
     Rails(String),
     Failed(Failure),
 }
@@ -472,7 +473,18 @@ impl Jobs {
     ) -> Result<Outcome, Failure> {
         match self.prepare(id).await {
             Ok(outcome) => Ok(outcome),
-            Err(Stop::Rails(why)) => Ok(Outcome::Rails(why)),
+            // No Rails runs it and a retry would stop the same way: `give_up` at once, so the
+            // application leaves `preparing` (`failed_fallback`, `prepare_failed`).
+            Err(Stop::Rails(why)) => {
+                let failure = Failure::new(crate::worker::NOT_RUNNABLE, why);
+                eprintln!(
+                    "worker: [seera_apply] pack failed for application {id}: {}: {}",
+                    failure.class, failure.message
+                );
+                self.report(CLASS, &failure, &[]);
+                fallback(&self.db, id, "prepare_failed").await?;
+                Ok(Outcome::Done)
+            }
             Err(Stop::Failed(failure)) => self.prepare_failed(id, failure, running).await,
         }
     }
@@ -571,12 +583,6 @@ impl Jobs {
                 return Err(
                     Failure::new("ActiveRecord::RecordNotFound", "Couldn't find Resume").into(),
                 );
-            }
-            Err(cv_pdf::load::LoadError::Unsupported(why)) => {
-                return Err(Stop::Rails(format!(
-                    "a résumé Rust does not draw: {}",
-                    why.0
-                )));
             }
             Err(cv_pdf::load::LoadError::Database(e)) => return Err(Failure::pg(e).into()),
         };

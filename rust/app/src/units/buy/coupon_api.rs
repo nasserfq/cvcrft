@@ -111,7 +111,7 @@ async fn answer(
         Some(Json::String(code)) if code.is_ascii() => code.clone(),
         Some(_) => return None,
     };
-    let back = back_location(headers, &write.base_url)?;
+    let back = back_location(headers, &write.base_url);
     let user = buy
         .db
         .session_user(&write.user)

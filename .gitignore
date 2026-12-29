@@ -60,3 +60,4 @@ node_modules
 !/rust/app-cases/http/
 !/rust/app-cases/rust-anything.json
 /rust/.app-record/
+dump.rdb

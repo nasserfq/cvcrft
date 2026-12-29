@@ -210,7 +210,7 @@ fn ruby_json(text: &str) -> Option<Json> {
 
 /// `value.to_s` of a parsed JSON value, close to Ruby's: strings as they are, `nil` empty,
 /// numbers and booleans printed, arrays and hashes as JSON text.
-fn ruby_to_s(value: &Json) -> String {
+pub(crate) fn ruby_to_s(value: &Json) -> String {
     match value {
         Json::String(text) => text.clone(),
         Json::Null => String::new(),

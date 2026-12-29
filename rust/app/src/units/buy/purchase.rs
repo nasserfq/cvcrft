@@ -175,7 +175,6 @@ async fn purchase(
     let buy = &payments.buy;
     if write.visit.path != PURCHASE_PATH
         || write.method != Method::POST
-        || write.json_body
         || !matches!(write.visit.format, Format::Html | Format::Json)
         || write.analytics.unknown()
     {
@@ -209,12 +208,9 @@ async fn purchase(
         }
         None => None,
     };
-    // JSON gets the same redirects; only a checkout (whose failures Rails answers in JSON) stays
-    // with Rails, decided before the rate limit counts the request.
-    if write.visit.format == Format::Json && pack.is_some() {
-        return None;
-    }
-    let back = back_location(headers, &write.base_url)?;
+    // JSON gets the same redirects as HTML, the checkout's too (`redirect_to` and its alerts do
+    // not look at the format); a JSON body's `pack` is read as a form's.
+    let back = back_location(headers, &write.base_url);
     let key = rate_limit_key("credits", "purchase", user.id)?;
     // The request's trace, as Rails' Sentry middleware starts it.
     let trace = payments.moyasar.trace(headers)?;
@@ -229,11 +225,16 @@ async fn purchase(
     };
     let now = SystemTime::now();
 
-    let count = buy
-        .count(&key, WITHIN, now)
-        .await
-        .map_err(|why| eprintln!("front door: {PURCHASE_SWITCH}: rate limit: {why}"))
-        .ok()??;
+    let count = match buy.count(&key, WITHIN, now).await {
+        Ok(Some(count)) => count,
+        Ok(None) => {
+            let error = RubyError::new("TypeError", "a rate-limit entry Rust does not read");
+            return Some(payments.raised(&scope, PURCHASE_SWITCH, &write.visit, &error));
+        }
+        Err(why) => {
+            return Some(payments.raised(&scope, PURCHASE_SWITCH, &write.visit, &db_error(&why)));
+        }
+    };
     let Write {
         visit,
         base_url,

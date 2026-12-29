@@ -51,6 +51,8 @@ const WITHIN: Duration = Duration::from_secs(60);
 /// `ResumesController::ATS_TEMPLATE_FALLBACK`.
 const TEMPLATE_FALLBACK: &str = "harvard_classic";
 const RATE_LIMITED: &str = "ux_i18n.resumes.pdf_rate_limited";
+/// More text than `cv_pdf` draws (`cv_pdf::prawn::too_long`).
+const TOO_LONG: &str = "break_test_u4.pdf_too_long";
 const RAILS_ENV: &str = "production";
 
 pub struct ResumePdf {
@@ -79,6 +81,7 @@ impl ResumePdf {
         }
         for locale in ["ar", "en"] {
             site.views.text(locale, RATE_LIMITED)?;
+            site.views.text(locale, TOO_LONG)?;
         }
         let not_found = html::NotFoundPages::load(root)?;
         Ok(Self {
@@ -97,12 +100,13 @@ impl ResumePdf {
         path: &str,
     ) -> Option<Response> {
         let id = route(path)?;
-        let user = self
-            .db
-            .session_user(&user)
-            .await
-            .map_err(|why| eprintln!("front door: {SWITCH}: finding the user: {why}"))
-            .ok()??;
+        let user = match self.db.session_user(&user).await {
+            Ok(user) => user?,
+            Err(why) => {
+                eprintln!("front door: {SWITCH}: finding the user: {why}");
+                return Some(server_error(&visit, "database"));
+            }
+        };
         visit.sign_in_as(user.id, &user.locale).await?;
         let mut saved = match load::saved_resume(self.db.pool(), user.id, id).await {
             Ok(saved) => saved,
@@ -114,13 +118,9 @@ impl ResumePdf {
                     visit.started(),
                 ));
             }
-            Err(load::LoadError::Unsupported(why)) => {
-                eprintln!("front door: {SWITCH}: résumé {id} left to Rails: {}", why.0);
-                return None;
-            }
             Err(load::LoadError::Database(why)) => {
                 eprintln!("front door: {SWITCH}: reading résumé {id}: {why}");
-                return None;
+                return Some(server_error(&visit, "database"));
             }
         };
         // `set_resume`: the English summary, when present, is the one drawn.
@@ -135,14 +135,19 @@ impl ResumePdf {
         // A preview of a draft: drawn as `ResumeDraftSync.sync!` and `reload` would leave it,
         // written nowhere.
         if preview && saved.has_draft_data {
-            let draft: Option<String> = sqlx::query_scalar(
+            let draft: Option<String> = match sqlx::query_scalar(
                 "SELECT \"draft_data\"::text FROM \"resumes\" WHERE \"id\" = $1",
             )
             .bind(id)
             .fetch_one(self.db.pool())
             .await
-            .map_err(|why| eprintln!("front door: {SWITCH}: reading résumé {id}: {why}"))
-            .ok()?;
+            {
+                Ok(draft) => draft,
+                Err(why) => {
+                    eprintln!("front door: {SWITCH}: reading résumé {id}: {why}");
+                    return Some(server_error(&visit, "database"));
+                }
+            };
             let draft = draft
                 .and_then(|text| serde_json::from_str::<Json>(&text).ok())
                 .unwrap_or(Json::Null);
@@ -169,12 +174,17 @@ impl ResumePdf {
         let limit_key = namespaced(RAILS_ENV, &format!("rate-limit:resumes:pdf:{}", user.id))?;
         // Already past the limit: Rails counts and refuses before drawing, so Rust does too, also
         // for a résumé it would not draw.
-        let past = self
-            .peek(&limit_key, SystemTime::now())
-            .await
-            .map_err(|why| eprintln!("front door: {SWITCH}: rate limit: {why}"))
-            .ok()??
-            >= LIMIT;
+        let past = match self.peek(&limit_key, SystemTime::now()).await {
+            Ok(Some(count)) => count >= LIMIT,
+            Ok(None) => {
+                eprintln!("front door: {SWITCH}: rate limit: an entry Rust does not read");
+                return Some(server_error(&visit, "rate-limit"));
+            }
+            Err(why) => {
+                eprintln!("front door: {SWITCH}: rate limit: {why}");
+                return Some(server_error(&visit, "database"));
+            }
+        };
         let pdf = if past {
             None
         } else {
@@ -182,23 +192,43 @@ impl ResumePdf {
             let drawn = tokio::task::spawn_blocking(move || {
                 cv_pdf::render(&fonts, &key, &saved.resume, &saved.data)
             })
-            .await
-            .ok()?;
+            .await;
             match drawn {
-                Ok(pdf) => Some(pdf),
+                Ok(Ok(pdf)) => Some(pdf),
+                // More text than `cv_pdf` draws: the user's language says so (422), nothing counted.
+                Ok(Err(why)) if cv_pdf::prawn::too_long(&why.0) => {
+                    eprintln!("front door: {SWITCH}: résumé {id}: {}", why.0);
+                    let text = self.site.views.text(visit.locale, TOO_LONG).ok()?;
+                    return visit.render_plain_status(
+                        &self.site,
+                        text,
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                    );
+                }
+                // What Prawn raises (`CannotFit`), or a panic: Rails' 500.
+                Ok(Err(why)) => {
+                    eprintln!("front door: {SWITCH}: résumé {id} not drawn: {}", why.0);
+                    return Some(server_error(&visit, "render"));
+                }
                 Err(why) => {
-                    eprintln!("front door: {SWITCH}: résumé {id} left to Rails: {}", why.0);
-                    return None;
+                    eprintln!("front door: {SWITCH}: résumé {id} not drawn: {why}");
+                    return Some(server_error(&visit, "render"));
                 }
             }
         };
 
         let key = limit_key;
-        let count = self
-            .count(&key, SystemTime::now())
-            .await
-            .map_err(|why| eprintln!("front door: {SWITCH}: rate limit: {why}"))
-            .ok()??;
+        let count = match self.count(&key, SystemTime::now()).await {
+            Ok(Some(count)) => count,
+            Ok(None) => {
+                eprintln!("front door: {SWITCH}: rate limit: an entry Rust does not read");
+                return Some(server_error(&visit, "rate-limit"));
+            }
+            Err(why) => {
+                eprintln!("front door: {SWITCH}: rate limit: {why}");
+                return Some(server_error(&visit, "database"));
+            }
+        };
         match pdf {
             Some(pdf) if count <= LIMIT => {
                 visit.send_data(&self.site, pdf, "application/pdf", &disposition)
@@ -256,8 +286,21 @@ impl ResumePdf {
     }
 }
 
+/// Rails' 500 page for a database, cache or drawing error (and a Sentry report).
+fn server_error(visit: &Visit, what: &'static str) -> Response {
+    super::not_found::server_error(
+        "resume_pdf",
+        what,
+        visit.head(),
+        Some(visit.request_id()),
+        visit.started(),
+    )
+}
+
 /// The résumé and `data` a preview draws: `sync!`'s header and rows (`draft_sync`) as
 /// `reload` and `ResumePdfService` read them. The summary drawn is the one `sync!` picked.
+/// With no education rows, the draft's own `education` list, as `ResumePdfService` falls back
+/// on it for a saved résumé (`load::draft_educations`).
 fn draft_preview(draft: &Json) -> (cv_pdf::templates::Resume, cv_pdf::templates::Data) {
     use cv_pdf::templates::{Certification, Data, Education, Experience, Language, Resume, Skill};
     let synced = resume_update::draft_sync(draft);
@@ -314,6 +357,9 @@ fn draft_preview(draft: &Json) -> (cv_pdf::templates::Resume, cv_pdf::templates:
                 proficiency: text("proficiency"),
             }),
         }
+    }
+    if data.educations.is_empty() {
+        data.educations = load::draft_educations(draft);
     }
     (resume, data)
 }
@@ -597,6 +643,22 @@ mod tests {
 
     /// A preview of a draft with work, education and skills draws them (Rails' `sync!` would
     /// have created the rows) from memory: there is no write left to make.
+    #[test]
+    fn previews_the_drafts_education_when_it_syncs_no_rows() {
+        // Keys `sync!` does not save as a row (`qualification`, `school`): `ResumePdfService`
+        // still draws the draft's own list, as it does for a saved résumé.
+        let draft = serde_json::json!({
+            "complete_name": "Sara",
+            "education": [{"qualification": "MSc", "school": "Uni", "from": "2012"}]
+        });
+        let (_, data) = draft_preview(&draft);
+        assert_eq!(data.educations.len(), 1, "{:?}", data.educations);
+        assert_eq!(data.educations[0].degree.as_deref(), Some("MSc"));
+        assert_eq!(data.educations[0].institution.as_deref(), Some("Uni"));
+        let (_, none) = draft_preview(&serde_json::json!({"complete_name": "Sara"}));
+        assert!(none.educations.is_empty());
+    }
+
     #[test]
     fn previews_a_draft_with_rows_in_memory() {
         let draft = serde_json::json!({

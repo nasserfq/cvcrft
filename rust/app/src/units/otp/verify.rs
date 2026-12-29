@@ -30,7 +30,7 @@ use subtle::ConstantTimeEq;
 use super::{Otp, Posted, RAILS_ENV, login_path, read_whole, ruby_blank, strip_downcase};
 use crate::effects::pg::timestamp;
 use crate::effects::solid_cache::{self, namespaced};
-use crate::original::{self, Original};
+use crate::original::Original;
 
 /// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
 pub const SWITCH: &str = "RUST_ANYTHING_UNIT_VERIFY_OTP";
@@ -67,7 +67,7 @@ struct Plan {
     from_session: bool,
 }
 
-pub async fn serve(otp: Arc<Otp>, State(original): State<Original>, req: Request) -> Response {
+pub async fn serve(otp: Arc<Otp>, State(_): State<Original>, req: Request) -> Response {
     let (req, body) = read_whole(req).await;
     if let Some(plan) = plan(&otp, &req, &body)
         && let Some(response) = answer(&otp, plan).await
@@ -77,7 +77,7 @@ pub async fn serve(otp: Arc<Otp>, State(original): State<Original>, req: Request
     if let Some(response) = otp.page_expired(&req, &body, PATH, &FIELDS) {
         return response;
     }
-    original::fallback("otp/verify", "declined", State(original), req).await
+    super::unread("otp/verify", req).await
 }
 
 fn plan(otp: &Otp, req: &Request, body: &[u8]) -> Option<Plan> {
