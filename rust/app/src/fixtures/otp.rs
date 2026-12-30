@@ -17,9 +17,9 @@ use super::{
 const DOMAIN: &str = "otp.rust.test";
 /// Clear of the ids seed.rb, seed_ai.rb and seed_coach.rb use.
 const EXISTING_USER_ID: i64 = 3_000_000_701;
-/// A visitor who has used up the verify limit (20 in 10 minutes) when the recording starts.
+/// A visitor who used up the verify limit (20 in 10 minutes) in a window that has ended.
 const VERIFY_LIMITED_IP: &str = "198.51.100.30";
-/// The test login's visitor already at its limit (seed.rb's TEST_LOGIN_LIMITED_IP).
+/// The test login's visitor at its limit (5), also in an ended window (seed.rb's TEST_LOGIN_LIMITED_IP).
 const TEST_LOGIN_LIMITED_IP: &str = "198.51.100.70";
 /// The rate-limit entries the email code and the test login write.
 pub(super) const RATE_LIMITS: &str = "(key LIKE 'production:rate-limit:auth:%'::bytea OR key LIKE 'production:rate-limit:test_logins:%'::bytea)";
@@ -77,8 +77,14 @@ pub fn reset() -> Result<()> {
     sql += "COMMIT;\n";
     psql(&database()?, &sql)?;
 
-    // A visitor at each limit: the code check's 20 and the test login's 5 (seed.rb's test-login cases).
-    let expires_at = to_f(now) + 600.0;
+    // A visitor at each limit, the code check's 20 and the test login's 5 (seed.rb's test-login
+    // cases), in a window that has already ended. Rails seeded them live for 10 minutes, but its
+    // recording reached their only cases (verify-otp-ip-limit, write-90-test-login-06-limited,
+    // the 1056th and 1187th) after that, so it answered both as a new window: signed in, count 1.
+    // Seeded live, a replay faster than the recording reaches them in time and is limited, and
+    // every later case differs. Seeded ended, every replay answers as the recording did, at any
+    // speed, and the dump still shows the 20 and the 5 until those cases.
+    let expires_at = to_f(now) - 60.0;
     let mut cache = format!("BEGIN;\nDELETE FROM solid_cache_entries WHERE {RATE_LIMITS};\n");
     cache += &cache_insert(
         &format!("production:rate-limit:auth:otp-verify-ip:{VERIFY_LIMITED_IP}"),
