@@ -85,7 +85,7 @@ pub const SIDEKIQ_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_SIDEKIQ";
 /// `POST /admin/cv_generations/regenerate_all_pdfs`: every completed generation's PDF redrawn.
 pub const REGENERATE_PDFS_SWITCH: &str = "RUST_ANYTHING_UNIT_ADMIN_REGENERATE_PDFS";
 
-/// Every admin switch, each its own.
+/// Every admin part, each named as its own unit.
 pub const SWITCHES: [&str; 14] = [
     USERS_SWITCH,
     RESUMES_SWITCH,
@@ -204,7 +204,7 @@ pub struct Admin {
     stylesheet_link: String,
     not_found: html::NotFoundPages,
     pub(crate) redis: Option<health::RedisConfig>,
-    /// The switches on (Rust answers their routes).
+    /// The parts on (Rust answers their routes): all of them (`SWITCHES`).
     on: Vec<&'static str>,
     pub(crate) email_load_test: Option<email_load_test::Page>,
     redraw: Option<regenerate_pdfs::Redraw>,

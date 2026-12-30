@@ -961,8 +961,7 @@ impl Jobs {
                 Some(&job),
                 now,
             );
-            let env = |name: &str| std::env::var(name).ok();
-            let routed = routing::queue_for(CLASS, &queue, &env);
+            let routed = routing::queue_for(CLASS, &queue);
             self.push(&routed, payload, Some(at)).await?;
             return Ok(Outcome::Done);
         }

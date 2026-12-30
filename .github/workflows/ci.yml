@@ -184,7 +184,7 @@ jobs:
                -e DATABASE_HOST=localhost -e DATABASE_USER=postgres -e CVCRAFT_DATABASE_PASSWORD=postgres
                -e DATABASE_NAME=cvcraft_ci_no_ruby -e CACHE_DATABASE_NAME=cvcraft_ci_no_ruby_cache
                -e CABLE_DATABASE_NAME=cvcraft_ci_no_ruby_cable -e REDIS_URL=redis://localhost:6379/0
-               -e SEERA_ORIGINAL=none -e SEERA_MIGRATE=rust -e SEERA_LOG_FALLBACKS=on -e RUST_ANYTHING_UNIT_CABLE=rust
+               -e SEERA_MIGRATE=rust -e SEERA_LOG_FALLBACKS=on
                -e AI_PROVIDER=bedrock -e AWS_REGION=us-east-1 -e AWS_ACCESS_KEY_ID=ci-only -e AWS_SECRET_ACCESS_KEY=ci-only
                -e AWS_SES_ACCESS_KEY_ID=ci-only -e AWS_SES_SECRET_ACCESS_KEY=ci-only -e AWS_SES_FROM_EMAIL=ci@example.invalid
                -e AWS_SES_REGION=us-east-1)

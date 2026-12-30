@@ -10,9 +10,6 @@ use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
-/// The unit's name in the front door's log (`<name> off: <why>` when it cannot load).
-pub const SWITCH: &str = "RUST_ANYTHING_UNIT_TRAILING_SLASH";
-
 const PASS_THROUGH: [&str; 3] = ["/ingest", "/decide", "/ph-static"];
 
 pub async fn redirect(req: Request, next: Next) -> Response {

@@ -165,7 +165,7 @@ pub fn dump() -> Result<Vec<String>> {
         out.push(limit.line(""));
     }
     out.push("upload writes jobs:".into());
-    for raw in Redis::open()?.lrange("queue:default")?.iter().rev() {
+    for raw in Redis::open()?.jobs("default")?.iter().rev() {
         let job = parse_job_strict(raw)?;
         if ours(&job) {
             out.push(format!("  {}", upload_job(&job, FIRST_ROW_ID)));

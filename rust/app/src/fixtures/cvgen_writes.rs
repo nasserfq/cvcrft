@@ -393,7 +393,7 @@ pub fn dump() -> Result<Vec<String>> {
         ));
     }
     out.push("cvgen writes jobs:".into());
-    for raw in Redis::open()?.lrange("queue:default")?.iter().rev() {
+    for raw in Redis::open()?.jobs("default")?.iter().rev() {
         let job = parse_job_strict(raw)?;
         if dig(&job, &[Key::Name("class")]).as_str() != Some(JOB_CLASS)
             || !includes(&ids, dig(&job, &[Key::Name("args"), Key::Index(1)]))

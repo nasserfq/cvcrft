@@ -525,20 +525,18 @@ pub fn dump() -> Result<Vec<String>> {
     out.push("coach writes jobs:".into());
     let mut r = Redis::open()?;
     for queue in QUEUES {
-        for raw in r.lrange(&format!("queue:{queue}"))?.iter().rev() {
+        for raw in r.jobs(queue)?.iter().rev() {
             let job = parse_job_strict(raw)?;
             if ours(&job) {
                 out.push(format!("  {}", describe(&job)));
             }
         }
     }
-    let mut queues: Vec<String> = r
-        .smembers("queues")?
+    let queues: Vec<String> = r
+        .queue_names()?
         .into_iter()
         .filter(|q| q == COACH_QUEUE || q == "apply_browser")
         .collect();
-    queues.sort();
-    queues.dedup();
     out.push(format!(
         "  queues: {}",
         super::inspect(&Value::from(queues))

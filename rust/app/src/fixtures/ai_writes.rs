@@ -626,7 +626,7 @@ pub fn dump() -> Result<Vec<String>> {
     out.push("ai writes jobs:".into());
     let ids = ids();
     let mut r = Redis::open()?;
-    for raw in r.lrange("queue:default")?.iter().rev() {
+    for raw in r.jobs("default")?.iter().rev() {
         let job = parse_job_strict(raw)?;
         let class = dig(&job, &[Key::Name("class")]).as_str().unwrap_or("");
         if !JOB_CLASSES.contains(&class)

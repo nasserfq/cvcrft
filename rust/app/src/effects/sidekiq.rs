@@ -109,7 +109,7 @@ impl Redis {
     /// A job of a class the Rust worker owns goes to `rust_<queue>` instead
     /// (`worker::routing`, as Rails' `RustJobRouting::ClientMiddleware` routes it).
     pub async fn push(&self, queue: &str, payload: &str) -> Result<(), String> {
-        let (queue, payload) = route(queue, payload, &|name| std::env::var(name).ok());
+        let (queue, payload) = route(queue, payload);
         tokio::time::timeout(TIMEOUT, self.push_now(&queue, &payload))
             .await
             .map_err(|_| "Redis did not answer in time".to_string())?
@@ -269,14 +269,14 @@ async fn send(stream: &mut BufReader<TcpStream>, commands: &[Vec<&[u8]>]) -> Res
 
 /// `RustJobRouting::ClientMiddleware`: the queue a payload goes to and the payload with its
 /// `queue` set to it. Unchanged (the same bytes) unless the class is routed elsewhere.
-fn route(queue: &str, payload: &str, env: &impl Fn(&str) -> Option<String>) -> (String, String) {
+fn route(queue: &str, payload: &str) -> (String, String) {
     let Ok(mut job) = serde_json::from_str::<Value>(payload) else {
         return (queue.to_string(), payload.to_string());
     };
     let Some(class) = crate::worker::routing::job_class(&job).map(str::to_string) else {
         return (queue.to_string(), payload.to_string());
     };
-    let routed = crate::worker::routing::queue_for(&class, queue, env);
+    let routed = crate::worker::routing::queue_for(&class, queue);
     if routed == queue {
         return (queue.to_string(), payload.to_string());
     }
@@ -479,13 +479,7 @@ mod tests {
     #[test]
     fn routes_owned_classes_to_the_rust_worker() {
         let payload = r#"{"retry":true,"queue":"default","wrapped":"SendOtpEmailJob","args":[],"class":"Sidekiq::ActiveJob::Wrapper"}"#;
-        let off = |_: &str| None;
-        assert_eq!(
-            route("default", payload, &off),
-            ("default".into(), payload.into())
-        );
-        let on = |name: &str| (name == "SEERA_RUST_WORKER").then(|| "on".to_string());
-        let (queue, routed) = route("default", payload, &on);
+        let (queue, routed) = route("default", payload);
         assert_eq!(queue, "rust_default");
         assert_eq!(
             routed,
@@ -495,7 +489,7 @@ mod tests {
         // it terminally (dead set and a Sentry report) instead of leaving it unread.
         let other = payload.replace("SendOtpEmailJob", "RailsOnlyJob");
         assert_eq!(
-            route("default", &other, &on),
+            route("default", &other),
             (
                 "rust_default".into(),
                 other.replace(r#""queue":"default""#, r#""queue":"rust_default""#)

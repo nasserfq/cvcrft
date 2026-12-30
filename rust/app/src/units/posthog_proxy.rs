@@ -98,14 +98,8 @@ impl Proxy {
     }
 }
 
-/// Adds the proxy's routes to `router` when its switch is on.
-pub fn wire(
-    mut router: axum::Router<Original>,
-    on: &impl Fn(&str) -> bool,
-) -> axum::Router<Original> {
-    if !on(SWITCH) {
-        return router;
-    }
+/// Adds the proxy's routes to `router`.
+pub fn wire(mut router: axum::Router<Original>) -> axum::Router<Original> {
     match Proxy::load(|name| std::env::var(name).ok()) {
         Ok(proxy) => {
             let proxy = std::sync::Arc::new(proxy);

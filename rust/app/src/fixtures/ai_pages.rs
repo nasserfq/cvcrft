@@ -712,7 +712,7 @@ pub fn dump() -> Result<Vec<String>> {
         )?,
     );
     out.push("ai pages jobs:".into());
-    for raw in Redis::open()?.lrange("queue:default")?.iter().rev() {
+    for raw in Redis::open()?.jobs("default")?.iter().rev() {
         let Some(job) = parse_job(raw) else { continue };
         let args = dig(&job, &[Key::Name("args")]);
         if !args.is_array() || !includes(&ids, dig(args, &[Key::Index(1)])) {

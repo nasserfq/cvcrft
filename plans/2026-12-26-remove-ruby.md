@@ -1,6 +1,6 @@
 # Remove Ruby: the steps after the Rust port
 
-Date: 2026-12-26. Status: A and B are open as PRs; C is open as a PR stacked on B (see "C: what landed"). D is done (see "D: what landed"). E is not started.
+Date: 2026-12-26. Status: A and B are open as PRs; C is open as a PR stacked on B (see "C: what landed"). D is done (see "D: what landed"). E is done (see "E: what landed"); the deploy that ships it and the week of watching the fallback log are left.
 
 Production has run the image without Ruby (`SEERA_RUBY=none`, `SEERA_ASSETS=node`, `SEERA_ORIGINAL=none`) since Deploy #113. Nasser asked to "remove rails completely". This plan lists what still ties the repository to Ruby, and the order in which to cut each tie without breaking deploys.
 
@@ -116,6 +116,13 @@ Do D only after C is merged and green. Make it one PR, so that a revert is one c
 
 - Remove `SEERA_ORIGINAL`, `SEERA_MIGRATE=rails` and `SEERA_RUST_*` from `config/deploy.yml` once the code ignores them. That is a deploy config change, so run the deploy normally afterwards.
 - Watch the fallback log for a week: `docker logs ... | grep "front door: fallback" | grep -oE "route=[^ ]+|why=[^ ]+" | sort | uniq -c`. Every line now names its `why`.
+
+### E: what landed
+
+- The code reads none of the old switches. Every unit always answers (`units::router()`, `/cable` included), the worker always runs every class in `routing::CLASSES` and schedules the cron, and every push of those classes goes to `rust_<queue>`, as production ran with `SEERA_RUST_WORKER=on`, `SEERA_RUST_CRON=on` and `RUST_ANYTHING_UNIT_CABLE=rust`.
+- Gone: `SEERA_FRONT_DOOR`, `SEERA_RUST_WORKER`, `SEERA_RUST_CRON`, `RUST_ANYTHING_UNIT_CABLE` from config/deploy.yml; `SEERA_ORIGINAL`, `SEERA_RUST_WORKER`, `SEERA_RUST_CRON` from the Dockerfile and bin/docker-entrypoint's forced settings; the `-e` flags in CI's `docker_boot_no_ruby`. The `RUST_ANYTHING_UNIT_<NAME>` strings stay as the units' names in the log. `RUST_ANYTHING_JOB_<CLASS>` was never read.
+- Kept: `SEERA_MIGRATE` (`off` skips `seera migrate`), `SEERA_LOG_FALLBACKS`, `SEERA_APPLY_*`, the `SEERA_RUBY`/`SEERA_ASSETS` build arguments, and `RUST_ANYTHING_REPO` (the front-door build stage's repository root, read at compile time).
+- The replay's Redis dumps read each queue together with its `rust_` twin (`seera fixtures`), since the recording was made with jobs in `<queue>`.
 
 ## Risks
 

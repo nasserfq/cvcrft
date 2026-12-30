@@ -63,11 +63,9 @@ pub fn reset() -> Result<()> {
 pub fn dump() -> Result<Vec<String>> {
     let mut out = vec!["admin:".to_string()];
     let mut r = Redis::open()?;
-    let mut names = r.smembers("queues")?;
-    names.sort();
     let mut counts = Vec::new();
-    for name in &names {
-        let length: i64 = r.call("LLEN", &[format!("queue:{name}").as_bytes()])?;
+    for name in r.queue_names()? {
+        let length = r.queue_length(&name)?;
         counts.push(format!("{name}={length}"));
     }
     out.push(format!("  queues: {}", counts.join(" ")));
@@ -77,7 +75,7 @@ pub fn dump() -> Result<Vec<String>> {
         sets.push(format!("{set}={size}"));
     }
     out.push(format!("  sets: {}", sets.join(" ")));
-    for raw in r.lrange("queue:default")? {
+    for raw in r.jobs("default")? {
         let Ok(job) = serde_json::from_slice::<Value>(&raw) else {
             continue;
         };

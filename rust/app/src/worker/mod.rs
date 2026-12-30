@@ -121,10 +121,6 @@ struct Worker {
 /// `seera worker`: runs until SIGTERM or SIGINT. Exit status 1 when it cannot start.
 pub async fn run() -> std::process::ExitCode {
     let env = |name: &str| std::env::var(name).ok();
-    if !routing::enabled(&env) {
-        eprintln!("worker: SEERA_RUST_WORKER is not on; nothing is routed here, exiting");
-        return std::process::ExitCode::from(1);
-    }
     let root = env("SEERA_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(crate::original::ROOT));
@@ -146,13 +142,9 @@ pub async fn run() -> std::process::ExitCode {
         &env,
     );
     for class in routing::CLASSES {
-        let state = if !routing::rust_owns(class, &env) {
-            "not run: SEERA_RUST_WORKER is not on".to_string()
-        } else {
-            match jobs.ready(class) {
-                Ok(()) => "on".to_string(),
-                Err(why) => format!("off: {why}; its jobs fail and go to the dead set"),
-            }
+        let state = match jobs.ready(class) {
+            Ok(()) => "on".to_string(),
+            Err(why) => format!("off: {why}; its jobs fail and go to the dead set"),
         };
         eprintln!("worker: {class} {state}");
     }
@@ -167,15 +159,11 @@ pub async fn run() -> std::process::ExitCode {
         tasks.push(tokio::spawn(fetcher(worker.clone(), stop_rx.clone())));
     }
     tasks.push(tokio::spawn(poller(worker.clone(), stop_rx.clone())));
-    if cron::enabled(&env) {
-        tasks.push(tokio::spawn(cron::scheduler(
-            worker.redis.clone(),
-            stop_rx.clone(),
-        )));
-        eprintln!("worker: SEERA_RUST_CRON on: this worker schedules config/schedule.yml's jobs");
-    } else {
-        eprintln!("worker: SEERA_RUST_CRON off: sidekiq-cron in Rails schedules");
-    }
+    tasks.push(tokio::spawn(cron::scheduler(
+        worker.redis.clone(),
+        stop_rx.clone(),
+    )));
+    eprintln!("worker: scheduling config/schedule.yml's jobs");
     eprintln!(
         "worker: reading {} with {concurrency} fetchers",
         QUEUES
@@ -282,18 +270,6 @@ impl Worker {
     /// One popped job, start to end. Errors talking to Redis after the job ran are logged (the
     /// job ran; Sidekiq loses its retry the same way).
     async fn process(&self, con: &mut MultiplexedConnection, queue: &str, payload: &str) {
-        let env = |name: &str| std::env::var(name).ok();
-        self.process_in(con, queue, payload, &env).await;
-    }
-
-    /// `process` with the environment `env` reads.
-    async fn process_in(
-        &self,
-        con: &mut MultiplexedConnection,
-        queue: &str,
-        payload: &str,
-        env: &impl Fn(&str) -> Option<String>,
-    ) {
         let Ok(Value::Object(mut job)) = serde_json::from_str::<Value>(payload) else {
             eprintln!("worker: {queue}: a job that is not JSON; dropped as Sidekiq drops it");
             return;
@@ -306,7 +282,7 @@ impl Worker {
             .unwrap_or("")
             .to_string();
         let arguments = job_arguments(&job, &class);
-        let unrunnable = if !routing::rust_owns(&class, env) {
+        let unrunnable = if !routing::rust_owns(&class) {
             Some("not a class this worker runs".to_string())
         } else if let Err(why) = self.jobs.ready(&class) {
             Some(why)
@@ -609,7 +585,6 @@ async fn move_due(con: &mut MultiplexedConnection, set: &str) -> Result<(), redi
         .arg(100)
         .query_async(con)
         .await?;
-    let env = |name: &str| std::env::var(name).ok();
     for payload in due {
         let Ok(Value::Object(mut job)) = serde_json::from_str::<Value>(&payload) else {
             continue;
@@ -624,7 +599,7 @@ async fn move_due(con: &mut MultiplexedConnection, set: &str) -> Result<(), redi
         let class = routing::job_class(&Value::Object(job.clone()))
             .unwrap_or("")
             .to_string();
-        let queue = routing::queue_for(&class, &queue, &env);
+        let queue = routing::queue_for(&class, &queue);
         job.insert("queue".into(), Value::from(queue.as_str()));
         let millis = u64::try_from(
             SystemTime::now()
@@ -848,10 +823,7 @@ mod tests {
             payload.insert("jid".into(), Value::from(jid.as_str()));
             payload.insert("retry".into(), Value::from(false));
             let payload = Value::Object(payload).to_string();
-            let on = |name: &str| (name == "SEERA_RUST_WORKER").then(|| "on".to_string());
-            worker
-                .process_in(&mut con, "rust_default", &payload, &on)
-                .await;
+            worker.process(&mut con, "rust_default", &payload).await;
             let dead: Vec<String> = con.zrange("dead", 0, -1).await.unwrap();
             let buried: Vec<&String> = dead.iter().filter(|j| j.contains(&jid)).collect();
             assert_eq!(buried.len(), 1, "{class} in the dead set");

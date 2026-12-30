@@ -1,5 +1,5 @@
 //! CvGenerationsController's other writes on one generation (packs/ai_tools), for a user
-//! `AiWrites` serves, each behind its own kill switch:
+//! `AiWrites` serves, each named in the log by its switch constant:
 //!
 //! - `RUST_ANYTHING_UNIT_CV_GENERATION_DRAFTS`:
 //!   - `save_draft` (`POST /cv_generations/:id/save_draft`): `set_cv_generation`, the form's six
@@ -98,29 +98,17 @@ fn route(method: &Method, path: &str) -> Option<Action> {
     }
 }
 
-/// What the layer holds: the AI writes' state and which actions are on.
+/// What the layer holds: the AI writes' state.
 pub struct GenerationWrites {
     ai: Arc<AiWrites>,
-    drafts: bool,
-    destroy: bool,
 }
 
-/// The layer, when either switch is on and the AI writes loaded.
-pub fn wire(
-    router: Router<Original>,
-    ai: Option<Arc<AiWrites>>,
-    drafts: bool,
-    destroy: bool,
-) -> Router<Original> {
-    if !drafts && !destroy {
-        return router;
-    }
+/// The layer, when the AI writes loaded.
+pub fn wire(router: Router<Original>, ai: Option<Arc<AiWrites>>) -> Router<Original> {
     let Some(ai) = ai else {
-        // `AiWrites::load` said why it is off (for its own switches); say it for these too.
-        for (switch, on) in [(DRAFTS_SWITCH, drafts), (DESTROY_SWITCH, destroy)] {
-            if on {
-                eprintln!("front door: {switch} off: the AI writes did not load");
-            }
+        // `AiWrites::load` said why it is off (for its own units); say it for these too.
+        for switch in [DRAFTS_SWITCH, DESTROY_SWITCH] {
+            eprintln!("front door: {switch} off: the AI writes did not load");
         }
         return router;
     };
@@ -131,28 +119,20 @@ pub fn wire(
                 .views
                 .text_with(locale, key, &[("error", "x".into())])
             {
-                for (switch, on) in [(DRAFTS_SWITCH, drafts), (DESTROY_SWITCH, destroy)] {
-                    if on {
-                        eprintln!("front door: {switch} off: {why}");
-                    }
+                for switch in [DRAFTS_SWITCH, DESTROY_SWITCH] {
+                    eprintln!("front door: {switch} off: {why}");
                 }
                 return router;
             }
         }
     }
-    let state = Arc::new(GenerationWrites {
-        ai,
-        drafts,
-        destroy,
-    });
+    let state = Arc::new(GenerationWrites { ai });
     router.layer(axum::middleware::from_fn_with_state(state, answer))
 }
 
 async fn answer(State(unit): State<Arc<GenerationWrites>>, req: Request, next: Next) -> Response {
-    let action = match route(req.method(), req.uri().path()) {
-        Some(action @ (Action::SaveDraft(_) | Action::ResumeDraft(_))) if unit.drafts => action,
-        Some(action @ Action::Destroy(_)) if unit.destroy => action,
-        _ => return next.run(req).await,
+    let Some(action) = route(req.method(), req.uri().path()) else {
+        return next.run(req).await;
     };
     let headers = req.headers().clone();
     let (write, sent) = match writes::read(req, unit.ai.site.keys(), Csrf::Always).await {
