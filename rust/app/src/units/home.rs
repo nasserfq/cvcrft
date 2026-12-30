@@ -36,6 +36,7 @@ use minijinja::Value;
 use sha2::{Digest, Sha256};
 use yaml_rust2::{Yaml, YamlLoader};
 
+use super::ai_writes::Usage;
 use super::billing;
 use super::html::public::{Door, Entry, Viewer};
 use super::html::{Site, Visit, Why};
@@ -55,13 +56,6 @@ const EDGE: &str = "max-age=0, public, s-maxage=60";
 
 /// `Rails.cache.fetch("home/users_count", expires_in: 10.minutes)`.
 const USERS_COUNT_FOR: Duration = Duration::from_secs(600);
-
-/// `UserUsageLimits::BASE_SUMMARY_TRANSLATIONS`, `BASE_JOBS_TRANSLATIONS`,
-/// `BASE_JOB_BASED_GENERATIONS`, `BASE_DOCUMENT_AI`: the free allowances the pricing table lists.
-const BASE_SUMMARY_TRANSLATIONS: i64 = 5;
-const BASE_JOBS_TRANSLATIONS: i64 = 5;
-const BASE_JOB_BASED_GENERATIONS: i64 = 20;
-const BASE_DOCUMENT_AI: i64 = 20;
 
 /// `Billing::UsageGate::COSTS` for the kinds the pricing table lists.
 const COST_SUMMARY_TRANSLATION: i64 = 1;
@@ -201,6 +195,11 @@ impl Home {
                 users_count => users_count,
                 templates => templates,
                 icons => icons,
+                free => minijinja::context! {
+                    job => Usage::JobBasedGeneration.base(),
+                    translations => translations(),
+                    document => Usage::DocumentAi.base(),
+                },
             },
         ]));
         views.render("home/index.html", context)
@@ -266,7 +265,7 @@ impl Home {
 
     /// The pricing table `Billing.enabled_for?(current_user)` shows: `Billing::PACKS`, what each
     /// buys of every feature (`credits / Billing::UsageGate.cost(kind)`), the free allowances
-    /// (`UserUsageLimits`, `Coach::FREE_MESSAGES`) and `Billing::SIGNUP_BONUS`.
+    /// (`ai_writes::Usage::base`, `Coach::FREE_MESSAGES`) and `Billing::SIGNUP_BONUS`.
     fn pricing(&self, locale: &str, door: &Door, bonus: i32) -> Result<Value, String> {
         let unlimited = self
             .site
@@ -276,17 +275,17 @@ impl Home {
             ("builder", unlimited, None),
             (
                 "translations",
-                (BASE_SUMMARY_TRANSLATIONS + BASE_JOBS_TRANSLATIONS).to_string(),
+                translations().to_string(),
                 Some(COST_SUMMARY_TRANSLATION),
             ),
             (
                 "job",
-                BASE_JOB_BASED_GENERATIONS.to_string(),
+                Usage::JobBasedGeneration.base().to_string(),
                 Some(COST_JOB_BASED_GENERATION),
             ),
             (
                 "import",
-                BASE_DOCUMENT_AI.to_string(),
+                Usage::DocumentAi.base().to_string(),
                 Some(COST_DOCUMENT_AI),
             ),
             (
@@ -361,6 +360,11 @@ pub async fn serve(home: Arc<Home>, State(original): State<Original>, req: Reque
         Some(door) => home.lenient(door, req).await,
         None => original::declined("home", why, State(original), req).await,
     }
+}
+
+/// The free translations: the summary's and the job duties' allowances together.
+const fn translations() -> i64 {
+    Usage::SummaryTranslation.base() + Usage::JobsTranslation.base()
 }
 
 /// `number_with_delimiter`: groups of three digits joined with `,` (`number.format.delimiter`,
@@ -552,6 +556,91 @@ mod tests {
         assert!(!body.contains("csrf-token"));
         assert!(body.contains("href=\"/?locale=en\""));
         assert!(body.contains("1,234+"));
+        assert!(body.contains("seera-pending-jd"));
+        assert!(body.contains("<textarea name=\"job_title\""));
+        assert!(!body.contains("maxlength=\"120\""));
+    }
+
+    /// The page outside `<script>` and `<style>`, lowercased: what a visitor reads.
+    fn visible(body: &str) -> String {
+        let mut out = String::new();
+        let mut rest = body;
+        while let Some(at) = rest.find('<') {
+            out.push_str(&rest[..at]);
+            rest = &rest[at..];
+            let close = ["script", "style"].into_iter().find_map(|tag| {
+                rest.starts_with(&format!("<{tag}"))
+                    .then(|| format!("</{tag}>"))
+            });
+            match close.and_then(|close| rest.find(&close).map(|end| end + close.len())) {
+                Some(end) => rest = &rest[end..],
+                None => {
+                    out.push('<');
+                    rest = &rest[1..];
+                }
+            }
+        }
+        out.push_str(rest);
+        out.to_lowercase()
+    }
+
+    fn anonymous(home: &Home, target: &str) -> String {
+        let req = request(target, &[]);
+        let mut visit = Visit::read(&req, home.site.keys()).expect("a visit");
+        visit.print_tokens().expect("tokens");
+        home.render(&visit, false, "1,234".into(), minijinja::context! {})
+            .expect("the page")
+    }
+
+    #[test]
+    fn the_arabic_landing_says_the_same() {
+        let body = anonymous(&home(), "/?locale=ar");
+        assert!(body.starts_with("<!DOCTYPE html>\n<html lang=\"ar\""));
+        assert!(body.contains("مجاني وبلا حدود"));
+        assert!(body.contains("20 سيرة حسب الوظيفة"));
+        assert!(body.contains("يعيد كتابة ملخصك المهني فقط"));
+        assert!(!body.contains("التجربة") && !body.contains("بطاقة"));
+    }
+
+    /// With `HOME_RENDER_DIR` set, writes the landing as each kind of visitor gets it (`ar-edge`,
+    /// `ar`, `en`, `ar-signed-in`, `en-signed-in`) there, to bring the replay bodies up to date.
+    #[tokio::test]
+    async fn renders_the_landing_to_disk() {
+        let Ok(dir) = std::env::var("HOME_RENDER_DIR") else {
+            return;
+        };
+        let dir = Path::new(&dir);
+        std::fs::create_dir_all(dir).expect("the directory");
+        let home = home();
+        let response = answer(&home, request("/", &[])).await.expect("an answer");
+        std::fs::write(dir.join("ar-edge.html"), page(response).await).expect("ar-edge");
+        for locale in ["ar", "en"] {
+            let target = format!("/?locale={locale}");
+            std::fs::write(
+                dir.join(format!("{locale}.html")),
+                anonymous(&home, &target),
+            )
+            .expect("the page");
+            let req = request(&target, &[]);
+            let mut visit = Visit::read(&req, home.site.keys()).expect("a visit");
+            visit.print_tokens().expect("tokens");
+            let viewer = crate::units::html::public::Viewer {
+                email: "user@example.com".into(),
+                coach: false,
+                jobs: false,
+                billing: false,
+                credit_balance: None,
+            };
+            let body = home
+                .render(
+                    &visit,
+                    false,
+                    "1,234".into(),
+                    Viewer::context(Some(&viewer), &visit),
+                )
+                .expect("the page");
+            std::fs::write(dir.join(format!("{locale}-signed-in.html")), body).expect("the page");
+        }
     }
 
     #[tokio::test]
@@ -652,6 +741,23 @@ mod tests {
             .expect("the page");
         assert!(anonymous.contains("name=\"return_to\""));
         assert!(!anonymous.contains("pricing-table"));
+        let hero = &anonymous[anonymous.find("id=\"top\"").expect("the hero")
+            ..anonymous.find("id=\"features\"").expect("the features")];
+        assert_eq!(hero.matches("sr-primary").count(), 1, "{hero}");
+        assert!(hero.contains(
+            "class=\"sr-btn sr-primary lp-go sr-fade\" style=\"--sr-fd: 1s\" data-lp-go>"
+        ));
+        assert!(!hero.contains("Resume Builder"));
+        assert!(anonymous.contains(&format!(
+            "{} job CVs, {} translations, {} CV analyses",
+            Usage::JobBasedGeneration.base(),
+            Usage::SummaryTranslation.base() + Usage::JobsTranslation.base(),
+            Usage::DocumentAi.base()
+        )));
+        let seen = visible(&anonymous);
+        for word in ["trial", "top up", "completely free", "credit", "sar"] {
+            assert!(!seen.contains(word), "{word}");
+        }
     }
 
     #[tokio::test]

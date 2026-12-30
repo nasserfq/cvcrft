@@ -2,11 +2,13 @@ en:
   home_landing:
     skip_to_content: "Skip to content"
     hero_samples:
-      - "Senior Data Analyst, Riyadh"
-      - "Product Manager, Fintech"
-      - "Registered Nurse, ICU"
-      - "Mechanical Engineer, Dammam"
-    ask_label: "Target job"
+      - "We are hiring a Senior Data Analyst in Riyadh…"
+      - "Product Manager, Fintech. You will own the roadmap…"
+      - "Registered Nurse, ICU. Requirements: SCFHS license…"
+      - "Mechanical Engineer, Dammam. Responsibilities include…"
+    ask_label: "Paste the job description"
+    ask_note: "Needs a saved CV. Rewrites your summary only."
+    free_line: "CV builder and PDF downloads: free and unlimited. Free AI uses: %{job} job CVs, %{translations} translations, %{document} CV analyses and imports combined."
     shot:
       overall: "Overall Score"
       of_100: "out of 100"
@@ -28,7 +30,6 @@ en:
     faq_subtitle: "Short answers to what people ask us most."
     faq:
       q1: "Is Seera free to use?"
-      a1: "Building, editing and downloading your resume as a PDF costs nothing. Each AI tool comes with free uses, and after that you can top up credits only if you want more."
       q2: "Will my resume pass applicant tracking systems?"
       a2: "All 11 layouts are built to be read by applicant tracking systems, with standard section titles and real, selectable text. You pick the layout when you export."
       q3: "Can I write in Arabic?"
