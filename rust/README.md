@@ -1253,9 +1253,8 @@ predictors, a TrueType font's own widths, a cycle, an unknown filter or a damage
 `Unsupported`, and the whole request goes to Rails before anything is written. A PDF the import
 service calls corrupted goes to Rails too.
 
-Checked: `cargo test` reads the 19 fixture PDFs of `fixtures/pdf_text/files/` (ReportLab, Prawn,
-Chrome, LibreOffice; English, Arabic, mixed; `make.sh` makes them) and the app's three
-`public/generated_cvs/` against `fixtures/pdf_text/expected.json` (`expected.rb`: the two services
+Checked: `cargo test` reads the 17 fixture PDFs of `fixtures/pdf_text/files/` (ReportLab, Prawn,
+Chrome, LibreOffice, wkhtmltopdf; English, Arabic, mixed) against `fixtures/pdf_text/expected.json` (`expected.rb`: the two services
 under Rails): all the same, but for a rotated page Rust leaves to Rails. `fixtures/pdf-text-cross-check`
 damages and edits them (cuts, flipped bytes and digits, lost lines, and content streams, fonts and
 CMaps rewritten through incremental updates) and compares both services: 2595 PDFs, 3404 reads as
@@ -1296,7 +1295,9 @@ and `POST /cv-analysis` and `/cv-analysis.json` (`cv_analysis.rs`, switch
 `RUST_ANYTHING_UNIT_CV_ANALYSIS`) take a `multipart/form-data` upload, read it with `pdf_reader`,
 save the row and queue the job. `units/multipart.rs` reads only a strict subset of what Rack
 accepts (one boundary, no preamble, `Content-Disposition` and a file's `Content-Type` only, at most
-16 parts and one file); anything else goes to Rails.
+16 parts and one file); anything else goes to Rails. A filename is stored as its last
+path segment, with the browsers' `%22`, `%0D` and `%0A` undone, any other `%` kept and control
+characters as spaces; a blank one is no file.
 
 | Effect | As Rails writes it |
 | --- | --- |

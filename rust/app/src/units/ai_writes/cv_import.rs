@@ -367,6 +367,7 @@ fn unexpected(ai: &AiWrites, visit: Visit, why: &str) -> Option<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::multipart;
 
     fn upload(content_type: &str, data: Vec<u8>) -> Upload {
         Upload {
@@ -415,5 +416,27 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    /// A browser's body, from its bytes to the action's answer.
+    #[test]
+    fn accepts_a_percent_in_the_filename() {
+        let pdf = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fixtures/pdf_text/files/chrome-cv_en.pdf"
+        ))
+        .unwrap();
+        let sent = |filename: &str| {
+            let head = format!(
+                "--b\r\nContent-Disposition: form-data; name=\"pdf_file\"; filename=\"{filename}\"\r\nContent-Type: application/pdf\r\n\r\n"
+            );
+            let body = [head.as_bytes(), &pdf, b"\r\n--b--\r\n"].concat();
+            let form = multipart::parse("multipart/form-data; boundary=b", &body).unwrap();
+            check(form.upload.as_ref(), form.fields.get("pdf_file"))
+        };
+        assert!(
+            matches!(sent("CV%20final.pdf"), Checked::Parsed(_, name) if name == "CV%20final.pdf")
+        );
+        assert_eq!(refused(sent("")), Some("ux_i18n2.cv_imports.pdf_required"));
     }
 }

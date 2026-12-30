@@ -59,15 +59,16 @@ use crate::effects::pg::Databases;
 use crate::headers::civil_from_days;
 use jobs::{Jobs, RetryIn};
 
-/// The queues of config/sidekiq.yml, heaviest weight first; the worker reads `rust_` + each.
-pub const QUEUES: &[&str] = &[
-    "apply_browser",
-    "cv_builder",
-    "pdf_generation",
-    "coach",
-    "ai_translations",
-    "mailers",
-    "default",
+/// The queues of config/sidekiq.yml with their weights; the worker reads `rust_` + each, in
+/// `fetch_order`.
+pub const QUEUES: &[(&str, usize)] = &[
+    ("default", 1),
+    ("mailers", 2),
+    ("ai_translations", 3),
+    ("coach", 3),
+    ("pdf_generation", 4),
+    ("cv_builder", 5),
+    ("apply_browser", 1),
 ];
 /// config/sidekiq.yml `:max_retries:`.
 const MAX_RETRIES: i64 = 3;
@@ -167,7 +168,7 @@ pub async fn run() -> std::process::ExitCode {
         "worker: reading {} with {concurrency} fetchers",
         QUEUES
             .iter()
-            .map(|q| format!("{}{q}", routing::PREFIX))
+            .map(|(q, _)| format!("{}{q}", routing::PREFIX))
             .collect::<Vec<_>>()
             .join(", ")
     );
@@ -180,12 +181,29 @@ pub async fn run() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
-/// The class each `rust_` queue key stands for, in BRPOP order.
-fn queue_keys() -> Vec<String> {
-    QUEUES
+/// The `rust_` queue keys in the order one BRPOP reads them, as Sidekiq's `queues_cmd`: each queue
+/// as often as its weight, shuffled, first occurrences kept. No busy queue starves another.
+fn fetch_order() -> Vec<String> {
+    let mut queues: Vec<&str> = QUEUES
         .iter()
-        .map(|q| format!("queue:{}{q}", routing::PREFIX))
-        .collect()
+        .flat_map(|(q, weight)| std::iter::repeat_n(*q, *weight))
+        .collect();
+    for last in (1..queues.len()).rev() {
+        let mut rand = [0u8; 8];
+        getrandom::fill(&mut rand).expect("the system's random numbers");
+        queues.swap(
+            last,
+            (u64::from_le_bytes(rand) % (last as u64 + 1)) as usize,
+        );
+    }
+    let mut keys = Vec::with_capacity(QUEUES.len());
+    for queue in queues {
+        let key = format!("queue:{}{queue}", routing::PREFIX);
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    keys
 }
 
 async fn connect(client: &redis::Client) -> Option<MultiplexedConnection> {
@@ -205,7 +223,6 @@ async fn connect(client: &redis::Client) -> Option<MultiplexedConnection> {
 }
 
 async fn fetcher(worker: Arc<Worker>, stop: watch::Receiver<bool>) {
-    let keys = queue_keys();
     let mut con = None;
     while !*stop.borrow() {
         if con.is_none() {
@@ -217,7 +234,7 @@ async fn fetcher(worker: Arc<Worker>, stop: watch::Receiver<bool>) {
         }
         let connection = con.as_mut().expect("connected");
         let popped: Result<Option<(String, String)>, _> = redis::cmd("BRPOP")
-            .arg(&keys)
+            .arg(fetch_order())
             .arg(FETCH_TIMEOUT_SECS)
             .query_async(connection)
             .await;
@@ -710,23 +727,55 @@ mod tests {
         );
     }
 
+    #[test]
+    fn every_fetch_reads_every_queue_once() {
+        let mut every: Vec<String> = QUEUES
+            .iter()
+            .map(|(q, _)| format!("queue:rust_{q}"))
+            .collect();
+        every.sort();
+        assert_eq!(every.len(), 7);
+        for _ in 0..1_000 {
+            let mut order = fetch_order();
+            order.sort();
+            assert_eq!(order, every);
+        }
+    }
+
+    /// A queue comes first as often as its weight says: `default` 1 in 19, `cv_builder` 5 in 19
+    /// (the bounds are about 8 standard deviations wide).
+    #[test]
+    fn queues_come_first_by_weight() {
+        let (mut default, mut cv_builder) = (0, 0);
+        for _ in 0..10_000 {
+            match fetch_order()[0].as_str() {
+                "queue:rust_default" => default += 1,
+                "queue:rust_cv_builder" => cv_builder += 1,
+                _ => {}
+            }
+        }
+        assert!((350..=700).contains(&default), "default: {default}");
+        assert!(
+            (2_200..=3_100).contains(&cv_builder),
+            "cv_builder: {cv_builder}"
+        );
+    }
+
     /// config/sidekiq.yml's queues and `max_retries`, as the constants say.
     #[test]
     fn reads_sidekiq_yml_as_the_constants_say() {
         let yml = include_str!("../../../../config/sidekiq.yml");
-        let mut queues: Vec<(i64, &str)> = yml
+        let mut theirs: Vec<(&str, usize)> = yml
             .lines()
             .filter_map(|line| {
                 let item = line.trim().strip_prefix("- [")?.strip_suffix(']')?;
                 let (name, weight) = item.split_once(',')?;
-                Some((weight.trim().parse().ok()?, name.trim()))
+                Some((name.trim(), weight.trim().parse().ok()?))
             })
             .collect();
-        queues.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
-        let mut ours: Vec<&str> = QUEUES.to_vec();
-        ours.sort();
-        let mut theirs: Vec<&str> = queues.iter().map(|(_, name)| *name).collect();
         theirs.sort();
+        let mut ours = QUEUES.to_vec();
+        ours.sort();
         assert_eq!(ours, theirs);
         assert!(yml.contains(&format!(":max_retries: {MAX_RETRIES}\n")));
     }

@@ -13,9 +13,9 @@
 //!   headers, no folding, one space after each colon. A field's `<n>` is a key as
 //!   `writes::parse_nested` reads it (`a`, `a[b][c]`, `a[]`: the builder's `FormData` sends
 //!   `resume[educations_attributes][0][degree]`), a later plain value replacing an earlier one as
-//!   Rack's does; a file's is letters, digits and `_`, given once; `<f>` is UTF-8 that is not
-//!   blank, with no `"`, `\`, `/`, `%` or control characters, so Rack's unescaping, basename and
-//!   `scrub` leave it as sent;
+//!   Rack's does; a file's is letters, digits and `_`, given once; `<f>` is UTF-8 with
+//!   no raw `"` (browsers send `%22`), kept as `filename` reads it; a blank one is no file (what
+//!   browsers send when none is chosen), and the part is skipped;
 //! - a field's value is UTF-8 (Rails refuses others with 400); at most 4096 parts (Rack's
 //!   `multipart_total_part_limit`), one file.
 
@@ -112,23 +112,23 @@ fn part(head: &[u8], data: &[u8], form: &mut Form) -> Option<()> {
     let head = std::str::from_utf8(head).ok()?;
     let mut lines = head.split("\r\n");
     let disposition = lines.next()?.strip_prefix("Content-Disposition: ")?;
-    if disposition.len() > MAX_DISPOSITION || !plain_text(disposition) {
+    if disposition.len() > MAX_DISPOSITION {
         return None;
     }
     let rest = disposition.strip_prefix("form-data; name=\"")?;
     let (name, rest) = rest.split_once('"')?;
-    if name.is_empty() || form.upload.as_ref().is_some_and(|u| u.name == name) {
+    if name.is_empty() || !plain_text(name) || form.upload.as_ref().is_some_and(|u| u.name == name)
+    {
         return None;
     }
     let filename = match rest {
         "" => None,
         rest => {
-            let filename = rest.strip_prefix("; filename=\"")?.strip_suffix('"')?;
-            if filename.contains(['"', '\\', '/', '%']) || filename.chars().all(char::is_whitespace)
-            {
+            let raw = rest.strip_prefix("; filename=\"")?.strip_suffix('"')?;
+            if raw.contains('"') {
                 return None;
             }
-            Some(filename)
+            Some(filename(raw))
         }
     };
     let content_type = match lines.next() {
@@ -157,6 +157,8 @@ fn part(head: &[u8], data: &[u8], form: &mut Form) -> Option<()> {
             let value = std::str::from_utf8(data).ok()?;
             super::writes::insert_key(&mut form.fields, name, Json::String(value.into()))?;
         }
+        // No file was chosen.
+        Some(filename) if filename.is_empty() => {}
         Some(filename) => {
             if form.upload.is_some()
                 || form.fields.contains_key(name)
@@ -166,13 +168,25 @@ fn part(head: &[u8], data: &[u8], form: &mut Form) -> Option<()> {
             }
             form.upload = Some(Upload {
                 name: name.into(),
-                filename: filename.into(),
+                filename,
                 content_type,
                 data: data.to_vec(),
             });
         }
     }
     Some(())
+}
+
+/// A file's name as sent: its basename, with only what browsers escape undone (`%22`, `%0D`,
+/// `%0A`; any other `%` is the name's own) and every control character a space.
+fn filename(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
+    base.replace("%22", "\"")
+        .replace("%0D", " ")
+        .replace("%0A", " ")
+        .replace(char::is_control, " ")
+        .trim()
+        .to_string()
 }
 
 /// No control characters (tabs included) and no DEL.
@@ -278,13 +292,42 @@ mod tests {
         );
     }
 
+    fn file(filename: &str) -> String {
+        format!(
+            "Content-Disposition: form-data; name=\"f\"; filename=\"{filename}\"\r\nContent-Type: application/pdf\r\n\r\nx"
+        )
+    }
+
     #[test]
-    fn leaves_anything_else_to_rails() {
-        let file = |filename: &str| {
-            format!(
-                "Content-Disposition: form-data; name=\"f\"; filename=\"{filename}\"\r\nContent-Type: application/pdf\r\n\r\nx"
-            )
-        };
+    fn reads_odd_filenames() {
+        for (sent, read) in [
+            ("CV%20final.pdf", "CV%20final.pdf"),
+            ("100%.pdf", "100%.pdf"),
+            ("100%25.pdf", "100%25.pdf"),
+            ("a%22b.pdf", "a\"b.pdf"),
+            ("a%0D%0Ab.pdf", "a  b.pdf"),
+            ("a\tb.pdf", "a b.pdf"),
+            ("a\0b.pdf", "a b.pdf"),
+            ("C:\\cv.pdf", "cv.pdf"),
+            ("dir/cv.pdf", "cv.pdf"),
+        ] {
+            let form = parse(TYPE, &body(&[&file(sent)])).expect(sent);
+            assert_eq!(form.upload.expect(sent).filename, read, "{sent:?}");
+        }
+    }
+
+    #[test]
+    fn a_blank_filename_is_no_file() {
+        for sent in ["", "  ", "dir/"] {
+            let form = parse(TYPE, &body(&[TOKEN, &file(sent)])).expect(sent);
+            assert_eq!(form.upload, None, "{sent:?}");
+            assert_eq!(form.fields.len(), 1, "{sent:?}");
+            assert_eq!(form.fields["authenticity_token"], "abc", "{sent:?}");
+        }
+    }
+
+    #[test]
+    fn refuses_anything_else() {
         let cases: Vec<Vec<u8>> = vec![
             // Preamble, epilogue, no end, a boundary inside a part.
             [b"x\r\n".as_slice(), &body(&[TOKEN])].concat(),
@@ -292,15 +335,11 @@ mod tests {
             body(&[TOKEN])[..40].to_vec(),
             body(&["Content-Disposition: form-data; name=\"a\"\r\n\r\nx------WebKitFormBoundaryAbC123y"]),
             body(&["Content-Disposition: form-data; name=\"a\"\r\n\r\n------WebKitFormBoundaryAbC123"]),
-            // Names and filenames Rack reads otherwise.
+            // Names and filenames that cannot be told as sent.
             body(&["Content-Disposition: form-data; name=\"a[][b]\"\r\n\r\nx"]),
             body(&[TOKEN, FILE.replace("pdf_file", "authenticity_token").as_str()]),
-            body(&[&file("")]),
-            body(&[&file("  ")]),
-            body(&[&file("a%20b.pdf")]),
-            body(&[&file("C:\\cv.pdf")]),
-            body(&[&file("dir/cv.pdf")]),
-            body(&[&file("a\tb.pdf")]),
+            body(&["Content-Disposition: form-data; name=\"a\tb\"\r\n\r\nx"]),
+            body(&[&file("a\"b.pdf")]),
             body(&[FILE, FILE]),
             body(&["Content-Disposition: form-data; name=\"f\"; filename*=UTF-8''a.pdf\r\n\r\nx"]),
             // Other headers, folding, a typed field, header case, spacing.
