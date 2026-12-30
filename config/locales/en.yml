@@ -585,7 +585,7 @@ en:
     features_subtitle: "Everything you need to create a resume that convinces recruiters."
     
     feature_job_gen_title: "Generate by Job"
-    feature_job_gen_desc: "Paste the job description for the position you're targeting, and AI will craft your skills and professional summary to match its requirements perfectly."
+    feature_job_gen_desc: "Paste the job description and pick a saved CV. AI rewrites your professional summary to match the role."
     
     feature_translate_title: "Professional Instant Translation"
     feature_translate_desc: "Write your experience in Arabic, and we'll translate and format it into professional English with one click, ready for global companies."
@@ -616,9 +616,8 @@ en:
     
     # CTA section
     cta_title: "Ready to Get Your Next Job?"
-    cta_description: "Join the many who have advanced their careers using Seera AI. The experience is completely free."
+    cta_description: "Join the many who have advanced their careers using Seera AI."
     cta_button: "Start Now"
-    cta_no_card: "No credit card required"
     
     # Stats (old - keeping for compatibility)
     hero_title: "Craft Your Professional Future"

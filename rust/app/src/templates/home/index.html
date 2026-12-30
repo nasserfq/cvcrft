@@ -104,15 +104,23 @@
       .lp-ask { display: flex; align-items: center; gap: 8px; max-width: 600px; margin: 0 auto; padding: 6px; padding-inline-start: 20px; border-radius: 999px; background: var(--sr-surface); border: 1px solid var(--sr-line-2); box-shadow: 0 24px 50px -24px rgb(11 127 72 / .45), var(--sr-shadow); text-align: start; }
       .lp-ask svg.lp-lead { width: 20px; height: 20px; color: var(--sr-main-text); flex: none; }
       .lp-fld { position: relative; flex: 1; display: flex; align-items: center; min-width: 0; }
-      .lp-page .lp-ask input { flex: 1; min-width: 0; width: 100%; height: 48px; min-height: 0; padding: 0; border: 0; border-radius: 0; outline: 0; box-shadow: none; background: transparent; color: var(--sr-ink); font: 500 16px/1 inherit; font-family: inherit; }
-      .lp-page .lp-ask input:focus { box-shadow: none; border: 0; }
+      .lp-page .lp-ask textarea { display: block; flex: 1; min-width: 0; width: 100%; height: 48px; min-height: 0; padding: 13px 0; border: 0; border-radius: 0; outline: 0; box-shadow: none; background: transparent; color: var(--sr-ink); font-family: inherit; font-size: 16px; font-weight: 500; line-height: 22px; resize: none; overflow: hidden; }
+      .lp-page .lp-ask textarea:focus { box-shadow: none; border: 0; }
       .lp-ask:focus-within { border-color: var(--sr-main); }
       .lp-ghost { position: absolute; inset-inline-start: 0; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--sr-ink-3); white-space: nowrap; overflow: hidden; max-width: 100%; font-weight: 500; }
-      .lp-fld input:focus + .lp-ghost, .lp-fld input:not(:placeholder-shown) + .lp-ghost { opacity: 0; }
+      .lp-fld textarea:focus + .lp-ghost, .lp-fld textarea:not(:placeholder-shown) + .lp-ghost { opacity: 0; }
+      .lp-ask.is-open { flex-wrap: wrap; align-items: flex-start; border-radius: 28px; }
+      .lp-ask.is-open svg.lp-lead { margin-top: 14px; }
+      .lp-ask.is-open .lp-fld { flex: 1 1 0; }
+      .lp-page .lp-ask.is-open textarea { height: auto; min-height: 96px; max-height: 40vh; overflow-y: auto; field-sizing: content; }
+      .lp-ask.is-open .sr-btn { flex: 1 1 100%; }
+      .lp-go { margin-bottom: 28px; }
+      .lp-note { max-width: 600px; margin: 10px auto 0 !important; font-size: 14px; color: var(--sr-ink-3); }
+      .lp-page:not(.lp-go-out) .sr-nav-act > a.sr-primary { display: none; }
       .lp-caret::after { content: ""; display: inline-block; width: 2px; height: 1.1em; background: var(--sr-main); vertical-align: -3px; margin-inline-start: 2px; animation: lp-blink 1s steps(1) infinite; }
       @keyframes lp-blink { 50% { opacity: 0; } }
-      .lp-cta { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
-      .lp-cta svg { width: 18px; height: 18px; }
+      .lp-more { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 12px; }
+      .lp-more svg { width: 18px; height: 18px; }
       .lp-proof { margin-top: 20px !important; font-size: 14px; color: var(--sr-ink-3); }
       .lp-frame { margin: 56px auto 0; max-width: 1040px; }
       .lp-shot { display: grid; grid-template-columns: 280px 1fr; gap: 16px; padding: 20px; }
@@ -133,8 +141,8 @@
         .lp-sub { font-size: 16px; }
         .lp-ask { flex-wrap: wrap; border-radius: 28px; padding: 6px; padding-inline-start: 16px; }
         .lp-fld { flex: 1 1 60%; }
-        .lp-ask .sr-primary { flex: 1 1 100%; }
-        .lp-cta > * { flex: 1 1 100%; }
+        .lp-ask .sr-btn { flex: 1 1 100%; }
+        .lp-go { width: 100%; }
       }
 
       /* Features bento */
@@ -266,7 +274,7 @@
       .lp-cta-box h2 { font-size: clamp(30px, 4.6vw, 52px); line-height: 1.12; max-width: 640px; margin: 0 auto 14px !important; }
       html[lang="ar"] .lp-cta-box h2 { line-height: 1.35; }
       .lp-cta-box p { max-width: 520px; margin: 0 auto 28px !important; color: var(--sr-ink-2); font-size: 18px; }
-      .lp-cta-box small { display: block; margin-top: 14px; color: var(--sr-ink-3); font-size: 14px; }
+      .lp-cta-box small { display: block; max-width: 520px; margin: 14px auto 0; color: var(--sr-ink-3); font-size: 14px; text-wrap: balance; }
       .lp-foot { margin-top: 72px; }
       .lp-foot .sr-foot { margin-top: 0; }
       @media (max-width: 640px) { .lp-band { padding: 64px 0; } .lp-cta-box { padding: 48px 20px; border-radius: 28px; } .lp-cta-box p { font-size: 16px; } }
@@ -298,6 +306,7 @@
       {%+ with home=true, locale_link=edge, spacer=false %}{% include "shared/_site_header.html" %}{% endwith +%}
 
       {% set build_href = new_resume_path if user_signed_in else build_cv_path %}
+      {% set free_line = t('home_landing.free_line', job=free.job, translations=free.translations, document=free.document) %}
       {% macro svg(d, cls=none) %}<svg{% if cls %} class="{{ cls }}"{% endif %} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ d }}</svg>{% endmacro %}
       {% set line1 = t('home.hero_title_1')|words %}
       {% set line2 = t('home.hero_title_2')|words %}
@@ -312,22 +321,23 @@
             <span class="sr-badge sr-fade" style="--sr-fd: .05s"><b>{{ svg(icons.spark) }}</b>{{ t('home.hero_badge') }}</span>
             <h1 class="lp-h1"><span>{% for word in line1 %}<span class="sr-w" style="--i: {{ loop.index0 }}">{{ word }} </span>{% endfor %}</span><span class="lp-l2">{% for word in line2 %}<span class="sr-w" style="--i: {{ line1|length + loop.index0 }}">{{ word }} </span>{% endfor %}</span></h1>
             <p class="lp-sub sr-fade" style="--sr-fd: .9s">{{ t('home.hero_description') }}</p>
+            <a href="{{ build_href }}" class="sr-btn sr-primary lp-go sr-fade" style="--sr-fd: 1s" data-lp-go>{{ svg(icons.pen) }}{{ t('nav.build_cv') }}</a>
 
             <form class="lp-ask sr-fade" style="--sr-fd: 1.05s" method="get" action="{{ '/cv_generations/new' if user_signed_in else login_path }}" data-lp-ask data-lp-samples="{{ t('home_landing.hero_samples')|to_json }}">
-              {%+ if not user_signed_in %}<input type="hidden" name="return_to" value="/cv_generations/new" data-lp-return>{% endif +%}
+              {%+ if user_signed_in %}<input type="hidden" name="job_title" data-lp-short disabled>{% else %}<input type="hidden" name="return_to" value="/cv_generations/new" data-lp-return>{% endif +%}
               {{ svg(icons.brief, 'lp-lead') }}
               <label class="lp-fld">
                 <span class="sr-only">{{ t('home_landing.ask_label') }}</span>
-                <input type="text" name="job_title" dir="auto" placeholder=" " autocomplete="off" enterkeyhint="go" maxlength="120">
+                <textarea name="job_title" rows="1" dir="auto" placeholder=" " autocomplete="off" maxlength="5000" aria-describedby="lp-ask-note"></textarea>
                 <span class="lp-ghost" aria-hidden="true" data-lp-ghost>{{ t('home_landing.hero_samples')|first }}</span>
               </label>
-              <button type="submit" class="sr-btn sr-primary">{{ t('home.generate_by_job') }}</button>
+              <button type="submit" class="sr-btn sr-outline">{{ t('home.generate_by_job') }}</button>
             </form>
+            <p class="lp-note sr-fade" style="--sr-fd: 1.1s" id="lp-ask-note">{{ t('home_landing.ask_note') }}</p>
 
-            <div class="lp-cta sr-fade" style="--sr-fd: 1.2s">
-              <a href="{{ build_href }}" class="sr-btn sr-dark">{{ svg(icons.pen) }}{{ t('home.resume_builder') }}</a>
-              <a href="{{ '/cv-analysis' if user_signed_in else '/login?return_to=%2Fcv-analysis' }}" class="sr-btn sr-outline">{{ svg(icons.chart) }}{{ t('home.analyze_resume') }}</a>
-              <a href="{{ '/linkedin-import' if user_signed_in else '/login?return_to=%2Flinkedin-import' }}" class="sr-btn sr-outline">{{ svg(icons.import) }}{{ t('home.import_from_linkedin') }}</a>
+            <div class="lp-more sr-fade" style="--sr-fd: 1.2s">
+              <a href="{{ '/cv-analysis' if user_signed_in else '/login?return_to=%2Fcv-analysis' }}" class="sr-btn sr-ghost sr-sm">{{ svg(icons.chart) }}{{ t('home.analyze_resume') }}</a>
+              <a href="{{ '/linkedin-import' if user_signed_in else '/login?return_to=%2Flinkedin-import' }}" class="sr-btn sr-ghost sr-sm">{{ svg(icons.import) }}{{ t('home.import_from_linkedin') }}</a>
             </div>
             <p class="lp-proof sr-fade" style="--sr-fd: 1.3s">{{ t('home.trusted_by', count=users_count) }}</p>
 
@@ -538,7 +548,7 @@
                   <summary><h3>{{ t("home_landing.faq.q" ~ n) }}</h3><span class="sr-pm" aria-hidden="true"></span></summary>
                   <div class="sr-faq-a lp-faq-a">
                     <p>
-                      {{ t("home_landing.faq.a" ~ n) }}
+                      {{ free_line if n == 1 else t("home_landing.faq.a" ~ n) }}
                       {%+ if n == 6 %}<a href="{{ privacy_path }}">{{ t('home_landing.faq.privacy_link') }}</a>{% endif +%}
                     </p>
                   </div>
@@ -555,7 +565,7 @@
               <h2>{{ t('home.cta_title') }}</h2>
               <p>{{ t('home.cta_description') }}</p>
               <a href="{{ build_href }}" class="sr-btn sr-dark">{{ t('home.cta_button') }}<span class="sr-ico flex"><svg class="sr-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></span></a>
-              <small>{{ t('home.cta_no_card') }}</small>
+              <small>{{ free_line }}</small>
             </div>
           </div>
         </section>
@@ -570,7 +580,7 @@
           <button type="button" class="sr-btn sr-icon-btn" data-sr-panel-close aria-label="{{ t('actions.close') }}">{{ svg(icons.x) }}</button>
         </div>
         <img class="lp-side-img" data-lp-tpl-img src="{{ templates[0].full if templates else '' }}" alt="{{ templates[0].name if templates else '' }}" width="1000" height="1294" loading="lazy" decoding="async">
-        <a href="{{ build_href }}" class="sr-btn sr-primary lp-side-go">{{ t('home.resume_builder') }}</a>
+        <a href="{{ build_href }}" class="sr-btn sr-primary lp-side-go">{{ t('nav.build_cv') }}</a>
       </aside>
     </div>
 
@@ -599,18 +609,55 @@
           each(words, function (w) { io.observe(w); });
         })();
 
-        // Hero job title: sample titles type themselves until the visitor focuses the field.
+        // One start button: the header's shows only once the hero's is out of view.
+        (function () {
+          var page = d.querySelector('.lp-page');
+          var go = d.querySelector('[data-lp-go]');
+          if (!page || !go) return;
+          if (!hasIO) { page.classList.add('lp-go-out'); return; }
+          new IntersectionObserver(function (entries) {
+            page.classList.toggle('lp-go-out', !entries[0].isIntersecting);
+          }, { rootMargin: '-72px 0px 0px 0px' }).observe(go);
+        })();
+
+        // Hero job box: the whole posting waits in localStorage, through sign-in, for
+        // /cv_generations/new (the reader: frontend/vite/entrypoints/cv_generation.jsx). Sample
+        // postings type themselves until the visitor focuses the box.
         (function () {
           var form = d.querySelector('[data-lp-ask]');
           if (!form) return;
-          var input = form.querySelector('input[name="job_title"]');
+          var box = form.querySelector('textarea[name="job_title"]');
           var ghost = form.querySelector('[data-lp-ghost]');
           var back = form.querySelector('[data-lp-return]');
+          var short = form.querySelector('[data-lp-short]');
           var base = back ? back.value : '';
+          var sized = window.CSS && CSS.supports && CSS.supports('field-sizing', 'content');
+          function grow() {
+            box.style.height = '';
+            if (sized || !form.classList.contains('is-open')) return;
+            box.style.height = 'auto';
+            box.style.height = box.scrollHeight + 'px';
+          }
+          function open(on) { form.classList.toggle('is-open', on); grow(); }
+          function idle() { if (!box.value) open(false); }
+          box.addEventListener('focus', function () { open(true); });
+          box.addEventListener('input', grow);
+          form.addEventListener('focusout', function (e) { if (e.relatedTarget && !form.contains(e.relatedTarget)) idle(); });
+          d.addEventListener('pointerdown', function (e) { if (!form.contains(e.target)) idle(); });
+          if (box.value) open(true);
           form.addEventListener('submit', function () {
-            var v = input.value.trim();
-            if (!v) { input.disabled = true; setTimeout(function () { input.disabled = false; }, 0); }
-            if (back) back.value = v ? base + '?job_title=' + encodeURIComponent(v) : base;
+            var v = box.value.trim().slice(0, 5000);
+            var saved = false;
+            try {
+              if (v) localStorage.setItem('seera-pending-jd', JSON.stringify({ v: 1, text: v, savedAt: Date.now() }));
+              else localStorage.removeItem('seera-pending-jd');
+              saved = true;
+            } catch (e) {}
+            var cut = saved ? '' : v.slice(0, 200);
+            if (back) back.value = cut ? base + '?job_title=' + encodeURIComponent(cut) : base;
+            if (short) { short.value = cut; short.disabled = !cut; }
+            box.disabled = true;
+            setTimeout(function () { box.disabled = false; }, 0);
           });
           var samples = [];
           try { samples = JSON.parse(form.getAttribute('data-lp-samples')) || []; } catch (e) {}
@@ -631,8 +678,8 @@
           }
           ghost.classList.add('lp-caret');
           timer = setTimeout(tick, 2600);
-          input.addEventListener('focus', stop);
-          input.addEventListener('input', stop);
+          box.addEventListener('focus', stop);
+          box.addEventListener('input', stop);
         })();
 
         // How it works: six circles on an arc. The top one is the active step.

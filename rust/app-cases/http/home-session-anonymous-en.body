@@ -172,15 +172,23 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
       .lp-ask { display: flex; align-items: center; gap: 8px; max-width: 600px; margin: 0 auto; padding: 6px; padding-inline-start: 20px; border-radius: 999px; background: var(--sr-surface); border: 1px solid var(--sr-line-2); box-shadow: 0 24px 50px -24px rgb(11 127 72 / .45), var(--sr-shadow); text-align: start; }
       .lp-ask svg.lp-lead { width: 20px; height: 20px; color: var(--sr-main-text); flex: none; }
       .lp-fld { position: relative; flex: 1; display: flex; align-items: center; min-width: 0; }
-      .lp-page .lp-ask input { flex: 1; min-width: 0; width: 100%; height: 48px; min-height: 0; padding: 0; border: 0; border-radius: 0; outline: 0; box-shadow: none; background: transparent; color: var(--sr-ink); font: 500 16px/1 inherit; font-family: inherit; }
-      .lp-page .lp-ask input:focus { box-shadow: none; border: 0; }
+      .lp-page .lp-ask textarea { display: block; flex: 1; min-width: 0; width: 100%; height: 48px; min-height: 0; padding: 13px 0; border: 0; border-radius: 0; outline: 0; box-shadow: none; background: transparent; color: var(--sr-ink); font-family: inherit; font-size: 16px; font-weight: 500; line-height: 22px; resize: none; overflow: hidden; }
+      .lp-page .lp-ask textarea:focus { box-shadow: none; border: 0; }
       .lp-ask:focus-within { border-color: var(--sr-main); }
       .lp-ghost { position: absolute; inset-inline-start: 0; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--sr-ink-3); white-space: nowrap; overflow: hidden; max-width: 100%; font-weight: 500; }
-      .lp-fld input:focus + .lp-ghost, .lp-fld input:not(:placeholder-shown) + .lp-ghost { opacity: 0; }
+      .lp-fld textarea:focus + .lp-ghost, .lp-fld textarea:not(:placeholder-shown) + .lp-ghost { opacity: 0; }
+      .lp-ask.is-open { flex-wrap: wrap; align-items: flex-start; border-radius: 28px; }
+      .lp-ask.is-open svg.lp-lead { margin-top: 14px; }
+      .lp-ask.is-open .lp-fld { flex: 1 1 0; }
+      .lp-page .lp-ask.is-open textarea { height: auto; min-height: 96px; max-height: 40vh; overflow-y: auto; field-sizing: content; }
+      .lp-ask.is-open .sr-btn { flex: 1 1 100%; }
+      .lp-go { margin-bottom: 28px; }
+      .lp-note { max-width: 600px; margin: 10px auto 0 !important; font-size: 14px; color: var(--sr-ink-3); }
+      .lp-page:not(.lp-go-out) .sr-nav-act > a.sr-primary { display: none; }
       .lp-caret::after { content: ""; display: inline-block; width: 2px; height: 1.1em; background: var(--sr-main); vertical-align: -3px; margin-inline-start: 2px; animation: lp-blink 1s steps(1) infinite; }
       @keyframes lp-blink { 50% { opacity: 0; } }
-      .lp-cta { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
-      .lp-cta svg { width: 18px; height: 18px; }
+      .lp-more { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 12px; }
+      .lp-more svg { width: 18px; height: 18px; }
       .lp-proof { margin-top: 20px !important; font-size: 14px; color: var(--sr-ink-3); }
       .lp-frame { margin: 56px auto 0; max-width: 1040px; }
       .lp-shot { display: grid; grid-template-columns: 280px 1fr; gap: 16px; padding: 20px; }
@@ -201,8 +209,8 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
         .lp-sub { font-size: 16px; }
         .lp-ask { flex-wrap: wrap; border-radius: 28px; padding: 6px; padding-inline-start: 16px; }
         .lp-fld { flex: 1 1 60%; }
-        .lp-ask .sr-primary { flex: 1 1 100%; }
-        .lp-cta > * { flex: 1 1 100%; }
+        .lp-ask .sr-btn { flex: 1 1 100%; }
+        .lp-go { width: 100%; }
       }
 
       /* Features bento */
@@ -334,7 +342,7 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
       .lp-cta-box h2 { font-size: clamp(30px, 4.6vw, 52px); line-height: 1.12; max-width: 640px; margin: 0 auto 14px !important; }
       html[lang="ar"] .lp-cta-box h2 { line-height: 1.35; }
       .lp-cta-box p { max-width: 520px; margin: 0 auto 28px !important; color: var(--sr-ink-2); font-size: 18px; }
-      .lp-cta-box small { display: block; margin-top: 14px; color: var(--sr-ink-3); font-size: 14px; }
+      .lp-cta-box small { display: block; max-width: 520px; margin: 14px auto 0; color: var(--sr-ink-3); font-size: 14px; text-wrap: balance; }
       .lp-foot { margin-top: 72px; }
       .lp-foot .sr-foot { margin-top: 0; }
       @media (max-width: 640px) { .lp-band { padding: 64px 0; } .lp-cta-box { padding: 48px 20px; border-radius: 28px; } .lp-cta-box p { font-size: 16px; } }
@@ -449,22 +457,23 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
             <span class="sr-badge sr-fade" style="--sr-fd: .05s"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></b>Powered by AI</span>
             <h1 class="lp-h1"><span><span class="sr-w" style="--i: 0">Your </span><span class="sr-w" style="--i: 1">professional </span><span class="sr-w" style="--i: 2">resume, </span></span><span class="lp-l2"><span class="sr-w" style="--i: 3">ready </span><span class="sr-w" style="--i: 4">in </span><span class="sr-w" style="--i: 5">minutes. </span></span></h1>
             <p class="lp-sub sr-fade" style="--sr-fd: .9s">Seera (سيرة) means CV in Arabic. Seera AI is the smart assistant for building ATS-compatible resumes: tailor your resume to job descriptions, translate your experience, and import your data from LinkedIn.</p>
+            <a href="/login?return_to=%2Fresumes%2Fnew" class="sr-btn sr-primary lp-go sr-fade" style="--sr-fd: 1s" data-lp-go><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Build Your CV Now</a>
 
-            <form class="lp-ask sr-fade" style="--sr-fd: 1.05s" method="get" action="/login" data-lp-ask data-lp-samples="[&quot;Senior Data Analyst, Riyadh&quot;,&quot;Product Manager, Fintech&quot;,&quot;Registered Nurse, ICU&quot;,&quot;Mechanical Engineer, Dammam&quot;]">
+            <form class="lp-ask sr-fade" style="--sr-fd: 1.05s" method="get" action="/login" data-lp-ask data-lp-samples="[&quot;We are hiring a Senior Data Analyst in Riyadh…&quot;,&quot;Product Manager, Fintech. You will own the roadmap…&quot;,&quot;Registered Nurse, ICU. Requirements: SCFHS license…&quot;,&quot;Mechanical Engineer, Dammam. Responsibilities include…&quot;]">
               <input type="hidden" name="return_to" value="/cv_generations/new" data-lp-return>
               <svg class="lp-lead" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
               <label class="lp-fld">
-                <span class="sr-only">Target job</span>
-                <input type="text" name="job_title" dir="auto" placeholder=" " autocomplete="off" enterkeyhint="go" maxlength="120">
-                <span class="lp-ghost" aria-hidden="true" data-lp-ghost>Senior Data Analyst, Riyadh</span>
+                <span class="sr-only">Paste the job description</span>
+                <textarea name="job_title" rows="1" dir="auto" placeholder=" " autocomplete="off" maxlength="5000" aria-describedby="lp-ask-note"></textarea>
+                <span class="lp-ghost" aria-hidden="true" data-lp-ghost>We are hiring a Senior Data Analyst in Riyadh…</span>
               </label>
-              <button type="submit" class="sr-btn sr-primary">Generate by Job</button>
+              <button type="submit" class="sr-btn sr-outline">Generate by Job</button>
             </form>
+            <p class="lp-note sr-fade" style="--sr-fd: 1.1s" id="lp-ask-note">Needs a saved CV. Rewrites your summary only.</p>
 
-            <div class="lp-cta sr-fade" style="--sr-fd: 1.2s">
-              <a href="/login?return_to=%2Fresumes%2Fnew" class="sr-btn sr-dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Resume Builder</a>
-              <a href="/login?return_to=%2Fcv-analysis" class="sr-btn sr-outline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Analyze Resume</a>
-              <a href="/login?return_to=%2Flinkedin-import" class="sr-btn sr-outline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>Import from LinkedIn</a>
+            <div class="lp-more sr-fade" style="--sr-fd: 1.2s">
+              <a href="/login?return_to=%2Fcv-analysis" class="sr-btn sr-ghost sr-sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Analyze Resume</a>
+              <a href="/login?return_to=%2Flinkedin-import" class="sr-btn sr-ghost sr-sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>Import from LinkedIn</a>
             </div>
             <p class="lp-proof sr-fade" style="--sr-fd: 1.3s">Trusted by 266+ users</p>
 
@@ -522,7 +531,7 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
               <article class="glass sr-box sr-rv lp-feat">
                 <span class="lp-ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span>
                 <h3>Generate by Job</h3>
-                <p>Paste the job description for the position you&#39;re targeting, and AI will craft your skills and professional summary to match its requirements perfectly.</p>
+                <p>Paste the job description and pick a saved CV. AI rewrites your professional summary to match the role.</p>
                 <div class="lp-mini" aria-hidden="true">
                   <span class="lp-muted" style="font-size: 13px">Job Description</span>
                   <div class="lp-ln" style="width: 92%"></div><div class="lp-ln" style="width: 70%"></div>
@@ -733,7 +742,7 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
                   <summary><h3>Is Seera free to use?</h3><span class="sr-pm" aria-hidden="true"></span></summary>
                   <div class="sr-faq-a lp-faq-a">
                     <p>
-                      Building, editing and downloading your resume as a PDF costs nothing. Each AI tool comes with free uses, and after that you can top up credits only if you want more.
+                      CV builder and PDF downloads: free and unlimited. Free AI uses: 20 job CVs, 10 translations, 20 CV analyses and imports combined.
                       
                     </p>
                   </div>
@@ -792,9 +801,9 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
           <div class="lp-wrap">
             <div class="sr-cta sr-box sr-rv lp-cta-box">
               <h2>Ready to Get Your Next Job?</h2>
-              <p>Join the many who have advanced their careers using Seera AI. The experience is completely free.</p>
+              <p>Join the many who have advanced their careers using Seera AI.</p>
               <a href="/login?return_to=%2Fresumes%2Fnew" class="sr-btn sr-dark">Start Now<span class="sr-ico flex"><svg class="sr-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></span></a>
-              <small>No credit card required</small>
+              <small>CV builder and PDF downloads: free and unlimited. Free AI uses: 20 job CVs, 10 translations, 20 CV analyses and imports combined.</small>
             </div>
           </div>
         </section>
@@ -837,7 +846,7 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
           <button type="button" class="sr-btn sr-icon-btn" data-sr-panel-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </div>
         <img class="lp-side-img" data-lp-tpl-img src="/ats_previews/harvard_classic.webp?v=d6072558" alt="Harvard Classic" width="1000" height="1294" loading="lazy" decoding="async">
-        <a href="/login?return_to=%2Fresumes%2Fnew" class="sr-btn sr-primary lp-side-go">Resume Builder</a>
+        <a href="/login?return_to=%2Fresumes%2Fnew" class="sr-btn sr-primary lp-side-go">Build Your CV Now</a>
       </aside>
     </div>
 
@@ -1275,18 +1284,55 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
           each(words, function (w) { io.observe(w); });
         })();
 
-        // Hero job title: sample titles type themselves until the visitor focuses the field.
+        // One start button: the header's shows only once the hero's is out of view.
+        (function () {
+          var page = d.querySelector('.lp-page');
+          var go = d.querySelector('[data-lp-go]');
+          if (!page || !go) return;
+          if (!hasIO) { page.classList.add('lp-go-out'); return; }
+          new IntersectionObserver(function (entries) {
+            page.classList.toggle('lp-go-out', !entries[0].isIntersecting);
+          }, { rootMargin: '-72px 0px 0px 0px' }).observe(go);
+        })();
+
+        // Hero job box: the whole posting waits in localStorage, through sign-in, for
+        // /cv_generations/new (the reader: frontend/vite/entrypoints/cv_generation.jsx). Sample
+        // postings type themselves until the visitor focuses the box.
         (function () {
           var form = d.querySelector('[data-lp-ask]');
           if (!form) return;
-          var input = form.querySelector('input[name="job_title"]');
+          var box = form.querySelector('textarea[name="job_title"]');
           var ghost = form.querySelector('[data-lp-ghost]');
           var back = form.querySelector('[data-lp-return]');
+          var short = form.querySelector('[data-lp-short]');
           var base = back ? back.value : '';
+          var sized = window.CSS && CSS.supports && CSS.supports('field-sizing', 'content');
+          function grow() {
+            box.style.height = '';
+            if (sized || !form.classList.contains('is-open')) return;
+            box.style.height = 'auto';
+            box.style.height = box.scrollHeight + 'px';
+          }
+          function open(on) { form.classList.toggle('is-open', on); grow(); }
+          function idle() { if (!box.value) open(false); }
+          box.addEventListener('focus', function () { open(true); });
+          box.addEventListener('input', grow);
+          form.addEventListener('focusout', function (e) { if (e.relatedTarget && !form.contains(e.relatedTarget)) idle(); });
+          d.addEventListener('pointerdown', function (e) { if (!form.contains(e.target)) idle(); });
+          if (box.value) open(true);
           form.addEventListener('submit', function () {
-            var v = input.value.trim();
-            if (!v) { input.disabled = true; setTimeout(function () { input.disabled = false; }, 0); }
-            if (back) back.value = v ? base + '?job_title=' + encodeURIComponent(v) : base;
+            var v = box.value.trim().slice(0, 5000);
+            var saved = false;
+            try {
+              if (v) localStorage.setItem('seera-pending-jd', JSON.stringify({ v: 1, text: v, savedAt: Date.now() }));
+              else localStorage.removeItem('seera-pending-jd');
+              saved = true;
+            } catch (e) {}
+            var cut = saved ? '' : v.slice(0, 200);
+            if (back) back.value = cut ? base + '?job_title=' + encodeURIComponent(cut) : base;
+            if (short) { short.value = cut; short.disabled = !cut; }
+            box.disabled = true;
+            setTimeout(function () { box.disabled = false; }, 0);
           });
           var samples = [];
           try { samples = JSON.parse(form.getAttribute('data-lp-samples')) || []; } catch (e) {}
@@ -1307,8 +1353,8 @@ d.setAttribute('data-theme',t);d.classList.toggle('dark',t==='dark');d.classList
           }
           ghost.classList.add('lp-caret');
           timer = setTimeout(tick, 2600);
-          input.addEventListener('focus', stop);
-          input.addEventListener('input', stop);
+          box.addEventListener('focus', stop);
+          box.addEventListener('input', stop);
         })();
 
         // How it works: six circles on an arc. The top one is the active step.

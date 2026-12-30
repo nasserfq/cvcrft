@@ -428,8 +428,8 @@ pub enum Usage {
 }
 
 impl Usage {
-    /// `BASE_*` for a user with no coupon.
-    fn base(self) -> i64 {
+    /// `BASE_*` for a user with no coupon (also the free uses the home page lists).
+    pub const fn base(self) -> i64 {
         match self {
             Self::SummaryTranslation | Self::JobsTranslation => 5,
             Self::JobBasedGeneration | Self::DocumentAi => 20,

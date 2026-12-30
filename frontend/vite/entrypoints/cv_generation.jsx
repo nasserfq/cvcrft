@@ -280,12 +280,44 @@ const AtsTemplateLightbox = ({ template, onClose, onUse }) => {
   );
 };
 
+// Reader side of the home job box (writer: rust/app/src/templates/home/index.html).
+const PENDING_JD_KEY = 'seera-pending-jd';
+const PENDING_JD_MAX_AGE_MS = 86_400_000;
+let pendingJobDescription;
+
+// Read once per page load and clear on use; StrictMode runs useState initializers twice.
+const takePendingJobDescription = () => {
+  if (pendingJobDescription !== undefined) return pendingJobDescription;
+  pendingJobDescription = '';
+  try {
+    const raw = window.localStorage.getItem(PENDING_JD_KEY);
+    if (raw === null) return pendingJobDescription;
+    window.localStorage.removeItem(PENDING_JD_KEY);
+    const saved = JSON.parse(raw);
+    if (
+      saved && saved.v === 1 &&
+      typeof saved.text === 'string' && saved.text.trim() !== '' &&
+      typeof saved.savedAt === 'number' &&
+      Date.now() - saved.savedAt < PENDING_JD_MAX_AGE_MS
+    ) {
+      pendingJobDescription = saved.text;
+    }
+  } catch (_) {
+    // Storage blocked or bad JSON: fall back to the server prefill.
+  }
+  return pendingJobDescription;
+};
+
 const CvGeneratorApp = () => {
   console.log('🔄 CvGeneratorApp component rendering...');
 
   // Form state
-  // The landing's job title pill arrives as ?job_title= and pre-fills the job description.
-  const [jobDescription, setJobDescription] = useState(() => document.getElementById('cv-generation-results')?.dataset.prefillJobTitle || '');
+  // The landing's job box saves the posting to localStorage; ?job_title= is the fallback prefill.
+  const [jobDescription, setJobDescription] = useState(() =>
+    takePendingJobDescription() ||
+    document.getElementById('cv-generation-results')?.dataset.prefillJobTitle ||
+    ''
+  );
   const [selectedResumeId, setSelectedResumeId] = useState('');
   const [selectedAtsTemplate, setSelectedAtsTemplate] = useState(
     window.CV_DEFAULT_ATS_TEMPLATE || 'harvard_classic'
