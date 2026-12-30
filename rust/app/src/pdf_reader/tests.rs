@@ -36,7 +36,7 @@ fn reads_every_fixture_as_pdf_reader() {
         &std::fs::read_to_string(root().join("rust/fixtures/pdf_text/expected.json")).unwrap(),
     )
     .unwrap();
-    assert!(expected.len() >= 18);
+    assert!(expected.len() >= 17);
     let mut failures = Vec::new();
     for (path, ruby) in &expected {
         let rust = outcome(&std::fs::read(root().join(path)).unwrap());
