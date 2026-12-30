@@ -298,6 +298,7 @@ const takePendingJobDescription = () => {
       saved && saved.v === 1 &&
       typeof saved.text === 'string' && saved.text.trim() !== '' &&
       typeof saved.savedAt === 'number' &&
+      Date.now() - saved.savedAt >= 0 &&
       Date.now() - saved.savedAt < PENDING_JD_MAX_AGE_MS
     ) {
       pendingJobDescription = saved.text;
